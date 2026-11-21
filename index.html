@@ -12,7 +12,7 @@
   if (ios) document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover');
 })();
 </script>
-<title>Portal Fonseca e Braga</title>
+<title>Portal Fonseca e Braga — versão nova (teste)</title>
 <script>
 // Quem já entrou neste aparelho vê "Entrando…" enquanto o Firebase restaura a sessão,
 // em vez da tela de senha piscando por alguns segundos (marca gravada em entrarNoApp).
@@ -1183,6 +1183,9 @@
   }
   .campo-pisca{ animation: piscaCampo .5s ease-in-out 3; }
 </style>
+<meta name="robots" content="noindex,nofollow">
+<script>window.__vgUrlLocal=function(u){u=String(u||'');var m=/^(?:https?:\/\/([^\/]+))?(?:\/[^?#]*?)?\/?(tools\/.*)$/i.exec(u);if(!m)return u;var host=(m[1]||'').toLowerCase();if(!host||host===location.host.toLowerCase()||/fonsecaebraga\.com\.br$|github\.io$/.test(host))return m[2];return u;};</script>
+<link rel="stylesheet" href="assets/layout-visao-geral.css?v=6">
 </head>
 <body>
 
@@ -3790,6 +3793,7 @@
   function subscribeTabsCatalog(){
     db.collection('tabs').orderBy('order').onSnapshot(function(snap){
       tabsCatalog = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
+      tabsCatalog.forEach(function(t){ t.url = window.__vgUrlLocal ? window.__vgUrlLocal(t.url) : t.url; });
       registrarAbaCondominios();
       renderTabstrip();
       if (currentProfile.role === 'admin') {
@@ -4445,8 +4449,8 @@
     if (currentProfile && currentProfile.role === 'admin') {
       const novoBtn = document.createElement('button');
       novoBtn.type = 'button';
-      novoBtn.innerHTML = iconeSvg('grid') + '<span>Versão nova (teste)</span>';
-      novoBtn.addEventListener('click', function(){ closeUserMenu(); location.href = '/novo/'; });
+      novoBtn.innerHTML = iconeSvg('logout') + '<span>Voltar ao portal atual</span>';
+      novoBtn.addEventListener('click', function(){ closeUserMenu(); location.href = '/'; });
       els.userMenuDropdown.appendChild(novoBtn);
       const divNovo = document.createElement('div');
       divNovo.className = 'user-menu-divider';
@@ -4638,7 +4642,7 @@
     // Mantém seleção atual (ou seleciona a primeira aba disponível / início no celular)
     if (activeTabId && (activeTabId === '__admin__' || activeTabId === '__home__' || allowed.some(function(t){return t.id===activeTabId;}))) {
       selectTab(activeTabId, { replaceHistory: true });
-    } else if (isMobileViewport()) {
+    } else if (isMobileViewport() || document.querySelector('link[href*="layout-visao-geral"]')) {   // versão nova: abre na Visão geral
       selectTab('__home__', { replaceHistory: true });
     } else if (allowed.length > 0) {
       selectTab(allowed[0].id, { replaceHistory: true });
@@ -6111,5 +6115,7 @@
   });
 })();
 </script>
+<script src="assets/layout-visao-geral.js?v=6"></script>
+<script src="assets/layout-subabas.js?v=6"></script>
 </body>
 </html>

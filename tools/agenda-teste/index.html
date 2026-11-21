@@ -9,30 +9,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
-<script>
-(function(){
-  // a Agenda tem o próprio claro/escuro (botão no topo); começa no claro, como o Astrea
-  var t = 'claro'; try { t = localStorage.getItem('fb-agenda-tema') || 'claro'; } catch (e) {}
-  if (t === 'claro') document.documentElement.setAttribute('data-theme', 'light');
-})();
-</script>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
-  :root{
-    --ink:#0d0909; --panel:#141010; --panel-2:#1e1716; --panel-3:#2a201f; --paper:#faf6f3; --muted:#b4a9a4;
-    --red:#c0392b; --red-bright:#ff5a4d; --red-deep:#5c1a16; --azul:#4da3ff; --roxo:#b48be8; --laranja:#ffa040; --amarelo:#ffd23f; --ok:#4cd08a;
-    --line:rgba(255,255,255,.07); --line-strong:rgba(255,255,255,.15); --hover:rgba(255,255,255,.05);
-    --hoje:transparent; --atras:transparent;
-    --font-display:"Lato","Segoe UI",system-ui,sans-serif;
-    --font-body:"Lato","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
-  }
-  /* claro, nítido como o Astrea: branco puro, texto quase preto, cinzas neutros (sem bege) */
-  :root[data-theme="light"]{
-    --ink:#ffffff; --panel:#ffffff; --panel-2:#f5f5f5; --panel-3:#ebebeb; --paper:#1f1f1f; --muted:#6f6f6f;
-    --red:#b8362e; --red-bright:#d50000; --azul:#1565c0; --roxo:#7b3fbf; --laranja:#e65100; --amarelo:#e0a800; --ok:#2e7d32;
-    --line:#ececec; --line-strong:#dddddd; --hover:#f4f4f4; --hoje:transparent; --atras:transparent;
-  }
+  /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
+  :root{ --azul:var(--ds-info); --roxo:#b597f0; --laranja:var(--ds-warn); --amarelo:#e9c46a; --hover:var(--ds-hover); --hoje:transparent; --atras:transparent; }
+  :root[data-theme="light"]{ --roxo:#7b5bc4; --amarelo:#b7860b; }
   *{box-sizing:border-box;}
   *{scrollbar-width:thin;scrollbar-color:var(--red-deep) var(--panel-2);}
   html,body{margin:0;background:var(--panel);color:var(--paper);font-family:var(--font-body);font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
@@ -216,11 +196,11 @@
   .nome{font-weight:600;}
   .mini-txt{font-size:.78rem;color:var(--muted);}
   .pill{display:inline-block;font-size:.66rem;font-weight:800;padding:2px 8px;border-radius:10px;letter-spacing:.03em;}
-  .pill.processo{background:rgba(90,169,240,.18);color:var(--azul);}
-  .pill.caso{background:rgba(240,162,74,.18);color:var(--laranja);}
+  .pill.processo{background:var(--ds-info-bg);color:var(--azul);}
+  .pill.caso{background:var(--ds-warn-bg);color:var(--laranja);}
   .pill.arquivado{background:var(--panel-3);color:var(--muted);}
-  .pill.nova{background:rgba(201,70,60,.2);color:var(--red-bright);}
-  .pill.tratada{background:rgba(76,175,125,.18);color:var(--ok);}
+  .pill.nova{background:var(--ds-err-bg);color:var(--red-bright);}
+  .pill.tratada{background:var(--ds-ok-bg);color:var(--ok);}
   .pill.descartada{background:var(--panel-3);color:var(--muted);}
   .ficha{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:.9rem;margin-top:14px;}
   .ficha dt{color:var(--muted);} .ficha dd{margin:0;}
@@ -234,10 +214,10 @@
   .pub-txt{margin:8px 0;font-size:.88rem;line-height:1.55;white-space:pre-wrap;color:var(--paper);}
   .pub-txt.curto{max-height:4.7em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent);}
   .pub-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
-  .barra-teste{position:fixed;left:0;right:0;bottom:0;background:#0d0909;color:#eceff1;font-size:.8rem;padding:8px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:40;border-top:1px solid var(--red-deep);}
+  .barra-teste{position:fixed;left:0;right:0;bottom:0;background:var(--ds-card-2);color:var(--ds-tx);font-size:.8rem;padding:8px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:40;border-top:1px solid var(--red-deep);}
   .barra-teste select{padding:4px 6px;}
-  .barra-teste button{background:var(--red-deep);color:#fff;border:none;border-radius:6px;padding:5px 10px;}
-  .barra-teste .perm{color:#b9aca6;}
+  .barra-teste button{background:var(--ds-acf);color:var(--ds-on-ac);border:none;border-radius:6px;padding:5px 10px;}
+  .barra-teste .perm{color:var(--ds-mu);}
   .toast{position:fixed;bottom:56px;left:50%;transform:translateX(-50%);background:var(--paper);color:var(--panel);padding:10px 16px;border-radius:8px;z-index:90;font-size:.87rem;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:90vw;}
   .chips-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-12px 0 16px;}
   .chips-f .tag .x{cursor:pointer;margin-left:4px;}
@@ -325,7 +305,14 @@
     .ficha{grid-template-columns:1fr;}
     .pag{padding:14px 12px 100px;}
   }
+  #b-tema{display:none !important;}
+  .subnav button{border-radius:999px;border-bottom:1px solid var(--line-strong);margin-bottom:8px;}
+  .subnav{padding-bottom:0;}
+  .btn,.ico-btn{border-radius:999px;}
 </style>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
+<script src="../../assets/ds-teste.js?v=8" defer></script>
+
 </head>
 <body>
 <nav class="subnav" id="subnav">
