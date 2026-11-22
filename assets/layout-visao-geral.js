@@ -15,7 +15,10 @@
     tarefa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>',
     megafone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5v3a1 1 0 0 0 1 1h2.5l6.5 4V5.5l-6.5 4H4a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>'
   };
-  var MEDIA = window.matchMedia('(min-width: 861px)');
+  var L = function (n, x) { return window.FBIcone ? window.FBIcone(n, x) : ''; };
+  if (window.FBIcone) { IC.casa = L('layout-dashboard'); IC.agenda = L('calendar-days'); IC.email = L('mail'); IC.tarefa = L('list-checks'); IC.megafone = L('megaphone'); }
+  // identidade glass (22/11/2026): a Visão geral vale também no celular (antes só a partir de 861 px)
+  var MEDIA = window.matchMedia('(min-width: 0px)');
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var norm = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
@@ -27,7 +30,8 @@
     var wrap = document.querySelector('.topbar-logo-wrap');
     if (wrap && !wrap.querySelector('.vg-marca')) {
       var m = document.createElement('div'); m.className = 'vg-marca';
-      m.innerHTML = '<b>FONSECA E BRAGA</b><span id="vg-onde">Visão geral</span>';
+      m.innerHTML = '<span>Workspace</span><span class="gl-crumb-sep" aria-hidden="true">/</span><strong id="vg-onde">Visão geral</strong>';
+      m.setAttribute('aria-label', 'Você está em');
       wrap.appendChild(m);
     }
     var menu = $('user-menu-wrap');
@@ -62,7 +66,8 @@
       ts.insertBefore(h, lista);
     }
     // as categorias, a ordem e os favoritos da barra lateral ficam em assets/layout-menu.js (configuração explícita)
-    new MutationObserver(function () { atualizarOnde(); }).observe(lista, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    var redesenho = 0;
+    new MutationObserver(function () { atualizarOnde(); if (!redesenho) redesenho = setTimeout(function () { redesenho = 0; desenhar(); }, 400); }).observe(lista, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     // rodapé: quadro de situação + mini indicadores
     var rodape = $('theme-toggle-row');
     if (rodape && !rodape.querySelector('.vg-situacao')) {
@@ -93,6 +98,8 @@
     return {
       data: achar(function (c) { return /^data/.test(c) && !/criac|conclus|atualiz|moviment/.test(c); }),
       resp: achar(function (c) { return c.indexOf('respons') >= 0; }),
+      tit: achar(function (c) { return /descri|titulo|assunto|atividade|tarefa|compromisso/.test(c); }),
+      hora: achar(function (c) { return /^hora|horario/.test(c); }),
       tags: achar(function (c) { return c.indexOf('etiqueta') >= 0; })
     };
   }
@@ -114,7 +121,8 @@
         id: s.docs[0].id, hoje: s.docs[0].id === id, em: d.atualizadoEm || '',
         itens: regs.map(function (r) {
           var tags = k.tags ? String(r[k.tags] || '').split(',').map(function (t) { return norm(t.trim()); }) : [];
-          return { d: k.data ? dataBR(r[k.data]) : null, fatal: tags.indexOf('prazo fatal') >= 0, minha: !!(k.resp && primeiro && norm(r[k.resp]).indexOf(primeiro) >= 0) };
+          return { d: k.data ? dataBR(r[k.data]) : null, fatal: tags.indexOf('prazo fatal') >= 0, minha: !!(k.resp && primeiro && norm(r[k.resp]).indexOf(primeiro) >= 0),
+            tit: k.tit ? String(r[k.tit] || '').trim() : '', hora: k.hora ? String(r[k.hora] || '').trim() : '', resp: k.resp ? String(r[k.resp] || '').trim() : '' };
         })
       };
     }).catch(function () { D.agenda = { semAcesso: true }; }).then(desenhar);
@@ -128,7 +136,7 @@
     db.collection('emailsConferenciaMeta').doc('ultima').get().then(function (d) { D.emailsMeta = d.exists ? d.data() : {}; }).catch(function () { D.emailsMeta = {}; }).then(desenhar);
     db.collection('tarefasEnviadas').where('destinatarioUid', '==', user.uid).get().then(function (s) {
       s.forEach(function (x) { var t = x.data(); if (t.status === 'pendente' || t.status === 'reprovada') tarefas.push(t); });
-      D.tarefas = tarefas.length;
+      D.tarefas = tarefas.length; D.tarefasLista = tarefas;
     }).catch(function () { D.tarefas = 0; }).then(desenhar);
     db.collection('comunicadosCiencia').where('uid', '==', user.uid).get().then(function (s) {
       var vistos = {}; s.forEach(function (x) { vistos[x.data().comunicadoId] = true; });
@@ -175,72 +183,137 @@
   function hora(iso) { if (!iso) return ''; var t = iso.toDate ? iso.toDate() : new Date(iso); return isNaN(t) ? '' : t.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
   function minutosDesde(iso) { if (!iso) return null; var t = iso.toDate ? iso.toDate() : new Date(iso); return isNaN(t) ? null : Math.round((Date.now() - t.getTime()) / 60000); }
 
+  function dois(n) { return n == null ? '–' : (n < 10 && n >= 0 ? '0' + n : String(n)); }
+  function plural(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+  function dataHoje() {
+    var t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  // atalhos: itens da barra lateral que a pessoa realmente tem (respeita permissões)
+  function atalhos() {
+    var quer = [['documentos', 'files'], ['gerar notificacao', 'file-pen-line'], ['consultar clientes', 'building-2'], ['minhas anotacoes', 'notebook-pen'],
+      ['agenda', 'calendar-days'], ['chat', 'messages-square'], ['conferencia de e-mails', 'mail-check'], ['contratos', 'file-signature']];
+    var botoes = Array.prototype.filter.call(document.querySelectorAll('#vg-menu .vg-cat .tab-btn'), function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); });
+    var r = [];
+    quer.forEach(function (q) {
+      if (r.length >= 4) return;
+      var b = botoes.filter(function (x) { var t = norm((x.querySelector('span:not(.vg-aba-est)') || x).textContent).trim(); return t === q[0] || t.indexOf(q[0]) === 0; })[0];
+      if (b) r.push({ rot: (b.querySelector('span:not(.vg-aba-est)') || b).textContent.trim(), ic: q[1], b: b });
+    });
+    D.atalhos = r;
+    return r;
+  }
+  function prioridades(r) {
+    var itens = [];
+    (D.tarefasLista || []).slice().sort(function (x, y) { return String(x.dataVencimento || '9').localeCompare(String(y.dataVencimento || '9')); }).forEach(function (t) {
+      itens.push({ ic: 'list-checks', tit: String(t.texto || 'Tarefa recebida'), meta: 'De ' + (t.remetenteNome || 'colega') + (t.dataVencimento ? ' · até ' + String(t.dataVencimento).split('-').reverse().join('/') : ''),
+        chip: t.status === 'reprovada' ? ['Corrigir', 'pink'] : ['Tarefa', ''], abrir: 'anota' });
+    });
+    var a = D.agenda || {};
+    if (a.itens) {
+      var h = dia(new Date());
+      a.itens.filter(function (x) { return x.d === h && (x.minha || D.eu.role !== 'admin'); }).sort(function (x, y) { return (y.fatal ? 1 : 0) - (x.fatal ? 1 : 0); }).forEach(function (x) {
+        itens.push({ ic: 'calendar-days', tit: x.tit || 'Atividade da agenda', meta: ['Agenda do Astrea', x.hora, x.resp].filter(Boolean).join(' · '), chip: x.fatal ? ['Prazo fatal', 'pink'] : ['Hoje', 'cyan'], abrir: 'agenda' });
+      });
+    }
+    return itens;
+  }
+
   function desenhar() {
     var p = $('vg-painel'); if (!p || !D.eu) return;
     var r = resumoAgenda(), a = D.agenda || {}, e = D.emails || {}, nf = function (v) { return v == null ? '–' : String(v); };
     var temAba = function (re) { return Array.prototype.some.call(document.querySelectorAll('#tabstrip-list .tab-btn span'), function (s) { return re.test(norm(s.textContent)); }); };
     var h = '';
-    // 1) gráfico da agenda
-    h += '<section class="vg-bloco vg-graf" data-ds-tom="ambar"><div class="vg-topo-bloco"><div><div class="vg-rot">Agenda · próximos dias</div>'
+    // 1) cabeçalho: data de hoje (fuso de São Paulo), título e selo
+    h += '<div class="gl-head"><div><div class="gl-eyebrow">' + esc(dataHoje()) + '</div><h1>Seu dia, conectado.</h1><p class="gl-intro">O que importa para você e para o escritório, agora.</p></div>'
+      + '<span class="gl-badge min">' + L('sparkles') + 'Seu workspace</span></div>';
+    // 2) destaque com o símbolo oficial
+    var frase = [];
+    if (r) frase.push('Você tem ' + plural(r.hoje, 'atividade', 'atividades') + ' na agenda hoje');
+    else if (a.semAcesso || a.vazio) frase.push('A agenda do Astrea não está disponível agora');
+    if (!e.semAcesso && e.pend != null) frase.push(plural(e.pend, 'e-mail aguardando', 'e-mails aguardando') + ' resposta');
+    var txt = frase.length ? frase.join(' e ') + '.' : 'Carregando os seus números…';
+    var temAgenda = temAba(/agenda/);
+    h += '<section class="gl-glass gl-hero"><div><span class="gl-badge">' + L('zap') + 'Foco do dia</span><h2>Clareza para decidir.<br><span>Espaço para avançar.</span></h2>'
+      + '<p>' + esc(txt) + (D.tarefas ? ' ' + esc(plural(D.tarefas, 'tarefa recebida espera', 'tarefas recebidas esperam')) + ' por você.' : '') + '<br>Comece pelas prioridades.</p>'
+      + (temAgenda ? '<button type="button" class="gl-secundario" data-vg-abrir="agenda">Ver minha agenda' + L('arrow-up-right') + '</button>' : '')
+      + '</div><div class="gl-orb-wrap" aria-hidden="true"><div class="gl-orb"><span class="official-symbol"><img src="assets/glass/logo-fb-horizontal.png" alt=""></span></div><span class="gl-orb-small"></span></div></section>';
+    // 3) indicadores reais
+    var met = [
+      { rot: 'Atividades hoje', n: r ? r.hoje : null, sub: r ? plural(r.fatal7, 'prazo fatal', 'prazos fatais') + ' nos próximos 7 dias' : (a.semAcesso || a.vazio ? 'agenda indisponível' : 'carregando…'), ic: 'calendar-days', cls: '', abrir: temAgenda ? 'agenda' : '' },
+      { rot: 'E-mails pendentes', n: e.semAcesso ? null : e.pend, sub: e.semAcesso ? 'conferência não liberada' : 'Conferir e responder', ic: 'mail', cls: 'cyan', abrir: temAba(/e-?mail/) ? 'conferencia' : '' },
+      { rot: 'Tarefas recebidas', n: D.tarefas, sub: 'Para fazer ou corrigir', ic: 'list-checks', cls: 'pink', abrir: temAba(/anota/) ? 'anota' : '' }
+    ];
+    h += '<div class="gl-metrics">' + met.map(function (m) {
+      return '<button type="button" class="gl-glass gl-metric"' + (m.abrir ? ' data-vg-abrir="' + m.abrir + '"' : ' disabled') + ' aria-label="' + esc(m.rot + ': ' + nf(m.n)) + '">'
+        + '<span class="gl-metric-head"><span>' + esc(m.rot) + '</span><span class="gl-iconbox ' + m.cls + '">' + L(m.ic) + '</span></span>'
+        + '<strong>' + dois(m.n) + '</strong><small>' + esc(m.sub) + '</small></button>';
+    }).join('') + '</div>';
+    // 4) prioridades (tarefas e atividades de hoje) + acesso rápido
+    var pri = prioridades(r).slice(0, 4);
+    h += '<div class="gl-split"><section class="gl-glass gl-panel"><div class="gl-panel-head"><h3>Suas prioridades</h3><span class="gl-chip">Hoje</span></div>'
+      + (pri.length ? pri.map(function (x) {
+        return '<div class="gl-taskrow"><span class="gl-iconbox" aria-hidden="true">' + L(x.ic) + '</span><div style="min-width:0"><div class="gl-task-title">' + esc(x.tit) + '</div>'
+          + '<div class="gl-task-meta">' + esc(x.meta) + '</div></div><span class="gl-chip ' + x.chip[1] + '">' + esc(x.chip[0]) + '</span></div>';
+      }).join('') : '<div class="gl-vazio"><span class="gl-iconbox" aria-hidden="true">' + L('circle-check') + '</span><div><b>Nada pendente para hoje</b>Tarefas recebidas e atividades de hoje aparecem aqui.</div></div>')
+      + '</section>';
+    var at = atalhos();
+    h += '<section class="gl-glass gl-panel"><div class="gl-panel-head"><h3>Acesso rápido</h3>' + L('command') + '</div><div class="gl-quickgrid">'
+      + (at.length ? at.map(function (x, i) { return '<button type="button" class="gl-quick" data-vg-atalho="' + i + '">' + L(x.ic) + '<span>' + esc(x.rot) + '</span></button>'; }).join('')
+        : '<div class="gl-vazio" style="grid-column:1/-1">Os atalhos aparecem conforme as ferramentas liberadas para você.</div>')
+      + '</div></section></div>';
+    // 5) comunicado mais recente (ciência obrigatória)
+    var com = (D.comunicados || [])[0];
+    if (com) {
+      h += '<section class="gl-glass gl-notice"><span class="gl-iconbox" aria-hidden="true">' + L('megaphone') + '</span><div class="gl-notice-copy">' + esc(com.titulo)
+        + '<small>' + (D.comunicadosPend ? esc(plural(D.comunicadosPend, 'comunicado aguarda', 'comunicados aguardam')) + ' a sua ciência · ' : 'Comunicado do escritório · ') + esc(com.data.split('-').reverse().join('/')) + '</small></div>'
+        + '<button type="button" class="gl-secundario" data-vg-abrir="__comunicados">Ver comunicados' + L('arrow-up-right') + '</button></section>';
+    }
+    // 6) agenda e situação (blocos que já existiam, no vidro)
+    h += '<div class="gl-secao"><div class="gl-secao-rot">Agenda e situação</div><div class="gl-extra">';
+    h += '<section class="vg-bloco vg-graf"><div class="vg-topo-bloco"><div><div class="vg-rot">Agenda · próximos dias</div>'
       + '<div class="vg-sub">' + (a.semAcesso ? 'sem acesso à agenda do Astrea' : a.vazio ? 'nenhuma importação do Astrea ainda' : !a.itens ? 'carregando…' : 'importada do Astrea ' + (a.hoje ? 'hoje' : 'em ' + esc(a.id.split('-').reverse().join('/'))) + (a.em ? ' · ' + esc(hora(a.em)) : '')) + '</div></div>'
-      + '<div style="text-align:right"><div class="vg-rot">Prazos fatais</div><div class="vg-num" style="font-size:1.2rem">' + (r ? r.fatalDia.reduce(function (t, v) { return t + v; }, 0) : '–') + '</div></div></div>'
-      + '<div class="vg-topo-bloco" style="margin-top:14px;"><div class="vg-chips">' + [7, 15, 30].map(function (n) { return '<button type="button" class="vg-chip' + (D.janela === n ? ' on' : '') + '" data-vg-janela="' + n + '">' + n + ' DIAS</button>'; }).join('') + '</div>'
-      + '<div class="vg-chips">' + [['todas', 'Todas'], ['minhas', 'Minhas'], ['fatal', 'Prazo fatal']].map(function (f) { return '<button type="button" class="vg-chip' + (D.filtro === f[0] ? ' on' : '') + '" data-vg-filtro="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>'
+      + '<div style="text-align:right"><div class="vg-rot">Prazos fatais</div><div class="vg-num" style="font-size:20px">' + (r ? r.fatalDia.reduce(function (t, v) { return t + v; }, 0) : '–') + '</div></div></div>'
+      + '<div class="vg-topo-bloco" style="margin-top:14px;"><div class="vg-chips" role="group" aria-label="Período">' + [7, 15, 30].map(function (n) { return '<button type="button" class="vg-chip' + (D.janela === n ? ' on' : '') + '" aria-pressed="' + (D.janela === n) + '" data-vg-janela="' + n + '">' + n + ' dias</button>'; }).join('') + '</div>'
+      + '<div class="vg-chips" role="group" aria-label="Filtro">' + [['todas', 'Todas'], ['minhas', 'Minhas'], ['fatal', 'Prazo fatal']].map(function (f) { return '<button type="button" class="vg-chip' + (D.filtro === f[0] ? ' on' : '') + '" aria-pressed="' + (D.filtro === f[0]) + '" data-vg-filtro="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>'
       + (r ? grafico(r) + '<div class="vg-legenda"><span><i></i>Atividades</span><span><i class="tr"></i>Prazos fatais</span></div>' : '<div class="vg-vazio" style="height:220px;">' + (a.semAcesso || a.vazio ? 'Sem dados da agenda.' : 'Carregando…') + '</div>')
       + '</section>';
-    // 2) resumo (como o bloco "Desempenho" do modelo)
-    h += '<section class="vg-bloco vg-resumo" data-ds-tom="ambar"><div class="vg-rot">Agenda · resumo' + (D.filtro === 'minhas' ? ' · minhas' : '') + '</div>'
+    h += '<section class="vg-bloco vg-resumo"><div class="vg-rot">Agenda · resumo' + (D.filtro === 'minhas' ? ' · minhas' : '') + '</div>'
       + '<div class="vg-num grande">' + (r ? r.venc : '–') + '</div><div class="vg-sub">atividades com a data da agenda vencida</div>'
       + '<div class="vg-linhas"><div><span>Para hoje</span><b>' + (r ? r.hoje : '–') + '</b></div><div><span>Próximos 7 dias</span><b>' + (r ? r.sete : '–') + '</b></div><div><span>Prazos fatais em 7 dias</span><b>' + (r ? r.fatal7 : '–') + '</b></div></div>'
       + '<div class="vg-caixa"><div><span>Pessoa</span><b>' + esc(D.eu.nome) + '</b></div><div><span>Base</span><b>' + (a.id ? esc(a.id.split('-').reverse().join('/')) : '–') + '</b></div></div>'
       + (temAba(/numero|agenda/) ? '<button type="button" class="vg-pilula" data-vg-abrir="numero|agenda">Abrir a agenda</button>' : '')
       + '</section>';
-    // 3) tabela (como a de componentes do modelo)
     var linhas = [];
     linhas.push({ ic: IC.agenda, nome: 'Agenda do Astrea', det: a.id ? 'snapshot de ' + a.id.split('-').reverse().join('/') : 'robô do PC do escritório', sit: a.hoje ? 'Atualizada hoje' : a.itens ? 'Desatualizada' : '–', pend: r ? r.venc + ' vencidas' : '–', quando: a.em ? hora(a.em) : '–', abrir: temAba(/numero|agenda/) ? 'numero|agenda' : '' });
-    if (!e.semAcesso) linhas.push({ ic: IC.email, nome: 'Conferência de e-mails', det: D.eu.role === 'admin' ? 'todas as caixas · 30 dias' : 'e-mails encaminhados para você', sit: e.pend ? 'Aguardando resposta' : 'Em dia', pend: nf(e.pend) + ' sem resposta', quando: D.emailsMeta && D.emailsMeta.em ? hora(D.emailsMeta.em) : '–', abrir: temAba(/e-?mail/) ? 'e-?mail' : '' });
+    if (!e.semAcesso) linhas.push({ ic: IC.email, nome: 'Conferência de e-mails', det: D.eu.role === 'admin' ? 'todas as caixas · 30 dias' : 'e-mails encaminhados para você', sit: e.pend ? 'Aguardando resposta' : 'Em dia', pend: nf(e.pend) + ' sem resposta', quando: D.emailsMeta && D.emailsMeta.em ? hora(D.emailsMeta.em) : '–', abrir: temAba(/e-?mail/) ? 'conferencia' : '' });
     linhas.push({ ic: IC.tarefa, nome: 'Tarefas recebidas', det: 'enviadas a você para fazer ou corrigir', sit: D.tarefas ? 'Pendentes' : 'Em dia', pend: nf(D.tarefas), quando: '–', abrir: temAba(/anota/) ? 'anota' : '' });
     linhas.push({ ic: IC.megafone, nome: 'Comunicados do escritório', det: 'ciência obrigatória', sit: D.comunicadosPend ? 'Ciência pendente' : 'Em dia', pend: nf(D.comunicadosPend), quando: D.comunicados && D.comunicados[0] ? D.comunicados[0].data.split('-').reverse().join('/') : '–', abrir: '__comunicados' });
     h += '<section class="vg-bloco vg-tabela"><table><thead><tr><th>Item</th><th>Situação</th><th>Pendências</th><th>Atualizado</th><th style="text-align:right">Ver</th></tr></thead><tbody>'
       + linhas.map(function (l) {
         return '<tr><td><div class="nome"><span class="ic">' + l.ic + '</span><div>' + esc(l.nome) + '<small>' + esc(l.det) + '</small></div></div></td>'
           + '<td>' + esc(l.sit) + '</td><td class="mono">' + esc(l.pend) + '</td><td class="mono">' + esc(l.quando) + '</td>'
-          + '<td style="text-align:right">' + (l.abrir ? '<button type="button" class="ver" data-vg-abrir="' + esc(l.abrir) + '" title="Abrir">→</button>' : '') + '</td></tr>';
+          + '<td style="text-align:right">' + (l.abrir ? '<button type="button" class="ver" data-vg-abrir="' + esc(l.abrir) + '" aria-label="Abrir ' + esc(l.nome) + '">' + L('arrow-up-right') + '</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></section>';
-    // 4) três blocos de baixo
-    h += '<section class="vg-bloco vg-c4" data-ds-tom="ceu"><div class="vg-rot">E-mails para responder</div>'
-      + (e.semAcesso ? '<div class="vg-vazio">A conferência de e-mails não está liberada para você.</div>'
-        : '<div class="vg-num grande">' + nf(e.pend) + '</div><div class="vg-sub">de ' + nf(e.total) + ' e-mails ' + (D.eu.role === 'admin' ? 'nos últimos 30 dias' : 'encaminhados a você') + '</div>'
-          + '<div class="vg-anel">' + anel(e.total ? e.resp / e.total : 0) + '</div><div class="vg-sub" style="text-align:center">respondidos</div>')
-      + '</section>';
-    var ev = (D.comunicados || []).slice(0, 4);
-    h += '<section class="vg-bloco vg-c4" data-ds-tom="rosa"><h3 class="vg-h">Avisos recentes</h3>'
-      + (ev.length ? '<ul class="vg-eventos">' + ev.map(function (c) { return '<li>' + esc(c.titulo) + '<small>' + esc(c.data.split('-').reverse().join('/')) + '</small></li>'; }).join('') + '</ul>'
-        : '<div class="vg-vazio">Nada ainda. Comunicados do escritório aparecem aqui.</div>')
-      + '</section>';
-    var mAg = a.em ? minutosDesde(a.em) : null, mEm = D.emailsMeta && D.emailsMeta.em ? minutosDesde(D.emailsMeta.em) : null;
-    var itens = [
-      [!!a.hoje, 'Agenda do Astrea importada hoje', a.hoje ? 'Snapshot de hoje' + (a.em ? ', ' + hora(a.em) : '') + '.' : 'O robô do PC do escritório ainda não rodou hoje.'],
-      [mEm != null && mEm <= 90, 'Conferência de e-mails em dia', mEm == null ? 'Sem registro da última rodada.' : 'Última rodada há ' + (mEm < 60 ? mEm + ' min' : Math.round(mEm / 60) + ' h') + '.'],
-      [!D.comunicadosPend, 'Comunicados com ciência', D.comunicadosPend ? D.comunicadosPend + ' aguardando a sua ciência.' : 'Nenhuma ciência pendente.'],
-      [!D.tarefas, 'Tarefas recebidas em dia', D.tarefas ? D.tarefas + ' tarefa(s) para fazer ou corrigir.' : 'Nenhuma tarefa pendente.']
-    ];
-    h += '<section class="vg-bloco vg-c4" data-ds-tom="verde"><h3 class="vg-h">Saúde do escritório</h3><ul class="vg-saude">'
-      + itens.map(function (i) { return '<li><span class="cx' + (i[0] ? ' ok' : '') + '">' + (i[0] ? IC.ok : '') + '</span><div>' + esc(i[1]) + '<small>' + esc(i[2]) + '</small></div></li>'; }).join('')
-      + '</ul></section>';
-    p.innerHTML = h;
-    // rodapé do menu
+    h += '</div></div>';
+    var versao = document.querySelector('#topbar .version-tag');
+    h += '<div class="gl-footer"><span>Fonseca e Braga · Workspace</span><span>Versão nova (teste)' + (versao ? ' · ' + esc(versao.textContent) : '') + '</span></div>';
+    if (p._glHtml !== h) { p._glHtml = h; p.innerHTML = h; }
+    // rodapé do menu: estado real
     var st = $('vg-situacao'), mi = $('vg-mini');
     if (st) {
       var pior = !a.hoje && a.itens ? ['Agenda do Astrea desatualizada', 'O robô do PC do escritório não importou a agenda hoje.', 'numero|agenda']
-        : e.pend ? [e.pend + ' e-mail(s) sem resposta', 'Encaminhados para você na conferência.', 'e-?mail']
-          : r && r.hoje ? [r.hoje + ' atividade(s) para hoje', 'Pela agenda do Astrea.', 'numero|agenda'] : ['Tudo em dia', 'Nenhuma pendência urgente agora.', ''];
-      st.innerHTML = '<div class="t">' + esc(pior[0]) + '</div><div class="d">' + esc(pior[1]) + '</div>' + (pior[2] && temAba(new RegExp(pior[2])) ? '<button type="button" class="vg-pilula peq" style="width:100%" data-vg-abrir="' + pior[2] + '">Abrir</button>' : '');
+        : e.pend ? [plural(e.pend, 'e-mail sem resposta', 'e-mails sem resposta'), 'Encaminhados para você na conferência.', 'conferencia']
+          : r && r.hoje ? [plural(r.hoje, 'atividade para hoje', 'atividades para hoje'), 'Pela agenda do Astrea.', 'numero|agenda'] : ['Tudo em dia', 'Nenhuma pendência urgente agora.', ''];
+      var sh = '<div class="t">' + esc(pior[0]) + '</div><div class="d">' + esc(pior[1]) + '</div>' + (pior[2] && temAba(new RegExp(pior[2])) ? '<button type="button" class="gl-secundario" data-vg-abrir="' + pior[2] + '">Abrir</button>' : '');
+      if (st._glHtml !== sh) { st._glHtml = sh; st.innerHTML = sh; }
     }
     if (mi) mi.innerHTML = '<span>Agenda</span><b>' + (r ? r.hoje + ' hoje' : '–') + '</b><span>E-mails</span><b>' + (e.semAcesso ? '–' : nf(e.pend)) + '</b><span>Tarefas</span><b>' + nf(D.tarefas) + '</b>';
   }
 
   document.addEventListener('click', function (ev) {
+    var at = ev.target.closest('[data-vg-atalho]');
+    if (at) { var x = (D.atalhos || [])[+at.dataset.vgAtalho]; if (x && x.b) x.b.click(); return; }
     var t = ev.target.closest('[data-vg-janela],[data-vg-filtro],[data-vg-abrir]'); if (!t) return;
     if (t.dataset.vgJanela) { D.janela = +t.dataset.vgJanela; desenhar(); }
     else if (t.dataset.vgFiltro) { D.filtro = t.dataset.vgFiltro; desenhar(); }

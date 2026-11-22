@@ -2,6 +2,8 @@
    Troca <span class="ds-ico" data-ico="nome"> e também as <img src="img/..."> que as ferramentas montam no JavaScript. */
 (function () {
   'use strict';
+  // dentro do portal (iframe) a página fica transparente e mostra o fundo da casca (ds-teste.css: html.gl-embutido)
+  try { if (window.top !== window) document.documentElement.classList.add('gl-embutido'); } catch (e) { document.documentElement.classList.add('gl-embutido'); }
   var P = {
     manual: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7h8M8 10.5h6"/>',
     pops: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M8.5 11l1.5 1.5 3-3M8.5 16.5h7"/>',
@@ -90,7 +92,7 @@
   };
   var mf = /tools\/([\w-]+)\//.exec(location.pathname), FERR = mf ? mf[1] : '';
   var tomPadrao = TOM_FERRAMENTA[FERR] || 'azul';
-  var SEM_TOM = FERR === 'chat' || FERR === 'agenda-teste';   // Agenda: as cores são dos tipos (prazo, audiência, tarefa) e das etiquetas
+  var SEM_TOM = true;   // identidade glass (22/11/2026): sem tons por assunto (azul, lilás, verde-água saíram); tudo no vidro da marca   // Agenda: as cores são dos tipos (prazo, audiência, tarefa) e das etiquetas
   var FORA = '[class*="doc-"],[class*="dc-"],[class*="sig-"],.blk,.preview,.paper,.folha,.pagina-a4,iframe,svg,table,thead,tbody,tr,td,th,button,input,select,textarea,label,a,nav,header.topbar';
   var corCard = '', corCard2 = '';
   function lerCores() {

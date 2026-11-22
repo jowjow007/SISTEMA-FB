@@ -76,7 +76,10 @@
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
-  var ICONE_ESTRELA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+  var ICONE_ESTRELA = window.FB_ICONES ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + window.FB_ICONES.star + '</svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+  var lucide = function (n, x) { return window.FBIcone ? window.FBIcone(n, x) : ''; };
+  var G = function () { return window.__fbGlass || { icone: function () { return ''; }, iconeCategoria: function () { return 'folder'; } }; };
   var ICONE_ESTRELA_CHEIA = ICONE_ESTRELA.replace('fill="none"', 'fill="currentColor"');
   var ICONE_SETA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 
@@ -227,6 +230,7 @@
     // categoria da página aberta fica aberta
     var ativo = lista.querySelector('.vg-cat .tab-btn.active');
     if (ativo) { var cat = ativo.closest('.vg-cat'); if (cat && !cat.classList.contains('aberto')) cat.classList.add('aberto'); }
+    ariaCategorias();
     onde();
   }
   function onde() {
@@ -242,6 +246,26 @@
     }
     var vh = document.querySelector('.vg-home'), fora = !(i && i.home); if (vh && vh.classList.contains('fora') !== fora) vh.classList.toggle('fora', fora);
     estrela();
+    if (window.__fbGlassOnde) window.__fbGlassOnde(infoCabecalho(i));
+  }
+  // categoria, título e destino da página aberta (cabeçalho de página da identidade glass)
+  function infoCabecalho(i) {
+    if (!i || i.home) return { home: true };
+    if (i.tabId === '__admin__') return { cat: 'Administração do portal', rot: 'Administração', chave: '__admin__', admin: true };
+    var promo = i.f ? promovidoDe(i.f, i.d) : null;
+    if (!promo && i.f && SO_PROMOVIDOS[i.f]) promo = promovidos(i.f)[0];
+    var cat = null;
+    MENU.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
+    if (!cat) cat = MENU.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0];
+    var rot = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
+    return { cat: cat ? cat.rot : '', rot: rot, det: det && det !== rot ? det : '', f: i.f, d: i.d, chave: promo ? i.f + '|' + promo.d : i.f };
+  }
+  // categorias: aria-expanded acompanha o estado aberto/fechado (só mexe quando muda)
+  function ariaCategorias() {
+    document.querySelectorAll('#vg-menu .vg-cat').forEach(function (c) {
+      var cab = c.querySelector('.vg-grupo-cab'), v = String(c.classList.contains('aberto'));
+      if (cab && cab.getAttribute('aria-expanded') !== v) cab.setAttribute('aria-expanded', v);
+    });
   }
   window.__fbMenuOnde = onde;
   function sincronizar(tabId) {
@@ -262,11 +286,13 @@
     var t = p.abas().filter(function (x) { return x.id === tabId; })[0]; if (!t) return;
     var f = pasta(t.url);
     vigiarQuadro(tabId);
+    var inicioPelaHistoria = false;
     if (d) S.estado[tabId] = d;
+    else if (origem === 'historico' && DESTINOS[f] && DESTINOS[f].nav && !SO_PROMOVIDOS[f]) { S.estado[tabId] = ''; inicioPelaHistoria = true; }   // ex.: #documentos = grade de modelos
     else if (origem === 'historico' || origem === 'inicio') { /* sem destino no endereço: deixa a página como está */ }
     else S.estado[tabId] = '';
     marcar();
-    if (d || !origem) abrirDentro(tabId, f, d);
+    if (d || !origem || inicioPelaHistoria) abrirDentro(tabId, f, d);
   };
   window.__fbNovoDestinoAtual = function (tabId) { return S.estado[tabId] || ''; };
   // cliques dentro da ferramenta (troca de sub-aba) atualizam endereço, marcação e estrela
@@ -330,7 +356,7 @@
   }
   // estrelinha antes do nome de cada aba da lateral; ao tocar, pede confirmação
   function estrelaAba(k, rot, on) {
-    var tit = on ? 'Tirar dos favoritos' : 'Favoritar';
+    var tit = on ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
     return '<span class="vg-aba-est' + (on ? ' on' : '') + '" data-k="' + esc(k) + '" data-rot="' + esc(rot) + '" title="' + tit + '" aria-label="' + tit + ': ' + esc(rot) + '">' + (on ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA) + '</span>';
   }
   function chaveDoBotao(b) {
@@ -350,7 +376,7 @@
       }
       if (e.classList.contains('on') !== on) {
         e.classList.toggle('on', on); e.innerHTML = on ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA;
-        var tit = on ? 'Tirar dos favoritos' : 'Favoritar'; e.title = tit; e.setAttribute('aria-label', tit + ': ' + e.dataset.rot);
+        var tit = on ? 'Remover dos favoritos' : 'Adicionar aos favoritos'; e.title = tit; e.setAttribute('aria-label', tit + ': ' + e.dataset.rot);
       }
     });
   }
@@ -397,6 +423,10 @@
       if (x.style.display !== vis) x.style.display = vis;
       if (x.classList.contains('on') !== marcado) x.classList.toggle('on', marcado);
       if (x.getAttribute('aria-pressed') !== String(marcado)) x.setAttribute('aria-pressed', String(marcado));
+      var rotE = marcado ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
+      if (x.getAttribute('aria-label') !== rotE) { x.setAttribute('aria-label', rotE); x.title = rotE; }
+      var tx = x.querySelector('.gl-fav-txt'), t2 = marcado ? 'Favoritado' : 'Favoritar';
+      if (tx && tx.textContent !== t2) tx.textContent = t2;
       var ic = x.querySelector('.vg-est');
       if (ic && ic.dataset.est !== est) { ic.dataset.est = est; ic.innerHTML = marcado ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA; }
     });
@@ -432,12 +462,15 @@
     favs.innerHTML = '<div class="vg-favs-cab"><span>Favoritos</span><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button></div><div class="vg-favs-lista"></div>';
     raiz.appendChild(favs);
     var achados = document.createElement('div'); achados.id = 'vg-achados'; achados.className = 'vg-achados'; raiz.appendChild(achados);
+    var rotW = document.createElement('div'); rotW.className = 'gl-rot'; rotW.textContent = 'Seu workspace'; raiz.appendChild(rotW);
     var usados = {};
     var abas = p.abas();
     var porPasta = {}; abas.forEach(function (t) { var f = pasta(t.url); if (f && !porPasta[f]) porPasta[f] = t; });
     MENU.forEach(function (c) {
       var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat'; cat.dataset.cat = c.id;
-      cat.innerHTML = '<button type="button" class="vg-grupo-cab"><span>' + esc(c.rot) + '</span>' + ICONE_SETA + '</button><div class="vg-grupo-itens"></div>';
+      var idItens = 'vg-cat-' + c.id;
+      cat.innerHTML = '<button type="button" class="vg-grupo-cab" aria-expanded="false" aria-controls="' + idItens + '"><span class="gl-cat-tit">' + lucide(G().iconeCategoria(c.id)) + '<span>' + esc(c.rot) + '</span></span>'
+        + (window.FBIcone ? lucide('chevron-right', 'gl-chev') : ICONE_SETA) + '</button><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
       var cx = cat.querySelector('.vg-grupo-itens');
       c.itens.forEach(function (it) {
         if (it.admin) { if (botoes.__admin__) { cx.appendChild(botoes.__admin__); usados.__admin__ = 1; } return; }
@@ -475,6 +508,15 @@
       var t = abas.filter(function (x) { return x.id === id; })[0];
       if (t && SO_PROMOVIDOS[pasta(t.url)] && botoes[id].parentNode !== raiz) { botoes[id].classList.add('vg-oculto'); raiz.appendChild(botoes[id]); }
     });
+    // ícone Lucide de cada item (visível no menu recolhido, inclusive itens sem ícone próprio no portal)
+    raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
+      if (b.querySelector(':scope > .gl-ic')) return;
+      var k = '';
+      if (b.classList.contains('vg-promo')) k = b.dataset.vgPasta + '|' + b.dataset.vgDest;
+      else if (b.dataset.tabId === '__admin__') k = '__admin__';
+      else { var tb = abas.filter(function (x) { return x.id === b.dataset.tabId; })[0]; k = tb ? pasta(tb.url) : ''; }
+      b.insertAdjacentHTML('afterbegin', lucide(G().icone(k) || 'folder'));
+    });
     // o que sobrou do portal (títulos e divisórias) sai da lista
     Array.prototype.slice.call(lista.children).forEach(function (n) { if (n !== raiz) n.remove(); });
     lista.appendChild(raiz);
@@ -494,6 +536,7 @@
       var temAtivo = !!c.querySelector('.tab-btn.active');
       c.classList.toggle('aberto', !!categoriaAberta(c.dataset.cat, c.dataset.cat === 'rotina') || temAtivo);
     });
+    ariaCategorias();
   }
   // mostra os itens promovidos já confirmados e esconde categorias vazias
   var tentativas = 0;
@@ -525,6 +568,7 @@
       var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn'), function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto'); });
       c.style.display = tem ? '' : 'none';
     });
+    ariaCategorias();
     var achou = [];
     Object.keys(DESTINOS).forEach(function (f) {
       var t = abaDaPasta(f); if (!t) return;
@@ -552,6 +596,7 @@
     if (cab) {
       var c = cab.parentNode; c.classList.toggle('aberto');
       S.abertas = S.abertas || {}; S.abertas[c.dataset.cat] = c.classList.contains('aberto'); gravarLS('vg-cat-abertas', S.abertas);
+      ariaCategorias();
       return;
     }
     var promo = t.closest && t.closest('.vg-promo');
@@ -579,10 +624,10 @@
   function iniciar() {
     var lista = $('tabstrip-list'); if (!lista) return;
     // estrela no topo (ao lado de "onde estou") e o painel de opções
-    var marca = document.querySelector('.vg-marca');
+    var marca = $('gl-cab-acoes') || document.querySelector('.vg-marca');
     if (marca && !$('vg-fav-btn')) {
-      var b = document.createElement('button'); b.type = 'button'; b.id = 'vg-fav-btn'; b.className = 'vg-fav-btn'; b.title = 'Favoritar esta página'; b.setAttribute('aria-label', 'Favoritar esta página');
-      b.innerHTML = '<span class="vg-est">' + ICONE_ESTRELA + '</span>'; b.style.display = 'none';
+      var b = document.createElement('button'); b.type = 'button'; b.id = 'vg-fav-btn'; b.className = 'vg-fav-btn gl-secundario'; b.title = 'Adicionar aos favoritos'; b.setAttribute('aria-label', 'Adicionar aos favoritos');
+      b.innerHTML = '<span class="vg-est">' + ICONE_ESTRELA + '</span><span class="gl-fav-txt">Favoritar</span>'; b.style.display = 'none';
       marca.appendChild(b);
     }
     if (!$('vg-fav-pop')) { var pop = document.createElement('div'); pop.id = 'vg-fav-pop'; pop.className = 'vg-fav-pop'; document.body.appendChild(pop); }
