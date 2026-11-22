@@ -17,8 +17,8 @@ Uso:  python montar_novo.py [--publicar C:/Users/jowjo/portal-fb]
 import os, re, shutil, sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
-INC = ('\n<link rel="stylesheet" href="../../assets/ds-teste.css?v=20">\n'
-       '<script src="../../assets/ds-teste.js?v=20" defer></script>\n')
+INC = ('\n<link rel="stylesheet" href="../../assets/ds-teste.css?v=30">\n'
+       '<script src="../../assets/ds-teste.js?v=30" defer></script>\n')
 
 
 def ler(p):

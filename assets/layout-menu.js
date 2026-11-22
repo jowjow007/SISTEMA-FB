@@ -76,7 +76,7 @@
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
-  var ICONE_ESTRELA = window.FB_ICONES ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + window.FB_ICONES.star + '</svg>'
+  var ICONE_ESTRELA = window.FB_ICONES ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + window.FB_ICONES.star + '</svg>'
     : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
   var lucide = function (n, x) { return window.FBIcone ? window.FBIcone(n, x) : ''; };
   var G = function () { return window.__fbGlass || { icone: function () { return ''; }, iconeCategoria: function () { return 'folder'; } }; };
@@ -350,7 +350,7 @@
     var html = itens.length ? itens.map(function (x) {
       return '<button type="button" class="tab-btn vg-item vg-fav-item" data-chave="' + esc(x.k) + '" title="' + esc(x.rot + (x.sec ? ' · ' + x.sec : '')) + '">' + estrelaAba(x.k, x.rot, true) + x.ico +
         '<span class="vg-dois"><span class="vg-l1">' + esc(x.rot) + '</span>' + (x.sec ? '<span class="vg-l2">' + esc(x.sec) + '</span>' : '') + '</span></button>';
-    }).join('') : '<div class="vg-fav-vazio">Nenhum favorito ainda. Toque na estrelinha ao lado do nome de uma aba para guardar aqui.</div>';
+    }).join('') : '<div class="vg-fav-vazio">Adicione ferramentas aos favoritos pela estrela.</div>';
     if (lista._vgHtml !== html) { lista._vgHtml = html; lista.innerHTML = html; }
     marcar();
   }
@@ -386,9 +386,11 @@
     if (!box) { box = document.createElement('div'); box.id = 'vg-conf'; box.className = 'vg-conf'; document.body.appendChild(box); }
     box.innerHTML = '<div class="vg-conf-caixa" role="dialog" aria-modal="true" aria-labelledby="vg-conf-tit">' +
       '<div class="vg-conf-ic' + (on ? '' : ' on') + '">' + ICONE_ESTRELA_CHEIA + '</div>' +
-      '<div class="vg-conf-tit" id="vg-conf-tit">' + (on ? 'Tirar dos favoritos?' : 'Favoritar esta aba?') + '</div>' +
+      '<div class="vg-conf-tit" id="vg-conf-tit">' + (on ? 'Remover dos favoritos?' : 'Favoritar esta aba?') + '</div>' +
       '<div class="vg-conf-txt">' + (on ? '<b>' + esc(rot) + '</b> sai da sua lista de Favoritos.' : '<b>' + esc(rot) + '</b> vai aparecer na sua lista de Favoritos, no topo do menu.') + '</div>' +
-      '<div class="vg-conf-bts"><button type="button" class="vg-conf-nao">Cancelar</button><button type="button" class="vg-conf-sim">' + (on ? 'Tirar' : 'Favoritar') + '</button></div></div>';
+      (on && S.favs.length > 1 ? '<div class="vg-conf-mover-linha" role="group" aria-label="Ordem nos favoritos"><button type="button" class="vg-conf-mover" data-mover="-1"' + (S.favs.indexOf(k) === 0 ? ' disabled' : '') + '>Mover para cima</button>'
+        + '<button type="button" class="vg-conf-mover" data-mover="1"' + (S.favs.indexOf(k) === S.favs.length - 1 ? ' disabled' : '') + '>Mover para baixo</button></div>' : '') +
+      '<div class="vg-conf-bts"><button type="button" class="vg-conf-nao">Cancelar</button><button type="button" class="vg-conf-sim">' + (on ? 'Remover' : 'Favoritar') + '</button></div></div>';
     box.classList.add('aberto');
     var fechar = function () { box.classList.remove('aberto'); document.removeEventListener('keydown', tecla, true); };
     var tecla = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); fechar(); } };
@@ -396,6 +398,12 @@
     box.onclick = function (ev) {
       if (ev.target === box || ev.target.closest('.vg-conf-nao')) { fechar(); return; }
       if (ev.target.closest('.vg-conf-sim')) { fechar(); if ((S.favs.indexOf(k) >= 0) === on) alternarFavorito(k); }
+      var mv = ev.target.closest('[data-mover]');
+      if (mv && !mv.disabled) {   // ordem estável e salva no perfil (mesmo armazenamento dos favoritos)
+        var i = S.favs.indexOf(k), j = i + (+mv.dataset.mover);
+        if (i >= 0 && j >= 0 && j < S.favs.length) { S.favs.splice(j, 0, S.favs.splice(i, 1)[0]); salvarFavoritos(); desenharFavoritos(); estrelasAbas(); }
+        fechar();
+      }
     };
     setTimeout(function () { var s = box.querySelector('.vg-conf-sim'); if (s) s.focus(); }, 0);
   }
@@ -462,7 +470,7 @@
     favs.innerHTML = '<div class="vg-favs-cab"><span>Favoritos</span><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button></div><div class="vg-favs-lista"></div>';
     raiz.appendChild(favs);
     var achados = document.createElement('div'); achados.id = 'vg-achados'; achados.className = 'vg-achados'; raiz.appendChild(achados);
-    var rotW = document.createElement('div'); rotW.className = 'gl-rot'; rotW.textContent = 'Seu workspace'; raiz.appendChild(rotW);
+    var rotW = document.createElement('div'); rotW.className = 'gl-rot'; rotW.textContent = 'Workspace'; raiz.appendChild(rotW);
     var usados = {};
     var abas = p.abas();
     var porPasta = {}; abas.forEach(function (t) { var f = pasta(t.url); if (f && !porPasta[f]) porPasta[f] = t; });

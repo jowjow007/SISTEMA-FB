@@ -2,13 +2,7 @@
 const path = require('path'), fs = require('fs');
 const [, , origem, destino] = process.argv;
 const lucide = require(path.resolve(origem));
-const NOMES = ['layout-dashboard', 'layers', 'scale', 'building-2', 'graduation-cap', 'users', 'chart-no-axes-combined', 'settings-2', 'star',
-  'search', 'sun-moon', 'menu', 'chevron-right', 'calendar-days', 'mail', 'list-checks', 'files', 'file-text', 'file-pen-line', 'notebook-pen',
-  'megaphone', 'arrow-up-right', 'arrow-left', 'plus', 'zap', 'sparkles', 'command', 'globe', 'loader-circle', 'circle-check', 'x', 'bell',
-  'panel-left', 'log-out', 'messages-square', 'mail-check', 'kanban', 'wand-sparkles', 'file-signature', 'calculator', 'bot', 'app-window',
-  'contact', 'gavel', 'clipboard-list', 'workflow', 'book-open', 'school', 'newspaper', 'network', 'cake', 'lightbulb', 'chart-line',
-  'id-card', 'receipt', 'hand-coins', 'receipt-text', 'shopping-cart', 'package', 'shield', 'key-round', 'monitor', 'shield-alert',
-  'refresh-cw', 'house', 'user-round', 'circle-alert', 'radio', 'folder', 'chevrons-left'];
+const NOMES = ["house", "star", "layers", "notebook-pen", "messages-square", "mail", "mail-check", "scale", "calendar-days", "git-branch", "file-pen-line", "files", "file-signature", "calculator", "sparkles", "external-link", "building-2", "contact-round", "file-warning", "gavel", "chart-no-axes-combined", "workflow", "graduation-cap", "presentation", "network", "trophy", "newspaper", "briefcase-business", "users-round", "cake", "lightbulb", "chart-column", "chart-pie", "users", "receipt-text", "wallet", "file-chart-column", "shopping-cart", "package", "settings-2", "shield-check", "key-round", "monitor", "database-backup", "user-round", "search", "sun-moon", "menu", "chevron-right", "chevron-up", "chevron-down", "list-checks", "file-text", "megaphone", "arrow-up-right", "arrow-left", "arrow-up", "plus", "minus", "x", "circle-help", "globe", "loader-circle", "circle-check", "circle-alert", "bell", "panel-left", "log-out", "folder", "layout-list", "command", "book-open", "refresh-cw"];
 const pascal = n => n.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('');
 const saida = {};
 const attrs = o => Object.keys(o).map(k => k + '="' + o[k] + '"').join(' ');
@@ -19,13 +13,13 @@ for (const n of NOMES) {
 }
 const js = `/* Ícones Lucide (lucide v1.8.0, licença ISC — ver LUCIDE-LICENSE.txt), só os usados no portal novo.
    Gerado a partir da cópia do pacote por extrair_icones.js: os nós são os originais, sem redesenho.
-   Uso: FBIcone('star') devolve o <svg> (17x17, traço 1,7, currentColor, aria-hidden). */
+   Uso: FBIcone('star') devolve o <svg> (16x16, traço 1,4, currentColor, aria-hidden). */
 (function () {
   var I = ${JSON.stringify(saida, null, 0).replace(/","/g, '",\n    "')};
   window.FB_ICONES = I;
   window.FBIcone = function (nome, extra) {
     var d = I[nome] || I.folder;
-    return '<svg class="gl-ic' + (extra ? ' ' + extra : '') + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icone="' + nome + '">' + d + '</svg>';
+    return '<svg class="gl-ic' + (extra ? ' ' + extra : '') + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icone="' + nome + '">' + d + '</svg>';
   };
 })();
 `;
