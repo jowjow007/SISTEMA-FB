@@ -137,7 +137,7 @@
   }
   function medirCab() {
     var h = $('gl-cab'), c = $('content'); if (!h || !c) return;
-    var v = (Math.ceil(h.getBoundingClientRect().height) + 14) + 'px';
+    var v = (Math.ceil(h.getBoundingClientRect().height) + 8) + 'px';
     if (c.style.getPropertyValue('--gl-cab-h') !== v) c.style.setProperty('--gl-cab-h', v);
   }
   function setTxt(el, t) { if (el && el.textContent !== t) el.textContent = t; }
