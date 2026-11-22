@@ -24,18 +24,19 @@
     { id: 'rotina', rot: 'Minha rotina', itens: [{ f: 'minhas-anotacoes' }, { f: 'chat' }, { f: 'gmail' }, { f: 'conferencia-emails' }] },
     { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'agenda-teste' }, { f: 'matriz-demandas' }, { f: 'peticoes' }, { f: 'documentos' }, { f: 'contratos' },
       { f: 'calculadoras' }, { f: 'assistente-ia' }, { f: 'sistemas' }] },
-    { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Consultar Clientes' }, { f: 'condominios', d: 'notificacao', rot: 'Gerar Notificação' },
+    { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Gerar Notificação' },
       { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
       { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do setor' }] },
     { id: 'conhecimento', rot: 'Conhecimento', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
-    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'sugestoes' }] },
-    { id: 'gestao', rot: 'Gestão', itens: [{ f: 'numeros-escritorio' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' },
+    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'sugestoes' }, { f: 'numeros-escritorio' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' },
       { f: 'remuneracao' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'compras', rot: 'Compras' },
       { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
     { id: 'admin', rot: 'Administração do portal', itens: [{ admin: true, rot: 'Administração' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
       { f: 'admin-seguranca' }] }
   ];
-  var CATEGORIA_SOBRAS = 'escritorio';   // aba nova que ainda não está na configuração: entra no fim de Escritório (não some)
+  var CATEGORIA_SOBRAS = 'escritorio';
+  var RENOMEAR = { 'agenda-teste': 'Controle Jurídico', 'peticoes': 'Formatador F&B' };
+  function nomeAba(t) { return (t && RENOMEAR[pasta(t.url)]) || (t && t.label) || ''; }   // aba nova que ainda não está na configuração: entra no fim de Escritório (não some)
 
   // destinos internos (sub-abas) de cada ferramenta: favoritos, busca, link direto e "onde estou".
   // nav: a ferramenta tem window.fbNav (abre e diz se está liberado); sel: botão da própria página; sub: sub-aba restrita do portal
@@ -57,7 +58,7 @@
       ['atraso', 'Débito em atraso', '[data-painel="panel-atraso"]'], ['js', 'Juros simples × compostos', '[data-painel="panel-js"]'],
       ['conv', 'Converter taxa', '[data-painel="panel-conv"]'], ['atual', 'Calculadora', '[data-painel="panel-atual"]']] },
     'conferencia-emails': { sel: [['conf', 'Conferência', '[data-aba="conf"]'], ['env', 'Enviados', '[data-aba="env"]'], ['hist', 'Histórico', '[data-aba="hist"]'], ['rel', 'Relatório', '[data-aba="rel"]']] },
-    'condominios': { nav: [['consultar', 'Consultar Clientes'], ['consultar.calculadoras', 'Calculadoras do setor'], ['notificacao', 'Compor notificação'],
+    'condominios': { nav: [['consultar', 'Condomínios Atendidos'], ['consultar.calculadoras', 'Calculadoras do setor'], ['notificacao', 'Compor notificação'],
       ['notificacao.prontas', 'Notificações prontas'], ['notificacao.padrao', 'Padrão de Notificações'], ['notificacao.nomenclatura', 'Nomenclatura do setor'],
       ['relatorios', 'Relatórios Condominiais'], ['procedimentos', 'Comece por Aqui'], ['procedimentos.pops', 'POPs do setor'], ['procedimentos.astrea', 'ASTREA'],
       ['procedimentos.brcondos', 'BRCondos'], ['procedimentos.almahcondos', 'AlmahCondos'], ['procedimentos.fluxos', 'Fluxos'],
@@ -207,7 +208,7 @@
     if (tabId === '__admin__') return { tabId: tabId, f: '', d: '', rotAba: 'Administração' };
     var t = p.abas().filter(function (x) { return x.id === tabId; })[0]; if (!t) return null;
     var f = pasta(t.url);
-    return { tabId: tabId, f: f, d: S.estado[tabId] || '', rotAba: t.label };
+    return { tabId: tabId, f: f, d: S.estado[tabId] || '', rotAba: nomeAba(t) };
   }
   function rotuloDestino(f, d) { var de = destino(f, d); return de ? de.rot : ''; }
   function marcar() {
@@ -338,8 +339,8 @@
     var t = abaDaPasta(f); if (!t) return null;
     if (d && destinoLiberado(t.id, f, d) !== true) return null;
     var promo = d ? MENU.reduce(function (a, c) { return a || c.itens.filter(function (i) { return i.f === f && i.d === d; })[0]; }, null) : null;
-    var rot = promo ? promo.rot : (d ? rotuloDestino(f, d) : t.label);
-    var sec = promo ? '' : (d ? (promovidoDe(f, d) ? promovidoDe(f, d).rot : t.label) : '');
+    var rot = promo ? promo.rot : (d ? rotuloDestino(f, d) : nomeAba(t));
+    var sec = promo ? '' : (d ? (promovidoDe(f, d) ? promovidoDe(f, d).rot : nomeAba(t)) : '');
     var icoBase = promovidoDe(f, d) ? promovidoDe(f, d).rot : t.label;
     return { k: k, tabId: t.id, f: f, d: d, rot: rot, sec: sec, ico: P().icone(icoBase) };
   }
@@ -513,6 +514,7 @@
             b.title = t.label;
             b.addEventListener('click', function () { p.selectTab(t.id); });
           }
+          if (RENOMEAR[it.f]) { var sp = b.querySelector('span'); if (sp) sp.textContent = RENOMEAR[it.f]; b.title = RENOMEAR[it.f]; }
           cx.appendChild(b); usados[t.id] = 1; return;
         }
         var bp = document.createElement('button'); bp.type = 'button'; bp.className = 'tab-btn vg-item vg-promo';
@@ -606,7 +608,7 @@
         if (norm(de.rot).indexOf(q) < 0) return;
         if (destinoLiberado(t.id, f, de.id) !== true) return;
         var promo = promovidoDe(f, de.id);
-        achou.push({ tabId: t.id, d: de.id, rot: de.rot, sec: promo && promo.d !== de.id ? promo.rot : (promo ? '' : t.label), ico: P().icone(promo ? promo.rot : t.label) });
+        achou.push({ tabId: t.id, d: de.id, rot: de.rot, sec: promo && promo.d !== de.id ? promo.rot : (promo ? '' : nomeAba(t)), ico: P().icone(promo ? promo.rot : t.label) });
       });
     });
     box.innerHTML = achou.length ? '<div class="vg-achados-tit">Dentro das páginas</div>' + achou.slice(0, 12).map(function (x) {

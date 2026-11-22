@@ -15,7 +15,7 @@
   // ícone Lucide de cada ferramenta (pasta) ou item promovido (pasta|destino) — PROMPT seção 3
   var ICONE = {
     'minhas-anotacoes': 'notebook-pen', 'chat': 'messages-square', 'gmail': 'mail', 'conferencia-emails': 'mail-check',
-    'agenda-teste': 'calendar-days', 'matriz-demandas': 'git-branch', 'peticoes': 'file-pen-line', 'documentos': 'files', 'contratos': 'file-signature',
+    'agenda-teste': 'calendar-clock', 'matriz-demandas': 'git-branch', 'peticoes': 'file-pen-line', 'documentos': 'files', 'contratos': 'file-signature',
     'calculadoras': 'calculator', 'assistente-ia': 'sparkles', 'sistemas': 'external-link',
     'condominios|consultar': 'contact-round', 'condominios|notificacao': 'file-warning', 'condominios|sessoes': 'gavel',
     'condominios|relatorios': 'chart-no-axes-combined', 'condominios|procedimentos': 'workflow',
@@ -33,7 +33,7 @@
     'conferencia-emails': 'E-mails que chegam ao escritório: quem responde, o que falta e o histórico.',
     'agenda-teste': '',   // cada seção da Agenda tem a própria descrição, logo abaixo das abas
     'matriz-demandas': 'Quem faz, quem revisa e em quanto tempo, para cada tipo de demanda.',
-    'peticoes': 'Petições, pareceres e notificações formatados no padrão do escritório.',
+    'peticoes': 'Petições, pareceres e notificações formatados no padrão do escritório. Preencha os campos, veja o preview em A4 e exporte para o Google Docs ou em PDF.',
     'documentos': 'Modelos do escritório, preenchidos e gerados no timbrado.',
     'contratos': 'Contratos e propostas de honorários para pessoa física, jurídica e condomínio.',
     'calculadoras': 'Parcelas, juros, débitos em atraso e conversão de taxas.',
@@ -84,7 +84,7 @@
     var tb = $('topbar'); if (!tb) return;
     if (!tb.querySelector('.gl-titulo')) {
       var t = document.createElement('div'); t.className = 'gl-titulo';
-      t.innerHTML = '<span class="official-symbol"><img src="' + LOGO + '" alt="Fonseca e Braga"></span><span><b>Fonseca e Braga</b> · Portal do escritório</span>';
+      t.innerHTML = '<span class="gl-simbolo" aria-hidden="true"><img class="gl-simb-prata" src="assets/glass/simbolo-prata.png" alt=""><img class="gl-simb-vinho" src="assets/glass/simbolo-vinho.png" alt=""></span><span><b>Fonseca e Braga</b> · Portal do escritório</span>';
       tb.insertBefore(t, tb.firstChild);
     }
     if (!tb.querySelector('.gl-toggle')) {
@@ -125,7 +125,8 @@
     var c = $('content'); if (!c || $('gl-cab')) return;
     var h = document.createElement('div'); h.id = 'gl-cab';
     h.innerHTML = '<div class="gl-toolbar" role="toolbar" aria-label="Ferramentas do portal"><div id="gl-busca"></div><div class="gl-toolbar-acoes" id="gl-toolbar-acoes"></div></div>'
-      + '<div class="gl-cab-pagina"><div class="gl-eyebrow" id="gl-cab-cam"></div><div class="gl-h1linha"><h1 id="gl-cab-tit"></h1><span id="gl-cab-acoes"></span></div><p class="gl-intro" id="gl-cab-intro"></p></div>';
+      + '<div class="gl-cab-pagina"><div class="gl-cab-txt"><div class="gl-eyebrow" id="gl-cab-cam"></div><div class="gl-h1linha"><h1 id="gl-cab-tit"></h1><span id="gl-cab-acoes"></span></div><p class="gl-intro" id="gl-cab-intro"></p></div>'
+      + '<div id="gl-cab-ext" class="gl-cab-ext"></div></div>';
     c.insertBefore(h, c.firstChild);
     var busca = document.querySelector('#topbar .search-box');
     if (busca) {   // a busca real do portal (mesmos eventos) passa para a barra de ferramentas
@@ -156,8 +157,55 @@
       setTxt($('gl-cab-intro'), 'Acompanhe as prioridades e continue de onde parou.');
       document.title = 'Visão geral — Portal Fonseca e Braga';
     }
-    medirCab(); atualizarPerfil(); atualizarAssistente();
+    medirCab(); atualizarPerfil(); atualizarAssistente(); atualizarAtalhosTopo();
+    if (window.__fbPonte) window.__fbPonte.sincronizar();
   };
+
+  // ---------------------------------------------------------------- atalhos no topo, ao lado da engrenagem
+  // Calculadoras e Senhas saem da lateral e ficam aqui; cada um só aparece se o item da lateral estiver liberado
+  // (o clique é o do próprio item: mesmas permissões). O perfil (iniciais) abre Meu Perfil.
+  var TOPO = [
+    { id: 'gl-topo-calc', icone: 'calculator', rot: 'Calculadoras', item: function () { return achaAba('calculadoras'); } },
+    { id: 'gl-topo-senhas', icone: 'key-round', rot: 'Senhas', item: function () { return document.querySelector('#vg-menu .vg-promo[data-vg-pasta="gestao"][data-vg-dest="senhas"]'); } }
+  ];
+  function achaAba(pasta) {
+    var p = window.__fbPortal; if (!p || !p.abas) return null;
+    var t = p.abas().filter(function (x) { return new RegExp('tools/' + pasta + '/').test(x.url || '') && p.permitida(x.id); })[0];
+    return t ? document.querySelector('#vg-menu .tab-btn[data-tab-id="' + t.id + '"]') : null;
+  }
+  function atualizarAtalhosTopo() {
+    var gear = $('user-menu-btn'); if (!gear) return;
+    TOPO.forEach(function (c) {
+      var it = c.item(), b = $(c.id);
+      if (it && !it.classList.contains('gl-no-topo')) it.classList.add('gl-no-topo');
+      var ok = !!it && it.style.display !== 'none';
+      if (!b) {
+        b = document.createElement('button'); b.type = 'button'; b.id = c.id; b.className = 'user-menu-btn gl-topo-btn'; b.title = c.rot; b.setAttribute('aria-label', c.rot);
+        b.innerHTML = IC(c.icone);
+        b.addEventListener('click', function () { var x = c.item(); if (x) x.click(); });
+        gear.parentNode.insertBefore(b, gear);
+      }
+      if (b.hidden !== !ok) b.hidden = !ok;
+      var on = !!it && it.classList.contains('active'); if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    });
+    var av = $('gl-topo-perfil');
+    if (!av) {
+      av = document.createElement('button'); av.type = 'button'; av.id = 'gl-topo-perfil'; av.className = 'gl-topo-perfil';
+      av.innerHTML = '<span class="gl-avatar" aria-hidden="true"></span><span class="gl-topo-nome"></span>';
+      av.addEventListener('click', function () {
+        var p = window.__fbPortal, t = p && p.abas && p.abas().filter(function (x) { return /tools\/perfil\//.test(x.url || ''); })[0];
+        if (t) p.selectTab(t.id); else { var u = $('user-menu-btn'); if (u) u.click(); }
+      });
+      gear.parentNode.insertBefore(av, gear);
+    }
+    var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil();
+    if (pf) {
+      var nome = pf.displayName || pf.nome || '', ini = iniciais(nome), prim = String(nome).trim().split(/\s+/)[0] || '';
+      var a = av.querySelector('.gl-avatar'), n = av.querySelector('.gl-topo-nome');
+      if (a.textContent !== ini) a.textContent = ini; if (n.textContent !== prim) n.textContent = prim;
+      var rot = 'Meu perfil e preferências — ' + nome; if (av.getAttribute('aria-label') !== rot) { av.setAttribute('aria-label', rot); av.title = rot; }
+    }
+  }
 
   // ---------------------------------------------------------------- assistente flutuante (ferramenta Assistente IA real)
   var A = { uid: null };
@@ -285,7 +333,8 @@
     setTimeout(montarTopo, 0); setTimeout(montarTopo, 800);   // o botão de tema nasce em layout-visao-geral.js, que roda depois
     var ts = $('tabstrip'); if (ts) new MutationObserver(function () { estadoToggle(); estadoGaveta(); }).observe(ts, { attributes: true, attributeFilter: ['class'] });
     estadoGaveta(); window.addEventListener('resize', estadoGaveta);
-    var n = 0; (function esperar() { atualizarPerfil(); atualizarAssistente(); if (++n < 60) setTimeout(esperar, 1000); })();
+    var n = 0; (function esperar() { atualizarPerfil(); atualizarAssistente(); atualizarAtalhosTopo(); if (++n < 60) setTimeout(esperar, 1000); })();
+    setInterval(atualizarAtalhosTopo, 3000);
     window.addEventListener('resize', medirCab);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

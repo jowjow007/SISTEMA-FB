@@ -191,8 +191,8 @@
   }
   // atalhos: itens da barra lateral que a pessoa realmente tem (respeita permissões)
   function atalhos() {
-    var quer = [['documentos', 'files'], ['gerar notificacao', 'file-pen-line'], ['consultar clientes', 'building-2'], ['minhas anotacoes', 'notebook-pen'],
-      ['agenda', 'calendar-days'], ['chat', 'messages-square'], ['conferencia de e-mails', 'mail-check'], ['contratos', 'file-signature']];
+    var quer = [['documentos', 'files'], ['gerar notificacao', 'file-pen-line'], ['condominios atendidos', 'building-2'], ['minhas anotacoes', 'notebook-pen'],
+      ['controle juridico', 'calendar-clock'], ['chat', 'messages-square'], ['conferencia de e-mails', 'mail-check'], ['contratos', 'file-signature']];
     var botoes = Array.prototype.filter.call(document.querySelectorAll('#vg-menu .vg-cat .tab-btn'), function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); });
     var r = [];
     quer.forEach(function (q) {
