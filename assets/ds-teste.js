@@ -4,6 +4,12 @@
   'use strict';
   // dentro do portal (iframe) a página fica transparente e mostra o fundo da casca (ds-teste.css: html.gl-embutido)
   try { if (window.top !== window) document.documentElement.classList.add('gl-embutido'); } catch (e) { document.documentElement.classList.add('gl-embutido'); }
+  // abas internas acessíveis (tablist/tab/tabpanel, setas/Home/End) — o mesmo arquivo que a casca usa
+  (function () {
+    var eu = document.currentScript && document.currentScript.src; if (!eu || window.__fbAbas) return;
+    var s = document.createElement('script'); s.src = eu.replace(/ds-teste\.js(\?.*)?$/, 'glass/abas.js?v=1'); s.defer = true;
+    document.head.appendChild(s);
+  })();
   var P = {
     manual: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7h8M8 10.5h6"/>',
     pops: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M8.5 11l1.5 1.5 3-3M8.5 16.5h7"/>',

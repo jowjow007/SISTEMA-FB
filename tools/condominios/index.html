@@ -174,6 +174,13 @@ h2.section-h .ic{font-size:1.1rem}
 .link-card p{font-size:.83rem;color:var(--muted);margin:6px 0 8px}
 .link-card code{font-size:.78rem;color:var(--red)}
 .external-btn{display:inline-flex;align-items:center;gap:8px;background:var(--red);color:var(--ds-on-ac);border:none;border-radius:8px;padding:11px 18px;font-size:.85rem;font-weight:700;cursor:pointer;text-decoration:none;font-family:var(--ds-font)}
+.assign-acao{margin:0 0 16px}
+.fb-estado{background:var(--card);border:1px solid var(--card-line);border-radius:12px;padding:16px 18px;font-size:.85rem;line-height:1.55;color:var(--muted)}
+.fb-estado b{color:var(--gl-ink,var(--ink));font-weight:600}
+.fb-estado.erro{border-color:var(--ds-err,#c9463c)}
+.fb-carregando{display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid var(--card-line);border-top-color:var(--red);border-radius:50%;animation:fbgira .8s linear infinite}
+@keyframes fbgira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.fb-carregando{animation:none}}
 .auth-gate{background:var(--card);border:1px solid var(--card-line);border-radius:12px;padding:22px;font-size:.87rem;color:var(--muted)}
 .btn{background:var(--red);color:var(--ds-on-ac);border:none;border-radius:8px;padding:10px 16px;font-size:.83rem;font-weight:700;cursor:pointer;font-family:var(--ds-font)}
 .btn.secondary{background:transparent;color:var(--red);border:1px solid var(--red)}
@@ -226,8 +233,8 @@ main{padding:24px 16px 60px}}
 .tab-docs th,.tab-docs td{text-align:left;padding:6px;border-bottom:1px solid var(--card-line);vertical-align:top;}
 .tab-docs select{width:100%;padding:5px;border:1px solid var(--card-line);border-radius:6px;background:var(--card);color:var(--text);}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=30">
-<script src="../../assets/ds-teste.js?v=30" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=31">
+<script src="../../assets/ds-teste.js?v=31" defer></script>
 </head>
 <body>
 
@@ -661,6 +668,8 @@ function renderNav(){
 
 function render(){
   document.documentElement.classList.toggle('on-hub', state.section === 'inicio');
+  // aberto pela barra lateral do portal novo (grupo): a casca já mostra título e abas
+  document.documentElement.classList.toggle('fb-grupo', !!(state.grupo && FB_GRUPOS[state.grupo]));
   renderNav();
   var m = document.getElementById('main');
   if(state.section === 'inicio') m.innerHTML = viewInicio();
@@ -1934,6 +1943,7 @@ var aprovState = {
 
 function refreshAprovacao(){
   if (!fbReady || !currentUser || !db) return;
+  aprovState.erro = null;
   // quem não é da equipe (síndico aprovador) só pode consultar o próprio vínculo
   var consulta = (currentProfile && ['admin','gestor','membro'].indexOf(currentProfile.role) >= 0)
     ? db.collection('condoAprovadores') : db.collection('condoAprovadores').where('aprovadorUid', '==', currentUser.uid);
@@ -1945,6 +1955,8 @@ function refreshAprovacao(){
     if (isAdminUser() && !aprovState.allUsersLoaded) return carregarUsuarios();
   }).then(function(){ render(); }).catch(function(e){
     aprovState.condoAprovLoaded = true; aprovState.loaded = true;
+    // o erro fica visível (com "Tentar novamente"), em vez de parecer que não há notificações
+    aprovState.erro = (e && (e.code || e.message)) || 'erro desconhecido';
     console.error('Falha ao carregar aprovação', e); render();
   });
 }
@@ -2085,6 +2097,9 @@ function bindAprovacao(){
   });
   var toggleBtn = document.getElementById('assign-toggle');
   if (toggleBtn) toggleBtn.addEventListener('click', toggleAssignMode);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-aprov-retry]'), function(el){
+    el.addEventListener('click', function(){ aprovState.erro = null; aprovState.condoAprovLoaded = false; aprovState.loaded = false; render(); refreshAprovacao(); });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-assign-save]'), function(el){
     el.addEventListener('click', function(){
       salvarAprovador(el.getAttribute('data-assign-save'), el.getAttribute('data-condominio'));
@@ -2178,7 +2193,7 @@ function viewConsultaUnidadePanel(){
 
 function viewAssignPanel(){
   if (!isAdminUser()) return '';
-  var toggleLabel = aprovState.assignMode ? 'Fechar' : '⚙ Atribuir aprovadores por condomínio';
+  var toggleLabel = aprovState.assignMode ? 'Fechar atribuição de aprovadores' : 'Atribuir aprovadores por condomínio';
   var body = '';
   if (aprovState.assignMode){
     if (!aprovState.allUsersLoaded){
@@ -2199,8 +2214,10 @@ function viewAssignPanel(){
       }).join('');
     }
   }
-  return '<div class="box"><button type="button" class="btn ghost" id="assign-toggle">'+toggleLabel+'</button>'
-    + (aprovState.assignMode ? '<div style="margin-top:14px;">'+body+'</div>' : '') + '</div>';
+  // fechado: só o botão (sem a caixa grande vazia); aberto: a caixa com os condomínios
+  if (!aprovState.assignMode) return '<div class="assign-acao"><button type="button" class="btn ghost" id="assign-toggle" aria-expanded="false">'+toggleLabel+'</button></div>';
+  return '<div class="box"><button type="button" class="btn ghost" id="assign-toggle" aria-expanded="true">'+toggleLabel+'</button>'
+    + '<div style="margin-top:14px;">'+body+'</div></div>';
 }
 
 function viewNotificacoesProntas(){
@@ -2216,12 +2233,28 @@ function viewNotificacoesProntas(){
 
   if (!aprovState.condoAprovLoaded){
     return gerarSubnav('aprovacao') + '<div class="kicker">Aprovação</div><h1>Notificações Prontas</h1><hr class="rule">'
-      + '<p style="color:var(--muted);font-size:.85rem;">Carregando…</p>';
+      + '<div class="fb-estado" role="status" aria-busy="true"><span class="fb-carregando" aria-hidden="true"></span>Carregando as notificações dos seus condomínios…</div>';
   }
 
   var meus = meusCondosAprovador();
   var semAcesso = meus.length === 0 && !isAdminUser();
   var itensFiltrados = aprovState.itens.filter(function(n){ return n.status === aprovState.filter; });
+  var ROT_FILTRO = { pendente: 'pendentes', aprovada: 'aprovadas', rejeitada: 'rejeitadas' };
+  // estados distintos: erro de consulta, sem condomínio atribuído, carregando e nenhum resultado
+  var lista;
+  if (aprovState.erro) {
+    lista = '<div class="fb-estado erro" role="alert"><b>Não foi possível carregar as notificações.</b> '
+      + 'A consulta falhou (' + escapeHtml(String(aprovState.erro)) + '). Nada foi alterado.'
+      + '<div style="margin-top:10px;"><button type="button" class="btn secondary" data-aprov-retry>Tentar novamente</button></div></div>';
+  } else if (meus.length === 0) {
+    lista = semAcesso ? '' : '<div class="fb-estado" role="status"><b>Nenhum condomínio atribuído a você como aprovador(a).</b> '
+      + 'As notificações aparecem aqui só para quem aprova o condomínio. Use “Atribuir aprovadores por condomínio” para se designar ou designar um colega.</div>';
+  } else if (!aprovState.loaded) {
+    lista = '<div class="fb-estado" role="status" aria-busy="true"><span class="fb-carregando" aria-hidden="true"></span>Carregando…</div>';
+  } else if (itensFiltrados.length === 0) {
+    lista = '<div class="fb-estado" role="status"><b>Nenhuma notificação encontrada para os condomínios e filtros deste acesso.</b> '
+      + 'Não há notificações ' + ROT_FILTRO[aprovState.filter] + ' em: ' + meus.map(function(c){ return escapeHtml(c.condominio); }).join(', ') + '. Troque o filtro acima para ver as outras.</div>';
+  } else lista = itensFiltrados.map(notifCardAprovador).join('');
 
   return gerarSubnav('aprovacao')
     + '<div class="kicker">Aprovação</div>'
@@ -2230,19 +2263,17 @@ function viewNotificacoesProntas(){
     + '<hr class="rule">'
     + viewAssignPanel()
     + viewConsultaUnidadePanel()
-    + (semAcesso
-        ? '<div class="auth-gate">Você ainda não é aprovador(a) de nenhum condomínio. '+(isAdminUser() ? 'Use "Atribuir aprovadores" acima para se designar ou designar um colega.' : 'Peça a um administrador do Portal para te atribuir a um condomínio.')+'</div>'
-        : (meus.length === 0 ? '' : (
+    + (semAcesso && !aprovState.erro
+        ? '<div class="auth-gate" role="status">Você ainda não é aprovador(a) de nenhum condomínio. Peça a um administrador do Portal para te atribuir a um condomínio.</div>'
+        : (meus.length === 0 ? lista : (
             '<div style="font-size:.8rem;color:var(--muted);margin-bottom:14px;">Você aprova: '+meus.map(function(c){return escapeHtml(c.condominio);}).join(', ')+'</div>'
-            + '<div class="filter-chips">'
+            + '<div class="filter-chips" role="group" aria-label="Filtrar por situação">'
               + ['pendente','aprovada','rejeitada'].map(function(f){
                   var label = f==='pendente'?'Pendentes':f==='aprovada'?'Aprovadas':'Rejeitadas';
-                  return '<button type="button" class="'+(aprovState.filter===f?'active':'')+'" data-filtro="'+f+'">'+label+'</button>';
+                  return '<button type="button" class="'+(aprovState.filter===f?'active':'')+'" aria-pressed="'+(aprovState.filter===f)+'" data-filtro="'+f+'">'+label+'</button>';
                 }).join('')
             + '</div>'
-            + (!aprovState.loaded ? '<p style="color:var(--muted);font-size:.85rem;">Carregando…</p>'
-              : itensFiltrados.length === 0 ? '<p style="color:var(--muted);font-size:.85rem;">Nenhuma notificação aqui.</p>'
-              : itensFiltrados.map(notifCardAprovador).join(''))
+            + lista
           )));
 }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="ds-btn-sec">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -276,9 +276,20 @@ table.data-table td.num{font-variant-numeric:tabular-nums}
 .termo-frame-wrap.alto iframe{height:70vh}
 .modal-backdrop{padding:10px}
 .modal{padding:18px 16px;max-height:94vh}}
+/* versão nova, dentro do portal: sem faixa de opção única e sem repetir o título que a casca já mostra */
+html.gl-embutido nav.subtabs.gl-so-um{display:none!important}
+html.gl-embutido.gl-mod-raiz .panel.active > .mod-scroll > .mod-head > div:first-child > h2{display:none}
+html.gl-embutido.gl-mod-raiz #panel-compras .mod-head > div:first-child{display:none}
+html.gl-embutido.gl-mod-raiz #panel-compras .mod-head{margin:0}
+html.gl-embutido .mod-scroll{padding-left:25px;padding-right:25px}
+html.gl-embutido nav.subtabs{background:transparent!important;padding-left:25px}
+.ic-prn{flex:0 0 16px}
+/* o módulo é a página: sem moldura de cartão em volta de tudo (os cartões de dentro continuam) */
+html.gl-embutido #panels > .panel{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+@media (max-width:600px){html.gl-embutido .mod-scroll{padding-left:16px;padding-right:16px}html.gl-embutido nav.subtabs{padding-left:16px}}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=30">
-<script src="../../assets/ds-teste.js?v=30" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=31">
+<script src="../../assets/ds-teste.js?v=31" defer></script>
 </head>
 <body>
 
@@ -832,6 +843,12 @@ table.data-table td.num{font-variant-numeric:tabular-nums}
     if (base === 'compras' || base === 'patrimonio') return ATIVAS.some(function(t){ return t.id === base; });
     return false;
   }
+  function fbNavUnico(){
+    const vis = Array.prototype.filter.call(nav.querySelectorAll('button'), function(b){ return b.style.display !== 'none'; });
+    nav.classList.toggle('gl-so-um', !!fbModulo && vis.length === 1 && vis[0].classList.contains('active'));
+    const ativo = nav.querySelector('button.active');
+    document.documentElement.classList.toggle('gl-mod-raiz', !!fbModulo && !!ativo && ativo.dataset.subtabId === (fbModulo === 'senhas' ? ativo.dataset.subtabId : fbModulo));
+  }
   function fbFiltrarNav(){
     Array.prototype.forEach.call(nav.children, function(b){
       if (b === backBtn) { b.style.display = fbModulo ? 'none' : ''; return; }
@@ -852,6 +869,7 @@ table.data-table td.num{font-variant-numeric:tabular-nums}
       hubView.style.display = 'none'; panelsEl.style.display = ''; nav.style.display = '';
       selectSubtab(destino);
       fbFiltrarNav();
+      fbNavUnico();
       return true;
     },
     atual: function(){
@@ -907,6 +925,7 @@ table.data-table td.num{font-variant-numeric:tabular-nums}
     const panel = document.getElementById('panel-' + id);
     if (!panel) return;
     panel.classList.add('active');
+    fbNavUnico();
 
     const t = ATIVAS.filter(function(x){ return x.id === id; })[0];
     if (t && t.type === 'iframe' && !iframes[id]) {
@@ -2867,8 +2886,8 @@ table.data-table td.num{font-variant-numeric:tabular-nums}
         '<div class="section-title">Listas de compras</div>' +
         '<div class="toolbar">' +
           '<span class="spacer"></span>' +
-          '<button type="button" class="btn small" id="cp-print-aprovadas">🖨 Imprimir lista aprovada</button>' +
-          '<button type="button" class="btn small" id="cp-print-reprovadas">🖨 Imprimir lista rejeitada</button>' +
+          '<button type="button" class="btn small secondary" id="cp-print-aprovadas"><svg class="ic-prn" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>Imprimir lista aprovada</button>' +
+          '<button type="button" class="btn small secondary" id="cp-print-reprovadas"><svg class="ic-prn" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>Imprimir lista rejeitada</button>' +
         '</div>' +
         '<div id="cp-lote-acoes"></div>' +
         '<div id="cp-listas-compras"></div>' +

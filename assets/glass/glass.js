@@ -31,7 +31,7 @@
     'chat': 'Conversas da equipe, com arquivos, áudios e tarefas.',
     'gmail': 'Sua caixa de e-mail do escritório, sem sair do portal.',
     'conferencia-emails': 'E-mails que chegam ao escritório: quem responde, o que falta e o histórico.',
-    'agenda-teste': 'Agenda do escritório com clientes, processos e casos, publicações e relatórios.',
+    'agenda-teste': '',   // cada seção da Agenda tem a própria descrição, logo abaixo das abas
     'matriz-demandas': 'Quem faz, quem revisa e em quanto tempo, para cada tipo de demanda.',
     'peticoes': 'Petições, pareceres e notificações formatados no padrão do escritório.',
     'documentos': 'Modelos do escritório, preenchidos e gerados no timbrado.',
@@ -40,7 +40,7 @@
     'assistente-ia': 'Assistente de inteligência artificial para o dia a dia (não acessa dados internos).',
     'sistemas': 'Atalhos para os sistemas externos usados pelo escritório.',
     'condominios|consultar': 'Cadastro dos condomínios clientes e as calculadoras do setor.',
-    'condominios|notificacao': 'Do modelo à aprovação, em um só lugar.',
+    'condominios|notificacao': '',   // cada aba (Compor, Prontas, Padrão, Nomenclatura) tem a própria descrição
     'condominios|sessoes': 'Recursos de multa para síndico e conselho: sessões, ementário e conselheiros.',
     'condominios|relatorios': 'Relatórios dos condomínios atendidos pelo setor.',
     'condominios|procedimentos': 'Por onde começar, POPs do setor e os sistemas usados com os condomínios.',
@@ -56,7 +56,7 @@
     'gestao|holerites': 'Holerites e guias da equipe.',
     'remuneracao': 'Remuneração variável: lançamento do mês, pessoas e cargos.',
     'documentos|cobrancas': 'Relatório de débitos a partir da planilha do Asaas ou de entrada manual.',
-    'gestao|compras': 'Lista de compras e compras recebidas.',
+    'gestao|compras': 'Monte sua lista, envie tudo de uma vez para aprovação e depois registre a chegada em Compras recebidas.',
     'gestao|patrimonio': 'Bens e equipamentos do escritório.',
     '__admin__': 'Usuários, abas e permissões do portal.',
     'gestao|senhas': 'Acessos compartilhados com quem está autorizado.',
@@ -166,33 +166,67 @@
     return p.abas().filter(function (t) { return /tools\/assistente-ia\//.test(t.url || '') && p.permitida(t.id); })[0] || null;
   }
   function estadoA() { return A.uid ? (lerLS('gl-assist-' + A.uid) || 'fechado') : 'fechado'; }
-  function aplicarA(est) {
-    var pn = $('gl-assist'), bt = $('gl-assist-btn'), app = $('app-screen'); if (!pn) return;
+  // ≥ 1024 px: coluna à direita que empurra o conteúdo (nada fica coberto). Abaixo disso: janela modal (fundo escurecido,
+  // portal por baixo inerte, Esc/✕/clique fora fecham e o foco volta ao botão). Minimizado: só a barra, no canto de baixo.
+  var LATERAL = '(min-width:1024px)';
+  function modoLateral() { return window.matchMedia(LATERAL).matches; }
+  function aplicarA(est, focar) {
+    var pn = $('gl-assist'), bt = $('gl-assist-btn'), app = $('app-screen'), fundo = $('gl-assist-fundo'); if (!pn) return;
     if (A.uid) gravarLS('gl-assist-' + A.uid, est);
-    pn.classList.toggle('aberto', est !== 'fechado'); pn.classList.toggle('min', est === 'min');
-    if (bt) bt.setAttribute('aria-expanded', String(est === 'aberto'));
-    var reserva = est === 'aberto' && window.matchMedia('(min-width:1200px)').matches;
-    if (app) app.classList.toggle('gl-assist-reserva', reserva);
+    var aberto = est === 'aberto', lateral = modoLateral(), modal = aberto && !lateral;
+    pn.classList.toggle('aberto', est !== 'fechado'); pn.classList.toggle('min', est === 'min'); pn.classList.toggle('modal', modal);
+    if (modal) { pn.setAttribute('role', 'dialog'); pn.setAttribute('aria-modal', 'true'); } else { pn.removeAttribute('role'); pn.removeAttribute('aria-modal'); }
+    if (fundo) fundo.hidden = !modal;
+    if (app) { app.classList.toggle('gl-assist-reserva', aberto && lateral); if (modal) app.setAttribute('inert', ''); else app.removeAttribute('inert'); }
+    if (bt) bt.setAttribute('aria-expanded', String(aberto));
+    var mn = pn.querySelector('.min'); if (mn) { var r = est === 'min' ? 'Restaurar o assistente' : 'Minimizar o assistente'; mn.setAttribute('aria-label', r); mn.title = r; mn.innerHTML = IC(est === 'min' ? 'chevron-up' : 'minus'); }
     if (est !== 'fechado') {
       var corpo = pn.querySelector('.gl-assist-corpo'), t = abaAssistente();
       if (t && !corpo.querySelector('iframe')) {
-        var f = document.createElement('iframe'); f.title = 'Assistente IA'; f.src = 'tools/assistente-ia/index.html?painel=1';
+        var f = document.createElement('iframe'); f.title = 'Conversa com o Assistente IA'; f.src = 'tools/assistente-ia/index.html?painel=1';
         corpo.innerHTML = ''; corpo.appendChild(f);
       } else if (!t && !corpo.querySelector('.gl-assist-aviso')) corpo.innerHTML = '<p class="gl-assist-aviso">O Assistente IA não está liberado para o seu usuário.</p>';
+      var nv = pn.querySelector('.nova'); if (nv) nv.hidden = !t;
+      if (focar) { var alvo = pn.querySelector(modal ? '.fechar' : '.gl-assist-cab button:not([hidden])'); if (alvo) alvo.focus(); }
     }
     setTimeout(medirCab, 0);
   }
+  function fecharA() { aplicarA('fechado'); var b = $('gl-assist-btn'); if (b) b.focus(); }
   function montarAssistente() {
     if ($('gl-assist')) return;
-    var pn = document.createElement('aside'); pn.id = 'gl-assist'; pn.className = 'gl-assist'; pn.setAttribute('aria-label', 'Assistente F&B');
-    pn.innerHTML = '<div class="gl-assist-cab"><div class="gl-assist-tit"><span class="gl-assist-av" aria-hidden="true">' + IC('sparkles') + '</span>Assistente F&amp;B</div>'
-      + '<div class="gl-assist-ctl"><button type="button" class="min" aria-label="Minimizar o assistente">' + IC('minus') + '</button>'
-      + '<button type="button" class="fechar" aria-label="Fechar o assistente">' + IC('x') + '</button></div></div><div class="gl-assist-corpo"></div>';
+    var fundo = document.createElement('div'); fundo.id = 'gl-assist-fundo'; fundo.className = 'gl-assist-fundo'; fundo.hidden = true;
+    fundo.addEventListener('click', fecharA);
+    document.body.appendChild(fundo);
+    var pn = document.createElement('aside'); pn.id = 'gl-assist'; pn.className = 'gl-assist'; pn.setAttribute('aria-labelledby', 'gl-assist-titulo');
+    pn.innerHTML = '<div class="gl-assist-cab"><div class="gl-assist-tit" id="gl-assist-titulo"><span class="gl-assist-av" aria-hidden="true">' + IC('sparkles') + '</span>Assistente F&amp;B</div>'
+      + '<div class="gl-assist-ctl"><button type="button" class="nova" aria-label="Nova conversa" title="Nova conversa">' + IC('square-pen') + '</button>'
+      + '<button type="button" class="min" aria-label="Minimizar o assistente" title="Minimizar o assistente">' + IC('minus') + '</button>'
+      + '<button type="button" class="fechar" aria-label="Fechar o assistente" title="Fechar o assistente">' + IC('x') + '</button></div></div><div class="gl-assist-corpo"></div>';
     document.body.appendChild(pn);
-    pn.querySelector('.min').addEventListener('click', function () { aplicarA(estadoA() === 'min' ? 'aberto' : 'min'); });
-    pn.querySelector('.fechar').addEventListener('click', function () { aplicarA('fechado'); var b = $('gl-assist-btn'); if (b) b.focus(); });
-    pn.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { aplicarA('fechado'); var b = $('gl-assist-btn'); if (b) b.focus(); } });
-    window.addEventListener('resize', function () { aplicarA(estadoA()); });
+    // Nova conversa: a mesma ação da ferramenta (pede confirmação e só então apaga o histórico deste navegador)
+    pn.querySelector('.nova').addEventListener('click', function () {
+      var f = pn.querySelector('iframe'), d = null; try { d = f && f.contentDocument; } catch (e) {}
+      var b = d && d.getElementById('btn-nova'); if (b) b.click();
+      if (estadoA() === 'min') aplicarA('aberto');
+    });
+    pn.querySelector('.min').addEventListener('click', function () { aplicarA(estadoA() === 'min' ? 'aberto' : 'min', true); });
+    pn.querySelector('.fechar').addEventListener('click', fecharA);
+    pn.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { fecharA(); return; }
+      if (ev.key === 'Tab' && pn.classList.contains('modal')) {   // foco preso na janela enquanto ela é modal
+        var fs = Array.prototype.filter.call(pn.querySelectorAll('button:not([hidden]),iframe'), function (x) { return x.offsetParent !== null; });
+        if (!fs.length) return;
+        if (ev.shiftKey && document.activeElement === fs[0]) { ev.preventDefault(); fs[fs.length - 1].focus(); }
+        else if (!ev.shiftKey && document.activeElement === fs[fs.length - 1]) { ev.preventDefault(); fs[0].focus(); }
+      }
+    });
+    // Esc também fecha quando o foco está dentro da conversa (iframe do mesmo site)
+    pn.addEventListener('load', function (ev) {
+      var f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
+      try { f.contentWindow.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented) fecharA(); }); } catch (e) {}
+    }, true);
+    var mq = window.matchMedia(LATERAL), trocar = function () { aplicarA(estadoA()); };
+    if (mq.addEventListener) mq.addEventListener('change', trocar); else if (mq.addListener) mq.addListener(trocar);
   }
   function atualizarAssistente() {
     var acoes = $('gl-toolbar-acoes'); if (!acoes) return;
@@ -200,18 +234,57 @@
     if (t && !bt) {
       bt = document.createElement('button'); bt.type = 'button'; bt.id = 'gl-assist-btn'; bt.className = 'gl-secundario'; bt.setAttribute('aria-controls', 'gl-assist'); bt.setAttribute('aria-expanded', 'false');
       bt.innerHTML = IC('sparkles') + '<span>Assistente</span>';
-      bt.addEventListener('click', function () { aplicarA(estadoA() === 'aberto' ? 'fechado' : 'aberto'); });
+      bt.addEventListener('click', function () { if (estadoA() === 'aberto') fecharA(); else aplicarA('aberto', true); });
       acoes.appendChild(bt);
     }
     if (bt) bt.style.display = t ? '' : 'none';
     var u = window.firebase && firebase.auth && firebase.auth().currentUser;
-    if (u && A.uid !== u.uid) { A.uid = u.uid; if (t) aplicarA(estadoA()); }
+    // ao entrar, a janela modal nunca reabre sozinha (só a coluna lateral ou o minimizado voltam como estavam)
+    if (u && A.uid !== u.uid) { A.uid = u.uid; if (t) { var e0 = estadoA(); aplicarA(e0 === 'aberto' && !modoLateral() ? 'fechado' : e0); } }
   }
+
+
+  // ---------------------------------------------------------------- gaveta do celular: gatilho com estado, foco preso, Esc e foco devolvido
+  var G = { origem: null, aberta: false };
+  function gatilhos() { return [$('mobile-menu-btn'), $('mobile-history-back-btn')].filter(Boolean); }
+  function estadoGaveta() {
+    var ts = $('tabstrip'); if (!ts) return;
+    var aberta = ts.classList.contains('mobile-open') && window.matchMedia('(max-width:860px)').matches;
+    gatilhos().forEach(function (b) {
+      b.setAttribute('aria-controls', 'tabstrip'); b.setAttribute('aria-expanded', String(aberta));
+      var r = aberta ? 'Fechar menu' : 'Abrir menu'; if (b.getAttribute('aria-label') !== r) b.setAttribute('aria-label', r);
+    });
+    if (aberta === G.aberta) return;
+    G.aberta = aberta;
+    ['content', 'mobile-bottom-nav'].forEach(function (id) { var e = $(id); if (e) { if (aberta) e.setAttribute('inert', ''); else e.removeAttribute('inert'); } });
+    if (aberta) {
+      ts.setAttribute('role', 'dialog'); ts.setAttribute('aria-modal', 'true'); ts.setAttribute('aria-label', 'Menu do portal');
+      var a = document.activeElement; G.origem = gatilhos().indexOf(a) >= 0 ? a : (gatilhos().filter(function (b) { return b.offsetParent !== null; })[0] || null);
+      setTimeout(function () { var f = ts.querySelector('#drawer-global-search, button:not([disabled])'); if (f) f.focus(); }, 60);
+    } else {
+      ts.removeAttribute('role'); ts.removeAttribute('aria-modal'); ts.removeAttribute('aria-label');
+      if (G.origem && G.origem.offsetParent !== null) { try { G.origem.focus(); } catch (e) {} }
+      G.origem = null;
+    }
+  }
+  function fecharGaveta() { var bd = $('tabstrip-backdrop'); if (bd && bd.classList.contains('show')) bd.click(); }
+  document.addEventListener('keydown', function (ev) {
+    if (!G.aberta) return;
+    var ts = $('tabstrip');
+    if (ev.key === 'Escape') { ev.preventDefault(); fecharGaveta(); return; }
+    if (ev.key !== 'Tab' || !ts) return;
+    var fs = Array.prototype.filter.call(ts.querySelectorAll('button:not([disabled]),input,a[href],[tabindex="0"]'), function (x) { return x.offsetParent !== null; });
+    if (!fs.length) return;
+    if (!ts.contains(document.activeElement)) { ev.preventDefault(); fs[0].focus(); return; }
+    if (ev.shiftKey && document.activeElement === fs[0]) { ev.preventDefault(); fs[fs.length - 1].focus(); }
+    else if (!ev.shiftKey && document.activeElement === fs[fs.length - 1]) { ev.preventDefault(); fs[0].focus(); }
+  }, true);
 
   function iniciar() {
     montarFundo(); montarTopo(); montarPerfil(); montarCab(); montarAssistente();
     setTimeout(montarTopo, 0); setTimeout(montarTopo, 800);   // o botão de tema nasce em layout-visao-geral.js, que roda depois
-    var ts = $('tabstrip'); if (ts) new MutationObserver(estadoToggle).observe(ts, { attributes: true, attributeFilter: ['class'] });
+    var ts = $('tabstrip'); if (ts) new MutationObserver(function () { estadoToggle(); estadoGaveta(); }).observe(ts, { attributes: true, attributeFilter: ['class'] });
+    estadoGaveta(); window.addEventListener('resize', estadoGaveta);
     var n = 0; (function esperar() { atualizarPerfil(); atualizarAssistente(); if (++n < 60) setTimeout(esperar, 1000); })();
     window.addEventListener('resize', medirCab);
   }

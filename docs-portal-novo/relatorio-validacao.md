@@ -81,3 +81,40 @@ Ramo local `test/novo-windows` (worktree `C:\Users\jowjo\portal-fb-layout3`), ge
 - Envio de e-mail, aprovação de notificação, votos, pagamentos e holerites.
 - Comandos para computadores, migração de segurança e upload/geração de documentos em produção.
 - Isolamento entre condomínios para síndico/conselheiro: só há o teste de membro com acesso parcial; não houve teste com perfil de síndico nesta rodada.
+
+---
+
+# Ajustes da revisão do Codex (22/11/2026, PROMPT-AJUSTES-CLAUDE.txt)
+
+A instância conferida pelo Codex era a **demonstração** (`http://127.0.0.1:4174/novo/`, emulador, conta fictícia). As duas portas servem a **mesma pasta** (`C:\Users\jowjo\portal-fb-revisao`): 4173 com login real, 4174 com o emulador. As correções estão nas duas. Nada foi publicado.
+
+| # | Item | Situação | Evidência |
+|---|------|----------|-----------|
+| 3 | Exceção na pesquisa (`painelBusca` → `appendChild` de `null`) | **Corrigido** | A causa: o painel de resultados procurava `#topbar .search-box`, mas a casca nova move a caixa para a barra de ferramentas. Agora ele se prende à caixa que contém o campo (`els.globalSearch.closest('.search-box')`); continua um painel só por lugar e um ouvinte só. Teste: com e sem acento, maiúsculas, limpar, sem resultado, Enter, Esc, troca de rota e depois de recarregar, sem nenhuma exceção. O destino interno Procuração continua resolvido. |
+| 4 | Assistente cobre o conteúdo / dois cabeçalhos | **Corrigido** | A partir de 1024 px vira uma coluna lateral (277 px, raio 9) e o conteúdo recua. Nada fica coberto em Visão geral, formulário (Procuração) e tabela (Agenda). Abaixo de 1024 px é uma janela modal: portal inerte, fundo escurecido, foco no Fechar, Esc ou clique fora fecham e o foco volta ao botão. No celular é uma folha presa ao rodapé (altura em dvh, acompanha o teclado). Na variante `?painel=1` há um cabeçalho só, o do painel: "Nova conversa" fica nele como ícone com nome acessível e chama a mesma ação da ferramenta. Saíram os emojis: entram sparkles e escudo Lucide. O aviso de dados sigilosos fica compacto. Continuam a pesquisa na internet (agora um interruptor com teclado), o histórico, o envio e os erros. O rascunho sobrevive a navegar, minimizar, fechar e reabrir. Nenhuma mensagem foi enviada. |
+| 5 | Enquadramento das páginas internas | **Corrigido** | **Administração:** sem o segundo título; começa em Usuários/Abas. **Agenda:** sem "Agenda TESTE" e com uma descrição só (a da seção); o selo TESTE continua visível. **Notificações:** sem a segunda introdução; o título da aba fica só para leitor de tela. **Compras:** sem a faixa de opção única "Controle de Compras" e sem moldura de cartão em volta do módulo; abas Lista de compras/Compras recebidas no topo. **Alinhamento:** caminho, título, abas e conteúdo na mesma linha (25 px; medido em 222 px nas quatro páginas e em Documentos). **Recorte branco no claro:** o quadro declarava `color-scheme: normal`; com o sistema em escuro e o portal em claro o navegador pintava o fundo do quadro de branco. Agora herda o esquema da casca, conferido com sistema escuro + portal claro em Documentos e Agenda. |
+| 6 | Acrílico em condições normais | **Verificado** | A regra que deu `#2b242a`/`backdrop-filter:none` é `@media (prefers-reduced-transparency:reduce)` em `glass.css`. Isso é o comportamento pedido, e a captura do Codex estava nessa condição. **A (permitida):** `linear-gradient(135deg,#231e2287,#30292d9e 55%,…)`, `blur(38px) saturate(1.3)`, borda `#d7ced236`, iguais ao prompt. **B (reduzida):** superfície sólida, sem filtro. **C (sem backdrop-filter):** simulado desligando a propriedade, porque o fallback por `@supports` não pode ser forçado no Chromium. Capturas `modo-A/B/C-*`. A preferência do sistema não foi alterada. |
+| 7 | Favoritos acessíveis | **Corrigido** | Estrela e item viraram botões irmãos (`.vg-linha`), sem botão aninhado. Nomes: "Abrir Procuração — Documentos" e "Remover Procuração dos favoritos" / "Adicionar … aos favoritos", com `aria-pressed`. A estrela não navega e o texto não remove. Esc devolve o foco à estrela. Alvo de 32 px no computador e 44 px no toque; o nome completo fica no `title`/nome acessível (Notificações prontas). Persistência, ordem, chaves e checagem de permissão sem mudança. |
+| 8 | Abas internas com semântica | **Corrigido** | `assets/glass/abas.js` (casca e todas as ferramentas): Agenda (Agenda/Clientes/…), Compras (Lista/Recebidas, e as demais `.inner-nav` da Gestão), abas do grupo de Condomínios (Compor/Prontas/Padrão/Nomenclatura), Administração (Usuários/Abas) e Senhas viram `tablist/tab/tabpanel`. Ficam com `aria-selected`, `aria-controls`, só a ativa no Tab, setas/Home/End e o foco mantido quando a ferramenta redesenha. A troca continua sendo o clique da própria ferramenta. Os filtros Pendentes/Aprovadas/Rejeitadas são filtros, não abas: ganharam `aria-pressed`. Visual: 8px 12px, 34 px, raio 5, destaque inferior vinho de 2 px; quebram linha até 600 px. |
+| 9 | Estado vazio das Notificações prontas | **Corrigido** | A causa: admin sem condomínio atribuído caía num ramo que não mostrava nada, e erro de consulta virava lista vazia. Agora há estados distintos. **Carregando:** `aria-busy`. **Sem condomínio atribuído:** mensagem específica. **Nenhum resultado:** "Nenhuma notificação encontrada para os condomínios e filtros deste acesso", com orientação. **Erro:** mensagem com o código e "Tentar novamente". "Atribuir aprovadores" continua só para admin, como botão simples (sem a caixa vazia). O estado de erro foi conferido no código, não provocado no teste (não forcei falha de consulta). |
+| 10 | Celular e hierarquia das ações | **Corrigido** | Botões do topo (menu/início/atualizar) e globo da gaveta no padrão discreto: raio 5, linha 1 px, ícone 18 px, alvo 44 px. Achado de passagem: o efeito de "pressionar" trocava o `translateY(-50%)` desses botões e o toque se perdia; corrigido. Gatilho da gaveta com `aria-expanded`/`aria-controls` e "Fechar menu" quando aberta; foco preso, Esc fecha e o foco volta ao gatilho. Compras: Imprimir aprovada/rejeitada contornados com ícone printer Lucide (impressão real intacta). A Gestão volta à hierarquia própria: só `.btn.primary` em vinho. Barra da Agenda em teste: ações contornadas, superfície sólida (o texto da página não aparece por baixo). |
+
+**Testes (emulador, contas e dados fictícios; nenhum pedido à produção):**
+- **Conferência dos ajustes:** 45/45.
+- **Capturas e modos de transparência:** 8/8.
+- **Estrela:** 20/20 (cópia do teste adaptada à estrela como botão irmão).
+- **Barra lateral, focado:** 8/8.
+- **Barra lateral, completo:** 46/49 em duas rodadas e 47/49 na terceira.
+  - As 2 falhas de sempre vêm da saturação do servidor de teste ("client is offline").
+  - A terceira ("favoritos continuam depois de recarregar") é tempo. Na mesma rodada, com leitura logo antes da checagem, os 4 favoritos estavam lá; o focado cobre gravar e reler em outra sessão.
+- A suíte funcional do portal atual (117) não foi rodada: nada do portal atual mudou.
+
+**Limites que continuam:**
+- Não testados:
+  - 320 px, tablet 768 em todas as páginas (só o assistente) e zoom de 200%;
+  - leitor de tela real;
+  - contraste medido em todos os fundos compostos.
+- Isolamento de síndico/conselheiro e favoritos de duas contas reais: não testados nesta rodada.
+- Login real na 4173: não verificado por mim.
+- Uploads, PDF, cálculos e integrações: não exercitados.
+- Os 36 módulos não foram todos reabertos; a camada comum vale para todos, mas a conferência foi das páginas citadas.

@@ -348,16 +348,29 @@
     var itens = S.favs.map(resolverFavorito).filter(Boolean);
     var lista = box.querySelector('.vg-favs-lista');
     var html = itens.length ? itens.map(function (x) {
-      return '<button type="button" class="tab-btn vg-item vg-fav-item" data-chave="' + esc(x.k) + '" title="' + esc(x.rot + (x.sec ? ' · ' + x.sec : '')) + '">' + estrelaAba(x.k, x.rot, true) + x.ico +
-        '<span class="vg-dois"><span class="vg-l1">' + esc(x.rot) + '</span>' + (x.sec ? '<span class="vg-l2">' + esc(x.sec) + '</span>' : '') + '</span></button>';
+      var nome = x.rot + (x.sec ? ' — ' + x.sec : '');
+      var ic = window.FBIcone ? lucide((G().icone(x.k) || G().icone(x.f) || 'folder'), 'vg-fav-ic') : '';
+      return '<div class="vg-linha vg-fav-linha">' + estrelaAba(x.k, x.rot, true) +
+        '<button type="button" class="tab-btn vg-item vg-fav-item" data-chave="' + esc(x.k) + '" title="' + esc(nome) + '" aria-label="Abrir ' + esc(nome) + '">' + ic + x.ico +
+        '<span class="vg-dois" aria-hidden="true"><span class="vg-l1">' + esc(x.rot) + '</span>' + (x.sec ? '<span class="vg-l2">' + esc(x.sec) + '</span>' : '') + '</span></button></div>';
     }).join('') : '<div class="vg-fav-vazio">Adicione ferramentas aos favoritos pela estrela.</div>';
     if (lista._vgHtml !== html) { lista._vgHtml = html; lista.innerHTML = html; }
     marcar();
   }
   // estrelinha antes do nome de cada aba da lateral; ao tocar, pede confirmação
+  // botão próprio (irmão do botão que abre a aba): Tab/Enter/Espaço, aria-pressed e nome sem ambiguidade
+  function rotuloEstrela(rot, on) { return on ? 'Remover ' + rot + ' dos favoritos' : 'Adicionar ' + rot + ' aos favoritos'; }
   function estrelaAba(k, rot, on) {
-    var tit = on ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
-    return '<span class="vg-aba-est' + (on ? ' on' : '') + '" data-k="' + esc(k) + '" data-rot="' + esc(rot) + '" title="' + tit + '" aria-label="' + tit + ': ' + esc(rot) + '">' + (on ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA) + '</span>';
+    var tit = esc(rotuloEstrela(rot, on));
+    return '<button type="button" class="vg-aba-est' + (on ? ' on' : '') + '" data-k="' + esc(k) + '" data-rot="' + esc(rot) + '" aria-pressed="' + on + '" title="' + tit + '" aria-label="' + tit + '">' + (on ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA) + '</button>';
+  }
+  // põe o botão da aba numa linha com a estrela ao lado (os itens sem favorito ganham só o espaço, para alinhar)
+  function linhaDe(b) {
+    var l = b.parentNode;
+    if (l && l.classList && l.classList.contains('vg-linha')) return l;
+    l = document.createElement('div'); l.className = 'vg-linha';
+    b.parentNode.insertBefore(l, b); l.appendChild(b);
+    return l;
   }
   function chaveDoBotao(b) {
     if (b.classList.contains('vg-promo')) return chave(b.dataset.vgPasta, b.dataset.vgDest);
@@ -368,15 +381,17 @@
   function estrelasAbas() {   // idempotente: só mexe no DOM quando algo muda
     var raiz = $('vg-menu'); if (!raiz || !P()) return;
     raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
-      var k = chaveDoBotao(b); if (!k) return;
-      var on = S.favs.indexOf(k) >= 0, e = b.querySelector('.vg-aba-est');
+      if (b.classList.contains('vg-oculto')) return;
+      var l = linhaDe(b), k = chaveDoBotao(b);
+      if (!k) { if (!l.querySelector('.vg-est-vaga')) l.insertAdjacentHTML('afterbegin', '<span class="vg-est-vaga" aria-hidden="true"></span>'); return; }
+      var on = S.favs.indexOf(k) >= 0, e = l.querySelector(':scope > .vg-aba-est');
       if (!e) {
-        var rot = (b.querySelector('span:not(.vg-aba-est):not(.pending-badge):not(.tab-blink-dot)') || b).textContent.trim();
-        b.insertAdjacentHTML('afterbegin', estrelaAba(k, rot, on)); return;
+        var rot = (b.querySelector('span:not(.pending-badge):not(.tab-blink-dot)') || b).textContent.trim();
+        l.insertAdjacentHTML('afterbegin', estrelaAba(k, rot, on)); return;
       }
       if (e.classList.contains('on') !== on) {
         e.classList.toggle('on', on); e.innerHTML = on ? ICONE_ESTRELA_CHEIA : ICONE_ESTRELA;
-        var tit = on ? 'Remover dos favoritos' : 'Adicionar aos favoritos'; e.title = tit; e.setAttribute('aria-label', tit + ': ' + e.dataset.rot);
+        var tit = rotuloEstrela(e.dataset.rot, on); e.title = tit; e.setAttribute('aria-label', tit); e.setAttribute('aria-pressed', String(on));
       }
     });
   }
@@ -392,7 +407,14 @@
         + '<button type="button" class="vg-conf-mover" data-mover="1"' + (S.favs.indexOf(k) === S.favs.length - 1 ? ' disabled' : '') + '>Mover para baixo</button></div>' : '') +
       '<div class="vg-conf-bts"><button type="button" class="vg-conf-nao">Cancelar</button><button type="button" class="vg-conf-sim">' + (on ? 'Remover' : 'Favoritar') + '</button></div></div>';
     box.classList.add('aberto');
-    var fechar = function () { box.classList.remove('aberto'); document.removeEventListener('keydown', tecla, true); };
+    var origem = document.activeElement;
+    var fechar = function () {
+      box.classList.remove('aberto'); document.removeEventListener('keydown', tecla, true);
+      setTimeout(function () {
+        var alvo = origem && document.contains(origem) ? origem : document.querySelector('#vg-menu .vg-aba-est[data-k="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]');
+        if (alvo && alvo.offsetParent !== null) alvo.focus();
+      }, 0);
+    };
     var tecla = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); fechar(); } };
     document.addEventListener('keydown', tecla, true);
     box.onclick = function (ev) {
