@@ -110,7 +110,7 @@
     b.addEventListener('click', function (ev) { ev.stopPropagation(); var u = $('user-menu-btn'); if (u) u.click(); });
     rod.insertBefore(b, rod.querySelector('.company-badge-wrap') || null);
     var lbl = rod.querySelector('.globe-pill-label'); if (lbl) lbl.textContent = 'Dados do escritório';
-    var gp = $('company-badge-btn'); if (gp) gp.setAttribute('aria-label', 'Dados oficiais do escritório');
+    var gp = $('company-badge-btn'); if (gp) { gp.setAttribute('aria-label', 'Dados oficiais do escritório'); gp.title = 'Dados oficiais do escritório'; }
   }
   function iniciais(nome) { var p = String(nome || '').trim().split(/\s+/); return ((p[0] || '')[0] || '').toUpperCase() + ((p.length > 1 ? p[p.length - 1][0] : '') || '').toUpperCase(); }
   function atualizarPerfil() {
@@ -124,21 +124,39 @@
   function montarCab() {
     var c = $('content'); if (!c || $('gl-cab')) return;
     var h = document.createElement('div'); h.id = 'gl-cab';
-    h.innerHTML = '<div class="gl-toolbar" role="toolbar" aria-label="Ferramentas do portal"><div id="gl-busca"></div><div class="gl-toolbar-acoes" id="gl-toolbar-acoes"></div></div>'
-      + '<div class="gl-cab-pagina"><div class="gl-cab-txt"><div class="gl-eyebrow" id="gl-cab-cam"></div><div class="gl-h1linha"><h1 id="gl-cab-tit"></h1><span id="gl-cab-acoes"></span></div><p class="gl-intro" id="gl-cab-intro"></p></div>'
-      + '<div id="gl-cab-ext" class="gl-cab-ext"></div></div>';
+    // as abas e ações da página (ponte.js) ficam na MESMA linha do título, à frente dele; a descrição vem embaixo
+    h.innerHTML = '<div class="gl-toolbar" role="toolbar" aria-label="Ferramentas do portal"><div class="gl-toolbar-acoes" id="gl-toolbar-acoes"></div></div>'
+      + '<div class="gl-cab-pagina"><div class="gl-cab-txt"><div class="gl-eyebrow" id="gl-cab-cam"></div><div class="gl-h1linha"><h1 id="gl-cab-tit"></h1><span id="gl-cab-acoes"></span>'
+      + '<div id="gl-cab-ext" class="gl-cab-ext"></div></div><p class="gl-intro" id="gl-cab-intro"></p></div></div>';
     c.insertBefore(h, c.firstChild);
+    // a busca real do portal (mesmos eventos) fica na barra de título, logo depois do nome do escritório
     var busca = document.querySelector('#topbar .search-box');
-    if (busca) {   // a busca real do portal (mesmos eventos) passa para a barra de ferramentas
+    if (busca) {
       var sv = busca.querySelector('svg'); if (sv) sv.outerHTML = IC('search');
       var inp = $('global-search'); if (inp) { inp.placeholder = 'Pesquisar ferramentas…'; inp.setAttribute('aria-label', 'Pesquisar ferramentas e destinos'); }
-      $('gl-busca').appendChild(busca);
     }
     if (window.ResizeObserver) new ResizeObserver(medirCab).observe(h);
   }
+  // computador: Assistente ao lado da busca (barra de título) e globo dos dados do escritório ao lado da engrenagem.
+  // celular: o Assistente volta para a barra de ferramentas do conteúdo e o globo volta para o menu.
+  var DESKTOP = '(min-width:861px)';
+  function posicionar() {
+    var desk = window.matchMedia(DESKTOP).matches, tb = $('topbar'); if (!tb) return;
+    var sb = tb.querySelector('.search-box'), bt = $('gl-assist-btn');
+    if (bt) {
+      if (desk) { if (bt.parentNode !== tb) { if (sb && sb.parentNode === tb) tb.insertBefore(bt, sb.nextSibling); else tb.appendChild(bt); } }
+      else { var ac = $('gl-toolbar-acoes'); if (ac && bt.parentNode !== ac) ac.appendChild(bt); }
+    }
+    var gw = document.querySelector('.company-badge-wrap'), gear = $('user-menu-btn');
+    if (gw && gear) {
+      if (desk) { if (gw.nextElementSibling !== gear) gear.parentNode.insertBefore(gw, gear); }
+      else { var rod = $('theme-toggle-row'); if (rod && gw.parentNode !== rod) rod.appendChild(gw); }
+    }
+  }
   function medirCab() {
     var h = $('gl-cab'), c = $('content'); if (!h || !c) return;
-    var v = (Math.ceil(h.getBoundingClientRect().height) + 8) + 'px';
+    // computador: o conteúdo começa logo abaixo da faixa do título; celular: pequeno respiro
+    var v = (Math.ceil(h.getBoundingClientRect().height) + (window.matchMedia(DESKTOP).matches ? 0 : 8)) + 'px';
     if (c.style.getPropertyValue('--gl-cab-h') !== v) c.style.setProperty('--gl-cab-h', v);
   }
   function setTxt(el, t) { if (el && el.textContent !== t) el.textContent = t; }
@@ -284,6 +302,7 @@
       bt.innerHTML = IC('sparkles') + '<span>Assistente</span>';
       bt.addEventListener('click', function () { if (estadoA() === 'aberto') fecharA(); else aplicarA('aberto', true); });
       acoes.appendChild(bt);
+      posicionar();
     }
     if (bt) bt.style.display = t ? '' : 'none';
     var u = window.firebase && firebase.auth && firebase.auth().currentUser;
@@ -335,6 +354,9 @@
     estadoGaveta(); window.addEventListener('resize', estadoGaveta);
     var n = 0; (function esperar() { atualizarPerfil(); atualizarAssistente(); atualizarAtalhosTopo(); if (++n < 60) setTimeout(esperar, 1000); })();
     setInterval(atualizarAtalhosTopo, 3000);
+    posicionar();
+    var mqD = window.matchMedia(DESKTOP), trocarD = function () { posicionar(); medirCab(); };
+    if (mqD.addEventListener) mqD.addEventListener('change', trocarD); else if (mqD.addListener) mqD.addListener(trocarD);
     window.addEventListener('resize', medirCab);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

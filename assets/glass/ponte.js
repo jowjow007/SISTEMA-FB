@@ -36,10 +36,11 @@
   // busca / selecao: campos espelhados; acoes: botões; ocultar: o que era o "segundo título"
   var CFG = {
     'minhas-anotacoes': { abas: ['#viewBtnLista,#viewBtnKanban,#viewBtnEnviadas'], acoes: '#imprimirBtn', ocultar: '#topbar' },
-    'chat': { busca: '#busca-conversas', abas: ['#type-tabs > .type-tab'], ocultar: '.sidebar-head-top h1' },
+    'chat': { busca: '#busca-conversas', icones: '#btn-notif', abas: ['#type-tabs > .type-tab'], ocultar: '.sidebar-head-top' },
     'conferencia-emails': { abas: ['#abas > button'], ocultar: '#topo' },
     'agenda-teste': { abas: ['#subnav > button'] },
-    'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', ocultar: 'header.masthead' },
+    // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
+    'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], semAbas: '[data-mode="feedback"]', acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
     'peticoes': { abas: ['body > header .view-tabs > button'], ocultar: 'body > header' },
     'documentos': {
       quando: function (d) { return !d.body.classList.contains('modo-cobrancas'); },
@@ -105,11 +106,12 @@
   }
   function grupoDeAbas(d, cfg) {
     if (typeof cfg.abas === 'function') return cfg.abas(d);
-    var g = (cfg.abas || []).map(function (sel) { return todos(d, sel).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b) }; }); });
+    var fora = function (b) { return !(cfg.semAbas && b.matches(cfg.semAbas)); };
+    var g = (cfg.abas || []).map(function (sel) { return todos(d, sel).filter(liberado).filter(fora).map(function (b) { return { el: b, ativo: ativo(b) }; }); });
     return g.filter(function (x) { return x.length >= 2; })[0] || [];
   }
   function ler() {
-    var q = quadroAtivo(); var it = { abas: [], acoes: [], busca: null, sel: null, extras: [], ctx: q };
+    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q };
     if (!q || !q.cfg) return it;
     var d = q.doc, c = q.cfg;
     if (c.ocultarSempre) todos(d, c.ocultarSempre).forEach(function (x) { x.classList.add('gl-sumir-casca'); });
@@ -122,10 +124,13 @@
     });
     if (c.busca) { var b = d.querySelector(c.busca); if (b && liberado(b)) { it.busca = b; b.classList.add('gl-na-casca'); } }
     if (c.selecao) { var s = d.querySelector(c.selecao); if (s && liberado(s)) it.sel = s; }
+    it.icones = todos(d, c.icones).filter(liberado);
+    it.icones.forEach(function (a) { a.classList.add('gl-na-casca'); });
     it.acoes = todos(d, c.acoes).filter(liberado);
     it.acoes.forEach(function (a) { a.classList.add('gl-na-casca'); });
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
     it.extras = c.extras || [];
+    it.icoAcoes = c.icoAcoes || {};
     return it;
   }
 
@@ -133,7 +138,7 @@
   function caixa() { return $('gl-cab-ext'); }
   function sinal(it) {
     return JSON.stringify([it.abas.map(function (a) { return [rotulo(a.el), a.ativo]; }), it.acoes.map(function (a) { return [rotulo(a), a.className]; }),
-      it.busca ? [it.busca.placeholder] : 0, it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
+      it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || a.id === 'nova-ocorrencia' || a.id === 'btn-add'; }
   function desenhar(it) {
@@ -144,6 +149,11 @@
     E.sinal = s;
     var h = '';
     if (it.busca) h += '<label class="gl-ext-busca">' + IC('search') + '<input type="search" aria-label="' + esc(it.busca.placeholder || 'Buscar') + '" placeholder="' + esc(it.busca.placeholder || 'Buscar') + '" value="' + esc(it.busca.value) + '"></label>';
+    // botões só de ícone da ferramenta (ex.: o sino do Chat), ao lado da busca
+    h += it.icones.map(function (a, i) {
+      var t = a.getAttribute('title') || a.getAttribute('aria-label') || rotulo(a), sv = a.querySelector('svg');
+      return '<button type="button" class="gl-ext-ic' + (/(^|\s)muted(\s|$)/.test(a.className) ? ' apagado' : '') + '" data-c="' + i + '" title="' + esc(t) + '" aria-label="' + esc(t) + '">' + (sv ? sv.outerHTML : esc(rotulo(a))) + '</button>';
+    }).join('');
     if (it.sel) h += '<label class="gl-ext-sel"><span class="gl-sr">' + esc(((it.sel.labels && it.sel.labels[0]) || {}).textContent || 'Escolher') + '</span><select>' + it.sel.innerHTML + '</select></label>';
     if (it.abas.length || it.extras.length) {
       h += '<div class="gl-ext-abas" role="tablist" aria-label="Seções desta página">' + it.abas.map(function (a, i) {
@@ -153,7 +163,8 @@
       }).join('') + '</div>';
     }
     if (it.acoes.length) h += '<div class="gl-ext-acoes">' + it.acoes.map(function (a, i) {
-      var arq = a.tagName === 'LABEL' && a.querySelector('input[type=file]');
+      var arq = a.tagName === 'LABEL' && a.querySelector('input[type=file]'), ic = a.id && it.icoAcoes[a.id];
+      if (ic) return '<button type="button" data-a="' + i + '" class="gl-ext-ic" title="' + esc(rotulo(a)) + '" aria-label="' + esc(rotulo(a)) + '">' + IC(ic) + '</button>';
       return '<button type="button" data-a="' + i + '" class="' + (principal(a) ? 'gl-primario' : 'gl-secundario') + '"' + (arq ? ' data-arquivo="1"' : '') + ' title="' + esc(a.title || rotulo(a)) + '">' + esc(rotulo(a)) + '</button>';
     }).join('') + '</div>';
     cx.innerHTML = h;
@@ -189,8 +200,9 @@
   document.addEventListener('click', function (ev) {
     var cx = caixa(); if (!cx || !cx.contains(ev.target)) return;
     var it = E.itens; if (!it) return;
-    var t = ev.target.closest('[data-i],[data-a]'); if (!t) return;
-    if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.antes) a.antes(); a.el.click(); } }
+    var t = ev.target.closest('[data-i],[data-a],[data-c]'); if (!t) return;
+    if (t.dataset.c != null) { var ic = it.icones[+t.dataset.c]; if (ic) ic.click(); }
+    else if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.antes) a.antes(); a.el.click(); } }
     else {
       var b = it.acoes[+t.dataset.a]; if (!b) return;
       if (t.dataset.arquivo) {   // escolher arquivos aqui (o clique é da pessoa) e entregar ao campo real da ferramenta

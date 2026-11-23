@@ -351,7 +351,7 @@
     var html = itens.length ? itens.map(function (x) {
       var nome = x.rot + (x.sec ? ' — ' + x.sec : '');
       var ic = window.FBIcone ? lucide((G().icone(x.k) || G().icone(x.f) || 'folder'), 'vg-fav-ic') : '';
-      return '<div class="vg-linha vg-fav-linha">' + estrelaAba(x.k, x.rot, true) +
+      return '<div class="vg-linha vg-fav-linha">' + (ESTRELAS_NA_LATERAL ? estrelaAba(x.k, x.rot, true) : '') +
         '<button type="button" class="tab-btn vg-item vg-fav-item" data-chave="' + esc(x.k) + '" title="' + esc(nome) + '" aria-label="Abrir ' + esc(nome) + '">' + ic + x.ico +
         '<span class="vg-dois" aria-hidden="true"><span class="vg-l1">' + esc(x.rot) + '</span>' + (x.sec ? '<span class="vg-l2">' + esc(x.sec) + '</span>' : '') + '</span></button></div>';
     }).join('') : '<div class="vg-fav-vazio">Adicione ferramentas aos favoritos pela estrela.</div>';
@@ -379,8 +379,11 @@
     var t = P().abas().filter(function (x) { return x.id === id; })[0]; var f = t ? pasta(t.url) : '';
     return f && !SO_PROMOVIDOS[f] ? chave(f, '') : '';
   }
+  // 22/11/2026: sem estrelinhas na lateral (pedido do escritório). Favoritar e desfavoritar ficam na estrela ao lado
+  // do título da página; a lista de Favoritos continua no topo da lateral.
+  var ESTRELAS_NA_LATERAL = false;
   function estrelasAbas() {   // idempotente: só mexe no DOM quando algo muda
-    var raiz = $('vg-menu'); if (!raiz || !P()) return;
+    var raiz = $('vg-menu'); if (!raiz || !P() || !ESTRELAS_NA_LATERAL) return;
     raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
       if (b.classList.contains('vg-oculto')) return;
       var l = linhaDe(b), k = chaveDoBotao(b);

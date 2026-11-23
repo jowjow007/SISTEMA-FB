@@ -268,6 +268,11 @@ html.ia-compacta .busca-toggle:focus-visible{outline:2px solid var(--ds-ac,var(-
       generationConfig: { temperature: 0.7, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } }
     };
     if (comBusca) body.tools = [{ google_search: {} }];
+    // o Worker só aceita pedidos vindos do endereço oficial do portal (worker.js, ALLOWED_ORIGINS): nas cópias de
+    // revisão (127.0.0.1) ele recusa; avisar com clareza em vez de mostrar "Origem não autorizada"
+    if (['https://portal.fonsecaebraga.com.br', 'https://jowjow007.github.io'].indexOf(location.origin) < 0){
+      return Promise.reject(new Error('Nesta cópia de revisão (fora do endereço oficial do portal) o Assistente não responde: o serviço de IA só atende o portal publicado.'));
+    }
     // o Worker exige o ID token do Firebase (revisão de segurança 01/11/2026)
     var usuario = auth.currentUser;
     if (!usuario) return Promise.reject(new Error('Faça login no portal para usar o Assistente.'));
