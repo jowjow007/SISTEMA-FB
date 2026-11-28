@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Portal FB")]
 [assembly: AssemblyProduct("Portal Fonseca e Braga")]
 [assembly: AssemblyCompany("Fonseca e Braga")]
-[assembly: AssemblyVersion("308.0.0.0")]   // VERSAO_PORTAL
-[assembly: AssemblyFileVersion("308.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyVersion("309.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyFileVersion("309.0.0.0")]   // VERSAO_PORTAL
 
 namespace PortalFB
 {
@@ -41,7 +41,7 @@ namespace PortalFB
         public const string CHAVE = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PortalFB";
 #endif
         public const string NOME = "Portal FB";
-        public const string VERSAO = "308";   // VERSAO_PORTAL (publicar.ps1)
+        public const string VERSAO = "309";   // VERSAO_PORTAL (publicar.ps1)
         public static readonly string ExeInstalado = Path.Combine(Pasta, "PortalFB.exe");
 
         // Nitidez: sem isto o Windows acha que o app não sabe lidar com a escala da tela (125%, 150%…),
@@ -553,7 +553,7 @@ namespace PortalFB
                 janelaRespiro = janela;
                 if (respiro == null)
                 {
-                    respiro = new System.Windows.Forms.Timer { Interval = 85 };
+                    respiro = new System.Windows.Forms.Timer { Interval = 115 };   // ~2,8 s por ciclo (24 quadros)
                     respiro.Tick += delegate { Respirar(); };
                     janela.Activated += delegate { Pausar(); };
                 }
@@ -573,7 +573,7 @@ namespace PortalFB
                 if (!destacado)
                 {
                     destacado = true;
-                    var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 2 | 12, uCount = 0, dwTimeout = 0 };   // FLASHW_TRAY | FLASHW_TIMERNOFG
+                    var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 2 | 12, uCount = 0, dwTimeout = 900 };   // FLASHW_TRAY | FLASHW_TIMERNOFG; 900 ms por piscada (o padrão do Windows é ~530 ms; usuário pediu mais lento)
                     f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO));
                     FlashWindowEx(ref f);
                 }
