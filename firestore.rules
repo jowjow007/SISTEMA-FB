@@ -968,6 +968,14 @@ service cloud.firestore {
                    && request.resource.data.keys().hasOnly(['nomes', 'atualizadoEm'])
                    && request.resource.data.nomes is list && request.resource.data.nomes.size() <= 500;
     }
+    // Conferência semanal BRCondos × Astrea (28/11/2026): histórico das conferências (data, quem fez, condomínios,
+    // o que faltava). A equipe lê; quem fez grava e atualiza a própria; só o admin apaga.
+    match /conferenciasBR/{id} {
+      allow read: if isEquipe();
+      allow create: if isEquipe() && request.resource.data.uid == request.auth.uid;
+      allow update: if isEquipe() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
     match /configPortal/{docId} {
       allow read: if isAtivo();
       allow write: if isAdmin();

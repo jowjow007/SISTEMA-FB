@@ -50,6 +50,13 @@
   .tag.m{background:rgba(255,138,128,.18);color:#ff8a80;} .tag.n{background:rgba(233,201,138,.18);color:var(--warn);}
   details summary{cursor:pointer;font-weight:600;margin:8px 0;}
   .ok-msg{color:var(--ok);font-weight:600;}
+  .hist-item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;color:var(--text);font:inherit;cursor:pointer;min-height:44px;}
+  .hist-item:hover{border-color:var(--gold);}
+  .hist-item .d{font-weight:700;white-space:nowrap;font-size:.86rem;}
+  .hist-item .c{flex:1;min-width:0;font-size:.84rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;}
+  .hist-item .f{font-size:.78rem;font-weight:700;border-radius:20px;padding:2px 10px;background:rgba(255,138,128,.16);color:#ff8a80;white-space:nowrap;}
+  .hist-item .f.zero{background:rgba(111,207,143,.16);color:var(--ok);}
+  .hist-item .p{font-size:.78rem;color:var(--gold);white-space:nowrap;}
 </style>
 </head>
 <body>
@@ -67,7 +74,17 @@
     <div class="st" id="st" role="status"></div>
   </div>
   <div id="res"></div>
+  <div class="card" id="historico">
+    <h2 style="margin:0 0 4px;font-size:1.15rem;">Conferências anteriores</h2>
+    <p class="st" style="margin:0 0 10px;">Clique numa conferência para abrir o relatório e imprimir.</p>
+    <div id="hist-lista"><p class="st">Carregando…</p></div>
+    <button type="button" class="btn sec" id="hist-todas" style="display:none;">Ver todas</button>
+  </div>
 </main>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
 <script>
 (function(){
   try { var t = localStorage.getItem('fb-tema') || localStorage.getItem('tema'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
@@ -260,7 +277,7 @@
           batem:br.filter(function(o){ return astrea[o.numero]; }).map(function(o){ return Object.assign({ caso:astrea[o.numero].caso, situacao:Object.keys(astrea[o.numero].status).join(', ') }, o); }),
           soAstrea:Object.keys(astrea).filter(function(n){ return !noBr[n]; }).sort().map(function(n){ return { numero:n, caso:astrea[n].caso }; }) });
       });
-      desenhar(); $('st').textContent = ''; $('b-relatorio').style.display = '';
+      idAtual = null; desenhar(); $('st').textContent = ''; $('b-relatorio').style.display = ''; salvarHistorico();
     }).catch(function(e){ $('st').textContent = 'Não foi possível ler: ' + (e.message || e); })
       .then(function(){ $('b-conferir').disabled = false; });
   }
@@ -292,7 +309,7 @@
   }
   $('res').addEventListener('change', function(e){
     var n = e.target && e.target.getAttribute('data-feito'); if (!n) return;
-    marcarFeito(n, e.target.checked); desenhar();
+    marcarFeito(n, e.target.checked); desenhar(); salvarHistorico();
   });
 
   // ---------- relatório para imprimir: logomarca, cores e ícones; só as que faltam no Astrea, com o "feito" de cada uma
@@ -314,20 +331,31 @@
       return !b ? '' : new Promise(function(ok){ var fr = new FileReader(); fr.onload = function(){ LOGO = fr.result; ok(LOGO); }; fr.onerror = function(){ ok(''); }; fr.readAsDataURL(b); });
     }).catch(function(){ return ''; });
   }
-  function relatorio(){
-    if (!resultado) return;
+  // retrato da conferência: o que vai para o relatório e para o histórico (cada ocorrência que falta já com o "feito")
+  function retrato(){
+    var feitos = lerFeitos();
+    return { data:resultado.data.toISOString(), astrea:resultado.astrea, condos:resultado.condos.map(function(c){
+      return { nome:c.nome, arquivo:c.arquivo, noBR:c.br.length, batem:c.batem.length, soAstrea:c.soAstrea.length,
+        faltam:c.faltam.map(function(o){ return { numero:o.numero, titulo:o.titulo || '', data:o.data || '', envolvidos:o.envolvidos || '', classificacao:o.classificacao || '',
+          multa:!!o.multa, notificacao:!!o.notificacao, feito:feitos[o.numero] || '' }; }) };
+    }) };
+  }
+  function abrirRelatorio(dados){
     var w = window.open('', '_blank');
     if (!w) { alert('O navegador bloqueou a janela do relatório. Permita janelas para o portal e tente de novo.'); return; }
     w.document.write('<p style="font-family:sans-serif;padding:20px;">Montando o relatório…</p>');
-    logo().then(function(lg){ w.document.open(); w.document.write(htmlRelatorio(lg)); w.document.close(); });
+    logo().then(function(lg){ w.document.open(); w.document.write(htmlRelatorio(lg, dados, true)); w.document.close(); });
   }
-  function htmlRelatorio(lg){
-    var feitos = lerFeitos(), hoje = resultado.data;
+  function relatorio(){ if (resultado) { salvarHistorico(); abrirRelatorio(retrato()); } }
+  function htmlRelatorio(lg, d, imprimir){
+    d = d || retrato();
+    var hoje = new Date(d.data), feitos = {};
+    d.condos.forEach(function(c){ c.faltam.forEach(function(o){ if (o.feito) feitos[o.numero] = o.feito; }); });
     var dataBR = hoje.toLocaleDateString('pt-BR') + ' às ' + hoje.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
     var totF = 0, totFe = 0;
-    resultado.condos.forEach(function(c){ totF += c.faltam.length; totFe += c.faltam.filter(function(o){ return feitos[o.numero]; }).length; });
+    d.condos.forEach(function(c){ totF += c.faltam.length; totFe += c.faltam.filter(function(o){ return feitos[o.numero]; }).length; });
     var chip = function(ic, cor, rot, val){ return '<div class="chip"><span class="ci" style="color:' + cor + ';background:' + cor + '1a">' + ICO[ic] + '</span><div><small>' + rot + '</small><b>' + val + '</b></div></div>'; };
-    var secoes = resultado.condos.map(function(c){
+    var secoes = d.condos.map(function(c){
       var fe = c.faltam.filter(function(o){ return feitos[o.numero]; }).length;
       var cards = c.faltam.map(function(o){
         var f = feitos[o.numero];
@@ -339,8 +367,8 @@
           + '</div></div>';
       }).join('');
       return '<section class="cond"><h2><span class="hi">' + ICO.predio + '</span>' + esc(c.nome) + '</h2>'
-        + '<div class="chips">' + chip('lista', '#2b5fab', 'No BRCondos', c.br.length) + chip('alerta', '#a3232b', 'Faltam no Astrea', c.faltam.length - fe)
-        + chip('ok', '#2e7d32', 'Já feitas', fe) + chip('ok', '#7b4bb7', 'Nos dois sistemas', c.batem.length) + '</div>'
+        + '<div class="chips">' + chip('lista', '#2b5fab', 'No BRCondos', c.noBR) + chip('alerta', '#a3232b', 'Faltam no Astrea', c.faltam.length - fe)
+        + chip('ok', '#2e7d32', 'Já feitas', fe) + chip('ok', '#7b4bb7', 'Nos dois sistemas', c.batem) + '</div>'
         + (c.faltam.length ? cards : '<div class="vazio">' + ICO.ok + ' Todas as ocorrências do BRCondos têm atividade no Astrea.</div>') + '</section>';
     }).join('');
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Conferência BRCondos × Astrea — ' + esc(hoje.toLocaleDateString('pt-BR')) + '</title><style>'
@@ -377,16 +405,67 @@
       + '<div class="pg"><div class="faixa"></div>'
       + '<header>' + (lg ? '<img src="' + lg + '" alt="Fonseca e Braga Sociedade de Advogados">' : '<b>Fonseca e Braga</b>') + '<div class="t"><h1>Conferência BRCondos × Astrea</h1>'
       + '<div class="sub">Ocorrências do BRCondos sem atividade no Astrea · ' + esc(dataBR) + '</div></div></header>'
-      + '<div class="geral"><div style="background:#2b5fab"><small>Condomínios</small><b>' + resultado.condos.length + '</b></div>'
+      + '<div class="geral"><div style="background:#2b5fab"><small>Condomínios</small><b>' + d.condos.length + '</b></div>'
       + '<div style="background:#a3232b"><small>Faltam no Astrea</small><b>' + (totF - totFe) + '</b></div>'
       + '<div style="background:#2e7d32"><small>Já feitas</small><b>' + totFe + '</b></div></div>'
       + secoes
-      + '<footer><span><b>Fonseca e Braga Sociedade de Advogados</b> · conferência interna (BRCondos × Astrea). Marque à caneta o que for feito.</span><span>Astrea: ' + esc(resultado.astrea.join(', ')) + '</span></footer>'
-      + '</div></body></html>';
+      + '<footer><span><b>Fonseca e Braga Sociedade de Advogados</b> · conferência interna (BRCondos × Astrea)' + (d.usuario ? ' feita por ' + esc(d.usuario) : '') + '. Marque à caneta o que for feito.</span><span>Astrea: ' + esc((d.astrea || []).join(', ')) + '</span></footer>'
+      + '</div>' + (imprimir ? '<script>(function(){var i=document.querySelector("header img");function ir(){setTimeout(function(){window.print();},350);}if(!i||i.complete)ir();else{i.onload=ir;i.onerror=ir;}})();<\/script>' : '') + '</body></html>';
   }
   $('b-conferir').addEventListener('click', conferir);
   $('b-relatorio').addEventListener('click', relatorio);
-  window.__conferirBR = conferir; window.__relatorioBR = function(){ return htmlRelatorio(''); };
+  window.__conferirBR = conferir; window.__relatorioBR = function(){ return htmlRelatorio('', retrato()); };
+
+  // ---------- histórico (conferenciasBR): data, quem fez, condomínios e quantas faltavam; clique abre o relatório
+  var db = null, eu = null, idAtual = null, salvarTimer = null, todas = false, historico = [];
+  try {
+    if (window.firebase && typeof firebaseConfig !== 'undefined') {
+      var app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+      db = firebase.firestore(app);
+      firebase.auth(app).onAuthStateChanged(function(u){
+        if (!u) { $('hist-lista').innerHTML = '<p class="st">Entre no portal para ver as conferências anteriores.</p>'; return; }
+        eu = { uid:u.uid, nome:u.displayName || u.email || '' };
+        db.collection('perfis').doc(u.uid).get().then(function(p){ if (p.exists && p.data().displayName) eu.nome = p.data().displayName; }).catch(function(){});
+        ouvirHistorico();
+      });
+    }
+  } catch (e) { console.warn('histórico da conferência', e); }
+  function ouvirHistorico(){
+    db.collection('conferenciasBR').orderBy('criadoEm', 'desc').limit(todas ? 200 : 3).onSnapshot(function(snap){
+      historico = snap.docs.map(function(d){ return Object.assign({ id:d.id }, d.data()); });
+      desenharHistorico();
+      $('hist-todas').style.display = !todas && snap.size >= 3 ? '' : 'none';
+    }, function(e){ $('hist-lista').innerHTML = '<p class="st">Não foi possível carregar o histórico (' + esc(e.code || e.message) + ').</p>'; });
+  }
+  var desligarHist = null;
+  $('hist-todas').addEventListener('click', function(){ todas = true; ouvirHistorico(); });
+  function desenharHistorico(){
+    if (!historico.length) { $('hist-lista').innerHTML = '<p class="st">Nenhuma conferência gravada ainda.</p>'; return; }
+    $('hist-lista').innerHTML = historico.map(function(h, i){
+      var dt = h.criadoEm && h.criadoEm.toDate ? h.criadoEm.toDate() : new Date(h.data || Date.now());
+      var falta = (h.condos || []).reduce(function(t, c){ return t + (c.faltam || []).filter(function(o){ return !o.feito; }).length; }, 0);
+      return '<button type="button" class="hist-item" data-hist="' + i + '"><span class="d">' + esc(dt.toLocaleDateString('pt-BR') + ' ' + dt.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })) + '</span>'
+        + '<span class="c">' + esc((h.condos || []).map(function(c){ return c.nome; }).join(', ')) + ' · ' + esc(h.usuario || '') + '</span>'
+        + '<span class="f' + (falta ? '' : ' zero') + '">' + falta + (falta === 1 ? ' faltava' : ' faltavam') + '</span><span class="p">🖨️ relatório</span></button>';
+    }).join('');
+  }
+  $('hist-lista').addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-hist]'); if (!b) return;
+    var h = historico[+b.dataset.hist]; if (h) abrirRelatorio(h);
+  });
+  // grava a conferência (e regrava quando alguém marca "feito" nela)
+  function salvarHistorico(){
+    if (!db || !eu || !resultado) return;
+    clearTimeout(salvarTimer);
+    salvarTimer = setTimeout(function(){
+      var d = retrato(); d.uid = eu.uid; d.usuario = eu.nome;
+      d.totalFaltam = d.condos.reduce(function(t, c){ return t + c.faltam.length; }, 0);
+      d.atualizadoEm = firebase.firestore.FieldValue.serverTimestamp();
+      if (!idAtual) { d.criadoEm = firebase.firestore.FieldValue.serverTimestamp(); var ref = db.collection('conferenciasBR').doc(); idAtual = ref.id; ref.set(d).catch(function(e){ idAtual = null; console.warn('gravar conferência', e); }); }
+      else db.collection('conferenciasBR').doc(idAtual).update(d).catch(function(e){ console.warn('atualizar conferência', e); });
+    }, 600);
+  }
+  window.__salvarConferenciaBR = salvarHistorico;
 })();
 </script>
 </body>
