@@ -64,6 +64,7 @@
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
   var PDFJS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
   var PDFJS_WORKER_SRI = 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2';
+  var OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
   function script(src, sri){ return new Promise(function(ok, erro){ var s = document.createElement('script'); s.src = src; s.integrity = sri; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = function(){ erro(new Error('não foi possível carregar ' + src.split('/').pop())); }; document.head.appendChild(s); }); }
@@ -99,8 +100,39 @@
             linhas.push(atual.trim());
           });
         })(i);
-        return cad.then(function(){ return linhas.filter(Boolean); });
+        return cad.then(function(){
+          linhas = linhas.filter(Boolean);
+          var letras = linhas.join('').replace(/\W/g, '').length;
+          if (letras / Math.max(pdf.numPages, 1) >= 80) return { linhas:linhas, ocr:false };
+          return ocrPdf(pdf, arq.name).then(function(l){ return { linhas:l, ocr:true }; });
+        });
       });
+  }
+  var ocrPronto = null;
+  function ocrWorker(){
+    if (!ocrPronto) ocrPronto = (window.Tesseract ? Promise.resolve() : new Promise(function(ok, erro){
+      var sc = document.createElement('script'); sc.src = OCR_URL; sc.onload = ok; sc.onerror = function(){ erro(new Error('não foi possível carregar o leitor de imagens')); }; document.head.appendChild(sc);
+    })).then(function(){ return window.Tesseract.createWorker('por'); });
+    ocrPronto.catch(function(){ ocrPronto = null; });
+    return ocrPronto;
+  }
+  function ocrPdf(pdf, nome){
+    var linhas = [];
+    return ocrWorker().then(function(w){
+      var cad = Promise.resolve();
+      for (var i = 1; i <= pdf.numPages; i++) (function(n){
+        cad = cad.then(function(){ $('st').textContent = nome + ': o PDF é uma imagem — lendo a página ' + n + ' de ' + pdf.numPages + '…'; return pdf.getPage(n); }).then(function(p){
+          var v = p.getViewport({ scale:2.4 }), cv = document.createElement('canvas'); cv.width = v.width; cv.height = v.height;
+          return p.render({ canvasContext:cv.getContext('2d'), viewport:v }).promise.then(function(){
+            // só a faixa da esquerda (colunas "#" e "Título"): mais rápido e sem confundir com datas e unidades
+            var larg = Math.round(cv.width * 0.24), corte = document.createElement('canvas'); corte.width = larg; corte.height = cv.height;
+            corte.getContext('2d').drawImage(cv, 0, 0, larg, cv.height, 0, 0, larg, cv.height);
+            return w.recognize(corte);
+          });
+        }).then(function(r){ String(r.data.text || '').split('\n').forEach(function(l){ l = l.trim(); if (l) linhas.push(l); }); });
+      })(i);
+      return cad;
+    }).then(function(){ return linhas; });
   }
   function conferir(){
     var fa = Array.prototype.slice.call($('f-astrea').files || []), fb = Array.prototype.slice.call($('f-br').files || []);
@@ -119,7 +151,17 @@
       }); });
       return Promise.all(fb.map(lerPdf));
     }).then(function(pdfs){
-      pdfs.forEach(function(linhas, k){ linhas.forEach(function(l, i){
+      pdfs.forEach(function(lido, k){ var linhas = lido.linhas; linhas.forEach(function(l, i){
+        // número da ocorrência: com "#" em qualquer lugar, ou 6 dígitos no começo da linha (tabela do Livro de Ocorrências)
+        var ini = l.match(/^\W{0,3}(\d{6})\b\s*(.*)$/);
+        if (ini && !br[ini[1]]) {
+          var tit = ini[2], j = i + 1;
+          while (j < linhas.length && j <= i + 2 && !/^\W{0,3}\d{6}\b/.test(linhas[j]) && !/T[íi]tulo/i.test(linhas[j]) && tit.length < 80) { tit += ' ' + linhas[j]; j++; }
+          // tira os riscos da tabela que a leitura da imagem traz junto ("|", "!", aspas soltas)
+          tit = tit.replace(/[|!'"“”‘’_~=]+/g, ' ').replace(/\s[—–-]\s*$/, '').replace(/\s+/g, ' ').trim();
+          br[ini[1]] = { ctx:(tit || '(sem título)').slice(0, 220), arquivo:fb[k].name + (lido.ocr ? ' (lido da imagem)' : '') };
+          return;
+        }
         var m; NUM_RE.lastIndex = 0;
         while ((m = NUM_RE.exec(l))) {
           var n = m[1]; if (br[n]) continue;

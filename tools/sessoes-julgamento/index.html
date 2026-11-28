@@ -1275,7 +1275,11 @@
       + 'footer b{color:#7a1a20;}'
       + '.cortado{position:absolute;right:12mm;bottom:11mm;background:#fff3cd;border:.3mm solid #e0b44c;color:#7a5600;font-size:7.5pt;padding:1mm 2.5mm;border-radius:2mm;}'
       + '@media print{body{background:#fff;}.barra{display:none;}.pg{margin:0;box-shadow:none;}.pg.multi{min-height:0;}}'
-      + '.pg.multi .conteudo{flex:none;}.pg.multi footer{margin-top:6mm;}'
+      + '.pg.multi .conteudo{flex:none;}.pg.multi footer{margin-top:4mm;break-before:avoid;page-break-before:avoid;break-inside:avoid;}'
+      // 28/11/2026: em várias folhas, uma coluna só e os blocos podem continuar na folha seguinte (antes, um bloco longo
+      // pulava inteiro para a outra folha e deixava a coluna da direita em branco); o título fica sempre junto do texto
+      + '.pg.multi .blocos{columns:1;}.pg.multi .bloco{break-inside:auto;}.pg.multi .bloco h3{break-after:avoid;page-break-after:avoid;}'
+      + '.pg.multi .bloco p{orphans:3;widows:3;}.pg.multi .parecer{break-inside:avoid;}'
       + '</style></head><body>'
       + '<div class="barra"><button class="imp" onclick="print()">🖨️ Imprimir / Salvar em PDF</button><button onclick="close()">Fechar</button>'
       + '<span>Na impressão, escolha <b>Salvar como PDF</b>, margens <b>Nenhuma</b> e marque <b>Gráficos de plano de fundo</b>.</span></div>'
@@ -1300,7 +1304,11 @@
       + 'function cabe(){var a4=pg.offsetWidth*297/210;return c.scrollHeight<=a4-f.offsetHeight-c.offsetTop+2&&c.scrollWidth<=c.clientWidth+1;}'
       // 26/11/2026: tenta caber em uma folha diminuindo a letra só até 9 pt; texto maior continua nas folhas seguintes (antes era cortado)
       + 'function ajustar(){var fs=11;document.documentElement.style.setProperty("--fs",fs+"pt");while(!cabe()&&fs>9){fs=Math.round((fs-0.2)*10)/10;document.documentElement.style.setProperty("--fs",fs+"pt");}'
-      + 'if(!cabe()){document.documentElement.style.setProperty("--fs","10pt");pg.classList.add("multi");}}'
+      + 'if(!cabe()){document.documentElement.style.setProperty("--fs","10pt");pg.classList.add("multi");'
+      // o rodapé vai para baixo do cabeçalho da 1ª folha (no fim, ele podia sobrar sozinho numa folha em branco)
+      + 'var hd=pg.querySelector("header");if(hd&&f){hd.parentNode.insertBefore(f,hd.nextSibling);f.style.borderTop="0";f.style.borderBottom=".3mm solid #eee";f.style.marginTop="0";f.style.padding="1.6mm 12mm 1.6mm";}'
+      // da 2ª folha em diante, margem em cima e embaixo (a 1ª folha continua com a faixa vermelha encostada no topo)
+      + 'var st=document.createElement("style");st.textContent="@page{size:A4;margin:12mm 0 12mm;}@page :first{margin-top:0;}";document.head.appendChild(st);}}'
       + 'var img=document.querySelector("header img");function ir(){ajustar();setTimeout(function(){window.print();},350);}'
       + 'if(img.complete)ir();else{img.onload=ir;img.onerror=ir;}})();<\/script>'
       + '</body></html>';
