@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Portal FB")]
 [assembly: AssemblyProduct("Portal Fonseca e Braga")]
 [assembly: AssemblyCompany("Fonseca e Braga")]
-[assembly: AssemblyVersion("306.0.0.0")]   // VERSAO_PORTAL
-[assembly: AssemblyFileVersion("306.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyVersion("307.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyFileVersion("307.0.0.0")]   // VERSAO_PORTAL
 
 namespace PortalFB
 {
@@ -41,7 +41,7 @@ namespace PortalFB
         public const string CHAVE = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PortalFB";
 #endif
         public const string NOME = "Portal FB";
-        public const string VERSAO = "306";   // VERSAO_PORTAL (publicar.ps1)
+        public const string VERSAO = "307";   // VERSAO_PORTAL (publicar.ps1)
         public static readonly string ExeInstalado = Path.Combine(Pasta, "PortalFB.exe");
 
         // Nitidez: sem isto o Windows acha que o app não sabe lidar com a escala da tela (125%, 150%…),
@@ -547,15 +547,17 @@ namespace PortalFB
         {
             try
             {
-                if (GetForegroundWindow() == janela.Handle || ultimo <= 0) return;
+                // 29/11/2026: respira enquanto houver mensagem não lida e o app NÃO estiver na frente (antes só começava
+                // quando chegava mensagem nova com o app em segundo plano — quem já tinha não lidas nunca via)
+                if (ultimo <= 0) return;
                 janelaRespiro = janela;
                 if (respiro == null)
                 {
                     respiro = new System.Windows.Forms.Timer { Interval = 85 };
                     respiro.Tick += delegate { Respirar(); };
-                    janela.Activated += delegate { PararRespiro(); };
+                    janela.Activated += delegate { Pausar(); };
                 }
-                if (!respiro.Enabled) { fase = 0; respiro.Start(); }
+                if (!respiro.Enabled) { fase = 0; emPausa = false; respiro.Start(); }
             }
             catch { }
         }
@@ -563,7 +565,9 @@ namespace PortalFB
         {
             try
             {
-                if (janelaRespiro == null || ultimo <= 0 || GetForegroundWindow() == janelaRespiro.Handle) { PararRespiro(); return; }
+                if (janelaRespiro == null || ultimo <= 0) { PararRespiro(); return; }
+                if (GetForegroundWindow() == janelaRespiro.Handle) { Pausar(); return; }   // app na frente: parado
+                emPausa = false;
                 string txt = ultimo > 99 ? "99+" : ultimo.ToString();
                 if (quadrosDe != txt)
                 {
@@ -586,6 +590,19 @@ namespace PortalFB
             catch { PararRespiro(); }
         }
         static IntPtr[] quadrosIcone;
+        static bool emPausa;
+        // app na frente: ícone normal e selo parado (o relógio continua, para voltar a respirar quando sair da frente)
+        static void Pausar()
+        {
+            if (emPausa) return;
+            emPausa = true; fase = 0;
+            try
+            {
+                if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
+                if (janelaRespiro != null && barra != null && ultimo > 0) barra.SetOverlayIcon(janelaRespiro.Handle, iconeAtual, ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas"));
+            }
+            catch { }
+        }
         // quadros do ícone inteiro: do mais suave (35%) ao cheio (100%) e de volta
         static IntPtr[] QuadrosDoIcone()
         {
@@ -650,7 +667,7 @@ namespace PortalFB
                 if (iconeAtual != IntPtr.Zero) DestroyIcon(iconeAtual);
                 iconeAtual = novo;
                 ultimo = n;
-                if (n == 0) PararRespiro();
+                if (n == 0) PararRespiro(); else { emPausa = false; Piscar(janela); }
             }
             catch { /* Windows sem barra de tarefas compatível: fica só o número no título da janela */ }
         }
