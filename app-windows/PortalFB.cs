@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Portal FB")]
 [assembly: AssemblyProduct("Portal Fonseca e Braga")]
 [assembly: AssemblyCompany("Fonseca e Braga")]
-[assembly: AssemblyVersion("307.0.0.0")]   // VERSAO_PORTAL
-[assembly: AssemblyFileVersion("307.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyVersion("308.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyFileVersion("308.0.0.0")]   // VERSAO_PORTAL
 
 namespace PortalFB
 {
@@ -41,7 +41,7 @@ namespace PortalFB
         public const string CHAVE = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PortalFB";
 #endif
         public const string NOME = "Portal FB";
-        public const string VERSAO = "307";   // VERSAO_PORTAL (publicar.ps1)
+        public const string VERSAO = "308";   // VERSAO_PORTAL (publicar.ps1)
         public static readonly string ExeInstalado = Path.Combine(Pasta, "PortalFB.exe");
 
         // Nitidez: sem isto o Windows acha que o app não sabe lidar com a escala da tela (125%, 150%…),
@@ -568,6 +568,15 @@ namespace PortalFB
                 if (janelaRespiro == null || ultimo <= 0) { PararRespiro(); return; }
                 if (GetForegroundWindow() == janelaRespiro.Handle) { Pausar(); return; }   // app na frente: parado
                 emPausa = false;
+                // 28/11/2026 (teste pedido pelo usuário): destaque do próprio Windows no botão inteiro do app, uma vez a
+                // cada saída da frente; o Windows mantém aceso até a pessoa abrir a janela
+                if (!destacado)
+                {
+                    destacado = true;
+                    var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 2 | 12, uCount = 0, dwTimeout = 0 };   // FLASHW_TRAY | FLASHW_TIMERNOFG
+                    f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO));
+                    FlashWindowEx(ref f);
+                }
                 string txt = ultimo > 99 ? "99+" : ultimo.ToString();
                 if (quadrosDe != txt)
                 {
@@ -590,12 +599,12 @@ namespace PortalFB
             catch { PararRespiro(); }
         }
         static IntPtr[] quadrosIcone;
-        static bool emPausa;
+        static bool emPausa, destacado;
         // app na frente: ícone normal e selo parado (o relógio continua, para voltar a respirar quando sair da frente)
         static void Pausar()
         {
             if (emPausa) return;
-            emPausa = true; fase = 0;
+            emPausa = true; fase = 0; destacado = false;
             try
             {
                 if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
@@ -641,6 +650,9 @@ namespace PortalFB
             {
                 if (respiro != null) respiro.Stop();
                 if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
+                // sem mais não lidas: apaga o destaque do botão
+                if (janelaRespiro != null && destacado) { var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 0 }; f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO)); FlashWindowEx(ref f); }
+                destacado = false;
                 if (janelaRespiro != null && barra != null)
                     barra.SetOverlayIcon(janelaRespiro.Handle, ultimo > 0 ? iconeAtual : IntPtr.Zero, ultimo > 0 ? ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas") : "");
             }
