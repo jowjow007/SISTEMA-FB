@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Portal FB")]
 [assembly: AssemblyProduct("Portal Fonseca e Braga")]
 [assembly: AssemblyCompany("Fonseca e Braga")]
-[assembly: AssemblyVersion("305.0.0.0")]   // VERSAO_PORTAL
-[assembly: AssemblyFileVersion("305.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyVersion("306.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyFileVersion("306.0.0.0")]   // VERSAO_PORTAL
 
 namespace PortalFB
 {
@@ -41,7 +41,7 @@ namespace PortalFB
         public const string CHAVE = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PortalFB";
 #endif
         public const string NOME = "Portal FB";
-        public const string VERSAO = "305";   // VERSAO_PORTAL (publicar.ps1)
+        public const string VERSAO = "306";   // VERSAO_PORTAL (publicar.ps1)
         public static readonly string ExeInstalado = Path.Combine(Pasta, "PortalFB.exe");
 
         // Nitidez: sem isto o Windows acha que o app não sabe lidar com a escala da tela (125%, 150%…),
@@ -66,6 +66,12 @@ namespace PortalFB
                 if (iconeTitulo != null) SendMessage(f.Handle, 0x80, IntPtr.Zero, iconeTitulo.Handle);    // WM_SETICON, ICON_SMALL: barra de título
                 if (iconeBarra != null) SendMessage(f.Handle, 0x80, new IntPtr(1), iconeBarra.Handle);    // ICON_BIG: barra de tarefas e Alt+Tab
             } catch { }
+        }
+        // respiração do ícone inteiro na barra de tarefas (29/11/2026): troca o ícone grande da janela por quadros mais
+        // fortes/mais suaves; null devolve o ícone normal
+        public static void IconeGrande(Form f, IntPtr h)
+        {
+            try { SendMessage(f.Handle, 0x80, new IntPtr(1), h != IntPtr.Zero ? h : (iconeBarra != null ? iconeBarra.Handle : IntPtr.Zero)); } catch { }
         }
         public static float Escala() { try { uint d = GetDpiForSystem(); if (d >= 96) return d / 96f; } catch { } return 1f; }
         static void NitidezNaEscalaDaTela()
@@ -572,15 +578,52 @@ namespace PortalFB
                 }
                 if (barra == null) { barra = (ITaskbarList3)new TaskbarListCom(); barra.HrInit(); }
                 barra.SetOverlayIcon(janelaRespiro.Handle, quadros[fase % QUADROS], ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas"));
+                // o ícone inteiro respira junto (mesmo ritmo do selo)
+                if (quadrosIcone == null) quadrosIcone = QuadrosDoIcone();
+                if (quadrosIcone != null) Programa.IconeGrande(janelaRespiro, quadrosIcone[fase % QUADROS]);
                 fase++;
             }
             catch { PararRespiro(); }
+        }
+        static IntPtr[] quadrosIcone;
+        // quadros do ícone inteiro: do mais suave (35%) ao cheio (100%) e de volta
+        static IntPtr[] QuadrosDoIcone()
+        {
+            try
+            {
+                int lado = Math.Max(32, (int)Math.Round(32 * Programa.Escala()));
+                Bitmap orig;
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("portal-fb-barra.ico"))
+                {
+                    if (st == null) return null;
+                    using (var ic = new Icon(st, lado, lado)) orig = ic.ToBitmap();
+                }
+                var q = new IntPtr[QUADROS];
+                for (int i = 0; i < QUADROS; i++)
+                {
+                    double k = (1 - Math.Cos(2 * Math.PI * i / QUADROS)) / 2;
+                    float alfa = (float)(1 - 0.65 * k);   // começa cheio, vai a 35% e volta
+                    using (var bmp = new Bitmap(orig.Width, orig.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                    using (var g = Graphics.FromImage(bmp))
+                    using (var at = new System.Drawing.Imaging.ImageAttributes())
+                    {
+                        var cm = new System.Drawing.Imaging.ColorMatrix(); cm.Matrix33 = alfa; at.SetColorMatrix(cm);
+                        g.Clear(Color.Transparent);
+                        g.DrawImage(orig, new Rectangle(0, 0, orig.Width, orig.Height), 0, 0, orig.Width, orig.Height, GraphicsUnit.Pixel, at);
+                        q[i] = bmp.GetHicon();
+                    }
+                }
+                orig.Dispose();
+                return q;
+            }
+            catch { return null; }
         }
         static void PararRespiro()
         {
             try
             {
                 if (respiro != null) respiro.Stop();
+                if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
                 if (janelaRespiro != null && barra != null)
                     barra.SetOverlayIcon(janelaRespiro.Handle, ultimo > 0 ? iconeAtual : IntPtr.Zero, ultimo > 0 ? ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas") : "");
             }
