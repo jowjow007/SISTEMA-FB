@@ -120,13 +120,36 @@
       .replace(/[._\-–—()]+/g, ' ').replace(/\s+/g, ' ').trim();
     return s || n;
   }
-  $('f-br').addEventListener('change', function(){
-    var fb = Array.prototype.slice.call(this.files || []);
+  // 28/11/2026: o condomínio de cada PDF é escolhido numa lista com os clientes cadastrados (Condomínios ›
+  // Clientes): cadastrou um condomínio novo, ele aparece aqui. Já vem marcado o que combina com o nome do arquivo.
+  var CONDOS_CLIENTES = [];
+  var GENERICAS = ['CONDOMINIO', 'COND', 'RESIDENCIAL', 'EDIFICIO', 'DAS', 'DOS', 'DE', 'DA', 'DO', 'E', 'THE', 'BR', 'CONDOS'];
+  function palavras(s){ return semAcento(s).replace(/[^A-Z0-9 ]+/g, ' ').split(/\s+/).filter(function(x){ return x.length >= 3 && GENERICAS.indexOf(x) < 0; }); }
+  function melhorCondo(nomeArq){
+    var pa = palavras(nomeDoArquivo(nomeArq)), melhor = null, pts = 0;
+    CONDOS_CLIENTES.forEach(function(c){ var pc = palavras(c), n = pc.filter(function(x){ return pa.indexOf(x) >= 0; }).length; if (n > pts) { pts = n; melhor = c; } });
+    return melhor;
+  }
+  function desenharPdfs(){
+    var fb = Array.prototype.slice.call($('f-br').files || []);
+    var antes = {}; document.querySelectorAll('[data-condo]').forEach(function(s){ antes[s.dataset.condo] = s.value; });
     $('pdfs').innerHTML = fb.map(function(f, i){
+      var marcado = antes[i] || melhorCondo(f.name) || '';
+      var ops = CONDOS_CLIENTES.slice(); if (marcado && ops.indexOf(marcado) < 0) ops.unshift(marcado);
       return '<div class="pdf-linha"><span class="arq" title="' + esc(f.name) + '">📄 ' + esc(f.name) + '</span>'
-        + '<label style="display:flex;gap:8px;align-items:center;font-size:.8rem;color:var(--muted);">Condomínio <input type="text" data-condo="' + i + '" value="' + esc(nomeDoArquivo(f.name)) + '" aria-label="Condomínio do arquivo ' + esc(f.name) + '"></label></div>';
+        + '<label style="display:flex;gap:8px;align-items:center;font-size:.8rem;color:var(--muted);">Condomínio <select data-condo="' + i + '" aria-label="Condomínio do arquivo ' + esc(f.name) + '" style="flex:1;min-height:40px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:.9rem;">'
+        + '<option value="">' + (CONDOS_CLIENTES.length ? 'Escolha o condomínio' : 'Carregando os condomínios…') + '</option>'
+        + ops.map(function(c){ return '<option' + (c === marcado ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label></div>';
     }).join('');
-  });
+  }
+  $('f-br').addEventListener('change', desenharPdfs);
+  function carregarCondosClientes(){
+    db.collection('dadosPrivados').doc('condominios').get().then(function(s){
+      var l = []; try { l = (JSON.parse((s.exists && s.data().json) || '{}').condominios || []).map(function(c){ return String(c.nome || '').trim(); }).filter(Boolean); } catch (e) {}
+      CONDOS_CLIENTES = l.filter(function(n, i){ return l.indexOf(n) === i; }).sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); });
+      if (($('f-br').files || []).length) desenharPdfs();
+    }).catch(function(e){ console.warn('lista de condomínios', e); });
+  }
 
   // ---------- Astrea
   function lerAstrea(arq){
@@ -256,11 +279,12 @@
     }).then(function(lidos){
       resultado = { data:new Date(), astrea:fa.map(function(f){ return f.name; }), condos:[] };
       fb.forEach(function(f, k){
-        var nome = nomes[k], chaves = semAcento(nome).split(/\s+/).filter(function(x){ return x.length >= 3; });
+        // no Astrea o condomínio aparece abreviado ("COND. MIRANTE X ..."): basta a 1ª palavra que o distingue
+        var nome = nomes[k], chaves = palavras(nome), chave = chaves[0] ? new RegExp('\\b' + chaves[0] + '\\b') : null;
         var astrea = {}, ativ = 0;
         linhasAstrea.forEach(function(r){
           var caso = r['Título do processo/caso/atendimento'] || '', tudo = [caso, r['Título'], r['Observação da atividade'], r['Etiquetas']].join(' · ');
-          var s = semAcento(tudo); if (chaves.length && !chaves.every(function(c){ return s.indexOf(c) >= 0; })) return;
+          var s = semAcento(tudo); if (chave && !chave.test(s)) return;
           ativ++;
           var m; NUM_RE.lastIndex = 0;
           while ((m = NUM_RE.exec(tudo))) { var n = m[1]; (astrea[n] = astrea[n] || { caso:caso, status:{} }).status[r['Status'] || '—'] = 1; }
@@ -427,6 +451,7 @@
         eu = { uid:u.uid, nome:u.displayName || u.email || '' };
         db.collection('perfis').doc(u.uid).get().then(function(p){ if (p.exists && p.data().displayName) eu.nome = p.data().displayName; }).catch(function(){});
         ouvirHistorico();
+        carregarCondosClientes();
       });
     }
   } catch (e) { console.warn('histórico da conferência', e); }
