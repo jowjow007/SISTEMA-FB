@@ -202,6 +202,28 @@ static class Envio
         }
     }
 
+    // instalador: a manutenção não foi instalada (a pessoa clicou em "Não" na pergunta do Windows, ou deu erro).
+    // Grava só estes campos (updateMask), para o painel mostrar qual computador ficou sem; quando a manutenção for
+    // instalada, o envio normal regrava o documento inteiro e o aviso some sozinho.
+    public static void AvisarInstalacao(string problema)
+    {
+        if (!Ligado) return;
+        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
+        string hw = ""; try { hw = Monitor.Hardware(); } catch { }
+        Dictionary<string, object> f = new Dictionary<string, object>();
+        f["chave"] = Str(ChaveMonitor.VALOR);
+        f["pc"] = Str(Environment.MachineName);
+        f["usuario"] = Str(Environment.UserName);
+        f["versao"] = Str(VERSAO);
+        f["atualizadoEm"] = Ts(DateTime.Now);
+        f["top"] = Arr(new object[0]); f["cpuTop"] = Arr(new object[0]);
+        f["achados"] = Arr(new object[0]); f["extensoes"] = Arr(new object[0]);
+        f["hardware"] = Str(Corta(hw, 1500));
+        f["instalacaoProblema"] = Str(Corta(problema, 200));
+        f["instalacaoProblemaEm"] = Ts(DateTime.Now);
+        Patch(IdPc() + "?" + string.Join("&", f.Keys.Select(k => "updateMask.fieldPaths=" + k).ToArray()), f);
+    }
+
     // teste manual: OtimizadorPC.exe /testar-envio  → grava uma medição e diz se a regra aceitou
     public static string Testar()
     {
