@@ -85,7 +85,15 @@ def computadores():
     gravar(p, incluir_ds(t))
 
 
-COPIAR = ['index.html', 'admin-config.js', 'autorizacao-restrita.js', 'comunicados.js', 'contrato-associacao.js', 'firebase-config.js',
+def novas_v310():
+    """ferramentas que nasceram entre a v271 e a v310 (28/11/2026): recebem o CSS/JS do desenho novo (as cores-base
+    com os nomes antigos -- --panel, --paper, --red... -- já são mapeadas por ds-teste.css)."""
+    for p in ['tools/validacoes/index.html', 'tools/zapsign-teste/index.html', 'tools/condominios/conferencia-brcondos.html']:
+        if os.path.exists(os.path.join(RAIZ, p)):
+            gravar(p, incluir_ds(ler(p)))
+
+
+COPIAR = ['index.html', 'admin-config.js', 'autorizacao-restrita.js', 'comunicados.js', 'contrato-associacao.js', 'firebase-config.js', 'push-config.js',
           'manifest.json', 'assets', 'tools']
 
 
@@ -103,5 +111,6 @@ def publicar(destino_portal):
 if __name__ == '__main__':
     agenda()
     computadores()
+    novas_v310()
     if '--publicar' in sys.argv:
         publicar(sys.argv[sys.argv.index('--publicar') + 1])

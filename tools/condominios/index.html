@@ -238,6 +238,8 @@ main{padding:24px 16px 60px}}
 html.gl-embutido .cc-so-portal{display:none}
 .cc-det-nome{display:none;margin:4px 0 2px;font-size:1.25rem;font-weight:600;color:var(--text)}
 html.gl-embutido .cc-det-nome{display:block}
+/* regras do portal atual (v310) */
+  .convoc-cond{border:1px solid var(--card-line);border-left:3px solid var(--red);border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:.8rem;line-height:1.45;}.convoc-cond .t{font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);}.convoc-cond .p{display:block;font-size:.95rem;font-weight:700;margin:1px 0;}.convoc-cond small{display:block;color:var(--muted);font-size:.74rem;}.convoc-cond p{margin:6px 0 0;font-size:.8rem;}
 .cc-grade{align-items:stretch}
 .condo-card.cc{padding:0;overflow:hidden;gap:0}
 .cc-cab{display:flex;align-items:center;gap:12px;padding:16px 16px 12px;border-bottom:1px solid var(--card-line)}
@@ -300,6 +302,23 @@ html.gl-embutido .cc-det-nome{display:block}
 .fc-cons .btn{margin-top:8px}
 .fc-acoes{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
 .fc-acoes #fc-status{margin-right:auto}
+/* regras do portal atual (v310) */
+/* novo condomínio */
+.cc-acoes{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:-6px 0 12px}
+.condo-card.cc > .convoc-cond{margin:6px 16px 10px}
+.nc-fundo{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.nc-caixa{background:var(--bg,var(--card));color:var(--text);border:1px solid var(--card-line);border-radius:12px;width:min(820px,100%);max-height:92vh;display:flex;flex-direction:column}
+.nc-topo{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--card-line)}
+.nc-corpo{padding:16px;overflow:auto}
+.nc-lead{margin:0 0 12px;font-size:.9rem;line-height:1.5}
+.nc-opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.nc-opcao{display:block;text-align:left;font:inherit;cursor:pointer;background:var(--card);color:var(--text);border:1px solid var(--card-line);border-radius:10px;padding:16px;text-decoration:none}
+.nc-opcao:hover,.nc-opcao:focus-visible{border-color:var(--red)}
+.nc-opcao b{display:block;font-size:.95rem;margin-bottom:5px}
+.nc-opcao span{display:block;font-size:.8rem;line-height:1.45;color:var(--muted)}
+.nc-lista{margin:10px 0;font-size:.82rem;line-height:1.7}
+.nc-status{font-size:.8rem;color:var(--muted);margin:6px 0 10px}
+.nc-pessoa{display:flex;align-items:center;gap:8px;padding:6px 2px;cursor:pointer}
 </style>
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=35">
 <script src="../../assets/ds-teste.js?v=34" defer></script>
@@ -321,7 +340,8 @@ html.gl-embutido .cc-det-nome{display:block}
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-storage-compat.js" integrity="sha384-I6aFwEp+2h4APt6+0RW32Ej4KnvuY3aO+maGRYNKNZtt2W2Hz/pEiyd+VJSm9QvQ" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
-<script src="ficha-condo.js?v=1"></script>
+<script src="ficha-condo.js?v=3"></script>
+<script src="novo-condo.js?v=3"></script>
 <script>
 /* ---------- data ---------- */
 
@@ -431,6 +451,7 @@ if (fbReady){
         return;
       }
       carregarDadosPrivadosCondo();
+      ncCarregarPermissao();
       calcularPodeSessoes().then(function(pode){ podeSessoesEquipe = pode; fbPermsProntas = true; if (state.section === 'inicio' || state.grupo) render(); });
       if (!secaoPermitida(state.section)) state.section = 'inicio';
       if (state.section === 'inicio') render();
@@ -450,6 +471,7 @@ if (fbReady){
 var PROCEDIMENTOS = { avisos: [], regrasEspeciais: [], modelos: [] };
 var dadosCondoStatus = 'carregando';   // 'carregando' | 'ok' | 'sem-dados' | 'sem-acesso'
 function carregarDadosPrivadosCondo(){
+  carregarConvocacaoCond();
   db.collection('dadosPrivados').doc('condominios').get().then(function(snap){
     if (!snap.exists) { dadosCondoStatus = 'sem-dados'; render(); return; }
     var d = JSON.parse(snap.data().json);
@@ -461,6 +483,37 @@ function carregarDadosPrivadosCondo(){
     dadosCondoStatus = 'ok';
     render();
   }).catch(function(){ dadosCondoStatus = 'sem-acesso'; render(); });
+}
+// Prazo do edital de assembleia de cada condomínio: vem de dadosPrivados/condominiosConvocacao (só a equipe lê),
+// enviado em tools/admin-seguranca como condominios-convocacao.json — nunca no HTML público.
+var CONVOCACAO_COND = { itens: [] };
+function carregarConvocacaoCond(){
+  db.collection('dadosPrivados').doc('condominiosConvocacao').get().then(function(snap){
+    if (!snap.exists) return;
+    var d = JSON.parse(snap.data().json);
+    CONVOCACAO_COND = { itens: d.itens || [], contagem: d.contagem || '', conferidoEm: d.conferidoEm || '' };
+    if (state.section === 'condominios') render();
+  }).catch(function(){});
+}
+function convocacaoDe(c){
+  var partes = slugify(c.nome).split('-');
+  return CONVOCACAO_COND.itens.filter(function(x){
+    return (x.busca || []).length && x.busca.every(function(t){ return partes.some(function(p){ return p.indexOf(t) === 0; }); });
+  })[0] || null;
+}
+function blocoConvocacao(c, completo){
+  var x = convocacaoDe(c);
+  if (!x) return '';
+  var h = '<div class="convoc-cond"><span class="t">📅 Edital de assembleia</span><span class="p">' + escapeHtml(x.prazo) + '</span>' +
+    '<small>' + escapeHtml(x.fonte) + (x.pagina ? ' · ' + escapeHtml(x.pagina) : '') + '</small>';
+  if (x.urgencia) h += completo ? '<p><b>Urgência:</b> ' + escapeHtml(x.urgencia) + '</p>' : '<small>' + escapeHtml(x.urgencia) + '</small>';
+  if (completo){
+    if (x.meio) h += '<p><b>Como convocar:</b> ' + escapeHtml(x.meio) + '</p>';
+    if (CONVOCACAO_COND.contagem) h += '<p><b>Contagem:</b> ' + escapeHtml(CONVOCACAO_COND.contagem) + '</p>';
+    if (x.alerta) h += '<p><b>Atenção:</b> ' + escapeHtml(x.alerta) + '</p>';
+    if (CONVOCACAO_COND.conferidoEm) h += '<small style="margin-top:6px;">Conferido em ' + escapeHtml(CONVOCACAO_COND.conferidoEm) + '.</small>';
+  }
+  return h + '</div>';
 }
 function avisoDadosCondo(){
   var t = { carregando: 'Carregando a lista de clientes…',
@@ -557,7 +610,7 @@ function casarCondominio(rotulo){
   return nota >= Math.min(2, tk.length) ? melhor : '';
 }
 function abrirEnvioDocsCond(){
-  if (!isAdminUser() || !storageCond) return;
+  if (!podeCadastrarCondo() || !storageCond) return;
   var f = document.createElement('div'); f.className = 'doc-viewer';
   f.innerHTML = '<div class="doc-viewer-box" style="max-width:860px;height:auto;max-height:92vh;"><div class="doc-viewer-top"><b>Enviar convenções e regimentos</b><button type="button" class="btn ghost" data-e-fechar>✕</button></div>' +
     '<div style="padding:16px 20px;overflow:auto;"><p style="font-size:.86rem;line-height:1.55;margin:0 0 12px;">Escolha a pasta <b>"Convenções e Regimentos"</b> (com as subpastas de cada condomínio) ou selecione os PDFs. O portal reconhece o condomínio pelo nome do arquivo ou da subpasta e o tipo pela palavra <i>Convenção</i> ou <i>Regimento</i>. Confira a tabela antes de enviar; o que já existir é substituído.</p>' +
@@ -1026,7 +1079,7 @@ function viewCondoGrid(){
     + '<p class="lead cc-so-portal">Consulte síndicos, regras especiais, número de unidades e particularidades de cada condomínio.</p>'
     + '<hr class="rule cc-so-portal">'
     + avisoDadosCondo()
-    + (isAdminUser() && CONDOMINIOS.length ? '<div style="display:flex;justify-content:flex-end;margin:-6px 0 12px;"><button type="button" class="btn secondary" data-docs-enviar>📤 Enviar convenções e regimentos</button></div>' : '')
+    + (podeCadastrarCondo() ? '<div class="cc-acoes">' + (CONDOMINIOS.length ? '<button type="button" class="btn secondary" data-docs-enviar>📤 Enviar convenções e regimentos</button>' : '') + ncBotao() + '</div>' : '')
     + '<div class="grid g3 cc-grade">' + CONDOMINIOS.map(function(c,i){ return fcCard(c, i); }).join('') + '</div>';
 }
 
@@ -1069,7 +1122,7 @@ function viewCondoDetail(){
           ? '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;line-height:1.55;">'+c.nota+'</div></div></div>'
           : '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;color:var(--muted);">Nenhuma particularidade registrada — segue o procedimento padrão.</div></div></div>');
   } else if(state.condoSubtab === 'regimento'){
-    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção condominial e regimento interno de ' + escapeHtml(c.nome) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c);
+    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção condominial e regimento interno de ' + escapeHtml(c.nome) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c) + blocoConvocacao(c, true);
   } else if(state.condoSubtab === 'relatorios'){
     html += viewCondoRelatorios(c);
   } else {
@@ -1389,7 +1442,7 @@ function carregarUnidades(){
     snap.docs.forEach(function(d){ mapa[d.id] = d.data(); });
     unidadesState.porSlug = mapa;
     unidadesState.loaded = true;
-    render();
+    return fcCarregarRestrito(mapa).then(function(){ render(); });
   }).catch(function(e){ console.error('Falha ao carregar número de unidades', e); });
 }
 
@@ -2337,6 +2390,13 @@ function viewNotificacoesProntas(){
           )));
 }
 
+// Conferência semanal BRCondos × Astrea (26/11/2026): página própria, lida só no navegador
+function cartaoConferenciaBR(){
+  return '<div class="box" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">'
+    + '<div style="flex:1;min-width:240px;"><h2 class="section-h" style="font-size:1rem;margin:0 0 4px;"><span class="ic">🔎</span> Conferência semanal BRCondos × Astrea</h2>'
+    + '<p style="margin:0;">Coloque a planilha da agenda do Astrea e o PDF do BRCondos: o portal mostra as ocorrências que estão no BRCondos e ainda não têm atividade no Astrea.</p></div>'
+    + '<a class="btn" href="conferencia-brcondos.html">Abrir a conferência</a></div>';
+}
 function viewRelatoriosCondominiais(){
   var comReports = CONDOMINIOS.filter(function(c){ return (RELATORIOS[c.nome] || []).length; });
 
@@ -2344,14 +2404,14 @@ function viewRelatoriosCondominiais(){
     return '<div class="kicker">Carteira</div>'
       + '<h1>Relatórios Condominiais</h1>'
       + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, prontos para consulta, envio à administradora ou download.</p>'
-      + '<hr class="rule">'
+      + '<hr class="rule">' + cartaoConferenciaBR()
       + (avisoDadosCondo() || '<div class="empty-tab">Nenhum relatório condominial publicado ainda.</div>');
   }
 
   return '<div class="kicker">Carteira</div>'
     + '<h1>Relatórios Condominiais</h1>'
     + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, organizados em colunas por condomínio, prontos para consulta, envio à administradora ou download.</p>'
-    + '<hr class="rule">'
+    + '<hr class="rule">' + cartaoConferenciaBR()
     + '<div class="grid g3">' + comReports.map(function(c){
         var relatorios = RELATORIOS[c.nome];
         return '<div class="relatorio-col">'

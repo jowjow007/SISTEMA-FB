@@ -6,12 +6,60 @@
    administrador e gravados em condoUnidades/{slug}.ficha (a equipe lê; só o admin grava — regra já existente).
    Usa as funções globais da página (escapeHtml, slugify, isAdminUser, unidadesState, render, db...).
    ================================================================================================ */
-var FC = { editando: null, rascunho: null, aviso: '' };
+var FC = { editando: null, rascunho: null, aviso: '', cpfs: {} };
 
 function fcEsc(s) { return escapeHtml(s == null ? '' : s); }
 function fcLista(v) { return (Array.isArray(v) ? v : String(v || '').split(/\n+/)).map(function (x) { return String(x).trim(); }).filter(Boolean); }
 function fcUrl(u) { u = String(u || '').trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; return /^https?:\/\/[^\s"'<>]+$/i.test(u) ? u : ''; }
-function fcFicha(c) { var r = (unidadesState.porSlug || {})[slugify(c.nome)] || {}; return r.ficha || {}; }
+function fcFicha(c) {
+  var slug = slugify(c.nome), r = (unidadesState.porSlug || {})[slug] || {}, f = r.ficha || {}, x = FC.cpfs[slug];
+  if (!x || !isAdminUser()) return f;
+  var o = JSON.parse(JSON.stringify(f));
+  ['sindico', 'subsindico'].forEach(function (k) { if (x[k]) o[k] = Object.assign({}, o[k] || {}, { cpf: x[k] }); });
+  (o.conselho || []).forEach(function (p, i) { var v = (x.conselho || {})[fcChaveCons(p, i)]; if (v) p.cpf = v; });
+  return o;
+}
+
+/* ---------------------------------------------------------------- CPF só para administradores
+   condoUnidades é lido por toda a equipe; o CPF/CNPJ das pessoas fica em condoFichaRestrita/{slug} (só admin). */
+function fcChaveCons(p, i) { return slugify((p && p.nome) || '') || ('linha-' + i); }
+function fcSeparar(ficha) {
+  var f = JSON.parse(JSON.stringify(ficha || {})), c = { sindico: '', subsindico: '', conselho: {} };
+  ['sindico', 'subsindico'].forEach(function (k) { if (f[k]) { c[k] = f[k].cpf || ''; delete f[k].cpf; } });
+  (f.conselho || []).forEach(function (p, i) { if (p && p.cpf) c.conselho[fcChaveCons(p, i)] = p.cpf; if (p) delete p.cpf; });
+  return { ficha: f, cpfs: c, tem: !!(c.sindico || c.subsindico || Object.keys(c.conselho).length) };
+}
+function fcTemCpfPublico(f) { return !!f && fcSeparar(f).tem; }
+function fcParaGravar(sep, dados) {
+  var FV = firebase.firestore.FieldValue, pub = Object.assign({}, dados, { ficha: JSON.parse(JSON.stringify(sep.ficha)) });
+  ['sindico', 'subsindico'].forEach(function (k) { pub.ficha[k] = Object.assign({}, pub.ficha[k] || {}, { cpf: FV.delete() }); });
+  return pub;
+}
+// grava a ficha sem CPF e o CPF na área restrita, juntos: ou as duas gravações entram, ou nenhuma
+function fcGravarFicha(slug, dados) {
+  var sep = fcSeparar(dados.ficha), b = db.batch();
+  b.set(db.collection('condoUnidades').doc(slug), fcParaGravar(sep, dados), { merge: true });
+  if (sep.tem || FC.cpfs[slug]) b.set(db.collection('condoFichaRestrita').doc(slug), { sindico: sep.cpfs.sindico, subsindico: sep.cpfs.subsindico, conselho: sep.cpfs.conselho, atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+  return b.commit().then(function () { FC.cpfs[slug] = sep.cpfs; return sep.ficha; });
+}
+// ao abrir como administrador: carrega os CPFs e move os que ainda estiverem no documento da equipe
+function fcCarregarRestrito(mapa) {
+  if (!isAdminUser() || !db) return Promise.resolve();
+  return db.collection('condoFichaRestrita').get().then(function (snap) {
+    snap.docs.forEach(function (d) { FC.cpfs[d.id] = d.data(); });
+    var b = db.batch(), mover = [];
+    Object.keys(mapa).forEach(function (slug) {
+      var f = mapa[slug].ficha; if (!fcTemCpfPublico(f)) return;
+      var sep = fcSeparar(f), ant = FC.cpfs[slug] || {};
+      var c = { sindico: sep.cpfs.sindico || ant.sindico || '', subsindico: sep.cpfs.subsindico || ant.subsindico || '', conselho: Object.assign({}, ant.conselho || {}, sep.cpfs.conselho) };
+      b.set(db.collection('condoFichaRestrita').doc(slug), { sindico: c.sindico, subsindico: c.subsindico, conselho: c.conselho, atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+      b.set(db.collection('condoUnidades').doc(slug), fcParaGravar(sep, { ficha: sep.ficha }), { merge: true });
+      mover.push({ slug: slug, ficha: sep.ficha, c: c });
+    });
+    if (!mover.length) return;
+    return b.commit().then(function () { mover.forEach(function (m) { mapa[m.slug].ficha = m.ficha; FC.cpfs[m.slug] = m.c; }); });
+  }).catch(function (e) { console.warn('CPF restrito ainda indisponível', e && e.code); });
+}
 function fcIcone(n) {
   var I = {
     predio: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/>',
@@ -42,6 +90,7 @@ function fcCard(c, i) {
     + '</dl>'
     + unidadesBlocoCard(slug, c.nome)
     + botoesDocsCond(c)
+    + blocoConvocacao(c, false)
     + (c.nota ? '<p class="note">⚠ ' + truncate(c.nota, 90) + '</p>' : '')
     + '<button class="ver" data-open-condo="' + i + '">Ver a ficha completa <span>→</span></button>'
     + '</article>';
@@ -60,7 +109,7 @@ function fcPessoa(cargo, p) {
     return '<div class="fc-pessoa vazia"><span class="fc-cargo">' + fcEsc(cargo) + '</span><p class="cc-vazio">Não informado.</p></div>';
   }
   return '<div class="fc-pessoa"><span class="fc-cargo">' + fcEsc(p.cargo || cargo) + '</span><h4>' + fcEsc(p.nome || '—') + '</h4>'
-    + '<div class="fc-pdados">' + (p.cpf ? '<span>CPF/CNPJ <b>' + fcEsc(p.cpf) + '</b></span>' : '') + (p.unidade ? '<span>Unidade <b>' + fcEsc(p.unidade) + '</b></span>' : '')
+    + '<div class="fc-pdados">' + (p.cpf && isAdminUser() ? '<span>CPF/CNPJ <b>' + fcEsc(p.cpf) + '</b></span>' : '') + (p.unidade ? '<span>Unidade <b>' + fcEsc(p.unidade) + '</b></span>' : '')
     + (p.vigencia ? '<span>Mandato <b>' + fcEsc(p.vigencia) + '</b></span>' : '') + '</div>' + fcContatos(p) + '</div>';
 }
 function fcSecao(ic, tit, ajuda, corpo) {
@@ -83,7 +132,7 @@ function fcGeral(c) {
     '<div class="fc-adm"><div><b>' + fcEsc(a.nome || (c.plataforma ? String(c.plataforma).toUpperCase() : '—')) + '</b>' + (a.contato ? '<p>' + fcEsc(a.contato).replace(/\n/g, '<br>') + '</p>' : '') + '</div>'
     + (url ? '<a class="btn" href="' + fcEsc(url) + '" target="_blank" rel="noopener noreferrer">' + fcIcone('link') + ' Acessar o sistema da administradora</a>' : '<span class="cc-vazio">Link do sistema não informado.</span>') + '</div>');
   h += fcSecao('pessoa', 'Síndico e subsíndico', 'Mandato, documento e contatos.',
-    '<div class="fc-pessoas">' + fcPessoa('Síndico(a)', f.sindico || { nome: c.sindico }) + fcPessoa('Subsíndico(a)', f.subsindico) + '</div>');
+    '<div class="fc-pessoas">' + fcPessoa('Síndico(a)', Object.assign({ nome: c.sindico }, f.sindico || {})) + fcPessoa('Subsíndico(a)', f.subsindico) + '</div>');
   var cons = (f.conselho || []).filter(function (p) { return p && (p.nome || p.cpf); });
   h += fcSecao('grupo', 'Conselho fiscal / deliberativo', cons.length ? cons.length + (cons.length === 1 ? ' membro.' : ' membros.') : '',
     cons.length ? '<div class="fc-pessoas">' + cons.map(function (p) { return fcPessoa('Conselho', p); }).join('') + '</div>' : '<p class="cc-vazio">Nenhum conselheiro informado.</p>');
@@ -103,8 +152,8 @@ function fcPessoaForm(pre, p, comCargo, idx) {
     + (comCargo ? fcIn(pre + 'unidade', 'Unidade', p.unidade, 'Bloco C, nº 1302') : '') + fcIn(pre + 'vigencia', 'Mandato (vigência)', p.vigencia, '01/04/2026 a 31/03/2027')
     + fcTa(pre + 'telefones', 'Telefones (um por linha)', p.telefones) + fcTa(pre + 'emails', 'E-mails (um por linha)', p.emails);
 }
-function fcFormulario(c) {
-  var r = FC.rascunho || {}, a = r.administradora || {}, b = r.banco || {};
+function fcFormulario(c, rascunho) {
+  var r = rascunho || FC.rascunho || {}, a = r.administradora || {}, b = r.banco || {};
   var h = '<div class="fc-form">'
     + '<div class="fc-colar"><b>Atalho: colar a ficha da administradora</b><p>Na administradora (ex.: BRCondos › Início), selecione a página toda, copie (Ctrl+C) e cole aqui. Os campos abaixo são preenchidos sozinhos; confira antes de salvar.</p>'
     + '<textarea id="fc-colar" rows="3" placeholder="Cole aqui o texto da Ficha Cadastral…"></textarea><button type="button" class="btn secondary" data-fc="colar">Preencher a partir do texto</button></div>'
@@ -113,7 +162,7 @@ function fcFormulario(c) {
     + fcTa('blocos', 'Unidades por bloco (um por linha)', r.blocos, 'Bloco A: 98') + '</div></fieldset>'
     + '<fieldset><legend>Administradora</legend><div class="fc-fgrade">' + fcIn('adm.nome', 'Nome', a.nome || (c.plataforma ? String(c.plataforma).toUpperCase() : ''))
     + fcIn('adm.sistemaUrl', 'Link do sistema', a.sistemaUrl, 'https://…') + fcTa('adm.contato', 'Contato / observações', a.contato) + '</div></fieldset>'
-    + '<fieldset><legend>Síndico(a)</legend><div class="fc-fgrade">' + fcPessoaForm('sind.', r.sindico || { nome: c.sindico }) + '</div></fieldset>'
+    + '<fieldset><legend>Síndico(a)</legend><div class="fc-fgrade">' + fcPessoaForm('sind.', Object.assign({ nome: c.sindico }, r.sindico || {})) + '</div></fieldset>'
     + '<fieldset><legend>Subsíndico(a)</legend><div class="fc-fgrade">' + fcPessoaForm('sub.', r.subsindico) + '</div></fieldset>'
     + '<fieldset><legend>Conselho fiscal / deliberativo</legend>' + (r.conselho || []).map(function (p, i) {
       return '<div class="fc-cons"><div class="fc-fgrade">' + fcPessoaForm('cons.' + i + '.', p, true) + '</div><button type="button" class="btn ghost" data-fc="tirar-cons" data-i="' + i + '">Remover</button></div>';
@@ -123,9 +172,9 @@ function fcFormulario(c) {
     + '<button type="button" class="btn" data-fc="salvar" data-fc-slug="' + fcEsc(slugify(c.nome)) + '" data-fc-nome="' + fcEsc(c.nome) + '">Salvar a ficha</button></div></div>';
   return h;
 }
-function fcLerForm() {
+function fcLerForm(raiz) {
   var r = { administradora: {}, banco: {}, sindico: {}, subsindico: {}, conselho: [] };
-  Array.prototype.forEach.call(document.querySelectorAll('.fc-form [data-fk]'), function (el) {
+  Array.prototype.forEach.call((raiz || document).querySelectorAll('.fc-form [data-fk]'), function (el) {
     var k = el.getAttribute('data-fk'), v = el.value.trim(), m;
     if (/telefones$|emails$|^blocos$/.test(k)) v = fcLista(v);
     if ((m = /^adm\.(.+)$/.exec(k))) r.administradora[m[1]] = v;
@@ -225,8 +274,8 @@ document.addEventListener('click', function (ev) {
     var dados = { condominio: nome, ficha: f, atualizadoPorUid: currentUser.uid, atualizadoPorNome: quem, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
     var n = parseInt(f.unidades, 10); if (n > 0) dados.unidades = n;
     b.disabled = true; if (stt) stt.textContent = 'Salvando…';
-    db.collection('condoUnidades').doc(slug).set(dados, { merge: true }).then(function () {
-      unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: f }, n > 0 ? { unidades: n } : {});
+    fcGravarFicha(slug, dados).then(function (semCpf) {
+      unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {});
       FC.editando = null; FC.rascunho = null; FC.aviso = 'Ficha salva.'; render();
     }).catch(function (e) { b.disabled = false; if (stt) stt.textContent = 'Não foi possível salvar: ' + e.message; });
   }

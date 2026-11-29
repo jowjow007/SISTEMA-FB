@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous"></script>
+<script src="../../assets/pdf-salvar.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
 <script>
 var GOOGLE_CLIENT_ID = "433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googleusercontent.com";
@@ -85,6 +86,7 @@ body.modo-cobrancas .form-col{position:sticky;top:calc(var(--hdr-h,76px) + 12px)
 @media(max-width:1100px){body.modo-cobrancas .form-col{position:static;max-height:none}}
 body.modo-cobrancas .segmented button{flex:1 1 auto}
 #card-cobrancas{padding:0;border:0;background:transparent}
+body.modo-cobrancas .card:has(> #tipo-seg){display:none}
 #frame-cobrancas{display:block;width:100%;height:700px;min-height:300px;border:0;border-radius:10px;background:var(--panel)}
 #cob-preview-wrap{display:none;}
 body.modo-cobrancas #cob-preview-wrap{display:block;}
@@ -1676,6 +1678,15 @@ function setTipo(id){
   if(typeof renderHistoricoDoTipo==='function') renderHistoricoDoTipo();
 }
 setTipo(new URLSearchParams(location.search).get('tipo') || currentTipo);
+// versão nova: o Relatório de Cobranças tem o acesso principal na barra lateral (Gestão) e sai da lista de modelos;
+// continua funcionando aqui (mesmo endereço ?tipo=cobrancas) e pela ponte abaixo.
+(function(){ const b = seg.querySelector('[data-tipo="cobrancas"]'); if (b) b.style.display = 'none'; })();
+window.fbNav = {
+  disponivel: function(id){ return TIPOS.some(function(t){ return t.id === id && t.ready; }); },
+  abrir: function(id){ if (!this.disponivel(id)) return false; if (currentTipo !== id) setTipo(id); return true; },
+  atual: function(){ return currentTipo; },
+  inicio: function(){ if (currentTipo === 'cobrancas') setTipo('procuracao'); }
+};
 
 /* ---------- máscaras de digitação (campos marcados com data-mask) ----------
    Aplicada em cima do valor ANTES da delegação de render abaixo, para que o
@@ -1773,7 +1784,7 @@ async function gerarPdfArquivo(pageEls, filename){
     if(i>0) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297, undefined, 'FAST');
   }
-  pdf.save(filename);
+  salvarPDF(pdf, filename);
 }
 document.getElementById('btn-gerar').addEventListener('click',()=>{
   const statusEl=document.getElementById('gerar-status');

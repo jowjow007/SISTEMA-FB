@@ -28,6 +28,10 @@ service cloud.firestore {
     function isAdmin() {
       return isAtivo() && meuCadastro().role == 'admin';
     }
+    // quem o administrador escolheu para cadastrar condomínios e enviar convenções e regimentos (23/11/2026)
+    function podeCadastrarCondo() {
+      return isAdmin() || (isEquipe() && exists(/databases/$(database)/documents/condoCadastradores/$(request.auth.uid)));
+    }
     // Tipos de usuário de fora do escritório (05/11/2026): cliente, conselheiro e síndico têm o mesmo acesso restrito
     function isContaCliente() {
       return isAtivo() && meuCadastro().role in ['cliente', 'conselheiro', 'sindico'];
@@ -77,7 +81,11 @@ service cloud.firestore {
                       && request.resource.data.get('deptoAtual', '') == ''
                       && request.resource.data.keys().hasOnly(['email', 'displayName', 'role', 'tabs', 'acesso', 'cpf', 'rg', 'oab',
                            'estadoCivil', 'nacionalidade', 'telefone', 'endereco', 'dataIngresso', 'pixTipo', 'pixChave',
-                           'banco', 'agencia', 'conta', 'deptoAtual', 'patrimonioVerTudo', 'createdAt'])
+                           'banco', 'agencia', 'conta', 'deptoAtual', 'patrimonioVerTudo', 'createdAt', 'pedidoCadastro'])
+                      // cadastro curto (27/11/2026): o que a pessoa pediu (cliente, síndico, conselho) — o admin aprova
+                      && (!('pedidoCadastro' in request.resource.data)
+                          || (request.resource.data.pedidoCadastro is map
+                              && request.resource.data.pedidoCadastro.get('tipo', '') in ['membro', 'cliente', 'sindico', 'conselheiro']))
                     );
       // a própria pessoa (ativa) só altera dados pessoais/bancários; papel, acesso, abas, remuneração, cargo,
       // permissões e visão do patrimônio são do admin. A data de entrada só pode ser preenchida enquanto vazia.
@@ -85,7 +93,10 @@ service cloud.firestore {
                       isAtivo() && request.auth.uid == userId
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cpf', 'rg', 'oab', 'estadoCivil',
                            'nacionalidade', 'telefone', 'endereco', 'emailAlternativo', 'dataIngresso', 'mustChangePassword',
-                           'pixTipo', 'pixChave', 'banco', 'agencia', 'conta', 'dadosBancariosEm', 'sugestoesNotificadas'])
+                           'pixTipo', 'pixChave', 'banco', 'agencia', 'conta', 'dadosBancariosEm', 'sugestoesNotificadas', 'email'])
+                      // e-mail de acesso (26/11/2026): só o que o próprio login já confirmou pelo link
+                      && (!('email' in request.resource.data.diff(resource.data).affectedKeys())
+                          || (request.auth.token.email_verified == true && request.resource.data.email == request.auth.token.email))
                       && (!('dataIngresso' in request.resource.data.diff(resource.data).affectedKeys())
                           || resource.data.get('dataIngresso', '') == '')
                       && request.resource.data.get('mustChangePassword', false) == false
@@ -166,6 +177,136 @@ service cloud.firestore {
                    || (agendaTeste() && resource != null
                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['etiquetas', 'djenAtualizadoEm']));
     }
+    // Validações Processuais (24/11/2026, tools/validacoes): pedidos de orientação estratégica sobre publicações.
+    // Permissões por pessoa em valPermissoes/{uid} (criar, responder, esclarecer, concluir, reabrir, historico, admin),
+    // gravadas só pelo administrador do portal ou do módulo. Cada mudança de situação grava, no mesmo lote, uma mensagem
+    // em validacoes/{id}/mensagens — que nunca é alterada nem apagada (correção = mensagem nova que aponta a anterior).
+    function valCad() { return get(/databases/$(database)/documents/valPermissoes/$(request.auth.uid)).data; }
+    function valTem() { return isEquipe() && exists(/databases/$(database)/documents/valPermissoes/$(request.auth.uid)); }
+    function valPode(p) { return isAdmin() || (valTem() && valCad().get(p, false) == true); }
+    function valLe(v) {
+      return isAdmin() || (isEquipe() && v.get('proximaAcaoUid', '') == request.auth.uid)
+          || (valTem() && (request.auth.uid in v.participantes || valCad().get('historico', false) == true || valCad().get('admin', false) == true));
+    }
+    function valValidador(uid) {
+      return exists(/databases/$(database)/documents/valPermissoes/$(uid))
+          && get(/databases/$(database)/documents/valPermissoes/$(uid)).data.get('responder', false) == true;
+    }
+    // a mensagem gravada no mesmo lote (ultimaMov.msgId) tem o tipo esperado e é de quem está agindo
+    function valMsg(id, tipos) {
+      return existsAfter(/databases/$(database)/documents/validacoes/$(id)/mensagens/$(request.resource.data.ultimaMov.msgId))
+          && getAfter(/databases/$(database)/documents/validacoes/$(id)/mensagens/$(request.resource.data.ultimaMov.msgId)).data.tipo in tipos
+          && getAfter(/databases/$(database)/documents/validacoes/$(id)/mensagens/$(request.resource.data.ultimaMov.msgId)).data.autorUid == request.auth.uid
+          && request.resource.data.ultimaMov.porUid == request.auth.uid
+          && request.resource.data.atualizadoEm == request.time;
+    }
+    function valMuda(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+    match /valPermissoes/{uid} {
+      allow read: if isAdmin() || valTem();
+      allow write: if valPode('admin');
+    }
+    match /valConfig/{doc} {
+      allow read: if isAdmin() || valTem();
+      allow write: if valPode('admin');
+    }
+    match /valContadores/{serie} {
+      allow read: if isAdmin() || valTem();
+      allow create: if valPode('criar') && serie == 'seq' && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1;
+      allow update: if valPode('criar') && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == resource.data.n + 1;
+      allow delete: if false;
+    }
+    match /validacoes/{id} {
+      allow read: if valLe(resource.data);
+      allow create: if valPode('criar')
+                    && request.resource.data.keys().hasOnly(['seq', 'codigo', 'processo', 'numeroDig', 'assunto', 'dataPublicacao', 'prazoFatal',
+                         'prazoValidacao', 'prioridade', 'solicitanteUid', 'solicitanteNome', 'validadorUid', 'validadorNome', 'participantes',
+                         'status', 'proximaAcaoUid', 'criadoEm', 'atualizadoEm', 'ultimaMov', 'rodada', 'origemDados', 'reaberturas'])
+                    && request.resource.data.solicitanteUid == request.auth.uid
+                    && request.resource.data.validadorUid != request.auth.uid
+                    && valValidador(request.resource.data.validadorUid)
+                    && request.resource.data.participantes.size() == 2
+                    && request.resource.data.participantes.hasAll([request.auth.uid, request.resource.data.validadorUid])
+                    && request.resource.data.status == 'aguardando'
+                    && request.resource.data.proximaAcaoUid == request.resource.data.validadorUid
+                    && request.resource.data.prioridade in ['normal', 'alta', 'urgente']
+                    && request.resource.data.assunto is string && request.resource.data.assunto.size() > 0 && request.resource.data.assunto.size() <= 300
+                    && request.resource.data.seq == getAfter(/databases/$(database)/documents/valContadores/seq).data.n
+                    && request.resource.data.criadoEm == request.time
+                    && valMsg(id, ['solicitacao']);
+      allow update: if isEquipe() && (
+          // validador responde (orientação estratégica): a vez passa para quem pediu
+          (resource.data.status in ['aguardando', 'aguardando_nova'] && request.auth.uid == resource.data.validadorUid && valPode('responder')
+            && request.resource.data.status == 'respondida' && request.resource.data.proximaAcaoUid == resource.data.solicitanteUid
+            && valMuda(['status', 'proximaAcaoUid', 'atualizadoEm', 'ultimaMov', 'primeiraRespostaEm', 'respondidaEm'])
+            && valMsg(id, ['orientacao']))
+          // quem pediu pede esclarecimento: volta para o validador
+          || (resource.data.status == 'respondida' && request.auth.uid == resource.data.solicitanteUid && valPode('esclarecer')
+            && request.resource.data.status == 'aguardando_nova' && request.resource.data.proximaAcaoUid == resource.data.validadorUid
+            && request.resource.data.rodada == resource.data.rodada + 1
+            && valMuda(['status', 'proximaAcaoUid', 'atualizadoEm', 'ultimaMov', 'rodada'])
+            && valMsg(id, ['esclarecimento']))
+          // quem pediu conclui
+          || (resource.data.status == 'respondida' && request.auth.uid == resource.data.solicitanteUid && valPode('concluir')
+            && request.resource.data.status == 'concluida' && request.resource.data.proximaAcaoUid == null
+            && request.resource.data.concluidaEm == request.time
+            && valMuda(['status', 'proximaAcaoUid', 'atualizadoEm', 'ultimaMov', 'concluidaEm'])
+            && valMsg(id, ['conclusao']))
+          // reabrir uma concluída (com motivo): volta para o validador
+          || (resource.data.status == 'concluida' && valPode('reabrir') && valLe(resource.data)
+            && request.resource.data.status == 'aguardando_nova' && request.resource.data.proximaAcaoUid == resource.data.validadorUid
+            && request.resource.data.rodada == resource.data.rodada + 1 && request.resource.data.reaberturas == resource.data.get('reaberturas', 0) + 1
+            && valMuda(['status', 'proximaAcaoUid', 'atualizadoEm', 'ultimaMov', 'rodada', 'reaberturas', 'concluidaEm'])
+            && valMsg(id, ['reabertura']))
+          // alterar prazos/prioridade/assunto ou corrigir uma mensagem: fica registrado no histórico
+          || (resource.data.status != 'concluida' && request.auth.uid in resource.data.participantes
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.prioridade in ['normal', 'alta', 'urgente']
+            && request.resource.data.assunto is string && request.resource.data.assunto.size() > 0 && request.resource.data.assunto.size() <= 300
+            && valMuda(['prazoFatal', 'prazoValidacao', 'prioridade', 'assunto', 'atualizadoEm', 'ultimaMov'])
+            && valMsg(id, ['alteracao', 'correcao']))
+        );
+      allow delete: if isAdmin();
+      match /mensagens/{mid} {
+        allow read: if valLe(get(/databases/$(database)/documents/validacoes/$(id)).data);
+        allow create: if isEquipe()
+                      && request.resource.data.keys().hasOnly(['tipo', 'autorUid', 'autorNome', 'texto', 'resumo', 'analise', 'sugestao', 'anexos', 'em', 'rodada', 'refId', 'motivo', 'alteracoes'])
+                      && request.resource.data.autorUid == request.auth.uid
+                      && request.resource.data.em == request.time
+                      && request.resource.data.tipo in ['solicitacao', 'orientacao', 'esclarecimento', 'conclusao', 'reabertura', 'alteracao', 'correcao']
+                      && request.resource.data.texto is string && request.resource.data.texto.size() <= 20000
+                      && request.resource.data.get('anexos', []).size() <= 20
+                      && getAfter(/databases/$(database)/documents/validacoes/$(id)).data.ultimaMov.msgId == mid
+                      && (request.auth.uid in getAfter(/databases/$(database)/documents/validacoes/$(id)).data.participantes
+                          || (request.resource.data.tipo == 'reabertura' && valPode('reabrir')));
+        allow update, delete: if false;
+      }
+    }
+    // avisos do sino (topo do portal): quem age avisa a outra pessoa da validação; só quem recebe lê e marca como lido
+    match /valAvisos/{id} {
+      allow read: if isAdmin() || (isAtivo() && resource.data.para == request.auth.uid);
+      allow create: if (isAdmin() || valTem())
+                    && request.resource.data.keys().hasOnly(['para', 'de', 'deNome', 'validacaoId', 'codigo', 'tipo', 'titulo', 'trecho', 'em', 'lida'])
+                    && request.resource.data.de == request.auth.uid && request.resource.data.para != request.auth.uid
+                    && request.resource.data.tipo in ['nova', 'orientacao', 'esclarecimento', 'concluida', 'reaberta']
+                    && request.resource.data.para in getAfter(/databases/$(database)/documents/validacoes/$(request.resource.data.validacaoId)).data.participantes
+                    && request.resource.data.get('trecho', '').size() <= 300 && request.resource.data.get('titulo', '').size() <= 300
+                    && request.resource.data.em == request.time && request.resource.data.lida == false;
+      allow update: if isAtivo() && resource.data.para == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lida', 'lidaEm'])
+                    && request.resource.data.lida == true && request.resource.data.lidaEm == request.time;
+      allow delete: if isAdmin() || (isAtivo() && resource.data.para == request.auth.uid);
+    }
+    // Notificações do Chat no celular (26/11/2026): cada pessoa guarda só os próprios aparelhos (tokens do Firebase
+    // Cloud Messaging). Quem lê para enviar é o Worker portal-fb-push, com a conta de serviço (fora destas regras).
+    match /pushTokens/{uid} {
+      allow read, delete: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isAtivo() && request.auth.uid == uid
+                            && request.resource.data.keys().hasOnly(['tokens'])
+                            && request.resource.data.tokens is map
+                            && request.resource.data.tokens.size() <= 20;
+    }
     // Dados que antes ficavam no HTML público (painel de Números, clientes de Condomínios e relatórios em PDF).
     // Números › Clientes, Juízo & Ação e Efetividade ficam em documentos próprios (áreas restritas).
     match /dadosPrivados/{chave} {
@@ -174,6 +315,11 @@ service cloud.firestore {
                   || (chave == 'numerosEfetividade' && temSubabaRestrita('numeros-do-escritorio-mscj8kts', 'efetividade'))
                   || (!(chave in ['numerosClientes', 'numerosJuizo', 'numerosEfetividade']) && isEquipe());
       allow write: if isAdmin();
+      // cadastro de condomínio novo: só acrescenta à lista (o texto não pode diminuir)
+      allow update: if chave == 'condominios' && podeCadastrarCondo()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['json', 'atualizadoPor', 'atualizadoEm'])
+                    && request.resource.data.atualizadoPor == request.auth.uid
+                    && request.resource.data.json.size() > resource.data.json.size();
     }
     match /arquivosPrivados/{arquivoId} {
       allow read: if isEquipe();
@@ -541,14 +687,23 @@ service cloud.firestore {
     function tipoDoCriadorDeDocumentos(t) {
       return t in ['procuracao', 'substabelecimento', 'hipossuficiencia', 'termo_repasse', 'recibo', 'carta_preposicao', 'peticao_ciencia'];
     }
+    // 26/11/2026: contratos que o dono gera ficam "sigiloso" — só ele vê. Os da equipe (sigiloso == false) todos com
+    // acesso a Contratos veem. Quem não é o dono consulta com filtro (sigiloso == false, ou os próprios), senão a
+    // consulta é negada. Os documentos do Criador de Documentos (procuração, recibo…) nunca são sigilosos.
     match /contratosGerados/{docId} {
-      allow read: if temAbaRestrita('contratos-msmo451y') || (isEquipe() && tipoDoCriadorDeDocumentos(resource.data.tipo));
+      allow read: if isDonoConferencia()
+                  || (isEquipe() && tipoDoCriadorDeDocumentos(resource.data.tipo))
+                  || (temAbaRestrita('contratos-msmo451y') && (resource.data.sigiloso == false || resource.data.criadoPorUid == request.auth.uid));
       allow create: if (temAbaRestrita('contratos-msmo451y') || (isEquipe() && tipoDoCriadorDeDocumentos(request.resource.data.tipo)))
                     && request.resource.data.criadoPorUid == request.auth.uid
                     && request.resource.data.tipo is string
                     && request.resource.data.nomeDisplay is string
-                    && request.resource.data.dados is map;
-      allow update: if false;
+                    && request.resource.data.dados is map
+                    && (request.resource.data.get('sigiloso', false) == false || isDonoConferencia());
+      // só o dono marca/desmarca o sigilo (é assim que os contratos antigos dele são marcados na primeira abertura)
+      allow update: if isDonoConferencia()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sigiloso'])
+                    && request.resource.data.sigiloso is bool;
       allow delete: if isAtivo() && (resource.data.criadoPorUid == request.auth.uid || isAdmin());
     }
     match /peticoes_historico/{docId} {
@@ -602,6 +757,16 @@ service cloud.firestore {
     match /condoUnidades/{slug} {
       allow read: if isEquipe();
       allow write: if isAdmin();
+      allow create: if podeCadastrarCondo();
+    }
+    match /condoCadastradores/{uid} {
+      allow read: if isAdmin() || (isEquipe() && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+    // CPF/CNPJ de síndico, subsíndico e conselheiros (23/11/2026): só o administrador lê e grava
+    match /condoFichaRestrita/{slug} {
+      allow read, write: if isAdmin();
+      allow create: if podeCadastrarCondo();   // quem cadastra informa o CPF, mas não lê os CPFs guardados
     }
     match /notificacoesGeradas/{docId} {
       // o síndico aprovador lê só as do próprio condomínio (a consulta filtra por condominioSlug)
@@ -795,6 +960,22 @@ service cloud.firestore {
                            && meuCadastro().get('tabs', []).hasAny([abaCondominios()])
                            && meuCadastro().get('subtabs', {}).get(abaCondominios(), []).hasAny(['sessoes-julgamento']));
     }
+    // Nomes dos condomínios clientes para a tela de cadastro (aberta, sem login): só os nomes; o admin e quem
+    // cadastra condomínios mantêm a lista (27/11/2026)
+    match /publico/{docId} {
+      allow read: if docId == 'condominios';
+      allow write: if docId == 'condominios' && (isAdmin() || podeCadastrarCondo())
+                   && request.resource.data.keys().hasOnly(['nomes', 'atualizadoEm'])
+                   && request.resource.data.nomes is list && request.resource.data.nomes.size() <= 500;
+    }
+    // Conferência semanal BRCondos × Astrea (28/11/2026): histórico das conferências (data, quem fez, condomínios,
+    // o que faltava). A equipe lê; quem fez grava e atualiza a própria; só o admin apaga.
+    match /conferenciasBR/{id} {
+      allow read: if isEquipe();
+      allow create: if isEquipe() && request.resource.data.uid == request.auth.uid;
+      allow update: if isEquipe() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
     match /configPortal/{docId} {
       allow read: if isAtivo();
       allow write: if isAdmin();
@@ -853,7 +1034,8 @@ service cloud.firestore {
       allow create, update: if chaveMonitor() && pc.size() <= 50
           && request.resource.data.keys().hasOnly(['chave', 'pc', 'usuario', 'versao', 'atualizadoEm', 'ate', 'ram', 'livreGB',
                'commit', 'cpu', 'chromeMB', 'chromeN', 'top', 'cpuTop', 'travado', 'ramTotalGB', 'ligadoDias', 'ajustes',
-               'hardware', 'achados', 'extensoes', 'comandoId', 'comandoStatus', 'comandoResultado', 'comandoEm'])
+               'hardware', 'achados', 'extensoes', 'comandoId', 'comandoStatus', 'comandoResultado', 'comandoEm',
+               'instalacaoProblema', 'instalacaoProblemaEm'])
           && request.resource.data.top is list && request.resource.data.top.size() <= 10
           && request.resource.data.cpuTop is list && request.resource.data.cpuTop.size() <= 10
           && request.resource.data.achados is list && request.resource.data.achados.size() <= 20

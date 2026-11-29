@@ -37,8 +37,10 @@ def semear():
     # membro com Condomínios mas SEM a sub-aba restrita das Sessões
     F.gravar(f"users/{U['semlib']}", {'email': 'semlib@exemplo.test', 'displayName': 'Membro Sem Liberação', 'role': 'membro', 'tabs': ['condominios'], 'acesso': 'ativo'})
     F.gravar('configPortal/abas', {'condominios': 'condominios'})
-    F.gravar(f"users/{U['cons']}", {'email': 'cons@exemplo.test', 'displayName': 'Conselheira Fictícia Alfa', 'role': 'conselheiro', 'tabs': ['condominios'], 'acesso': 'ativo'})
-    F.gravar(f"users/{U['cons2']}", {'email': 'cons2@exemplo.test', 'displayName': 'Síndico Fictício Beta', 'role': 'sindico', 'tabs': ['condominios'], 'acesso': 'ativo'})
+    F.gravar(f"users/{U['cons']}", {'email': 'cons@exemplo.test', 'displayName': 'Conselheira Fictícia Alfa', 'role': 'conselheiro', 'tabs': ['condominios'], 'acesso': 'ativo',
+                                     'conselho': {'condominio-ficticio-alfa': 'conselheiro'}})   # espelho de conselhoMembros (regra das provas, 26/11/2026)
+    F.gravar(f"users/{U['cons2']}", {'email': 'cons2@exemplo.test', 'displayName': 'Síndico Fictício Beta', 'role': 'sindico', 'tabs': ['condominios'], 'acesso': 'ativo',
+                                      'conselho': {'condominio-ficticio-beta': 'sindico'}})
     # autocadastro de um conselheiro novo: entra como membro pendente, sem abas, e cria o próprio bloco no organograma
     F.gravar(f"users/{U['novo']}", {'email': 'novo@exemplo.test', 'displayName': 'Conselheiro Novo Fictício', 'role': 'membro', 'tabs': [], 'acesso': 'pendente'})
     F.gravar(f"organograma/{U['novo']}", {'displayName': 'Conselheiro Novo Fictício', 'email': 'novo@exemplo.test', 'deptoAtual': '', 'dataIngresso': ''})
@@ -101,9 +103,11 @@ def main():
         pm.click('#nova-ocorrencia')
         F.caso(G, '"+ Nova ocorrência" abre o formulário (sem criar sessão na tela)', F.esperar(pm, "!!document.getElementById('ed-ocorrencia')", 10000),
                pm.evaluate("document.getElementById('app').innerText.slice(0, 300)").replace(chr(10), ' '))
-        for k, v in (('ocorrencia', '900001'), ('unidade', 'Bloco 9, nº 101'), ('morador', 'Morador Fictício'), ('titulo', 'Tráfego em contramão'),
-                     ('classificacao', 'Trânsito'), ('penalidade', 'Notificação + multa de R$ 100,00')):
+        for k, v in (('ocorrencia', '900001'), ('unidade', 'Bloco 9, nº 101'), ('morador', 'Morador Fictício'), ('titulo', 'Tráfego em contramão')):
             pm.fill('#ed-' + k, v)
+        # campos fixos (25/11/2026): sistema, classificação da lista e penalidade Notificação/Multa com valor e vencimento
+        pm.select_option('#ed-sistema', 'BRCondos'); pm.select_option('#ed-classificacao', 'ENTRADA E SAÍDA DE VEÍCULOS'); pm.select_option('#ed-penalidadeTipo', 'multa')
+        pm.click('#ed-multaValor'); pm.keyboard.type('10000'); pm.fill('#ed-multaVencimento', '2026-11-30')
         pm.click('#ed-salvar')
         F.caso(G, 'salva o recurso e segue para "Fatos e fundamentos"', F.ate(lambda: F.ler(f'recursosJulgamento/{rec_id}') is not None, 10) and F.esperar(pm, "!!document.getElementById('ed-fatos')", 10000))
         pm.fill('#ed-fatos', 'No dia 01/10/2026, veículo fictício trafegou na contramão.')
@@ -129,6 +133,8 @@ def main():
         pm.click('.voltar[data-recurso]')
         F.esperar(pm, "!!document.getElementById('oc-data')", 10000)
         pm.click('#oc-data')
+        # 26/11/2026: caixinha só com números (era um prompt)
+        F.esperar(pm, "!!document.getElementById('dh-in')", 5000); pm.fill('#dh-in', ''); pm.type('#dh-in', '151120261930'); pm.click('#dh-ok')
         F.caso(G, 'marca a data do julgamento na ocorrência', F.ate(lambda: (F.ler(f'recursosJulgamento/{rec_id}') or {}).get('dataJulgamento') == '2026-11-15T19:30', 10)
                and F.esperar(pm, "document.body.innerText.includes('15/11/2026 às 19h30')", 8000))
         pm.click('#oc-liberar')
@@ -185,6 +191,7 @@ def main():
         F.caso(G, 'abre a imagem pela API do Storage com o login dela (sem link público)',
                F.esperar(pc, "!!document.querySelector('.prova img[src^=\"blob:\"]')", 15000), F.telas())
         foto(pc, '3-conselho-provas')
+        pc.keyboard.press('Escape')   # a imagem abre por cima, em tela cheia (visor)
         F.caso(G, 'a abertura da prova fica registrada na auditoria (quem e o quê)',
                F.ate(lambda: any(d.get('uid') == U['cons'] and 'IMAGEM' in d.get('arquivo', '') for _, d in F.listar('acessosProvasJulgamento')), 10))
         pc.click('[data-passo="2"]')

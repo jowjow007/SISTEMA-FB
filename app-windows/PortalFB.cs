@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Portal FB")]
 [assembly: AssemblyProduct("Portal Fonseca e Braga")]
 [assembly: AssemblyCompany("Fonseca e Braga")]
-[assembly: AssemblyVersion("270.0.0.0")]   // VERSAO_PORTAL
-[assembly: AssemblyFileVersion("270.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyVersion("310.0.0.0")]   // VERSAO_PORTAL
+[assembly: AssemblyFileVersion("310.0.0.0")]   // VERSAO_PORTAL
 
 namespace PortalFB
 {
@@ -41,7 +41,7 @@ namespace PortalFB
         public const string CHAVE = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PortalFB";
 #endif
         public const string NOME = "Portal FB";
-        public const string VERSAO = "270";   // VERSAO_PORTAL (publicar.ps1)
+        public const string VERSAO = "310";   // VERSAO_PORTAL (publicar.ps1)
         public static readonly string ExeInstalado = Path.Combine(Pasta, "PortalFB.exe");
 
         // Nitidez: sem isto o Windows acha que o app não sabe lidar com a escala da tela (125%, 150%…),
@@ -50,6 +50,29 @@ namespace PortalFB
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] static extern uint GetDpiForSystem();
         // fator da escala da tela (1,25 em 125%) — tamanhos fixos de janela são multiplicados por ele
+        // Ícones: o .exe (barra de tarefas, atalhos, fixado) usa o vermelho, portal-fb.ico;
+        // a barra de título da janela continua com o ícone antigo, portal-fb-titulo.ico (recurso embutido).
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        static Icon iconeTitulo, iconeBarra;
+        public static void Icones(Form f)
+        {
+            // o WinForms pode reaplicar o ícone do formulário ao mostrar a janela: repete uma vez ao aparecer
+            if (!(f.Tag is string && (string)f.Tag == "icones")) { if (f.Tag == null) f.Tag = "icones"; f.Shown += delegate { Icones(f); }; }
+            try {
+                if (iconeBarra == null) iconeBarra = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (iconeTitulo == null)
+                    using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("portal-fb-titulo.ico"))
+                        if (st != null) iconeTitulo = new Icon(st, SystemInformation.SmallIconSize);
+                if (iconeTitulo != null) SendMessage(f.Handle, 0x80, IntPtr.Zero, iconeTitulo.Handle);    // WM_SETICON, ICON_SMALL: barra de título
+                if (iconeBarra != null) SendMessage(f.Handle, 0x80, new IntPtr(1), iconeBarra.Handle);    // ICON_BIG: barra de tarefas e Alt+Tab
+            } catch { }
+        }
+        // respiração do ícone inteiro na barra de tarefas (29/11/2026): troca o ícone grande da janela por quadros mais
+        // fortes/mais suaves; null devolve o ícone normal
+        public static void IconeGrande(Form f, IntPtr h)
+        {
+            try { SendMessage(f.Handle, 0x80, new IntPtr(1), h != IntPtr.Zero ? h : (iconeBarra != null ? iconeBarra.Handle : IntPtr.Zero)); } catch { }
+        }
         public static float Escala() { try { uint d = GetDpiForSystem(); if (d >= 96) return d / 96f; } catch { } return 1f; }
         static void NitidezNaEscalaDaTela()
         {
@@ -122,10 +145,60 @@ namespace PortalFB
             }
         }
 
+        // O Windows guarda em cache a figura do atalho (inclusive o fixado na barra de tarefas) pelo caminho "PortalFB.exe,0":
+        // trocar o ícone dentro do .exe não muda o que aparece. Uma vez por troca de ícone, grava o ícone vermelho num arquivo
+        // com nome novo, aponta para ele os atalhos do app (menu Iniciar, área de trabalho e fixados na barra) e avisa o Windows.
+        const string ICONE_MARCA = "barra-celular-3";
+        [DllImport("shell32.dll")] static extern void SHChangeNotify(int evento, uint flags, IntPtr a, IntPtr b);
+        static void AtualizarIconeDosAtalhos()
+        {
+#if TESTE
+            return;
+#endif
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\PortalFB"))
+                {
+                    if ((k.GetValue("IconeAtalhos") as string) == ICONE_MARCA) return;
+                    string ico = Path.Combine(Pasta, "icone-" + ICONE_MARCA + ".ico");
+                    using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("portal-fb-barra.ico"))
+                    {
+                        if (st == null) return;
+                        using (FileStream f = File.Create(ico)) st.CopyTo(f);
+                    }
+                    var atalhos = new System.Collections.Generic.List<string> {
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), NOME + ".lnk"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), NOME + ".lnk") };
+                    string fixados = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+                    if (Directory.Exists(fixados)) atalhos.AddRange(Directory.GetFiles(fixados, "*.lnk"));
+                    Type t = Type.GetTypeFromProgID("WScript.Shell");
+                    object shell = Activator.CreateInstance(t);
+                    foreach (string a in atalhos)
+                    {
+                        if (!File.Exists(a)) continue;
+                        try
+                        {
+                            object lnk = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { a });
+                            Type tl = lnk.GetType();
+                            string alvo = tl.InvokeMember("TargetPath", BindingFlags.GetProperty, null, lnk, null) as string;
+                            if (!string.Equals(alvo, ExeInstalado, StringComparison.OrdinalIgnoreCase)) continue;   // só atalhos deste app
+                            tl.InvokeMember("IconLocation", BindingFlags.SetProperty, null, lnk, new object[] { ico + ",0" });
+                            tl.InvokeMember("Save", BindingFlags.InvokeMethod, null, lnk, null);
+                        }
+                        catch { }
+                    }
+                    SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);   // SHCNE_ASSOCCHANGED: o Windows relê os ícones
+                    k.SetValue("IconeAtalhos", ICONE_MARCA);
+                }
+            }
+            catch { }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void Iniciar()
         {
             ExtrairLoader();
+            ThreadPool.QueueUserWorkItem(delegate { AtualizarIconeDosAtalhos(); });
             Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(Pasta, "bin"));
             string versao = null;
             try { versao = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
@@ -428,6 +501,7 @@ namespace PortalFB
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            Programa.Icones(this);
             try { int sim = 1; DwmSetWindowAttribute(Handle, 20, ref sim, 4); } catch { }
             // Windows 11: barra na mesma cor do topo do portal (some visualmente), texto claro
             try { int cor = 33 | (21 << 8) | (21 << 16), texto = 225 | (230 << 8) | (236 << 16);
@@ -460,17 +534,134 @@ namespace PortalFB
         [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO info);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
-        // mensagem nova com o app em segundo plano: o botão da barra de tarefas pisca até a pessoa abrir a janela
+        // mensagem nova com o app em segundo plano (27/11/2026): em vez do pisca-pisca laranja do Windows (irregular),
+        // o selo vermelho com o número "respira" sobre o ícone da barra de tarefas (acende e apaga devagar, ~2 s por
+        // ciclo) até a pessoa abrir a janela; aí volta ao selo parado.
+        static System.Windows.Forms.Timer respiro;
+        static IntPtr[] quadros;
+        static string quadrosDe = null;
+        static int fase = 0;
+        static Form janelaRespiro;
+        const int QUADROS = 24;
         public static void Piscar(Form janela)
         {
             try
             {
-                if (GetForegroundWindow() == janela.Handle) return;
-                var f = new FLASHWINFO { hwnd = janela.Handle, dwFlags = 2 | 12, uCount = 0, dwTimeout = 0 };   // FLASHW_TRAY | FLASHW_TIMERNOFG
-                f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO));
-                FlashWindowEx(ref f);
+                // 29/11/2026: respira enquanto houver mensagem não lida e o app NÃO estiver na frente (antes só começava
+                // quando chegava mensagem nova com o app em segundo plano — quem já tinha não lidas nunca via)
+                if (ultimo <= 0) return;
+                janelaRespiro = janela;
+                if (respiro == null)
+                {
+                    respiro = new System.Windows.Forms.Timer { Interval = 115 };   // ~2,8 s por ciclo (24 quadros)
+                    respiro.Tick += delegate { Respirar(); };
+                    janela.Activated += delegate { Pausar(); };
+                }
+                if (!respiro.Enabled) { fase = 0; emPausa = false; respiro.Start(); }
             }
             catch { }
+        }
+        static void Respirar()
+        {
+            try
+            {
+                if (janelaRespiro == null || ultimo <= 0) { PararRespiro(); return; }
+                if (GetForegroundWindow() == janelaRespiro.Handle) { Pausar(); return; }   // app na frente: parado
+                emPausa = false;
+                // 28/11/2026 (teste pedido pelo usuário): destaque do próprio Windows no botão inteiro do app, uma vez a
+                // cada saída da frente; o Windows mantém aceso até a pessoa abrir a janela
+                if (!destacado)
+                {
+                    destacado = true;
+                    var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 2 | 12, uCount = 0, dwTimeout = 900 };   // FLASHW_TRAY | FLASHW_TIMERNOFG; 900 ms por piscada (o padrão do Windows é ~530 ms; usuário pediu mais lento)
+                    f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO));
+                    FlashWindowEx(ref f);
+                }
+                string txt = ultimo > 99 ? "99+" : ultimo.ToString();
+                if (quadrosDe != txt)
+                {
+                    LimparQuadros();
+                    quadros = new IntPtr[QUADROS];
+                    for (int i = 0; i < QUADROS; i++)
+                    {
+                        double k = (1 - Math.Cos(2 * Math.PI * i / QUADROS)) / 2;   // 0 → 1 → 0, suave
+                        quadros[i] = Desenhar(txt, (int)Math.Round(70 + 185 * k));
+                    }
+                    quadrosDe = txt;
+                }
+                if (barra == null) { barra = (ITaskbarList3)new TaskbarListCom(); barra.HrInit(); }
+                barra.SetOverlayIcon(janelaRespiro.Handle, quadros[fase % QUADROS], ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas"));
+                // o ícone inteiro respira junto (mesmo ritmo do selo)
+                if (quadrosIcone == null) quadrosIcone = QuadrosDoIcone();
+                if (quadrosIcone != null) Programa.IconeGrande(janelaRespiro, quadrosIcone[fase % QUADROS]);
+                fase++;
+            }
+            catch { PararRespiro(); }
+        }
+        static IntPtr[] quadrosIcone;
+        static bool emPausa, destacado;
+        // app na frente: ícone normal e selo parado (o relógio continua, para voltar a respirar quando sair da frente)
+        static void Pausar()
+        {
+            if (emPausa) return;
+            emPausa = true; fase = 0; destacado = false;
+            try
+            {
+                if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
+                if (janelaRespiro != null && barra != null && ultimo > 0) barra.SetOverlayIcon(janelaRespiro.Handle, iconeAtual, ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas"));
+            }
+            catch { }
+        }
+        // quadros do ícone inteiro: do mais suave (35%) ao cheio (100%) e de volta
+        static IntPtr[] QuadrosDoIcone()
+        {
+            try
+            {
+                int lado = Math.Max(32, (int)Math.Round(32 * Programa.Escala()));
+                Bitmap orig;
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("portal-fb-barra.ico"))
+                {
+                    if (st == null) return null;
+                    using (var ic = new Icon(st, lado, lado)) orig = ic.ToBitmap();
+                }
+                var q = new IntPtr[QUADROS];
+                for (int i = 0; i < QUADROS; i++)
+                {
+                    double k = (1 - Math.Cos(2 * Math.PI * i / QUADROS)) / 2;
+                    float alfa = (float)(1 - 0.65 * k);   // começa cheio, vai a 35% e volta
+                    using (var bmp = new Bitmap(orig.Width, orig.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                    using (var g = Graphics.FromImage(bmp))
+                    using (var at = new System.Drawing.Imaging.ImageAttributes())
+                    {
+                        var cm = new System.Drawing.Imaging.ColorMatrix(); cm.Matrix33 = alfa; at.SetColorMatrix(cm);
+                        g.Clear(Color.Transparent);
+                        g.DrawImage(orig, new Rectangle(0, 0, orig.Width, orig.Height), 0, 0, orig.Width, orig.Height, GraphicsUnit.Pixel, at);
+                        q[i] = bmp.GetHicon();
+                    }
+                }
+                orig.Dispose();
+                return q;
+            }
+            catch { return null; }
+        }
+        static void PararRespiro()
+        {
+            try
+            {
+                if (respiro != null) respiro.Stop();
+                if (janelaRespiro != null) Programa.IconeGrande(janelaRespiro, IntPtr.Zero);
+                // sem mais não lidas: apaga o destaque do botão
+                if (janelaRespiro != null && destacado) { var f = new FLASHWINFO { hwnd = janelaRespiro.Handle, dwFlags = 0 }; f.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO)); FlashWindowEx(ref f); }
+                destacado = false;
+                if (janelaRespiro != null && barra != null)
+                    barra.SetOverlayIcon(janelaRespiro.Handle, ultimo > 0 ? iconeAtual : IntPtr.Zero, ultimo > 0 ? ultimo + (ultimo == 1 ? " mensagem não lida" : " mensagens não lidas") : "");
+            }
+            catch { }
+        }
+        static void LimparQuadros()
+        {
+            if (quadros != null) foreach (var q in quadros) if (q != IntPtr.Zero) DestroyIcon(q);
+            quadros = null; quadrosDe = null;
         }
         static ITaskbarList3 barra;
         static IntPtr iconeAtual = IntPtr.Zero;
@@ -488,11 +679,14 @@ namespace PortalFB
                 if (iconeAtual != IntPtr.Zero) DestroyIcon(iconeAtual);
                 iconeAtual = novo;
                 ultimo = n;
+                if (n == 0) PararRespiro(); else { emPausa = false; Piscar(janela); }
             }
             catch { /* Windows sem barra de tarefas compatível: fica só o número no título da janela */ }
         }
 
-        static IntPtr Desenhar(string txt)
+        static IntPtr Desenhar(string txt) { return Desenhar(txt, 255); }
+        // alfa: 255 = selo cheio; menor = mais transparente (usado na respiração)
+        static IntPtr Desenhar(string txt, int alfa)
         {
             int lado = Math.Max(16, (int)Math.Round(16 * Programa.Escala()));   // o selo tem 16 px na escala 100%
             using (var bmp = new Bitmap(lado, lado, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
@@ -501,12 +695,13 @@ namespace PortalFB
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
-                using (var fundo = new SolidBrush(Color.FromArgb(229, 57, 53))) g.FillEllipse(fundo, 0, 0, lado - 1, lado - 1);
-                using (var borda = new Pen(Color.White, Math.Max(1f, lado / 16f))) g.DrawEllipse(borda, 0.5f, 0.5f, lado - 2, lado - 2);
+                using (var fundo = new SolidBrush(Color.FromArgb(alfa, 229, 57, 53))) g.FillEllipse(fundo, 0, 0, lado - 1, lado - 1);
+                using (var borda = new Pen(Color.FromArgb(alfa, 255, 255, 255), Math.Max(1f, lado / 16f))) g.DrawEllipse(borda, 0.5f, 0.5f, lado - 2, lado - 2);
                 float tam = lado * (txt.Length > 2 ? 0.36f : txt.Length > 1 ? 0.48f : 0.62f);
                 using (var fonte = new Font("Segoe UI", tam, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString(txt, fonte, Brushes.White, new RectangleF(0, 0, lado, lado + 1), fmt);
+                using (var letra = new SolidBrush(Color.FromArgb(Math.Min(255, alfa + 40), 255, 255, 255)))
+                    g.DrawString(txt, fonte, letra, new RectangleF(0, 0, lado, lado + 1), fmt);
                 return bmp.GetHicon();
             }
         }
@@ -688,6 +883,7 @@ namespace PortalFB
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            Programa.Icones(this);
             try { int sim = 1; DwmSetWindowAttribute(Handle, 20, ref sim, 4); } catch { }
             // Windows 11: barra na mesma cor do topo do portal (some visualmente), texto claro
             try { int cor = 33 | (21 << 8) | (21 << 16), texto = 225 | (230 << 8) | (236 << 16);

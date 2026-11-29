@@ -60,8 +60,83 @@ static class Programa
         Application.SetCompatibleTextRenderingDefault(false);
         // "Instalador FB.exe" (mesmo arquivo, outro nome): ao abrir já instala o app do Portal + o Otimizador
         bool instalador = Path.GetFileNameWithoutExtension(Application.ExecutablePath).ToLowerInvariant().Contains("instalador");
-        Application.Run(new Janela(instalador));
+        // 29/11/2026: o instalador não abre mais a tela do Otimizador (diagnóstico e botões confundiam todo mundo):
+        // uma janelinha "Instalando…", a permissão do Windows (obrigatória) e "Pronto!", que fecha sozinha
+        // "/amostra N" só mostra a tela N (1 instalando, 2 permissão, 3 pronto, 4 sem permissão), sem instalar nada
+        int amostra = 0;
+        if (args.Length > 1 && args[0] == "/amostra") int.TryParse(args[1], out amostra);
+        if (instalador || amostra > 0) { Application.Run(new TelaInstalador(amostra)); return 0; }
+        Application.Run(new Janela(false));
         return 0;
+    }
+}
+
+// ---------------------------------------------------------------- instalador simples (Instalador FB.exe)
+class TelaInstalador : Form
+{
+    readonly Label titulo = new Label(), passo = new Label();
+    readonly ProgressBar barra = new ProgressBar();
+    readonly int amostra;
+    public TelaInstalador() : this(0) { }
+    public TelaInstalador(int amostra)
+    {
+        this.amostra = amostra;
+        Text = "Portal Fonseca e Braga"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen; AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(460, 196);
+        BackColor = Color.FromArgb(33, 21, 21); ForeColor = Color.White;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        titulo.Text = "Instalando o Portal Fonseca e Braga…"; titulo.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+        titulo.SetBounds(24, 22, 412, 32);
+        passo.Text = "Aguarde, isso leva menos de um minuto."; passo.Font = new Font("Segoe UI", 10f); passo.ForeColor = Color.FromArgb(225, 210, 205);
+        passo.SetBounds(24, 62, 412, 76);
+        barra.Style = ProgressBarStyle.Marquee; barra.MarqueeAnimationSpeed = 30; barra.SetBounds(24, 148, 412, 18);
+        Controls.Add(titulo); Controls.Add(passo); Controls.Add(barra);
+        Shown += delegate { new System.Threading.Thread(amostra > 0 ? (System.Threading.ThreadStart)Amostra : Instalar) { IsBackground = true }.Start(); };
+    }
+    void Mostrar(string t, string p) { try { BeginInvoke((MethodInvoker)delegate { if (t != null) titulo.Text = t; if (p != null) passo.Text = p; }); } catch { } }
+    void Concluir(int ms) { try { BeginInvoke((MethodInvoker)delegate { barra.Style = ProgressBarStyle.Continuous; barra.Value = 100; }); } catch { } System.Threading.Thread.Sleep(ms); try { BeginInvoke((MethodInvoker)Close); } catch { } }
+    // telas de exemplo (para mostrar ao responsável), sem instalar nada
+    void Amostra()
+    {
+        if (amostra == 1) { Mostrar(null, "Instalando o app do Portal…"); System.Threading.Thread.Sleep(6000); }
+        else if (amostra == 2) { Mostrar(null, "O Windows vai perguntar se permite alterações: clique em SIM."); System.Threading.Thread.Sleep(6000); }
+        else if (amostra == 3) { Mostrar("Pronto!", "O Portal Fonseca e Braga está instalado. O atalho \"Portal FB\" fica na área de trabalho."); Concluir(6000); return; }
+        else { Mostrar("Portal instalado", "O Portal já está pronto para usar. A manutenção do computador não foi instalada (o Windows não deu permissão); se precisar, chame o responsável."); Concluir(6000); return; }
+        try { BeginInvoke((MethodInvoker)Close); } catch { }
+    }
+    void Instalar()
+    {
+        try
+        {
+            Mostrar(null, "Instalando o app do Portal…");
+            Portal.Instalar();
+            if (!Monitor.Instalado())
+            {
+                Mostrar(null, "O Windows vai perguntar se permite alterações: clique em SIM.");
+                bool ok = false; string problema = "";
+                try
+                {
+                    Process p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "/instalar") { Verb = "runas", UseShellExecute = true });
+                    p.WaitForExit(); ok = p.ExitCode == 0;
+                    if (!ok) problema = "erro ao instalar a manutenção (código " + p.ExitCode + ")";
+                }
+                catch (System.ComponentModel.Win32Exception) { ok = false; problema = "negou"; }
+                if (ok) { try { Ajustes.LimparUsuario(); } catch { } Monitor.IniciarInstalado(); }
+                else
+                {
+                    try { Envio.AvisarInstalacao(problema); } catch { }   // o painel mostra qual computador ficou sem
+                    Mostrar("Portal instalado", "O Portal já está pronto para usar. A manutenção do computador não foi instalada (o Windows não deu permissão); se precisar, chame o responsável.");
+                    Concluir(9000); return;
+                }
+            }
+            Mostrar("Pronto!", "O Portal Fonseca e Braga está instalado. O atalho \"Portal FB\" fica na área de trabalho.");
+            Concluir(3500);
+        }
+        catch (Exception ex)
+        {
+            Mostrar("Não consegui terminar", "Chame o responsável pelos computadores. (" + ex.Message + ")");
+            Concluir(12000);
+        }
     }
 }
 
