@@ -25,7 +25,7 @@
     'documentos|cobrancas': 'file-chart-column', 'gestao|compras': 'shopping-cart', 'gestao|patrimonio': 'package',
     '__admin__': 'shield-check', 'gestao|senhas': 'key-round', 'monitor-pcs': 'monitor', 'admin-seguranca': 'database-backup', 'perfil': 'user-round'
   };
-  var ICONE_CATEGORIA = { rotina: 'layers', juridico: 'scale', condominios: 'building-2', conhecimento: 'graduation-cap', escritorio: 'briefcase-business', gestao: 'chart-column', admin: 'settings-2' };
+  var ICONE_CATEGORIA = { rotina: 'sun', juridico: 'scale', condominios: 'building-2', conhecimento: 'graduation-cap', escritorio: 'users-round', gestao: 'chart-column', admin: 'shield-check' };
   var INTRO = {
     'minhas-anotacoes': 'Suas listas, anotações e as tarefas enviadas e recebidas.',
     'chat': 'Conversas da equipe, com arquivos, áudios e tarefas.',
@@ -65,7 +65,7 @@
     'admin-seguranca': 'Migração de segurança das contas.',
     'perfil': 'Seus dados, foto e preferências.'
   };
-  window.__fbGlass = { icone: function (k) { return ICONE[k] || ''; }, iconeCategoria: function (id) { return ICONE_CATEGORIA[id] || 'folder'; } };
+  window.__fbGlass = { icone: function (k) { return ICONE[k] || ''; }, iconeCategoria: function (id) { return ICONE_CATEGORIA[id] || 'folder'; }, intro: function (k) { return INTRO[k] || ''; } };
 
   function dataHoje() {
     var t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' });
@@ -85,7 +85,7 @@
     var tb = $('topbar'); if (!tb) return;
     if (!tb.querySelector('.gl-titulo')) {
       var t = document.createElement('div'); t.className = 'gl-titulo';
-      t.innerHTML = '<span class="gl-simbolo" aria-hidden="true"><img class="gl-simb-prata" src="assets/glass/simbolo-prata.png?v=2" alt=""><img class="gl-simb-vinho" src="assets/glass/simbolo-vinho.png?v=2" alt=""></span><span><b>Fonseca e Braga</b> · Portal do escritório</span>';
+      t.innerHTML = '<span class="gl-simbolo" aria-hidden="true"><img class="gl-simb-prata" src="assets/glass/simbolo-prata.png?v=2" alt=""><img class="gl-simb-vinho" src="assets/glass/simbolo-vinho.png?v=2" alt=""></span><span class="pt-marca-txt"><b>Fonseca e Braga</b><small>Portal do escritório</small></span>';
       tb.insertBefore(t, tb.firstChild);
     }
     if (!tb.querySelector('.gl-toggle')) {
@@ -167,6 +167,7 @@
   window.__fbGlassOnde = function (i) {
     var h = $('gl-cab'); if (!h) return;
     if (!h.classList.contains('on')) h.classList.add('on');
+    var ehHome = !i || !!i.home; if (h.classList.contains('pt-home') !== ehHome) h.classList.toggle('pt-home', ehHome);   // protótipo: o Início tem a própria saudação
     if (i && !i.home && (i.rot || i.admin)) {
       setTxt($('gl-cab-cam'), [i.cat, i.rot].filter(Boolean).join(' / ') + (i.det && i.det !== i.rot ? ' / ' + i.det : ''));
       setTxt($('gl-cab-tit'), i.rot);
@@ -174,9 +175,9 @@
       document.title = i.rot + ' — Portal Fonseca e Braga';
     } else {
       setTxt($('gl-cab-cam'), dataHoje() + ' · Seu escritório, em um só lugar');
-      setTxt($('gl-cab-tit'), 'Visão geral');
+      setTxt($('gl-cab-tit'), 'Início');
       setTxt($('gl-cab-intro'), 'Acompanhe as prioridades e continue de onde parou.');
-      document.title = 'Visão geral — Portal Fonseca e Braga';
+      document.title = 'Início — Portal Fonseca e Braga';
     }
     medirCab(); atualizarPerfil(); atualizarAssistente(); atualizarAtalhosTopo();
     if (window.__fbPonte) window.__fbPonte.sincronizar();
@@ -185,10 +186,7 @@
   // ---------------------------------------------------------------- atalhos no topo, ao lado da engrenagem
   // Calculadoras e Senhas saem da lateral e ficam aqui; cada um só aparece se o item da lateral estiver liberado
   // (o clique é o do próprio item: mesmas permissões). O perfil (iniciais) abre Meu Perfil.
-  var TOPO = [
-    { id: 'gl-topo-calc', icone: 'calculator', rot: 'Calculadoras', item: function () { return achaAba('calculadoras'); } },
-    { id: 'gl-topo-senhas', icone: 'key-round', rot: 'Senhas', item: function () { return document.querySelector('#vg-menu .vg-promo[data-vg-pasta="gestao"][data-vg-dest="senhas"]'); } }
-  ];
+  var TOPO = [];   // protótipo 1: sem atalhos soltos no topo (Calculadoras e Senhas ficam no menu)
   function achaAba(pasta) {
     var p = window.__fbPortal; if (!p || !p.abas) return null;
     var t = p.abas().filter(function (x) { return new RegExp('tools/' + pasta + '/').test(x.url || '') && p.permitida(x.id); })[0];

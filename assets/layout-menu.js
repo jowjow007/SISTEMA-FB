@@ -21,21 +21,24 @@
   // ---------------------------------------------------------------- configuração do menu (ordem e categorias)
   // f = pasta da ferramenta; d = destino interno (só para itens promovidos); rot = nome do item promovido.
   var MENU = [
-    { id: 'rotina', rot: 'Minha rotina', itens: [{ f: 'minhas-anotacoes' }, { f: 'chat' }, { f: 'gmail' }, { f: 'conferencia-emails' }] },
-    { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'agenda-teste' }, { f: 'validacoes' }, { f: 'matriz-demandas' }, { f: 'peticoes' }, { f: 'documentos' }, { f: 'contratos' },
+    // PROTÓTIPO 1 APROVADO (29/11/2026): 7 grupos. Os ids antigos (rotina, conhecimento) ficam para manter quem já tinha grupo aberto.
+    { id: 'rotina', rot: 'Dia a dia', itens: [{ f: 'agenda-teste' }, { f: 'chat' }, { f: 'conferencia-emails' }, { f: 'gmail' }, { f: 'minhas-anotacoes' }] },
+    { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'documentos' }, { f: 'contratos' }, { f: 'peticoes' }, { f: 'validacoes' }, { f: 'matriz-demandas' },
       { f: 'zapsign-teste' }, { f: 'calculadoras' }, { f: 'assistente-ia' }, { f: 'sistemas' }] },
-    { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Gerar Notificação' },
+    { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Notificações' },
       { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
-      { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do setor' }] },
-    { id: 'conhecimento', rot: 'Conhecimento', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
-    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'numeros-escritorio' }, { f: 'financeiro' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' },
-      { f: 'remuneracao' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'compras', rot: 'Compras' },
-      { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
-    { id: 'admin', rot: 'Administração do portal', itens: [{ admin: true, rot: 'Administração' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
+      { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do Setor' }] },
+    { id: 'conhecimento', rot: 'Aprender', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
+    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'numeros-escritorio' }, { f: 'sugestoes' }] },
+    { id: 'gestao', rot: 'Gestão', itens: [{ f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' },
+      { f: 'gestao', d: 'holerites', rot: 'Holerites' }, { f: 'remuneracao' }, { f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
+    { id: 'admin', rot: 'Administração', itens: [{ admin: true, rot: 'Administração do Portal' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
       { f: 'admin-seguranca' }] }
   ];
   var CATEGORIA_SOBRAS = 'escritorio';
-  var RENOMEAR = { 'agenda-teste': 'Controle Jurídico', 'peticoes': 'Formatador F&B' };
+  var RENOMEAR = { 'agenda-teste': 'Controle Jurídico', 'peticoes': 'Formatador F&B', 'contratos': 'Contratos e Propostas', 'validacoes': 'Validações Processuais',
+    'zapsign-teste': 'Assinaturas Digitais', 'academia-teste': 'Academia F&B', 'organograma': 'Equipe e Organograma', 'numeros-escritorio': 'Números do Escritório',
+    'remuneracao': 'Remuneração Variável', 'monitor-pcs': 'Computadores', 'admin-seguranca': 'Segurança', 'minhas-anotacoes': 'Minhas Anotações', 'conferencia-emails': 'Conferência de E-mails' };
   function nomeAba(t) { return (t && RENOMEAR[pasta(t.url)]) || (t && t.label) || ''; }   // aba nova que ainda não está na configuração: entra no fim de Escritório (não some)
 
   // destinos internos (sub-abas) de cada ferramenta: favoritos, busca, link direto e "onde estou".
@@ -74,6 +77,8 @@
   };
   // ferramentas que só existem pelos itens promovidos (sem item principal): sem destino, abrem o primeiro liberado
   var SO_PROMOVIDOS = { condominios: 1, gestao: 1 };
+  // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
+  window.__fbMenuCfg = { menu: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); } };
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
@@ -505,7 +510,7 @@
     });
     raiz.appendChild(favs);
     var achados = document.createElement('div'); achados.id = 'vg-achados'; achados.className = 'vg-achados'; raiz.appendChild(achados);
-    var rotW = document.createElement('div'); rotW.className = 'gl-rot'; rotW.textContent = 'Workspace'; raiz.appendChild(rotW);
+    var rotW = document.createElement('div'); rotW.className = 'gl-rot pt-sep-grupos'; rotW.setAttribute('aria-hidden', 'true'); raiz.appendChild(rotW);
     var usados = {};
     var abas = p.abas();
     var porPasta = {}; abas.forEach(function (t) { var f = pasta(t.url); if (f && !porPasta[f]) porPasta[f] = t; });
@@ -516,7 +521,7 @@
         + (window.FBIcone ? lucide('chevron-right', 'gl-chev') : ICONE_SETA) + '</button><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
       var cx = cat.querySelector('.vg-grupo-itens');
       c.itens.forEach(function (it) {
-        if (it.admin) { if (botoes.__admin__) { cx.appendChild(botoes.__admin__); usados.__admin__ = 1; } return; }
+        if (it.admin) { if (botoes.__admin__) { var sa = botoes.__admin__.querySelector('span'); if (sa && it.rot) sa.textContent = it.rot; cx.appendChild(botoes.__admin__); usados.__admin__ = 1; } return; }
         var t = porPasta[it.f]; if (!t || !p.permitida(t.id)) return;
         if (!it.d) {
           var b = botoes[t.id];

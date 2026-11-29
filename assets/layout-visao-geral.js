@@ -219,87 +219,92 @@
     return itens;
   }
 
+  // ---------------------------------------------------------------- INÍCIO NO PADRÃO DO PROTÓTIPO 1 (29/11/2026)
+  // Mesmos dados de antes (agenda do Astrea, conferência de e-mails, tarefas recebidas, comunicados) — nada novo é lido do banco.
+  function saudacao() { var hh = +new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' }); return hh < 12 ? 'Bom dia' : hh < 18 ? 'Boa tarde' : 'Boa noite'; }
+  function horaMin(s) { var m = /(\d{1,2})[:h](\d{2})/.exec(String(s || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+  function agoraMin() { return horaMin(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })); }
+  function favoritosDom() {
+    return Array.prototype.map.call(document.querySelectorAll('#vg-favs-lista .vg-fav-item'), function (b, i) { return { i: i, rot: (b.getAttribute('title') || b.textContent || '').replace(/\s+/g, ' ').trim(), b: b }; })
+      .filter(function (x) { return x.rot && x.b.style.display !== 'none'; });
+  }
+  function onlineDom() { return Array.prototype.map.call(document.querySelectorAll('#topbar .online-strip .online-face'), function (f) { return f.outerHTML; }); }
   function desenhar() {
     var p = $('vg-painel'); if (!p || !D.eu) return;
     var r = resumoAgenda(), a = D.agenda || {}, e = D.emails || {}, nf = function (v) { return v == null ? '–' : String(v); };
     var temAba = function (re) { return Array.prototype.some.call(document.querySelectorAll('#tabstrip-list .tab-btn span'), function (s) { return re.test(norm(s.textContent)); }); };
-    var temAgenda = temAba(/agenda/), h = '';
-    // 1) indicadores (dados reais; "–" quando a fonte falhou ou ainda não carregou — nunca um zero inventado)
+    var temAgenda = temAba(/agenda|controle juridico/), h = '';
+    var primeiro = String(D.eu.nome || '').trim().split(/\s+/)[0] || '';
+    var fatalHoje = r ? r.fatalDia[0] : null, fatal7 = r ? r.fatal7 + r.fatalDia[0] : null;
+    // 1) saudação com o resumo do dia (frase só com o que existe; nada inventado)
+    var partes = [];
+    if (r && fatal7) partes.push('<b>' + plural(fatal7, 'prazo fatal', 'prazos fatais') + '</b> nos próximos 7 dias');
+    if (!e.semAcesso && e.pend) partes.push('<b>' + plural(e.pend, 'e-mail', 'e-mails') + '</b> esperando resposta');
+    if (D.tarefas) partes.push('<b>' + plural(D.tarefas, 'tarefa', 'tarefas') + '</b> para fazer');
+    var frase = partes.length ? 'Você tem ' + partes.slice(0, -1).join(', ') + (partes.length > 1 ? ' e ' : '') + partes[partes.length - 1] + '.' : (r || D.tarefas != null ? 'Tudo em dia por aqui. Bom trabalho!' : 'Carregando o resumo do seu dia…');
+    var at = atalhos().slice(0, 3);
+    h += '<section class="pt-boas"><div class="pt-boas-txt"><small>' + esc(dataHoje()) + '</small><h1>' + esc(saudacao()) + (primeiro ? ', ' + esc(primeiro) : '') + '</h1><p>' + frase + '</p></div>'
+      + (at.length ? '<div class="pt-boas-acoes">' + at.map(function (x, i) { return '<button type="button" class="pt-bt-vidro" data-vg-atalho="' + i + '">' + L(x.ic) + '<span>' + esc(x.rot) + '</span></button>'; }).join('') + '</div>' : '') + '</section>';
+    // 2) favoritos como atalhos
+    var fv = favoritosDom();
+    if (fv.length) h += '<div class="pt-favs" role="list" aria-label="Seus favoritos">' + fv.map(function (x) { return '<button type="button" role="listitem" class="pt-fav" data-pt-fav="' + x.i + '">' + L('star') + '<span>' + esc(x.rot) + '</span></button>'; }).join('') + '</div>';
+    // 3) quatro números (clicáveis quando a pessoa tem a ferramenta)
     var met = [
-      { rot: 'Atividades hoje', n: r ? r.hoje : null, sub: r ? plural(r.fatal7, 'prazo fatal', 'prazos fatais') + ' em 7 dias' + (a.hoje ? '' : ' · base de ' + (a.id ? a.id.split('-').reverse().join('/') : '–')) : (a.semAcesso ? 'agenda sem acesso' : a.vazio ? 'agenda não importada' : 'carregando…'), ic: 'calendar-days', abrir: temAgenda ? 'agenda' : '' },
-      { rot: 'E-mails pendentes', n: e.semAcesso ? null : e.pend, sub: e.semAcesso ? 'conferência não liberada' : e.pend == null ? 'carregando…' : 'Aguardando resposta', ic: 'mail', abrir: temAba(/e-?mail/) ? 'conferencia' : '' },
-      { rot: 'Tarefas recebidas', n: D.tarefas, sub: D.tarefas == null ? 'carregando…' : 'Para fazer ou corrigir', ic: 'list-checks', abrir: temAba(/anota/) ? 'anota' : '' }
+      { rot: 'Prazos fatais', n: fatal7, sub: r ? 'nos próximos 7 dias' : (a.semAcesso ? 'agenda sem acesso' : a.vazio ? 'agenda não importada' : 'carregando…'), ic: 'clock', cor: 'prazo', badge: fatalHoje ? fatalHoje + ' hoje' : '', abrir: temAgenda ? 'agenda|controle juridico' : '' },
+      { rot: 'E-mails sem resposta', n: e.semAcesso ? null : e.pend, sub: e.semAcesso ? 'conferência não liberada' : e.pend == null ? 'carregando…' : (D.eu.role === 'admin' ? 'todas as caixas · 30 dias' : 'encaminhados a você'), ic: 'mail', cor: 'warn', abrir: temAba(/e-?mail/) ? 'conferencia' : '' },
+      { rot: 'Tarefas com você', n: D.tarefas, sub: D.tarefas == null ? 'carregando…' : 'para fazer ou corrigir', ic: 'list-checks', cor: 'tarefa', abrir: temAba(/anota/) ? 'anota' : '' },
+      { rot: 'Atividades hoje', n: r ? r.hoje : null, sub: r ? (a.hoje ? 'pela agenda do Astrea' : 'base de ' + (a.id ? a.id.split('-').reverse().join('/') : '–')) : 'carregando…', ic: 'calendar-days', cor: 'comp', abrir: temAgenda ? 'agenda|controle juridico' : '' }
     ];
-    h += '<div class="gl-metrics">' + met.map(function (m) {
-      return '<button type="button" class="gl-tile gl-metric"' + (m.abrir ? ' data-vg-abrir="' + m.abrir + '"' : ' disabled') + ' aria-label="' + esc(m.rot + ': ' + nf(m.n)) + '">'
-        + '<span class="gl-metric-head"><span>' + esc(m.rot) + '</span>' + L(m.ic) + '</span><strong>' + dois(m.n) + '</strong><small>' + esc(m.sub) + '</small></button>';
+    h += '<div class="pt-kpis">' + met.map(function (m) {
+      return '<button type="button" class="pt-kpi pt-c-' + m.cor + '"' + (m.abrir ? ' data-vg-abrir="' + m.abrir + '"' : ' disabled') + ' aria-label="' + esc(m.rot + ': ' + nf(m.n)) + '">'
+        + (m.badge ? '<span class="pt-kpi-badge">' + esc(m.badge) + '</span>' : '') + '<span class="pt-kpi-ic">' + L(m.ic) + '</span><span class="pt-kpi-v">' + nf(m.n) + '</span><span class="pt-kpi-r">' + esc(m.rot) + '</span><span class="pt-kpi-d">' + esc(m.sub) + '</span></button>';
     }).join('') + '</div>';
-    // 2) na sua agenda (tarefas e atividades de hoje) + ferramentas
-    var pri = prioridades(r).slice(0, 4);
-    h += '<div class="gl-panels"><section class="gl-tile" aria-labelledby="vg-t-agenda"><div class="gl-panel-head"><h2 id="vg-t-agenda">Na sua agenda</h2><span class="gl-subtle">Hoje</span></div>'
-      + (pri.length ? pri.map(function (x) {
-        return '<div class="gl-task"><span class="gl-task-time">' + esc(x.hora || '–') + '</span><div style="min-width:0"><div class="gl-task-title">' + esc(x.tit) + '</div>'
-          + '<div class="gl-task-meta">' + esc(x.meta) + '</div><span class="gl-tag' + (x.chip[1] === 'cyan' ? ' info' : '') + '">' + esc(x.chip[0]) + '</span></div></div>';
-      }).join('') : '<div class="gl-vazio">' + L('circle-check') + '<div><b>Nada pendente para hoje</b>Tarefas recebidas e atividades de hoje aparecem aqui.</div></div>')
-      + '</section>';
-    var at = atalhos();
-    h += '<section class="gl-tile" aria-labelledby="vg-t-ferr"><div class="gl-panel-head"><h2 id="vg-t-ferr">Ferramentas</h2><span class="gl-subtle">Acesso rápido</span></div><div class="gl-quick-grid">'
-      + (at.length ? at.map(function (x, i) { return '<button type="button" class="gl-quick" data-vg-atalho="' + i + '">' + L(x.ic) + '<span>' + esc(x.rot) + '</span></button>'; }).join('')
-        : '<div class="gl-vazio" style="grid-column:1/-1">Os atalhos aparecem conforme as ferramentas liberadas para você.</div>')
-      + '</div></section></div>';
-    // 3) comunicado mais recente
-    var com = (D.comunicados || [])[0];
-    if (com) h += '<section class="gl-tile gl-notice">' + L('megaphone') + '<div class="gl-notice-copy">' + esc(com.titulo) + '<small>' + (D.comunicadosPend ? esc(plural(D.comunicadosPend, 'comunicado aguarda', 'comunicados aguardam')) + ' a sua ciência · ' : 'Comunicado do escritório · ') + esc(com.data.split('-').reverse().join('/')) + '</small></div>'
-      + '<button type="button" class="gl-secundario" data-vg-abrir="__comunicados">Ver comunicados' + L('arrow-up-right') + '</button></section>';
-    // 4) agenda e situação
-    h += '<div class="gl-secao-rot">Agenda e situação</div><div class="gl-extra">';
-    h += '<section class="vg-bloco vg-graf"><div class="vg-topo-bloco"><div><div class="vg-rot">Agenda · próximos dias</div>'
-      + '<div class="vg-sub">' + (a.semAcesso ? 'sem acesso à agenda do Astrea' : a.vazio ? 'nenhuma importação do Astrea ainda' : !a.itens ? 'carregando…' : 'importada do Astrea ' + (a.hoje ? 'hoje' : 'em ' + esc(a.id.split('-').reverse().join('/')) + ' (base desatualizada)') + (a.em ? ' · ' + esc(hora(a.em)) : '')) + '</div></div>'
-      + '<div style="text-align:right"><div class="vg-rot">Prazos fatais</div><div class="vg-num" style="font-size:20px">' + (r ? r.fatalDia.reduce(function (t, v) { return t + v; }, 0) : '–') + '</div></div></div>'
-      + '<div class="vg-topo-bloco" style="margin-top:14px;"><div class="vg-chips" role="group" aria-label="Período">' + [7, 15, 30].map(function (n) { return '<button type="button" class="vg-chip' + (D.janela === n ? ' on' : '') + '" aria-pressed="' + (D.janela === n) + '" data-vg-janela="' + n + '">' + n + ' dias</button>'; }).join('') + '</div>'
-      + '<div class="vg-chips" role="group" aria-label="Filtro">' + [['todas', 'Todas'], ['minhas', 'Minhas'], ['fatal', 'Prazo fatal']].map(function (f) { return '<button type="button" class="vg-chip' + (D.filtro === f[0] ? ' on' : '') + '" aria-pressed="' + (D.filtro === f[0]) + '" data-vg-filtro="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>'
-      + (r ? grafico(r) + '<div class="vg-legenda"><span><i></i>Atividades</span><span><i class="tr"></i>Prazos fatais</span></div>' : '<div class="vg-vazio" style="height:220px;">' + (a.semAcesso || a.vazio ? 'Sem dados da agenda.' : 'Carregando…') + '</div>')
-      + '</section>';
-    h += '<section class="vg-bloco vg-resumo"><div class="vg-rot">Agenda · resumo' + (D.filtro === 'minhas' ? ' · minhas' : '') + '</div>'
-      + '<div class="vg-num grande">' + (r ? r.venc : '–') + '</div><div class="vg-sub">atividades com a data da agenda vencida</div>'
-      + '<div class="vg-linhas"><div><span>Para hoje</span><b>' + (r ? r.hoje : '–') + '</b></div><div><span>Próximos 7 dias</span><b>' + (r ? r.sete : '–') + '</b></div><div><span>Prazos fatais em 7 dias</span><b>' + (r ? r.fatal7 : '–') + '</b></div></div>'
-      + '<div class="vg-caixa"><div><span>Pessoa</span><b>' + esc(D.eu.nome) + '</b></div><div><span>Base</span><b>' + (a.id ? esc(a.id.split('-').reverse().join('/')) : '–') + '</b></div></div>'
-      + (temAba(/numero|agenda/) ? '<button type="button" class="vg-pilula" data-vg-abrir="numero|agenda">Abrir a agenda</button>' : '')
-      + '</section>';
-    var linhas = [];
-    linhas.push({ ic: IC.agenda, nome: 'Agenda do Astrea', det: a.id ? 'snapshot de ' + a.id.split('-').reverse().join('/') : 'robô do PC do escritório', sit: a.hoje ? 'Atualizada hoje' : a.itens ? 'Desatualizada' : '–', pend: r ? r.venc + ' vencidas' : '–', quando: a.em ? hora(a.em) : '–', abrir: temAba(/numero|agenda/) ? 'numero|agenda' : '' });
-    if (!e.semAcesso) linhas.push({ ic: IC.email, nome: 'Conferência de e-mails', det: D.eu.role === 'admin' ? 'todas as caixas · 30 dias' : 'e-mails encaminhados para você', sit: e.pend ? 'Aguardando resposta' : e.pend == null ? '–' : 'Em dia', pend: nf(e.pend) + ' sem resposta', quando: D.emailsMeta && D.emailsMeta.em ? hora(D.emailsMeta.em) : '–', abrir: temAba(/e-?mail/) ? 'conferencia' : '' });
-    linhas.push({ ic: IC.tarefa, nome: 'Tarefas recebidas', det: 'enviadas a você para fazer ou corrigir', sit: D.tarefas ? 'Pendentes' : D.tarefas == null ? '–' : 'Em dia', pend: nf(D.tarefas), quando: '–', abrir: temAba(/anota/) ? 'anota' : '' });
-    linhas.push({ ic: IC.megafone, nome: 'Comunicados do escritório', det: 'ciência obrigatória', sit: D.comunicadosPend ? 'Ciência pendente' : 'Em dia', pend: nf(D.comunicadosPend), quando: D.comunicados && D.comunicados[0] ? D.comunicados[0].data.split('-').reverse().join('/') : '–', abrir: '__comunicados' });
-    h += '<section class="vg-bloco vg-tabela"><table><caption class="gl-sr">Situação das fontes de dados</caption><thead><tr><th scope="col">Item</th><th scope="col">Situação</th><th scope="col">Pendências</th><th scope="col">Atualizado</th><th scope="col" style="text-align:right">Ver</th></tr></thead><tbody>'
-      + linhas.map(function (l) {
-        return '<tr><td><div class="nome"><span class="ic">' + l.ic + '</span><div>' + esc(l.nome) + '<small>' + esc(l.det) + '</small></div></div></td>'
-          + '<td>' + esc(l.sit) + '</td><td class="mono">' + esc(l.pend) + '</td><td class="mono">' + esc(l.quando) + '</td>'
-          + '<td style="text-align:right">' + (l.abrir ? '<button type="button" class="ver" data-vg-abrir="' + esc(l.abrir) + '" aria-label="Abrir ' + esc(l.nome) + '">' + L('arrow-up-right') + '</button>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table></section></div>';
-    // 5) e-mails respondidos, quatro avisos recentes e saúde do escritório
-    h += '<div class="gl-tres"><section class="vg-bloco"><div class="vg-rot">E-mails para responder</div>'
-      + (e.semAcesso ? '<div class="vg-vazio">A conferência de e-mails não está liberada para você.</div>'
-        : e.pend == null ? '<div class="vg-vazio">Carregando…</div>'
-        : '<div class="vg-num grande">' + nf(e.pend) + '</div><div class="vg-sub">de ' + nf(e.total) + ' e-mails ' + (D.eu.role === 'admin' ? 'nos últimos 30 dias' : 'encaminhados a você') + '</div>'
-          + '<div class="vg-anel">' + anel(e.total ? e.resp / e.total : 0) + '</div><div class="vg-sub" style="text-align:center">respondidos</div>')
-      + '</section>';
-    var ev = (D.comunicados || []).slice(0, 4);
-    h += '<section class="vg-bloco"><h3>Avisos recentes</h3>'
-      + (ev.length ? '<ul class="vg-eventos">' + ev.map(function (c) { return '<li>' + esc(c.titulo) + '<small>' + esc(c.data.split('-').reverse().join('/')) + '</small></li>'; }).join('') + '</ul>'
-        : '<div class="vg-vazio">Nada ainda. Comunicados do escritório aparecem aqui.</div>') + '</section>';
+    // 4) Seu dia (linha do tempo com a marca de AGORA) + próximos dias | comunicados, equipe e situação
+    var pri = prioridades(r), agora = agoraMin(), marcou = false, tl = '';
+    pri.slice(0, 7).forEach(function (x) {
+      var mm = horaMin(x.hora);
+      if (!marcou && mm != null && agora != null && mm > agora) { marcou = true; tl += '<div class="pt-agora"><i></i>AGORA · ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) + '</div>'; }
+      var tipo = x.abrir === 'anota' ? 'aud' : x.chip[1] === 'pink' ? 'prazo' : 'tarefa';
+      tl += '<div class="pt-ev pt-c-' + tipo + '"><span class="pt-ev-h">' + esc(x.hora || '–') + '</span><div class="pt-ev-c"><b>' + esc(x.tit) + '</b><small>' + esc(x.meta) + '</small></div><span class="pt-chip pt-c-' + tipo + '">' + esc(x.chip[0]) + '</span></div>';
+    });
+    if (!pri.length) tl = '<div class="pt-vazio">' + L('circle-check') + '<div><b>Nada pendente para hoje</b>Tarefas recebidas e atividades de hoje aparecem aqui.</div></div>';
+    h += '<div class="pt-grade"><div class="pt-col">';
+    h += '<section class="pt-card"><div class="pt-card-cab"><h2>Seu dia</h2><span class="pt-cont">' + plural(pri.length, 'item', 'itens') + '</span>' + (temAgenda ? '<button type="button" class="pt-link" data-vg-abrir="agenda|controle juridico">Ver agenda completa</button>' : '') + '</div><div class="pt-linha-tempo">' + tl + '</div></section>';
+    // próximos dias em barras (total e prazos fatais), com os mesmos filtros de antes
+    var barras = '';
+    if (r) {
+      var mx = Math.max(4, Math.max.apply(null, r.porDia)), nomes = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], hojeD = new Date();
+      barras = '<div class="pt-barras" role="img" aria-label="Atividades por dia nos próximos ' + D.janela + ' dias">' + r.porDia.map(function (v, i) {
+        var dd = new Date(hojeD.getTime() + i * 864e5), rot = i === 0 ? 'hoje' : (D.janela > 15 ? String(dd.getDate()) : nomes[dd.getDay()]);
+        var f = r.fatalDia[i], alt = Math.round(v / mx * 100), altF = v ? Math.round(f / v * 100) : 0;
+        return '<div class="pt-bar' + (i === 0 ? ' hoje' : '') + '" title="' + esc(dd.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ': ' + plural(v, 'atividade', 'atividades') + (f ? ' · ' + plural(f, 'prazo fatal', 'prazos fatais') : '')) + '">'
+          + '<div class="pt-bar-col"><i style="height:' + alt + '%"><em style="height:' + altF + '%"></em></i></div><small>' + rot + '</small></div>';
+      }).join('') + '</div><div class="pt-legenda"><span><i class="t"></i>Atividades</span><span><i class="f"></i>Prazos fatais</span><span class="pt-sub-dir">' + (a.hoje ? 'Agenda importada do Astrea hoje' : a.id ? 'Base de ' + esc(a.id.split('-').reverse().join('/')) + ' (desatualizada)' : '') + (a.em ? ' · ' + esc(hora(a.em)) : '') + '</span></div>';
+    } else barras = '<div class="pt-vazio">' + (a.semAcesso ? 'Sem acesso à agenda do Astrea.' : a.vazio ? 'A agenda do Astrea ainda não foi importada.' : 'Carregando…') + '</div>';
+    h += '<section class="pt-card"><div class="pt-card-cab"><h2>Próximos dias</h2><div class="pt-chips" role="group" aria-label="Período">' + [7, 15, 30].map(function (n) { return '<button type="button" class="pt-chip-bt' + (D.janela === n ? ' on' : '') + '" aria-pressed="' + (D.janela === n) + '" data-vg-janela="' + n + '">' + n + ' dias</button>'; }).join('') + '</div>'
+      + '<div class="pt-chips" role="group" aria-label="Filtro">' + [['todas', 'Todas'], ['minhas', 'Minhas'], ['fatal', 'Prazo fatal']].map(function (f) { return '<button type="button" class="pt-chip-bt' + (D.filtro === f[0] ? ' on' : '') + '" aria-pressed="' + (D.filtro === f[0]) + '" data-vg-filtro="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>' + barras
+      + (r ? '<div class="pt-resumo"><div><b>' + r.venc + '</b><span>com data vencida</span></div><div><b>' + r.hoje + '</b><span>para hoje</span></div><div><b>' + r.sete + '</b><span>próximos 7 dias</span></div><div><b>' + r.fatal7 + '</b><span>prazos fatais em 7 dias</span></div></div>' : '') + '</section>';
+    h += '</div><div class="pt-col">';
+    // comunicados
+    var coms = (D.comunicados || []).slice(0, 3);
+    h += '<section class="pt-card"><div class="pt-card-cab"><h2>Comunicados</h2>' + (D.comunicadosPend ? '<span class="pt-badge">' + D.comunicadosPend + '</span>' : '') + '<button type="button" class="pt-link" data-vg-abrir="__comunicados">Ver todos</button></div>'
+      + (coms.length ? '<div class="pt-lista">' + coms.map(function (c, i) { return '<button type="button" class="pt-li" data-vg-abrir="__comunicados"><span class="pt-li-ic">' + L('megaphone') + '</span><span class="pt-li-t"><b>' + esc(c.titulo) + '</b><small>' + esc(c.data.split('-').reverse().join('/')) + '</small></span>' + (i === 0 && D.comunicadosPend ? '<span class="pt-chip pt-c-prazo">Ciência</span>' : '') + '</button>'; }).join('') + '</div>'
+        : '<div class="pt-vazio">Nenhum comunicado ainda.</div>') + '</section>';
+    // equipe agora (a mesma faixa de presença do topo, quando o portal a mostra)
+    var on = onlineDom();
+    if (on.length) h += '<section class="pt-card"><div class="pt-card-cab"><h2>Equipe agora</h2><span class="pt-chip pt-c-ok">' + on.length + ' online</span></div><div class="pt-equipe">' + on.join('') + '</div></section>';
+    // situação
     var mEm = D.emailsMeta && D.emailsMeta.em ? minutosDesde(D.emailsMeta.em) : null;
     var itens = [
-      [!!a.hoje, 'Agenda do Astrea importada hoje', a.hoje ? 'Snapshot de hoje' + (a.em ? ', ' + hora(a.em) : '') + '.' : 'O robô do PC do escritório ainda não rodou hoje.'],
-      [mEm != null && mEm <= 90, 'Conferência de e-mails em dia', mEm == null ? 'Sem registro da última rodada.' : 'Última rodada há ' + (mEm < 60 ? mEm + ' min' : Math.round(mEm / 60) + ' h') + '.'],
-      [!D.comunicadosPend, 'Comunicados com ciência', D.comunicadosPend ? D.comunicadosPend + ' aguardando a sua ciência.' : 'Nenhuma ciência pendente.'],
-      [!D.tarefas, 'Tarefas recebidas em dia', D.tarefas ? D.tarefas + ' tarefa(s) para fazer ou corrigir.' : 'Nenhuma tarefa pendente.']
+      [!!a.hoje, 'Agenda do Astrea', a.hoje ? 'importada hoje' + (a.em ? ', ' + hora(a.em) : '') : a.id ? 'última base: ' + a.id.split('-').reverse().join('/') : 'ainda não importada'],
+      [mEm != null && mEm <= 90, 'Conferência de e-mails', mEm == null ? 'sem registro da última rodada' : 'última rodada há ' + (mEm < 60 ? mEm + ' min' : Math.round(mEm / 60) + ' h')],
+      [!D.comunicadosPend, 'Comunicados', D.comunicadosPend ? D.comunicadosPend + ' aguardando sua ciência' : 'nenhuma ciência pendente'],
+      [!D.tarefas, 'Tarefas recebidas', D.tarefas ? D.tarefas + ' para fazer ou corrigir' : 'nenhuma pendente']
     ];
-    h += '<section class="vg-bloco"><h3>Saúde do escritório</h3><ul class="vg-saude">'
-      + itens.map(function (i) { return '<li><span class="cx' + (i[0] ? ' ok' : '') + '" aria-label="' + (i[0] ? 'em dia' : 'pendente') + '">' + (i[0] ? IC.ok : '') + '</span><div>' + esc(i[1]) + '<small>' + esc(i[2]) + '</small></div></li>'; }).join('')
-      + '</ul></section></div>';
+    h += '<section class="pt-card"><div class="pt-card-cab"><h2>Situação</h2></div><ul class="pt-saude">' + itens.map(function (i) { return '<li class="' + (i[0] ? 'ok' : 'pend') + '"><span class="pt-s-ic">' + L(i[0] ? 'circle-check' : 'circle-alert') + '</span><div><b>' + esc(i[1]) + '</b><small>' + esc(i[2]) + '</small></div></li>'; }).join('') + '</ul></section>';
+    h += '</div></div>';
     var versao = document.querySelector('#topbar .version-tag');
-    h += '<div class="gl-footer"><span>Fonseca e Braga · Portal interno</span><span>Versão nova (teste)' + (versao ? ' · ' + esc(versao.textContent) : '') + '</span></div>';
+    h += '<div class="pt-rodape"><span>Fonseca e Braga · Portal do escritório</span><span>Versão nova (teste)' + (versao ? ' · ' + esc(versao.textContent) : '') + '</span></div>';
     if (p._glHtml !== h) { p._glHtml = h; p.innerHTML = h; }
     // rodapé da lateral: estado real e mini indicadores
     var st = $('vg-situacao'), mi = $('vg-mini');
@@ -325,6 +330,8 @@
   }
 
   document.addEventListener('click', function (ev) {
+    var fvb = ev.target.closest('[data-pt-fav]');
+    if (fvb) { var fx = favoritosDom()[+fvb.dataset.ptFav]; if (fx && fx.b) fx.b.click(); return; }
     var at = ev.target.closest('[data-vg-atalho]');
     if (at) { var x = (D.atalhos || [])[+at.dataset.vgAtalho]; if (x && x.b) x.b.click(); return; }
     var t = ev.target.closest('[data-vg-janela],[data-vg-filtro],[data-vg-abrir]'); if (!t) return;
