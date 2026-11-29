@@ -105,6 +105,16 @@ def publicar(destino_portal):
             shutil.copytree(s, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns('node_modules', '*.py'))
         else:
             shutil.copy2(s, d)
+    # o número da versão é o do portal principal (versão única portal + app)
+    try:
+        prin = open(os.path.join(destino_portal, 'index.html'), encoding='utf-8-sig').read()
+        v = re.search(r'<span class="version-tag">(v\d+)</span>', prin).group(1)
+        pn = os.path.join(dst, 'index.html'); t = open(pn, encoding='utf-8').read()
+        t = re.sub(r'<span class="version-tag">v\d+</span>', '<span class="version-tag">%s</span>' % v, t, count=1)
+        open(pn, 'w', encoding='utf-8', newline=chr(10)).write(t)
+        print('versão', v)
+    except Exception as e:
+        print('AVISO: versão não copiada:', e)
     print('copiado para', dst)
 
 
