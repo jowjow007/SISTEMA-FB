@@ -2202,6 +2202,18 @@ function aplicarConciliacao(P, mapa, etqId, marcarSumidas){
   R.contatos.forEach(function(c){ var x = cliente(c.id); if (x){ Object.assign(x, c.mud); n++; } });
   return n;
 }
+// para o resumo deixar claro por que há (ou não) novidades: a atividade mais nova da planilha e a última importação
+function quandoBR(iso){ if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
+function contextoImportacao(P, nNovas){
+  var maisNova = ''; P.atividades.forEach(function(a){ var c = a.temCriacao ? a.dados.criadoEm : ''; if (c && c > maisNova) maisNova = c; });
+  var ultima = '';
+  D.atividades.forEach(function(x){ if (!x.astrea) return; (x.historico || []).forEach(function(h){ if (h.em > ultima && /importou do Astrea|atualizou pelo Astrea/i.test(h.txt || '')) ultima = h.em; }); });
+  var partes = [];
+  if (maisNova) partes.push('a atividade mais recente desta planilha foi criada no Astrea em <b>' + dataBR(maisNova.slice(0, 10)) + '</b>');
+  if (ultima) partes.push('a última importação para a Agenda foi em <b>' + quandoBR(ultima) + '</b>');
+  if (!partes.length) return '';
+  return '<span class="sutil">' + (nNovas ? '' : 'Nada novo: tudo o que veio nesta planilha já tinha entrado na Agenda. ') + partes.join('; ').replace(/^a/, nNovas ? 'A' : 'a') + '.</span><br>';
+}
 function resumoAstrea(P){
   function n(x){ return Number(x).toLocaleString('pt-BR'); }
   var cN = P.clientes.filter(function(c){ return c.novo; }), aN = P.atividades.filter(function(a){ return a.novo; }), kN = P.listaCasos.filter(function(k){ return k.novo; });
@@ -2216,8 +2228,9 @@ function resumoAstrea(P){
     (P.lidosAg ? '<b>Processos e casos:</b> ' + n(P.listaCasos.length) + ' (' + n(P.listaCasos.filter(function(k){ return k.numero; }).length) + ' com nº CNJ) · ' + n(kN.length) + ' novos · ' +
       n(P.listaCasos.filter(function(k){ return k.status === 'ativo'; }).length) + ' ativos, ' + n(P.listaCasos.filter(function(k){ return k.status !== 'ativo'; }).length) + ' arquivados (sem nada aberto nem atividade no último ano) · ' +
       n(P.listaCasos.filter(function(k){ return k.clientes.length; }).length) + ' ligados a um cliente pelo nome<br>' +
-      '<b>Atividades:</b> ' + n(P.lidosAg) + ' lidas · ' + n(aN.length) + ' novas (' + Object.keys(TIPOS).map(function(t){ return n(porTipo[t] || 0) + ' ' + TIPOS[t].toLowerCase(); }).join(', ') + ') · ' +
-      n(aN.filter(function(a){ return !a.dados.concluida; }).length) + ' a concluir, ' + n(aN.filter(function(a){ return a.dados.concluida && !a.cancel; }).length) + ' concluídas, ' + n(aN.filter(function(a){ return a.cancel; }).length) + ' canceladas<br>' +
+      '<b>Atividades:</b> ' + n(P.lidosAg) + ' lidas · <b>' + n(aN.length) + ' novas</b>' + (aN.length ? ' (' + Object.keys(TIPOS).map(function(t){ return n(porTipo[t] || 0) + ' ' + TIPOS[t].toLowerCase(); }).join(', ') + ') · ' +
+      n(aN.filter(function(a){ return !a.dados.concluida; }).length) + ' a concluir, ' + n(aN.filter(function(a){ return a.dados.concluida && !a.cancel; }).length) + ' concluídas, ' + n(aN.filter(function(a){ return a.cancel; }).length) + ' canceladas' : '') +
+      ' · ' + n(P.lidosAg - aN.length) + ' já estavam na Agenda<br>' + contextoImportacao(P, aN.length) +
       '<b>Etiquetas:</b> ' + n(Object.keys(P.etq).length) + ' (' + n(etqNovas.length) + ' novas)' : '') + '</div>' +
     (resps.length ? '<p class="aviso" style="margin-top:12px;"><b>Responsáveis:</b> ligue cada nome do Astrea a uma pessoa do portal. Quem já saiu pode ficar como "sem usuário", com o nome guardado.</p>' +
       '<div class="mini-lista" style="margin-top:6px;">' + resps.map(function(r){ var sug = r === '(sem responsável)' ? EU : casarResp(r);
