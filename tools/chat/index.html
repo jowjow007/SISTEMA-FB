@@ -315,6 +315,8 @@ a{color:inherit}
   .small-link-btn.on-arq{box-shadow:0 0 0 2px var(--gold);}
   #btn-arq-celular{display:none;}
   @media(max-width:720px){ #btn-arq-celular{display:inline-flex;margin-left:auto;} }
+/* regras do portal atual (v310) */
+  .presence-dot.ausente{background:#e0b041;}
   .fila-anexos{display:none;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
   .fila-anexos.show{display:flex;}
   .fila-anexo{display:flex;align-items:center;gap:7px;max-width:240px;border:1px solid var(--line-strong);border-radius:10px;padding:4px 6px 4px 4px;background:var(--panel-2,rgba(255,255,255,.04));font-size:.74rem;}
@@ -1183,22 +1185,30 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
     return (partes[0][0] + (partes[1] ? partes[1][0] : '')).toUpperCase();
   }
 
-  function estaOnline(uid){
-    var p = perfis[uid];
-    if (!p || !p.lastActive || !p.lastActive.toMillis) return false;
-    return (Date.now() - p.lastActive.toMillis()) < 70000;
+  // 29/11/2026: presença em presenca/{uid} (só hora e estado): 'on' verde, 'ausente' amarelo (2 min parado), '' apagada
+  var presenca = {};
+  function estadoPresenca(uid){
+    var p = presenca[uid];
+    if (!p || p.estado === 'saiu' || !p.em || !p.em.toMillis) return '';
+    if (Date.now() - p.em.toMillis() > 150000) return '';
+    return p.estado === 'ausente' ? 'ausente' : 'on';
   }
+  function estaOnline(uid){ return estadoPresenca(uid) !== ''; }
 
   function atualizarPresenca(){
     Array.prototype.forEach.call(document.querySelectorAll('.presence-dot[data-pres]'), function(el){
-      var on = estaOnline(el.getAttribute('data-pres'));
-      if (el.classList.contains('online') !== on) el.classList.toggle('online', on);
+      var st = estadoPresenca(el.getAttribute('data-pres'));
+      if (el.classList.contains('online') !== (st === 'on')) el.classList.toggle('online', st === 'on');
+      if (el.classList.contains('ausente') !== (st === 'ausente')) el.classList.toggle('ausente', st === 'ausente');
+      el.title = st === 'on' ? 'Online' : st === 'ausente' ? 'Ausente' : '';
     });
   }
 
   function dotHtml(uid){
     if (!uid) return '';
-    return '<span class="presence-dot' + (estaOnline(uid) ? ' online' : '') + '" data-pres="' + escapeHtml(uid) + '"></span>';
+    var st = estadoPresenca(uid);
+    return '<span class="presence-dot' + (st === 'on' ? ' online' : st === 'ausente' ? ' ausente' : '') + '" data-pres="' + escapeHtml(uid) + '"' +
+      (st ? ' title="' + (st === 'on' ? 'Online' : 'Ausente') + '"' : '') + '></span>';
   }
 
   function avatarHtml(nomeParaIniciais, fotoBase64, isGroup, uid){
@@ -3345,9 +3355,8 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
   function iniciarListeners(){
     atualizarBotaoNotif();
 
-    // cada pessoa com o portal aberto grava lastActive a cada 25 s: com a equipe toda conectada, isto dispara
-    // várias vezes por segundo. Só nome ou foto mudados redesenham; o "online" só acende/apaga as bolinhas
-    // (antes a lista era refeita a cada vez: tela engasgando e clique perdido ao abrir uma conversa)
+    // perfis: nome e foto (desde 29/11/2026 a presença não grava mais aqui, então isto quase nunca muda).
+    // Só nome ou foto mudados redesenham a lista.
     db.collection('perfis').onSnapshot(function(snap){
       var antes = perfis, mudouVisual = false;
       perfis = {};
@@ -3359,6 +3368,11 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       if (mudouVisual){ renderConvList(); if (activeId) agendarRender(); }
       else atualizarPresenca();
     });
+    db.collection('presenca').onSnapshot(function(snap){
+      presenca = {};
+      snap.docs.forEach(function(d){ presenca[d.id] = d.data(); });
+      atualizarPresenca();
+    }, function(e){ console.warn('presença:', e.message); });
     setInterval(atualizarPresenca, 20000);   // quem parou de marcar presença apaga sem precisar de novo aviso
 
     db.collection('conversas').where('participantes', 'array-contains', myUid).onSnapshot(function(snap){

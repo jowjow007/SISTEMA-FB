@@ -341,6 +341,16 @@ service cloud.firestore {
       allow create: if (isSignedIn() && request.auth.uid == uid && !acessoRevogado()) || isAdmin();
       allow update, delete: if isAtivo() && (request.auth.uid == uid || isAdmin());
     }
+    // Presença (29/11/2026): "online/ausente/saiu" de cada pessoa, separado do perfil (que tem a foto). Cada um grava
+    // só o próprio, só hora do servidor + estado; a equipe lê (bolinhas no portal, Chat e Organograma).
+    match /presenca/{uid} {
+      allow read: if isEquipe() || (isSignedIn() && request.auth.uid == uid);
+      allow create, update: if isSignedIn() && request.auth.uid == uid && !acessoRevogado()
+          && request.resource.data.keys().hasOnly(['em', 'estado'])
+          && request.resource.data.em == request.time
+          && request.resource.data.estado in ['on', 'ausente', 'saiu'];
+      allow delete: if isAdmin();
+    }
     match /sugestoes/{sugestaoId} {
       allow read: if isEquipe();
       allow create: if isEquipe()
