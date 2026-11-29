@@ -28,7 +28,7 @@
       { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
       { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do setor' }] },
     { id: 'conhecimento', rot: 'Conhecimento', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
-    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'sugestoes' }, { f: 'numeros-escritorio' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' },
+    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'numeros-escritorio' }, { f: 'financeiro' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' },
       { f: 'remuneracao' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'compras', rot: 'Compras' },
       { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
     { id: 'admin', rot: 'Administração do portal', itens: [{ admin: true, rot: 'Administração' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
@@ -46,7 +46,7 @@
       ['publicacoes', 'Publicações', '[data-sub="publicacoes"]'], ['relatorios', 'Relatórios', '[data-sub="relatorios"]']] },
     'matriz-demandas': { sel: [['tipo', 'Atividade', '[data-mode="tipo"]'], ['responsavel', 'Responsável', '[data-mode="responsavel"]'], ['revisor', 'Revisor/Orientador', '[data-mode="revisor"]'],
       ['calculadora', 'Calculadora de Prazo', '[data-mode="calculadora"]'], ['prazotribunal', 'Prazo por tribunal', '[data-mode="prazotribunal"]'], ['guia', 'Como Usar', '[data-mode="guia"]'],
-      ['feedback', 'Sugestões da Matriz', '[data-mode="feedback"]'], ['calendario', 'Calendário Forense', '[data-mode="calendario"]']] },
+      ['calendario', 'Calendário Forense', '[data-mode="calendario"]']] },
     'peticoes': { sel: [['formatar', 'Formatar petição', '[data-view="formatar"]'], ['parecer', 'Formatar parecer', '[data-view="parecer"]'],
       ['notificacao', 'Formatar notificação', '[data-view="notificacao"]'], ['nomenclatura', 'Nomenclatura', '[data-view="nomenclatura"]']] },
     'documentos': { nav: [['procuracao', 'Procuração'], ['substabelecimento', 'Substabelecimento'], ['hipossuficiencia', 'Declaração de Hipossuficiência'],
@@ -493,7 +493,16 @@
     var raiz = document.createElement('div'); raiz.id = 'vg-menu';
     // favoritos
     var favs = document.createElement('div'); favs.id = 'vg-favs'; favs.className = 'vg-favs';
-    favs.innerHTML = '<div class="vg-favs-cab"><span>Favoritos</span><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button></div><div class="vg-favs-lista"></div>';
+    // título "Favoritos" com a estrela à frente; tocar nele recolhe ou mostra a lista (lembrado neste navegador)
+    var recolhido = false; try { recolhido = localStorage.getItem('vg-favs-recolhido') === '1'; } catch (e) {}
+    if (recolhido) favs.classList.add('recolhido');
+    favs.innerHTML = '<div class="vg-favs-cab"><button type="button" class="vg-favs-tog" aria-expanded="' + !recolhido + '" aria-controls="vg-favs-lista" title="Mostrar ou recolher os favoritos">'
+      + '<span class="vg-favs-est">' + ICONE_ESTRELA_CHEIA + '</span><span>Favoritos</span>' + (window.FBIcone ? lucide('chevron-down', 'vg-favs-chev') : '') + '</button><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button></div><div class="vg-favs-lista" id="vg-favs-lista"></div>';
+    favs.querySelector('.vg-favs-tog').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var r = favs.classList.toggle('recolhido'); this.setAttribute('aria-expanded', String(!r));
+      try { localStorage.setItem('vg-favs-recolhido', r ? '1' : '0'); } catch (e) {}
+    });
     raiz.appendChild(favs);
     var achados = document.createElement('div'); achados.id = 'vg-achados'; achados.className = 'vg-achados'; raiz.appendChild(achados);
     var rotW = document.createElement('div'); rotW.className = 'gl-rot'; rotW.textContent = 'Workspace'; raiz.appendChild(rotW);

@@ -7,7 +7,7 @@
   // abas internas acessíveis (tablist/tab/tabpanel, setas/Home/End) — o mesmo arquivo que a casca usa
   (function () {
     var eu = document.currentScript && document.currentScript.src; if (!eu || window.__fbAbas) return;
-    var s = document.createElement('script'); s.src = eu.replace(/ds-teste\.js(\?.*)?$/, 'glass/abas.js?v=1'); s.defer = true;
+    var s = document.createElement('script'); s.src = eu.replace(/ds-teste\.js(\?.*)?$/, 'glass/abas.js?v=3'); s.defer = true;
     document.head.appendChild(s);
   })();
   var P = {

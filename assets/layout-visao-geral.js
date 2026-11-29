@@ -304,11 +304,22 @@
     // rodapé da lateral: estado real e mini indicadores
     var st = $('vg-situacao'), mi = $('vg-mini');
     if (st) {
-      var pior = !a.hoje && a.itens ? ['Agenda do Astrea desatualizada', 'O robô do PC do escritório não importou a agenda hoje.', 'numero|agenda']
-        : e.pend ? [plural(e.pend, 'e-mail sem resposta', 'e-mails sem resposta'), 'Encaminhados para você na conferência.', 'conferencia']
+      // o cartão é sempre o dos e-mails sem resposta; só quem não tem a Conferência liberada vê a situação da agenda
+      var pior = !e.semAcesso
+        ? [e.pend == null ? 'Carregando os e-mails…' : e.pend ? plural(e.pend, 'e-mail sem resposta', 'e-mails sem resposta') : 'Nenhum e-mail sem resposta',
+            D.eu.role === 'admin' ? 'Todas as caixas, últimos 30 dias.' : 'Encaminhados para você na conferência.', 'conferencia']
+        : !a.hoje && a.itens ? ['Agenda do Astrea desatualizada', 'O robô do PC do escritório não importou a agenda hoje.', 'numero|agenda']
           : r && r.hoje ? [plural(r.hoje, 'atividade para hoje', 'atividades para hoje'), 'Pela agenda do Astrea.', 'numero|agenda'] : ['Tudo em dia', 'Nenhuma pendência urgente agora.', ''];
-      var sh = '<div class="t">' + esc(pior[0]) + '</div><div class="d">' + esc(pior[1]) + '</div>' + (pior[2] && temAba(new RegExp(pior[2])) ? '<button type="button" class="gl-secundario" data-vg-abrir="' + pior[2] + '">Abrir</button>' : '');
+      // o cartão inteiro é o botão (sem o "Abrir"): clique, Enter ou Espaço abrem o destino
+      var sh = '<div class="t">' + esc(pior[0]) + '</div><div class="d">' + esc(pior[1]) + '</div>';
       if (st._glHtml !== sh) { st._glHtml = sh; st.innerHTML = sh; }
+      var alvo = pior[2] && temAba(new RegExp(pior[2])) ? pior[2] : '';
+      if ((st.dataset.vgAbrir || '') !== alvo) {
+        if (alvo) { st.dataset.vgAbrir = alvo; st.setAttribute('role', 'button'); st.tabIndex = 0; st.classList.add('clicavel'); }
+        else { delete st.dataset.vgAbrir; st.removeAttribute('role'); st.removeAttribute('tabindex'); st.removeAttribute('aria-label'); st.classList.remove('clicavel'); }
+      }
+      if (alvo && st.getAttribute('aria-label') !== pior[0] + ' — abrir') st.setAttribute('aria-label', pior[0] + ' — abrir');   // o número muda sem trocar o destino
+      if (!st._glTecla) { st._glTecla = 1; st.addEventListener('keydown', function (ev) { if ((ev.key === 'Enter' || ev.key === ' ') && st.dataset.vgAbrir) { ev.preventDefault(); st.click(); } }); }
     }
     if (mi) { var mh = '<span>Agenda</span><b>' + (r ? r.hoje + ' hoje' : '–') + '</b><span>E-mails</span><b>' + (e.semAcesso ? '–' : nf(e.pend)) + '</b><span>Tarefas</span><b>' + nf(D.tarefas) + '</b>'; if (mi._glHtml !== mh) { mi._glHtml = mh; mi.innerHTML = mh; } }
   }

@@ -68,6 +68,65 @@
   var agendado = false;
   function agendar() { if (agendado) return; agendado = true; (window.requestAnimationFrame || setTimeout)(function () { agendado = false; varrer(); }); }
   function iniciar() { varrer(); new MutationObserver(agendar).observe(document.body, { childList: true, subtree: true }); }
-  window.__fbAbas = { varrer: varrer };
+  // ---------------------------------------------------------------- Esc fecha o pop-up aberto
+  // Fecha apertando o próprio "Cancelar"/"Fechar" da janela: sem esse botão, nada acontece. Ficam de fora as confirmações
+  // obrigatórias (contrato, aviso de tarefa, foto, aceite de patrimônio) e a janela com texto digitado (para não perder o que foi escrito).
+  var OBRIGATORIOS = '#ca-bd, #ta-backdrop, #aviso-foto-backdrop, #pat-aceite-backdrop, #tabstrip-backdrop, #gl-assist, #gl-assist-fundo, #gl-perfil-modal, .vg-conf';
+  var JANELAS = '[id$="backdrop"], [id$="Backdrop"], [id$="-overlay"], [id$="-modal"], #modal, #modal-back, .modal-backdrop, [role="dialog"][aria-modal="true"]';
+  function aparece(el) {
+    if (!el || !el.getClientRects().length) return false;
+    var s = getComputedStyle(el); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0;
+  }
+  function janelasAbertas() {
+    return Array.prototype.filter.call(document.querySelectorAll(JANELAS), function (m) {
+      return aparece(m) && getComputedStyle(m).position === 'fixed' && !m.closest(OBRIGATORIOS);
+    }).sort(function (a, b) { return (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0); });
+  }
+  function botaoFechar(m) {
+    return Array.prototype.filter.call(m.querySelectorAll('button, [role="button"]'), function (b) {
+      if (!aparece(b) || b.disabled) return false;
+      var r = String(b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim();
+      return /^(cancelar|fechar|✕|×|x)$/i.test(r);
+    })[0] || null;
+  }
+  function comTextoDigitado(m) {
+    return Array.prototype.some.call(m.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden])'), function (c) {
+      return aparece(c) && !c.readOnly && c.value !== c.defaultValue;
+    });
+  }
+  // true = havia uma janela aberta aqui (fechou, ou ficou aberta de propósito por ter texto digitado ou ser sem botão de fechar)
+  function fecharJanela() {
+    var m = janelasAbertas()[0]; if (!m) return false;
+    if (comTextoDigitado(m)) return true;
+    var b = botaoFechar(m); if (b) b.click();
+    return true;
+  }
+  // na casca: o foco costuma ficar no botão do cabeçalho, então o Esc também alcança a janela da ferramenta aberta
+  function fecharNaFerramenta() {
+    var P = window.__fbPortal; if (!P || !P.ativa || !P.quadro) return false;
+    try { var f = P.quadro(P.ativa()), w = f && f.contentWindow; return !!(w && w.__fbAbas && w.__fbAbas.fecharJanela && w.__fbAbas.fecharJanela()); } catch (e) { return false; }
+  }
+  function painelDaCascaAberto() {
+    var pop = document.getElementById('gl-perfil-pop'), fav = document.getElementById('vg-fav-pop');
+    return !!document.querySelector('#user-menu-wrap [aria-expanded="true"]') || !!(pop && !pop.hidden) || !!(fav && fav.classList.contains('aberto'));
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    if (janelasAbertas()[0]) {
+      var aqui = janelasAbertas()[0], bt = comTextoDigitado(aqui) ? null : botaoFechar(aqui);
+      if (bt) { ev.preventDefault(); ev.stopImmediatePropagation(); bt.click(); }
+      return;
+    }
+    if (window.parent === window) {
+      if (!painelDaCascaAberto() && fecharNaFerramenta()) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      return;
+    }
+    // dentro de uma ferramenta, sem pop-up próprio: avisa a casca (fecha menu, sino, perfil...)
+    if (ev.isTrusted) {
+      try { window.parent.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (e) {}
+    }
+  }, true);
+
+  window.__fbAbas = { varrer: varrer, fecharJanela: fecharJanela };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();

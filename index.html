@@ -83,7 +83,7 @@
     } catch(e){}
   })();
 </script>
-<link rel="stylesheet" href="assets/glass/tokens.css?v=5">
+<link rel="stylesheet" href="assets/glass/tokens.css?v=6">
 <style>
   :root{
     --ink:#161010;
@@ -1211,7 +1211,7 @@
 <meta name="robots" content="noindex,nofollow">
 <script>window.__vgUrlLocal=function(u){u=String(u||'');var m=/^(?:https?:\/\/([^\/]+))?(?:\/[^?#]*?)?\/?(tools\/.*)$/i.exec(u);if(!m)return u;var host=(m[1]||'').toLowerCase();if(!host||host===location.host.toLowerCase()||/fonsecaebraga\.com\.br$|github\.io$/.test(host))return m[2];return u;};</script>
 <link rel="stylesheet" href="assets/layout-visao-geral.css?v=13">
-<link rel="stylesheet" href="assets/glass/glass.css?v=8">
+<link rel="stylesheet" href="assets/glass/glass.css?v=11">
 </head>
 <body>
 
@@ -1447,7 +1447,7 @@
       <button type="button" class="user-menu-btn" id="sistemas-status-btn" title="Sistemas liberados para você" aria-haspopup="true" aria-expanded="false"></button>
       <div class="user-menu-dropdown sistemas-status-dropdown" id="sistemas-status-dropdown"></div>
       <button type="button" class="user-menu-btn" id="comunicados-btn" title="Comunicados do escritório" aria-label="Comunicados do escritório"><svg viewBox="0 0 24 24"><path d="M3 10.5v3a1 1 0 0 0 1 1h2.5l6.5 4V5.5l-6.5 4H4a1 1 0 0 0-1 1z"></path><path d="M16.5 8.5a5 5 0 0 1 0 7"></path><path d="M19 6a8.5 8.5 0 0 1 0 12"></path></svg><span class="gear-notif-dot" id="comunicados-dot"></span></button>
-      <button type="button" class="user-menu-btn" id="mencoes-btn" title="Onde chamaram você na Agenda" aria-label="Menções na Agenda" aria-haspopup="true" aria-expanded="false" style="display:none;"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"></path><path d="M10 20.5a2.2 2.2 0 0 0 4 0"></path></svg><span class="men-qtd" id="mencoes-qtd"></span></button>
+      <button type="button" class="user-menu-btn" id="mencoes-btn" title="Menções a você" aria-label="Menções a você" aria-haspopup="true" aria-expanded="false" style="display:none;"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"></path><path d="M10 20.5a2.2 2.2 0 0 0 4 0"></path></svg><span class="men-qtd" id="mencoes-qtd"></span></button>
       <div class="user-menu-dropdown men-dropdown" id="mencoes-dropdown"></div>
       <button type="button" class="user-menu-btn" id="user-menu-btn" title="Perfil e configurações" aria-haspopup="true" aria-expanded="false"></button>
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
@@ -2692,6 +2692,8 @@
         return;
       }
 
+      if (financeiroLocal() && currentProfile.role === 'admin') currentProfile.tabs = (currentProfile.tabs || []).concat(ABA_FINANCEIRO.id);
+
       if (currentProfile.mustChangePassword) {
         els.loginScreen.style.display = 'none';
         els.appScreen.style.display = 'none';
@@ -3047,8 +3049,8 @@
   function menDesenhar(){
     const q = document.getElementById('mencoes-qtd'), dd = document.getElementById('mencoes-dropdown');
     q.textContent = menNovas.length > 99 ? '99+' : String(menNovas.length); q.classList.toggle('show', menNovas.length > 0);
-    document.getElementById('mencoes-btn').title = menNovas.length ? menNovas.length + ' menção(ões) nova(s) na Agenda' : 'Onde chamaram você na Agenda';
-    dd.innerHTML = '<div class="men-tit"><span>Chamaram você na Agenda</span>' + (menNovas.length ? '<button type="button" id="men-todas">marcar todas como lidas</button>' : '') + '</div>'
+    document.getElementById('mencoes-btn').title = menNovas.length ? menNovas.length + ' menção(ões) nova(s) a você' : 'Menções a você';
+    dd.innerHTML = '<div class="men-tit"><span>Menções a você</span>' + (menNovas.length ? '<button type="button" id="men-todas">marcar todas como lidas</button>' : '') + '</div>'
       + (menNovas.length ? menNovas.map(function(m){ return menItem(m, true); }).join('') : '<div class="men-vazio">Nenhuma menção nova.</div>')
       + (menLidas.length ? '<div class="men-tit" style="margin-top:6px;"><span>Já lidas</span></div>' + menLidas.slice(0, 15).map(function(m){ return menItem(m, false); }).join('') : '');
     dd.querySelectorAll('[data-men]').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); const id = b.getAttribute('data-men');
@@ -3817,10 +3819,15 @@
       if (!d.exists || d.data().condominios !== t.id) return ref.set({ condominios: t.id }, { merge: true });
     }).catch(function(e){ condoAbaGravada = null; console.warn('configPortal/abas:', e.message); });
   }
+  // Financeiro FB: aba só desta cópia local (porta 4173) e só do admin; não existe na coleção tabs do Firestore.
+  const ABA_FINANCEIRO = { id: 'financeiro-local', label: 'Financeiro', url: 'tools/financeiro/index.html', order: 9999, soLocal: true };
+  function financeiroLocal(){ return location.hostname === '127.0.0.1' && location.port === '4173'; }
+  function abasDoCadastro(){ return tabsCatalog.filter(function(t){ return !t.soLocal; }); }
   function subscribeTabsCatalog(){
     db.collection('tabs').orderBy('order').onSnapshot(function(snap){
       tabsCatalog = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
       tabsCatalog.forEach(function(t){ t.url = window.__vgUrlLocal ? window.__vgUrlLocal(t.url) : t.url; });
+      if (financeiroLocal() && currentProfile.role === 'admin') tabsCatalog.push(Object.assign({}, ABA_FINANCEIRO));
       registrarAbaCondominios();
       renderTabstrip();
       if (currentProfile.role === 'admin') {
@@ -4451,7 +4458,7 @@
     els.userMenuDropdown.appendChild(divTheme);
 
     menuTabs.forEach(function(t){
-      if (/anivers|sugest/i.test(t.label || '')) return;   // versão nova: ficam na barra lateral (Escritório)
+      if (/anivers/i.test(t.label || '')) return;   // versão nova: Aniversariantes fica na barra lateral (Escritório); Sugestões fica aqui
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.tabId = t.id;
@@ -5105,7 +5112,7 @@
     // No celular, abrir todas as ferramentas de uma vez (cada uma com seu próprio Firebase)
     // deixava a entrada lenta: lá cada aba carrega só quando é aberta.
     if (window.matchMedia('(max-width: 860px)').matches) return;
-    const fila = allowed.slice();
+    const fila = allowed.filter(function(t){ return !t.soLocal; });
     const proxima = function(){
       const t = fila.shift();
       if (!t) return;
@@ -5172,7 +5179,7 @@
     const box = document.getElementById('nu-tabs-list');
     if (!box) return;
     // áreas restritas não aparecem aqui: são liberadas depois, em "Editar abas", com a senha
-    box.innerHTML = tabsCatalog.filter(function(t){ return !abaRestrita(t.id); }).map(function(t){
+    box.innerHTML = abasDoCadastro().filter(function(t){ return !abaRestrita(t.id); }).map(function(t){
       return '<label class="checkbox-row" title="' + escapeHtml(t.label) + '"><input type="checkbox" value="' + t.id + '" class="nu-tab-cb"><span>' + escapeHtml(t.label) + '</span></label>';
     }).join('');
     sincronizarSelecionarTodas('nu-tabs-todas', '#nu-tabs-list');
@@ -5265,8 +5272,8 @@
   }
   // "N de M": abas liberadas que ainda existem no catálogo, do total de abas do portal
   function qtdAbas(u){
-    const n = (u.tabs || []).filter(function(id){ return tabsCatalog.some(function(t){ return t.id === id; }); }).length;
-    return '<b>' + n + '</b> de ' + tabsCatalog.length;
+    const n = (u.tabs || []).filter(function(id){ return abasDoCadastro().some(function(t){ return t.id === id; }); }).length;
+    return '<b>' + n + '</b> de ' + abasDoCadastro().length;
   }
   function renderUsersTable(users){
     const tbody = document.getElementById('users-tbody');
@@ -5422,7 +5429,7 @@
       } else {
         // Cada aba (+ suas sub-abas, se houver) fica num único item do grid —
         // senão o CSS grid intercala abas vizinhas no meio da lista de sub-abas.
-        els.editTabsList.innerHTML = tabsCatalog.filter(function(t){ return !abaRestrita(t.id); }).map(function(t){
+        els.editTabsList.innerHTML = abasDoCadastro().filter(function(t){ return !abaRestrita(t.id); }).map(function(t){
           const marcado = cur.indexOf(t.id) !== -1 ? ' checked' : '';
           let html = '<div class="tab-cell"><label class="checkbox-row" title="' + escapeHtml(t.label) + '"><input type="checkbox" value="' + t.id + '" class="edit-tab-cb"' + marcado + '><span>' + escapeHtml(t.label) + '</span></label>';
           if (t.subtabs && t.subtabs.length) {
@@ -5913,7 +5920,7 @@
   function renderAdminTabsTable(){
     const tbody = document.getElementById('tabs-tbody');
     if (!tbody) return;
-    tbody.innerHTML = tabsCatalog.map(function(t){
+    tbody.innerHTML = abasDoCadastro().map(function(t){
       const subCount = (t.subtabs || []).length;
       const subResumo = subCount ? (subCount + ' sub-aba' + (subCount > 1 ? 's' : '')) : '<span style="color:var(--muted);">nenhuma</span>';
       return '<tr draggable="true" data-tab-id="' + t.id + '">' +
@@ -6211,10 +6218,10 @@
 })();
 </script>
 <script src="assets/glass/icones.js?v=4"></script>
-<script src="assets/glass/glass.js?v=6"></script>
-<script src="assets/glass/abas.js?v=1"></script>
-<script src="assets/glass/ponte.js?v=3"></script>
-<script src="assets/layout-visao-geral.js?v=12"></script>
-<script src="assets/layout-menu.js?v=11"></script>
+<script src="assets/glass/glass.js?v=9"></script>
+<script src="assets/glass/abas.js?v=3"></script>
+<script src="assets/glass/ponte.js?v=5"></script>
+<script src="assets/layout-visao-geral.js?v=14"></script>
+<script src="assets/layout-menu.js?v=13"></script>
 </body>
 </html>

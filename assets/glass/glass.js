@@ -21,7 +21,7 @@
     'condominios|relatorios': 'chart-no-axes-combined', 'condominios|procedimentos': 'workflow',
     'treinamentos': 'presentation', 'pop': 'network', 'academia-teste': 'trophy', 'noticias': 'newspaper',
     'organograma': 'users-round', 'aniversariantes': 'cake', 'sugestoes': 'lightbulb',
-    'numeros-escritorio': 'chart-pie', 'gestao|colaboradores': 'users', 'gestao|holerites': 'receipt-text', 'remuneracao': 'wallet',
+    'numeros-escritorio': 'chart-pie', 'financeiro': 'chart-column', 'gestao|colaboradores': 'users', 'gestao|holerites': 'receipt-text', 'remuneracao': 'wallet',
     'documentos|cobrancas': 'file-chart-column', 'gestao|compras': 'shopping-cart', 'gestao|patrimonio': 'package',
     '__admin__': 'shield-check', 'gestao|senhas': 'key-round', 'monitor-pcs': 'monitor', 'admin-seguranca': 'database-backup', 'perfil': 'user-round'
   };
@@ -52,6 +52,7 @@
     'aniversariantes': 'Aniversários e tempo de casa da equipe.',
     'sugestoes': 'Ideias da equipe para melhorar o escritório e o portal.',
     'numeros-escritorio': 'Indicadores de clientes, juízo e ação, efetividade e agenda.',
+    'financeiro': 'Financeiro FB: caixa, contas a pagar e receber, relatórios e importações.',
     'gestao|colaboradores': 'Cadastro da equipe, pagamentos e holerites e guias.',
     'gestao|holerites': 'Holerites e guias da equipe.',
     'remuneracao': 'Remuneração variável: lançamento do mês, pessoas e cargos.',
@@ -84,7 +85,7 @@
     var tb = $('topbar'); if (!tb) return;
     if (!tb.querySelector('.gl-titulo')) {
       var t = document.createElement('div'); t.className = 'gl-titulo';
-      t.innerHTML = '<span class="gl-simbolo" aria-hidden="true"><img class="gl-simb-prata" src="assets/glass/simbolo-prata.png" alt=""><img class="gl-simb-vinho" src="assets/glass/simbolo-vinho.png" alt=""></span><span><b>Fonseca e Braga</b> · Portal do escritório</span>';
+      t.innerHTML = '<span class="gl-simbolo" aria-hidden="true"><img class="gl-simb-prata" src="assets/glass/simbolo-prata.png?v=2" alt=""><img class="gl-simb-vinho" src="assets/glass/simbolo-vinho.png?v=2" alt=""></span><span><b>Fonseca e Braga</b> · Portal do escritório</span>';
       tb.insertBefore(t, tb.firstChild);
     }
     if (!tb.querySelector('.gl-toggle')) {
@@ -147,11 +148,13 @@
       if (desk) { if (bt.parentNode !== tb) { if (sb && sb.parentNode === tb) tb.insertBefore(bt, sb.nextSibling); else tb.appendChild(bt); } }
       else { var ac = $('gl-toolbar-acoes'); if (ac && bt.parentNode !== ac) ac.appendChild(bt); }
     }
-    var gw = document.querySelector('.company-badge-wrap'), gear = $('user-menu-btn');
+    var gw = document.querySelector('.company-badge-wrap'), gear = $('user-menu-btn'), tema = $('vg-tema');
     if (gw && gear) {
-      if (desk) { if (gw.nextElementSibling !== gear) gear.parentNode.insertBefore(gw, gear); }
+      if (desk) { if (gw.nextElementSibling !== gear && gw.nextElementSibling !== tema) gear.parentNode.insertBefore(gw, gear); }
       else { var rod = $('theme-toggle-row'); if (rod && gw.parentNode !== rod) rod.appendChild(gw); }
     }
+    // tema claro/escuro logo antes da engrenagem
+    if (desk && tema && gear && tema.nextElementSibling !== gear) gear.parentNode.insertBefore(tema, gear);
   }
   function medirCab() {
     var h = $('gl-cab'), c = $('content'); if (!h || !c) return;
@@ -210,20 +213,157 @@
     if (!av) {
       av = document.createElement('button'); av.type = 'button'; av.id = 'gl-topo-perfil'; av.className = 'gl-topo-perfil';
       av.innerHTML = '<span class="gl-avatar" aria-hidden="true"></span><span class="gl-topo-nome"></span>';
-      av.addEventListener('click', function () {
-        var p = window.__fbPortal, t = p && p.abas && p.abas().filter(function (x) { return /tools\/perfil\//.test(x.url || ''); })[0];
-        if (t) p.selectTab(t.id); else { var u = $('user-menu-btn'); if (u) u.click(); }
-      });
+      av.setAttribute('aria-haspopup', 'dialog'); av.setAttribute('aria-expanded', 'false'); av.setAttribute('aria-controls', 'gl-perfil-pop');
+      av.addEventListener('click', function (ev) { ev.stopPropagation(); alternarPerfilPop(); });
       gear.parentNode.insertBefore(av, gear);
     }
+    ouvirFoto();
     var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil();
     if (pf) {
       var nome = pf.displayName || pf.nome || '', ini = iniciais(nome), prim = String(nome).trim().split(/\s+/)[0] || '';
       var a = av.querySelector('.gl-avatar'), n = av.querySelector('.gl-topo-nome');
-      if (a.textContent !== ini) a.textContent = ini; if (n.textContent !== prim) n.textContent = prim;
+      if (!PF.foto && a.textContent !== ini) a.textContent = ini; if (n.textContent !== prim) n.textContent = prim;
       var rot = 'Meu perfil e preferências — ' + nome; if (av.getAttribute('aria-label') !== rot) { av.setAttribute('aria-label', rot); av.title = rot; }
     }
   }
+
+  // ---------------------------------------------------------------- perfil: foto, painel de dados e alteração de e-mail/telefone
+  // A foto é a do cadastro (perfis/{uid}.photoBase64). Telefone e e-mail de contato (users/{uid}.telefone e emailAlternativo)
+  // a própria pessoa pode alterar (as regras já permitem); o e-mail de ACESSO (login) só o administrador altera.
+  var PF = { uid: null, foto: '', dados: null };
+  function db() { try { return window.firebase && firebase.firestore(); } catch (e) { return null; } }
+  function usuarioAtual() { try { return window.firebase && firebase.auth().currentUser; } catch (e) { return null; } }
+  function ouvirFoto() {
+    var u = usuarioAtual(), d = db(); if (!u || !d || PF.uid === u.uid) return;
+    PF.uid = u.uid;
+    d.collection('perfis').doc(u.uid).onSnapshot(function (s) {
+      PF.foto = (s.data() || {}).photoBase64 || '';
+      [document.querySelector('#gl-topo-perfil .gl-avatar'), document.querySelector('#gl-perfil-pop .gl-avatar')].forEach(pintarAvatar);
+    }, function () {});
+  }
+  function pintarAvatar(a) {
+    if (!a) return;
+    if (PF.foto) { a.style.backgroundImage = 'url(' + PF.foto + ')'; a.classList.add('com-foto'); a.textContent = ''; }
+    else { a.style.backgroundImage = ''; a.classList.remove('com-foto'); var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil(); a.textContent = iniciais(pf && (pf.displayName || pf.nome)); }
+  }
+  function escH(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fone(v) {
+    var d = String(v || '').replace(/\D/g, '').slice(0, 11);
+    if (d.length <= 2) return d; if (d.length <= 6) return '(' + d.slice(0, 2) + ') ' + d.slice(2);
+    if (d.length <= 10) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6);
+    return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
+  }
+  function lerDados() {
+    var u = usuarioAtual(), d = db(); if (!u || !d) return Promise.resolve({});
+    return d.collection('users').doc(u.uid).get().then(function (s) { PF.dados = s.data() || {}; return PF.dados; }).catch(function () { return PF.dados || {}; });
+  }
+  function abaPerfil() { var p = window.__fbPortal; return p && p.abas && p.abas().filter(function (x) { return /tools\/perfil\//.test(x.url || ''); })[0]; }
+  function fecharPerfilPop(devolver) {
+    var pop = $('gl-perfil-pop'), av = $('gl-topo-perfil'); if (!pop || pop.hidden) return;
+    pop.hidden = true; if (av) { av.setAttribute('aria-expanded', 'false'); if (devolver) av.focus(); }
+  }
+  function alternarPerfilPop() {
+    var pop = $('gl-perfil-pop'), av = $('gl-topo-perfil'); if (!av) return;
+    if (pop && !pop.hidden) { fecharPerfilPop(); return; }
+    if (!pop) {
+      pop = document.createElement('div'); pop.id = 'gl-perfil-pop'; pop.className = 'gl-perfil-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Meu perfil');
+      pop.hidden = true;
+      pop.addEventListener('click', function (ev) { ev.stopPropagation(); });
+      document.body.appendChild(pop);
+      document.addEventListener('click', function () { fecharPerfilPop(); });
+    }
+    var pf = (window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil()) || {}, u = usuarioAtual() || {};
+    var desenhar = function (x) {
+      pop.innerHTML = '<div class="gl-pp-cab"><span class="gl-avatar grande" aria-hidden="true"></span><div><b>' + escH(pf.displayName || pf.nome || '') + '</b><small>' + escH(u.email || pf.email || '') + '</small></div></div>'
+        + '<dl class="gl-pp-dados"><div><dt>E-mail de acesso</dt><dd>' + escH(u.email || pf.email || '—') + '</dd></div>'
+        + '<div><dt>E-mail de contato</dt><dd>' + escH(x.emailAlternativo || '—') + '</dd></div>'
+        + '<div><dt>Telefone</dt><dd>' + escH(x.telefone ? fone(x.telefone) : '—') + '</dd></div></dl>'
+        + '<div class="gl-pp-acoes"><button type="button" class="gl-primario" data-pp="alterar">Alterar e-mail e telefone</button>'
+        + (abaPerfil() ? '<button type="button" class="gl-secundario" data-pp="perfil">Meu perfil completo</button>' : '') + '</div>';
+      pintarAvatar(pop.querySelector('.gl-avatar'));
+      pop.querySelector('[data-pp="alterar"]').addEventListener('click', function () { fecharPerfilPop(); abrirEdicaoPerfil(x); });
+      var bp = pop.querySelector('[data-pp="perfil"]'); if (bp) bp.addEventListener('click', function () { fecharPerfilPop(); var t = abaPerfil(); if (t) window.__fbPortal.selectTab(t.id); });
+    };
+    desenhar(PF.dados || pf || {});
+    var r = av.getBoundingClientRect(); pop.style.top = Math.round(r.bottom + 8) + 'px'; pop.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+    pop.hidden = false; av.setAttribute('aria-expanded', 'true');
+    lerDados().then(function (x) { if (!pop.hidden) { desenhar(x); var f = pop.querySelector('[data-pp="alterar"]'); if (f) f.focus(); } });
+  }
+  function abrirEdicaoPerfil(x) {
+    var m = $('gl-perfil-modal'), origem = $('gl-topo-perfil');
+    if (!m) { m = document.createElement('div'); m.id = 'gl-perfil-modal'; m.className = 'gl-modal-fundo'; document.body.appendChild(m); }
+    m.innerHTML = '<div class="gl-modal" role="dialog" aria-modal="true" aria-labelledby="gl-pm-tit"><h2 id="gl-pm-tit">Alterar e-mail e telefone</h2>'
+      + '<label>E-mail de contato<input type="email" id="gl-pm-email" autocomplete="email" value="' + escH(x.emailAlternativo || '') + '" placeholder="seu.email@exemplo.com"></label>'
+      + '<label>Telefone<input type="tel" id="gl-pm-fone" inputmode="numeric" autocomplete="tel" value="' + escH(fone(x.telefone || '')) + '" placeholder="(00) 00000-0000"></label>'
+      + '<p class="gl-pm-nota">O e-mail de acesso ao portal (login) só o administrador altera.</p><p class="gl-pm-erro" id="gl-pm-erro" role="alert"></p>'
+      + '<div class="gl-pp-acoes"><button type="button" class="gl-secundario" data-pm="cancelar">Cancelar</button><button type="button" class="gl-primario" data-pm="salvar">Salvar</button></div></div>';
+    m.hidden = false;
+    var fechar = function () { m.hidden = true; if (origem) origem.focus(); };
+    m.onclick = function (ev) { if (ev.target === m) fechar(); };
+    m.querySelector('[data-pm="cancelar"]').onclick = fechar;
+    var fi = m.querySelector('#gl-pm-fone'); fi.addEventListener('input', function () { fi.value = fone(fi.value); });
+    m.querySelector('[data-pm="salvar"]').onclick = function () {
+      var em = m.querySelector('#gl-pm-email').value.trim(), tel = fi.value.replace(/\D/g, ''), er = m.querySelector('#gl-pm-erro'), bt = this;
+      if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { er.textContent = 'Confira o e-mail.'; return; }
+      if (tel && (tel.length < 10 || tel.length > 11)) { er.textContent = 'O telefone precisa ter DDD e 8 ou 9 dígitos.'; return; }
+      var u = usuarioAtual(), d = db(); if (!u || !d) { er.textContent = 'Entre de novo no portal para salvar.'; return; }
+      bt.disabled = true; er.textContent = '';
+      d.collection('users').doc(u.uid).update({ emailAlternativo: em, telefone: tel }).then(function () {
+        PF.dados = Object.assign({}, PF.dados || {}, { emailAlternativo: em, telefone: tel });
+        var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil(); if (pf) { pf.emailAlternativo = em; pf.telefone = tel; }
+        fechar();
+      }).catch(function (e) { bt.disabled = false; er.textContent = 'Não foi possível salvar: ' + (e && e.message || e); });
+    };
+    m.onkeydown = function (ev) {
+      if (ev.key === 'Escape') { ev.stopPropagation(); fechar(); return; }
+      if (ev.key === 'Tab') {
+        var fs = m.querySelectorAll('input,button');
+        if (ev.shiftKey && document.activeElement === fs[0]) { ev.preventDefault(); fs[fs.length - 1].focus(); }
+        else if (!ev.shiftKey && document.activeElement === fs[fs.length - 1]) { ev.preventDefault(); fs[0].focus(); }
+      }
+    };
+    setTimeout(function () { m.querySelector('#gl-pm-email').focus(); }, 30);
+  }
+
+  // ---------------------------------------------------------------- Esc fecha os painéis do topo (os de confirmação obrigatória ficam de fora)
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    var pm = $('gl-perfil-modal'); if (pm && !pm.hidden) return;   // a janelinha de edição trata o próprio Esc
+    var pop = $('gl-perfil-pop'); if (pop && !pop.hidden) { fecharPerfilPop(true); return; }
+    var aberto = document.querySelector('#user-menu-wrap [aria-expanded="true"]');
+    if (aberto && aberto.id !== 'gl-topo-perfil') { aberto.click(); try { aberto.focus(); } catch (e) {} return; }
+    var fp = $('vg-fav-pop'); if (fp && fp.classList.contains('aberto')) { fp.classList.remove('aberto'); var fb = $('vg-fav-btn'); if (fb) fb.focus(); return; }
+    var cm = $('company-modal-backdrop'); if (cm && cm.classList.contains('show')) { cm.classList.remove('show'); var g = $('company-badge-btn'); if (g) g.focus(); return; }
+    var cf = $('com-fechar'); if (cf && cf.offsetParent !== null) { cf.click(); return; }
+  });
+
+  // ---------------------------------------------------------------- dica ao passar o mouse nos ícones do topo (o que é cada um)
+  var dica = null;
+  function mostrarDica(el) {
+    var t = el.getAttribute('title');
+    if (t) { el.dataset.glDica = t; el.removeAttribute('title'); if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t); }
+    t = el.dataset.glDica; if (!t) return;
+    if (!dica) { dica = document.createElement('div'); dica.className = 'gl-dica'; dica.setAttribute('role', 'tooltip'); document.body.appendChild(dica); }
+    dica.textContent = t; dica.hidden = false;
+    var r = el.getBoundingClientRect(), w = dica.offsetWidth;
+    dica.style.top = Math.round(r.bottom + 7) + 'px';
+    dica.style.left = Math.round(Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))) + 'px';
+  }
+  function esconderDica() { if (dica) dica.hidden = true; }
+  ['mouseover', 'focusin'].forEach(function (tipo) {
+    document.addEventListener(tipo, function (ev) {
+      var el = ev.target.closest && ev.target.closest('#topbar button, #topbar .online-face');
+      if (!el || !window.matchMedia(DESKTOP).matches) return;
+      var pop = $('gl-perfil-pop'); if (el.id === 'gl-topo-perfil' && pop && !pop.hidden) return;
+      mostrarDica(el);
+    });
+  });
+  ['mouseout', 'focusout', 'click'].forEach(function (tipo) {
+    document.addEventListener(tipo, function (ev) {
+      if (tipo === 'mouseout' && ev.relatedTarget && ev.target.contains && ev.target.contains(ev.relatedTarget)) return;
+      esconderDica();
+    }, true);
+  });
 
   // ---------------------------------------------------------------- assistente flutuante (ferramenta Assistente IA real)
   var A = { uid: null };

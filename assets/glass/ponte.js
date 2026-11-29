@@ -12,7 +12,9 @@
   var IC = function (n) { return window.FBIcone ? window.FBIcone(n) : ''; };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   // rótulo limpo: sem emojis/símbolos decorativos; quando só sobra símbolo, usa o title
+  var ROT = {};
   function rotulo(el) {
+    if (el.id && ROT[el.id]) return ROT[el.id];
     var t = (el.getAttribute('data-gl-rot') || el.innerText || el.textContent || '').replace(/[←-⇿⌀-➿⬀-⯿\u{1F000}-\u{1FAFF}️‍▦☰⬆✓✔]/gu, '').replace(/\s+/g, ' ').trim();
     if (t.length < 2) t = (el.getAttribute('title') || el.getAttribute('aria-label') || t).trim();
     return t;
@@ -36,11 +38,23 @@
   // busca / selecao: campos espelhados; acoes: botões; ocultar: o que era o "segundo título"
   var CFG = {
     'minhas-anotacoes': { abas: ['#viewBtnLista,#viewBtnKanban,#viewBtnEnviadas'], acoes: '#imprimirBtn', ocultar: '#topbar' },
-    'chat': { busca: '#busca-conversas', icones: '#btn-notif', abas: ['#type-tabs > .type-tab'], ocultar: '.sidebar-head-top' },
+    'chat': {
+      busca: '#busca-conversas', icones: '#btn-notif', acoes: '#btn-nova-conversa, #btn-etiquetas-side',
+      rotulos: { 'btn-nova-conversa': 'Nova conversa', 'btn-etiquetas-side': 'Etiquetas', 'btn-ver-arquivadas': 'Arquivadas' },
+      abas: function (d) {
+        var arq = d.getElementById('btn-ver-arquivadas'), vendoArq = !!(arq && ativo(arq));
+        var r = todos(d, '#type-tabs > .type-tab').filter(liberado).map(function (b) {
+          return { el: b, ativo: !vendoArq && ativo(b), antes: function () { if (arq && ativo(arq)) arq.click(); } };
+        });
+        if (arq && liberado(arq)) r.push({ el: arq, ativo: vendoArq, so: function () { if (!ativo(arq)) arq.click(); } });
+        return r;
+      },
+      ocultar: '.sidebar-head-top, #type-tabs, .sidebar-actions-row'
+    },
     'conferencia-emails': { abas: ['#abas > button'], ocultar: '#topo' },
     'agenda-teste': { abas: ['#subnav > button'] },
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
-    'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], semAbas: '[data-mode="feedback"]', acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
+    'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
     'peticoes': { abas: ['body > header .view-tabs > button'], ocultar: 'body > header' },
     'documentos': {
       quando: function (d) { return !d.body.classList.contains('modo-cobrancas'); },
@@ -62,12 +76,13 @@
     'calculadoras': { abas: ['main > .segmented > button'], ocultar: 'body > header' },
     'condominios': {
       quando: function (d) { return d.documentElement.classList.contains('fb-grupo'); },
-      abas: ['#tabs-nav > button:not(.voltar-inicio)'], ocultar: 'header.topbar'
+      abas: ['#tabs-nav > button:not(.voltar-inicio)'], acoes: '[data-docs-enviar]', ocultar: 'header.topbar'
     },
+    // na ocorrência aberta: data do julgamento, liberar, julgada e editar à frente do título; Resumo/Provas/Alegações/Decisão como abas
     'sessoes-julgamento': {
-      selecao: '#sel-condo', abas: ['.chips > .chip[data-condo]'],
-      acoes: '[data-ir="ementario"], [data-ir="conselheiros"], #nova-ocorrencia, label.btn:has(> #importar)',
-      ocultar: 'body > header, .seletor-condo, .chips:has(> .chip[data-condo])'
+      selecao: '#sel-condo', abas: ['.passos > button', '.chips > .chip[data-condo]'],
+      acoes: '[data-ir="ementario"], [data-ir="conselheiros"], #nova-ocorrencia, label.btn:has(> #importar), #oc-data, #oc-liberar, #oc-recolher, #oc-realizada, #oc-desfazer, .barra > [data-editar]',
+      ocultar: 'body > header, .seletor-condo, .chips:has(> .chip[data-condo]), .barra:has(> #oc-data)'
     },
     'noticias': { abas: ['header .toolbar .chip'], acoes: '#refreshBtn', ocultar: 'body > header' },
     'sugestoes': { abas: ['header .toolbar .chip'], ocultar: 'body > header' },
@@ -115,6 +130,7 @@
     if (!q || !q.cfg) return it;
     var d = q.doc, c = q.cfg;
     if (c.ocultarSempre) todos(d, c.ocultarSempre).forEach(function (x) { x.classList.add('gl-sumir-casca'); });
+    ROT = c.rotulos || {};
     if (c.quando && !c.quando(d)) return it;
     estiloNoQuadro(d);
     it.abas = grupoDeAbas(d, c);
@@ -140,7 +156,7 @@
     return JSON.stringify([it.abas.map(function (a) { return [rotulo(a.el), a.ativo]; }), it.acoes.map(function (a) { return [rotulo(a), a.className]; }),
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
   }
-  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || a.id === 'nova-ocorrencia' || a.id === 'btn-add'; }
+  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
   function desenhar(it) {
     var cx = caixa(); if (!cx) return;
     var s = sinal(it);
@@ -202,7 +218,7 @@
     var it = E.itens; if (!it) return;
     var t = ev.target.closest('[data-i],[data-a],[data-c]'); if (!t) return;
     if (t.dataset.c != null) { var ic = it.icones[+t.dataset.c]; if (ic) ic.click(); }
-    else if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.antes) a.antes(); a.el.click(); } }
+    else if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.so) a.so(); else { if (a.antes) a.antes(); a.el.click(); } } }
     else {
       var b = it.acoes[+t.dataset.a]; if (!b) return;
       if (t.dataset.arquivo) {   // escolher arquivos aqui (o clique é da pessoa) e entregar ao campo real da ferramenta
