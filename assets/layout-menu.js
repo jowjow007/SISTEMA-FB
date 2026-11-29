@@ -22,8 +22,8 @@
   // f = pasta da ferramenta; d = destino interno (só para itens promovidos); rot = nome do item promovido.
   var MENU = [
     { id: 'rotina', rot: 'Minha rotina', itens: [{ f: 'minhas-anotacoes' }, { f: 'chat' }, { f: 'gmail' }, { f: 'conferencia-emails' }] },
-    { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'agenda-teste' }, { f: 'matriz-demandas' }, { f: 'peticoes' }, { f: 'documentos' }, { f: 'contratos' },
-      { f: 'calculadoras' }, { f: 'assistente-ia' }, { f: 'sistemas' }] },
+    { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'agenda-teste' }, { f: 'validacoes' }, { f: 'matriz-demandas' }, { f: 'peticoes' }, { f: 'documentos' }, { f: 'contratos' },
+      { f: 'zapsign-teste' }, { f: 'calculadoras' }, { f: 'assistente-ia' }, { f: 'sistemas' }] },
     { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Gerar Notificação' },
       { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
       { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do setor' }] },
