@@ -17,7 +17,7 @@ Uso:  python montar_novo.py [--publicar C:/Users/jowjo/portal-fb]
 import os, re, shutil, sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
-INC = ('\n<link rel="stylesheet" href="../../assets/ds-teste.css?v=35">\n'
+INC = ('\n<link rel="stylesheet" href="../../assets/ds-teste.css?v=36">\n'
        '<script src="../../assets/ds-teste.js?v=34" defer></script>\n')
 
 
