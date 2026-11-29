@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Financeiro — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<script>
+(function(){
+  try{
+    if(localStorage.getItem('fb-portal-theme') === 'light') document.documentElement.setAttribute('data-theme','light');
+  }catch(e){}
+  window.addEventListener('storage', function(e){
+    if(e.key !== 'fb-portal-theme') return;
+    if(e.newValue === 'light') document.documentElement.setAttribute('data-theme','light');
+    else document.documentElement.removeAttribute('data-theme');
+  });
+})();
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:var(--panel);color:var(--paper);font-family:var(--ds-font)}
+#fin{display:none;width:100%;height:100%;border:0}
+#aviso{display:none;box-sizing:border-box;height:100%;align-items:center;justify-content:center;padding:24px;text-align:center}
+#aviso div{max-width:460px;line-height:1.5}
+#aviso h1{margin:0 0 8px;font-size:20px}
+#aviso p{margin:0 0 14px}
+#aviso button{font:inherit;padding:8px 16px;cursor:pointer}
+</style>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
+</head>
+<body>
+<iframe id="fin" title="Financeiro FB" allow="clipboard-read; clipboard-write"></iframe>
+<main id="aviso"><div>
+  <h1 id="av-t">Financeiro desligado</h1>
+  <p id="av-m">Abra o atalho "Abrir Financeiro FB" na pasta financeiro-fb deste computador. Esta tela entra sozinha quando ele ligar.</p>
+  <button type="button" id="av-b">Tentar de novo</button>
+</div></main>
+<script>
+// O Financeiro FB continua sendo um sistema à parte (pasta financeiro-fb): os dados ficam no navegador, neste computador.
+(function(){
+  var ENDERECO = 'http://127.0.0.1:8000/';
+  var quadro = document.getElementById('fin'), aviso = document.getElementById('aviso'), espera = null;
+  function mostrarAviso(){ quadro.style.display = 'none'; aviso.style.display = 'flex'; }
+  function tentar(){
+    clearTimeout(espera);
+    fetch(ENDERECO + 'manifest.webmanifest', { mode: 'no-cors', cache: 'no-store' }).then(function(){
+      aviso.style.display = 'none'; quadro.style.display = 'block';
+      if (!quadro.getAttribute('src')) quadro.src = ENDERECO;
+    }).catch(function(){ mostrarAviso(); espera = setTimeout(tentar, 4000); });
+  }
+  if (location.hostname !== '127.0.0.1' || location.port !== '4173') {
+    document.getElementById('av-t').textContent = 'Financeiro indisponível aqui';
+    document.getElementById('av-m').textContent = 'Por enquanto o Financeiro abre só na versão local deste computador.';
+    document.getElementById('av-b').style.display = 'none';
+    mostrarAviso();
+    return;
+  }
+  document.getElementById('av-b').onclick = tentar;
+  tentar();
+})();
+</script>
+</body>
+</html>

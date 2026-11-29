@@ -309,9 +309,22 @@
   .subnav button{border-radius:999px;border-bottom:1px solid var(--line-strong);margin-bottom:8px;}
   .subnav{padding-bottom:0;}
   .btn,.ico-btn{border-radius:999px;}
+  /* versão nova, dentro do portal: a casca mostra título e caminho; a sub-página mantém a descrição, o selo e as ações */
+  html.gl-embutido .topo h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+  .selo-teste-emb{display:none;}
+  html.gl-embutido .selo-teste-emb{display:inline-block;margin-left:6px;vertical-align:1px;}
+  html.gl-embutido .topo .subt{margin:0;font-size:.82rem;}
+  html.gl-embutido .subnav{background:var(--gl-solid)!important;margin:0 25px!important;}
+  html.gl-embutido .pag{padding-left:25px;padding-right:25px;margin:0;max-width:none;}
+  @media (max-width:600px){ html.gl-embutido .pag{padding-left:16px;padding-right:16px;} html.gl-embutido .subnav{margin:0 16px!important;} }
+  /* barra do teste fixa no rodapé: superfície sólida (o texto da página não aparece por baixo) e na mesma linha de 25px */
+  html.gl-embutido .barra-teste{background:var(--gl-solid)!important;border-top:1px solid var(--gl-line-2)!important;padding-left:25px!important;padding-right:25px!important;}
+  /* barra do teste: operações administrativas são secundárias (contornadas), nada some */
+  html.gl-embutido .barra-teste button{background:var(--gl-sec-fundo,transparent)!important;color:var(--gl-sec-texto,var(--ds-tx))!important;border:1px solid var(--gl-sec-borda,var(--line-strong))!important;border-radius:5px!important;box-shadow:none!important;}
+  html.gl-embutido .barra-teste button:hover{background:var(--gl-hover-2,var(--ds-hover))!important;}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
-<script src="../../assets/ds-teste.js?v=8" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
 
 </head>
 <body>
@@ -622,6 +635,23 @@ function casoPorNumero(n){ var d = soDig(n); if (!d) return null; return ix().ca
 var DJEN_OABS = [['163443', 'MG']];
 function limparHtml(t){ var d = new DOMParser().parseFromString('<div>' + String(t || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n') + '</div>', 'text/html'); return (d.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); }
 function sincronizarDjen(){ buscarDjen(); }
+// O DJEN (comunicaapi.pje.jus.br) responde "500" com frequência e volta em seguida: repete sozinho
+// (3, 8, 15, 30 e 45 s) antes de mostrar erro. Erros 4xx (pedido errado) não se repetem.
+var DJEN_ESPERAS = [3000, 8000, 15000, 30000, 45000];
+function djenComRepeticao(url, st, pag){
+  function tentar(k){
+    return fetch(url).then(function(r){
+      if (r.ok) return r.json();
+      var e = new Error('o DJEN respondeu ' + r.status + (r.status >= 500 ? ' (instabilidade no site do CNJ)' : '')); e.status = r.status; throw e;
+    }).catch(function(e){
+      var passageiro = !e.status || e.status >= 500 || e.status === 429;
+      if (!passageiro || k >= DJEN_ESPERAS.length) throw e;
+      if (st) st.textContent = 'O DJEN não respondeu (página ' + pag + '). Tentando de novo… (' + (k + 2) + 'ª tentativa)';
+      return new Promise(function(res){ setTimeout(res, DJEN_ESPERAS[k]); }).then(function(){ return tentar(k + 1); });
+    });
+  }
+  return tentar(0);
+}
 function buscarDjen(){
   if (perfil() === 'estagiario') return toast('Seu perfil só consulta as publicações.');
   var ini0 = D.djenAtualizadoEm ? mais(-3, D.djenAtualizadoEm.slice(0, 10)) : mais(-30);
@@ -636,7 +666,7 @@ function buscarDjen(){
     bt.disabled = true; st.textContent = 'Consultando o DJEN…';
     function pagina(o, n){
       var url = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao?numeroOab=' + o[0] + '&ufOab=' + o[1] + '&dataDisponibilizacaoInicio=' + ini + '&dataDisponibilizacaoFim=' + fim + '&itensPorPagina=100&pagina=' + n;
-      return fetch(url).then(function(r){ if (!r.ok) throw new Error('DJEN respondeu ' + r.status); return r.json(); }).then(function(j){
+      return djenComRepeticao(url, st, n).then(function(j){
         var itens = j.items || []; achadas = achadas.concat(itens); st.textContent = 'Consultando o DJEN… ' + achadas.length + ' encontradas';
         return itens.length === 100 ? pagina(o, n + 1) : null; });
     }
@@ -649,7 +679,7 @@ function buscarDjen(){
           status:'nova', atividadeId:null, tratadaPor:null, tratadaEm:null, obs:'', trazidaPor:EU, trazidaEm:agora()}); });
       return salvar().then(function(){ return db.collection('agTeste_config').doc('geral').set({djenAtualizadoEm:agora()}, {merge:true}); }).then(function(){
         f.remove(); toast(achadas.length + ' publicações no período; ' + novas + ' nova(s).'); render(); });
-    }).catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível consultar o DJEN: ' + e.message; });
+    }).catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível consultar o DJEN depois de várias tentativas: ' + e.message + '. Tente de novo em alguns minutos.'; });
   };
 }
 
@@ -850,7 +880,7 @@ function renderAgenda(){
   var chips = F.tags.map(function(id){ var e = id === '__sem' ? {nome:'Sem etiqueta', cor:'#8a8a8a', corManual:true} : etiqueta(id); return e ? '<span class="tag" style="' + estiloEt(e) + '">' + esc(e.nome) + ' <span class="x" data-tira-tag="' + id + '">✖</span></span>' : ''; }).join('') +
     (F.busca ? '<span class="tag" style="background:#4a4f55">“' + esc(F.busca) + '” <span class="x" id="tira-busca">✖</span></span>' : '');
   $('#pag').innerHTML =
-    '<div class="topo"><div><h1>Agenda <span class="pill nova" style="vertical-align:middle;">TESTE</span></h1><p class="subt">Prazos, tarefas, audiências e compromissos do escritório.</p></div><div class="acoes">' +
+    '<div class="topo"><div><h1>Agenda <span class="pill nova selo-teste" style="vertical-align:middle;">TESTE</span></h1><p class="subt">Prazos, tarefas, audiências e compromissos do escritório. <span class="pill nova selo-teste-emb">TESTE</span></p></div><div class="acoes">' +
       '<button class="ico-btn" id="b-tema" title="' + (temaClaro() ? 'Mudar para o tema escuro' : 'Mudar para o tema claro') + '">' + ic(temaClaro() ? 'lua' : 'sol', 18, 2) + '</button>' +
       '<button class="ico-btn" id="b-atualizar" title="Atualizar">' + ic('refresh', 18, 2.4) + '</button><button class="ico-btn" id="b-mais" title="Mais opções">' + ic('dots', 18) + '</button>' +
       '<button class="ico-btn prim" id="b-novo" title="Nova atividade">' + ic('plus', 20, 3) + '</button></div></div>' +
@@ -2070,7 +2100,7 @@ function prepararAstrea(ag, ct){
     var base = 'ast_' + hashAst([r['Data'], r['Hora'], r['Tipo'], resp, r['Título'], tits, num, r['Data de criação'], txtAst(r['Observação da atividade']).slice(0, 300)].join('|'));
     cont[base] = (cont[base] || 0) + 1; var id = cont[base] > 1 ? base + '_' + cont[base] : base;
     var pr = norm(r['Prioridade']);
-    P.atividades.push({id:id, novo:!atv(id), kch:kch, resp:resp, etqs:etqs, cancel:cancel, dados:{tipo:tipo, titulo:txtAst(r['Título']) || TIPOS[tipo], data:dt ? dt.d : '', hora:hora,
+    P.atividades.push({id:id, novo:!atv(id), kch:kch, resp:resp, etqs:etqs, cancel:cancel, temCriacao:!!dataAst(r['Data de criação']), dados:{tipo:tipo, titulo:txtAst(r['Título']) || TIPOS[tipo], data:dt ? dt.d : '', hora:hora,
       prioridade:/urg/.test(pr) ? 'Urgente' : /alta/.test(pr) ? 'Alta' : /media/.test(pr) ? 'Média' : 'Baixa', descricao:String(r['Observação da atividade'] || ''),
       concluida:!aberta, concluidaEm:aberta ? null : (quandoAst(r['Data de conclusão']) || (dt ? dt.d + 'T12:00:00-03:00' : agora())), coluna:aberta ? 'A Fazer' : 'Concluído',
       envolvidos:txtAst(r['Envolvidos']), criadoEm:quandoAst(r['Data de criação']) || agora()}});
@@ -2086,6 +2116,104 @@ function prepararAstrea(ag, ct){
     k.id = 'astk_' + hashAst(ch); k.novo = !caso(k.id); k.clientes = ids; k.status = k.aberta || k.ultima >= corte ? 'ativo' : 'arquivado'; return k; });
   return P;
 }
+// ---------- atualização (28/11/2026): ao importar de novo, além do que é novo, acha o que MUDOU no Astrea ----------
+// A planilha não tem um número fixo por atividade. 1) linha idêntica (mesmo id) → só confere situação, prioridade,
+// envolvidos e etiquetas; 2) linha "nova" com a mesma data de criação + tipo + processo de uma atividade já importada
+// (e parecida: data, hora, título, texto ou responsável iguais) → é a MESMA atividade editada no Astrea: atualiza em vez
+// de duplicar; 3) atividade aberta já importada que não veio mais (dentro do período da planilha) → listada; só é
+// marcada como cancelada se a pessoa pedir. Nada é apagado; comentários, checklist e tarefas feitas no portal ficam.
+function mesmoResp(nomeAst, uid){ var u = norm(usuario(uid).nome || String(uid || '').replace(/^ex:/, '')).trim().split(/\s+/)[0], t = norm(nomeAst).trim().split(/\s+/)[0]; return !!u && u === t; }
+function notaAstrea(a, x){ var d = a.dados, n = 0;
+  if (d.data === (x.data || '')) n++; if (d.hora === (x.hora || '')) n++; if (norm(d.titulo).trim() === norm(x.titulo).trim()) n++;
+  if (norm(d.descricao).trim() === norm(x.descricao).trim()) n++; if (mesmoResp(a.resp, x.responsavel)) n++; return n; }
+function difAstrea(a, x, completo, R){
+  var d = a.dados, m = {}, txt = [];
+  if (d.concluida && !x.concluida){ m.concluida = true; m.concluidaEm = d.concluidaEm; txt.push(a.cancel ? 'cancelada no Astrea' : 'concluída no Astrea'); }
+  else if (a.cancel && !ehCancelada(x)){ m.concluida = true; m.concluidaEm = d.concluidaEm; txt.push('cancelada no Astrea'); }
+  if (completo){
+    if (d.data !== (x.data || '') || d.hora !== (x.hora || '')){ m.data = d.data; m.hora = d.hora;
+      txt.push('data ' + (dataBR(x.data) || 'sem data') + (x.hora ? ' ' + x.hora : '') + ' → ' + (dataBR(d.data) || 'sem data') + (d.hora ? ' ' + d.hora : '')); }
+    if (norm(d.titulo).trim() !== norm(x.titulo).trim()){ m.titulo = d.titulo; txt.push('título "' + x.titulo + '" → "' + d.titulo + '"'); }
+    if (norm(d.descricao).trim() !== norm(x.descricao).trim()){ m.descricao = d.descricao; txt.push('observação nova'); }
+    if (!mesmoResp(a.resp, x.responsavel)){ m.resp = a.resp; txt.push('responsável ' + usuario(x.responsavel).nome + ' → ' + a.resp); }
+  }
+  if (d.prioridade !== (x.prioridade || 'Baixa')){ m.prioridade = d.prioridade; txt.push('prioridade ' + (x.prioridade || '—') + ' → ' + d.prioridade); }
+  if (d.envolvidos !== (x.envolvidos || '')){ m.envolvidos = d.envolvidos; txt.push('envolvidos'); }
+  var tem = (x.etiquetas || []).map(function(id){ var e = etiqueta(id); return e ? norm(e.nome).trim() : ''; });
+  var add = a.etqs.filter(function(e){ return tem.indexOf(norm(e).trim()) < 0; });
+  if (add.length){ m.etqAdd = add; var vis = add.filter(function(e){ return !/cancelada no astrea/i.test(e); }); if (vis.length) txt.push('etiqueta ' + vis.join(', ')); else if (!txt.length) txt.push('cancelada no Astrea'); }
+  if (txt.length) R.mudam.push({a:a, x:x, mud:m, txt:txt}); else R.iguais++;
+}
+function conciliarAstrea(P){
+  var R = P.conc = {iguais:0, mudam:[], sumiram:[], contatos:[], de:'', ate:''}, noArquivo = {}, usados = {};
+  P.atividades.forEach(function(a){ noArquivo[a.id] = 1; });
+  P.atividades.forEach(function(a){ if (a.novo) return; var x = atv(a.id); if (!x) return; usados[a.id] = 1; difAstrea(a, x, false, R); });
+  function chave(criado, tipo, k){ return criado ? criado + '|' + tipo + '|' + (k || '') : ''; }
+  var existentes = D.atividades.filter(function(x){ return x.astrea && /^ast_/.test(x.id); }), grupos = {};
+  existentes.forEach(function(x){ if (usados[x.id] || noArquivo[x.id]) return; var k = chave(x.criadoEm, x.tipo, x.casoId); if (k) (grupos[k] = grupos[k] || []).push(x); });
+  var pares = [];
+  P.atividades.forEach(function(a){ if (!a.novo || !a.temCriacao) return;
+    var g = grupos[chave(a.dados.criadoEm, a.dados.tipo, a.kch ? 'astk_' + hashAst(a.kch) : '')] || [];
+    g.forEach(function(x){ var s = notaAstrea(a, x); if (s >= 2 || (g.length === 1 && s >= 1)) pares.push([s, a, x]); }); });
+  pares.sort(function(p, q){ return q[0] - p[0]; });
+  var feitos = {};
+  pares.forEach(function(p){ var a = p[1], x = p[2]; if (feitos[a.id] || usados[x.id]) return; feitos[a.id] = usados[x.id] = 1; a.novo = false; a.alvo = x.id; difAstrea(a, x, true, R); });
+  var ds = P.atividades.map(function(a){ return a.dados.data; }).filter(Boolean).sort();
+  if (ds.length){ R.de = ds[0]; R.ate = ds[ds.length - 1];
+    existentes.forEach(function(x){ if (usados[x.id] || noArquivo[x.id] || x.concluida || !x.data || x.data < R.de || x.data > R.ate) return; R.sumiram.push(x); }); }
+  P.clientes.forEach(function(c){ if (c.novo) return; var x = cliente(c.id); if (!x || !x.astrea) return; var m = {};
+    ['fone', 'email', 'endereco'].forEach(function(f){ var v = c.dados[f]; if (v && v !== (x[f] || '')) m[f] = v; });
+    if (Object.keys(m).length) R.contatos.push({id:x.id, nome:x.nome, mud:m}); });
+  return R;
+}
+function resumoConciliacao(P){
+  var R = P.conc; if (!R) return '';
+  function n(x){ return Number(x).toLocaleString('pt-BR'); }
+  function conta(re){ return R.mudam.filter(function(c){ return c.txt.some(function(t){ return re.test(t); }); }).length; }
+  var partes = [[/^concluída/, 'concluídas'], [/^cancelada/, 'canceladas'], [/^data /, 'com data ou hora nova'], [/^responsável/, 'com responsável novo'],
+    [/^título|^observação/, 'com texto novo'], [/^prioridade|^envolvidos|^etiqueta/, 'com prioridade, envolvidos ou etiqueta nova']]
+    .map(function(p){ var q = conta(p[0]); return q ? n(q) + ' ' + p[1] : ''; }).filter(Boolean);
+  var lista = R.mudam.slice(0, 300).map(function(c){ return '<div class="item" style="cursor:default;display:block;"><b>' + esc(c.x.titulo || TIPOS[c.x.tipo]) + '</b> <span class="sutil">' +
+    esc(dataBR(c.x.data)) + '</span><br><span class="sutil">' + esc(c.txt.join(' · ')) + '</span></div>'; }).join('');
+  var sum = R.sumiram.slice(0, 300).map(function(x){ return '<div class="item" style="cursor:default;display:block;"><b>' + esc(x.titulo || TIPOS[x.tipo]) + '</b> <span class="sutil">' + esc(dataBR(x.data)) + ' · ' + esc(usuario(x.responsavel).nome) + '</span></div>'; }).join('');
+  return '<div class="aviso" style="margin-top:12px;line-height:1.6;"><b>Atualização do que já estava na Agenda:</b> ' + n(R.iguais) + ' iguais (nada muda) · ' +
+      '<b>' + n(R.mudam.length) + ' diferentes no Astrea</b>' + (partes.length ? ' (' + partes.join(', ') + ')' : '') +
+      (R.contatos.length ? ' · ' + n(R.contatos.length) + ' contatos com telefone, e-mail ou endereço novo' : '') +
+      '<br><span class="sutil">Só esses campos são trocados; comentários, checklist e tarefas criadas no portal ficam como estão. Nada é apagado.</span></div>' +
+    (R.mudam.length ? '<details style="margin-top:6px;"><summary>Ver o que muda (' + n(R.mudam.length) + ')</summary><div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' + lista +
+      (R.mudam.length > 300 ? '<div class="sutil">… e mais ' + n(R.mudam.length - 300) + '</div>' : '') + '</div></details>' : '') +
+    (R.sumiram.length ? '<div class="aviso" style="margin-top:10px;"><b>' + n(R.sumiram.length) + ' atividades abertas não vieram nesta planilha</b> (entre ' + dataBR(R.de) + ' e ' + dataBR(R.ate) +
+      '). Podem ter sido apagadas no Astrea, ou a planilha foi gerada com filtro (por responsável, por exemplo).<br>' +
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:6px;"><input type="checkbox" id="im-sumiu"> Marcar essas atividades como canceladas na Agenda (teste)</label>' +
+      '<details style="margin-top:6px;"><summary>Ver quais são</summary><div class="mini-lista" style="margin-top:6px;max-height:220px;overflow:auto;">' + sum + '</div></details></div>' : '');
+}
+function aplicarConciliacao(P, mapa, etqId, marcarSumidas){
+  var R = P.conc, quando = agora(), n = 0; if (!R) return 0;
+  R.mudam.forEach(function(c){ var x = atv(c.x.id), m = c.mud; if (!x) return;
+    ['data', 'hora', 'titulo', 'descricao', 'prioridade', 'envolvidos'].forEach(function(f){ if (f in m) x[f] = m[f]; });
+    if (m.resp) x.responsavel = mapa[m.resp] || x.responsavel;
+    if (m.concluida){ x.concluida = true; x.concluidaEm = m.concluidaEm || quando; x.coluna = 'Concluído'; }
+    var et = (x.etiquetas || []).slice(); (m.etqAdd || []).forEach(function(nm){ var id = etqId[nm]; if (id && et.indexOf(id) < 0) et.push(id); }); x.etiquetas = et;
+    x.historico = (x.historico || []).concat([{uid:EU, em:quando, txt:'atualizou pelo Astrea: ' + c.txt.join('; ')}]); n++; });
+  if (marcarSumidas) R.sumiram.forEach(function(s){ var x = atv(s.id); if (!x || x.concluida) return;
+    x.concluida = true; x.concluidaEm = quando; x.coluna = 'Concluído';
+    var idc = etqId['Cancelada no Astrea']; if (idc && (x.etiquetas || []).indexOf(idc) < 0) x.etiquetas = (x.etiquetas || []).concat([idc]);
+    x.historico = (x.historico || []).concat([{uid:EU, em:quando, txt:'cancelada no Astrea (não veio mais na planilha importada)'}]); n++; });
+  R.contatos.forEach(function(c){ var x = cliente(c.id); if (x){ Object.assign(x, c.mud); n++; } });
+  return n;
+}
+// para o resumo deixar claro por que há (ou não) novidades: a atividade mais nova da planilha e a última importação
+function quandoBR(iso){ if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
+function contextoImportacao(P, nNovas){
+  var maisNova = ''; P.atividades.forEach(function(a){ var c = a.temCriacao ? a.dados.criadoEm : ''; if (c && c > maisNova) maisNova = c; });
+  var ultima = '';
+  D.atividades.forEach(function(x){ if (!x.astrea) return; (x.historico || []).forEach(function(h){ if (h.em > ultima && /importou do Astrea|atualizou pelo Astrea/i.test(h.txt || '')) ultima = h.em; }); });
+  var partes = [];
+  if (maisNova) partes.push('a atividade mais recente desta planilha foi criada no Astrea em <b>' + dataBR(maisNova.slice(0, 10)) + '</b>');
+  if (ultima) partes.push('a última importação para a Agenda foi em <b>' + quandoBR(ultima) + '</b>');
+  if (!partes.length) return '';
+  return '<span class="sutil">' + (nNovas ? '' : 'Nada novo: tudo o que veio nesta planilha já tinha entrado na Agenda. ') + partes.join('; ').replace(/^a/, nNovas ? 'A' : 'a') + '.</span><br>';
+}
 function resumoAstrea(P){
   function n(x){ return Number(x).toLocaleString('pt-BR'); }
   var cN = P.clientes.filter(function(c){ return c.novo; }), aN = P.atividades.filter(function(a){ return a.novo; }), kN = P.listaCasos.filter(function(k){ return k.novo; });
@@ -2100,14 +2228,17 @@ function resumoAstrea(P){
     (P.lidosAg ? '<b>Processos e casos:</b> ' + n(P.listaCasos.length) + ' (' + n(P.listaCasos.filter(function(k){ return k.numero; }).length) + ' com nº CNJ) · ' + n(kN.length) + ' novos · ' +
       n(P.listaCasos.filter(function(k){ return k.status === 'ativo'; }).length) + ' ativos, ' + n(P.listaCasos.filter(function(k){ return k.status !== 'ativo'; }).length) + ' arquivados (sem nada aberto nem atividade no último ano) · ' +
       n(P.listaCasos.filter(function(k){ return k.clientes.length; }).length) + ' ligados a um cliente pelo nome<br>' +
-      '<b>Atividades:</b> ' + n(P.lidosAg) + ' lidas · ' + n(aN.length) + ' novas (' + Object.keys(TIPOS).map(function(t){ return n(porTipo[t] || 0) + ' ' + TIPOS[t].toLowerCase(); }).join(', ') + ') · ' +
-      n(aN.filter(function(a){ return !a.dados.concluida; }).length) + ' a concluir, ' + n(aN.filter(function(a){ return a.dados.concluida && !a.cancel; }).length) + ' concluídas, ' + n(aN.filter(function(a){ return a.cancel; }).length) + ' canceladas<br>' +
+      '<b>Atividades:</b> ' + n(P.lidosAg) + ' lidas · <b>' + n(aN.length) + ' novas</b>' + (aN.length ? ' (' + Object.keys(TIPOS).map(function(t){ return n(porTipo[t] || 0) + ' ' + TIPOS[t].toLowerCase(); }).join(', ') + ') · ' +
+      n(aN.filter(function(a){ return !a.dados.concluida; }).length) + ' a concluir, ' + n(aN.filter(function(a){ return a.dados.concluida && !a.cancel; }).length) + ' concluídas, ' + n(aN.filter(function(a){ return a.cancel; }).length) + ' canceladas' : '') +
+      ' · ' + n(P.lidosAg - aN.length) + ' já estavam na Agenda<br>' + contextoImportacao(P, aN.length) +
       '<b>Etiquetas:</b> ' + n(Object.keys(P.etq).length) + ' (' + n(etqNovas.length) + ' novas)' : '') + '</div>' +
     (resps.length ? '<p class="aviso" style="margin-top:12px;"><b>Responsáveis:</b> ligue cada nome do Astrea a uma pessoa do portal. Quem já saiu pode ficar como "sem usuário", com o nome guardado.</p>' +
       '<div class="mini-lista" style="margin-top:6px;">' + resps.map(function(r){ var sug = r === '(sem responsável)' ? EU : casarResp(r);
         return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(r) + ' <span class="sutil">(' + n(P.resp[r]) + ')</span></span><select data-resp-ast="' + esc(r) + '">' +
           opts.replace('value="' + sug + '"', 'value="' + sug + '" selected') + '</select></div>'; }).join('') + '</div>' : '') +
-    '<p class="aviso" style="margin-top:10px;">Vai gravar ' + n(cN.length + kN.length + aN.length) + ' registros. Leva alguns minutos; não feche esta janela até terminar.</p>';
+    resumoConciliacao(P) +
+    '<p class="aviso" style="margin-top:10px;">Vai gravar ' + n(cN.length + kN.length + aN.length) + ' registros novos' + (P.conc ? ' e atualizar ' + n(P.conc.mudam.length + P.conc.contatos.length) : '') +
+      '. Pode levar alguns minutos; não feche esta janela até terminar.</p>';
 }
 function gravarEmLotes(docs, aoAvancar){
   var i = 0;
@@ -2122,7 +2253,7 @@ function gravarEmLotes(docs, aoAvancar){
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
-    '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. O que já foi importado antes é pulado.</p>' +
+    '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. Pode importar de novo sempre que quiser: só entra o que é novo e só muda o que está diferente no Astrea (concluídas, datas, responsáveis, textos).</p>' +
     '<div class="form" style="margin-top:12px;"><div class="full"><label>Planilha da agenda (atividades)</label><input type="file" id="im-ag" accept=".xlsx,.xls"></div>' +
     '<div class="full"><label>Planilha de contatos</label><input type="file" id="im-ct" accept=".xlsx,.xls"></div></div>' +
     '<div id="im-res"></div><div class="aviso" id="im-st" style="margin-top:8px;"></div>' +
@@ -2137,7 +2268,7 @@ function importarAstrea(){
     Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; st.textContent = 'Lendo as planilhas… (a da agenda é grande, pode levar alguns segundos)'; return carregarXlsx(); }).then(function(){ return Promise.all([ag ? lerPlanilha(ag) : [], ct ? lerPlanilha(ct) : []]); }).then(function(r){
       if (ag && !(r[0][0] && 'Responsável' in r[0][0] && 'Título' in r[0][0])) throw new Error('a planilha da agenda não tem as colunas esperadas (Data, Tipo, Responsável, Título…)');
       if (ct && !(r[1][0] && 'Nome/Empresa' in r[1][0])) throw new Error('a planilha de contatos não tem a coluna "Nome/Empresa"');
-      P = prepararAstrea(r[0], r[1]); $('#im-res', f).innerHTML = resumoAstrea(P); st.textContent = '';
+      P = prepararAstrea(r[0], r[1]); conciliarAstrea(P); $('#im-res', f).innerHTML = resumoAstrea(P); st.textContent = '';
       bt.style.display = 'none'; $('#im-ok', f).style.display = '';
     }).catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível ler: ' + e.message; });
   };
@@ -2147,6 +2278,8 @@ function importarAstrea(){
     if (falta.length){ st.textContent = 'Falta escolher: ' + falta.join(', ') + '.'; return; }
     // etiquetas: aproveita as que já existem (mesmo nome) e cria as que faltam
     var etqId = {}, novas = D.etiquetas.slice(), cor = novas.length;
+    var marcarSumidas = !!($('#im-sumiu', f) && $('#im-sumiu', f).checked && P.conc && P.conc.sumiram.length);
+    if (marcarSumidas && !P.etq['Cancelada no Astrea']) P.etq['Cancelada no Astrea'] = 0;
     Object.keys(P.etq).forEach(function(nome){ var e = novas.filter(function(x){ return norm(x.nome) === norm(nome); })[0];
       if (!e){ e = {id:'ea' + hashAst(nome).slice(0, 8), nome:nome, cor:CORES_ASTREA[norm(nome.trim())] || (/cancel/i.test(nome) ? '#757575' : PALETA_AST[cor++ % PALETA_AST.length])}; novas.push(e); } etqId[nome] = e.id; });
     var docs = [];
@@ -2162,14 +2295,21 @@ function importarAstrea(){
       var pai = paiDe[a.id] || null;
       docs.push([COLS.atividades, a.id, Object.assign({}, a.dados, {casoId:casoId[a.kch] || '', responsavel:mapa[a.resp] || EU, etiquetas:a.etqs.map(function(e){ return etqId[e]; }),
         paiId:pai, paiAstrea:!!pai, checklist:[], comentarios:[], historico:[{uid:EU, em:agora(), txt:'importou do Astrea' + (a.cancel ? ' (cancelada no Astrea)' : '')}], criadoPor:EU, pubId:null, astrea:true})]); });
-    if (!docs.length){ st.textContent = 'Nada novo para importar.'; return; }
-    var bt = this; bt.disabled = true; gravando = true; $$('select', f).forEach(function(s){ s.disabled = true; });
+    var nAtual = P.conc ? P.conc.mudam.length + P.conc.contatos.length + (marcarSumidas ? P.conc.sumiram.length : 0) : 0;
+    if (!docs.length && !nAtual){ st.textContent = 'Nada novo nem diferente para importar.'; return; }
+    var bt = this; bt.disabled = true; gravando = true; $$('select', f).forEach(function(s){ s.disabled = true; }); if ($('#im-sumiu', f)) $('#im-sumiu', f).disabled = true;
     st.textContent = 'Gravando etiquetas…'; D.etiquetas = novas;
-    var t0 = Date.now();
+    var t0 = Date.now(), atualizadas = 0;
     Promise.resolve(salvar()).then(function(){
       return gravarEmLotes(docs, function(i, n){ st.textContent = 'Gravando… ' + i.toLocaleString('pt-BR') + ' de ' + n.toLocaleString('pt-BR') + ' (' + Math.round(100 * i / n) + '%)'; });
     }).then(function(){
-      gravando = false; st.innerHTML = '<b>Pronto:</b> ' + docs.length.toLocaleString('pt-BR') + ' registros gravados em ' + Math.round((Date.now() - t0) / 1000) + ' s.'; toast('Importação do Astrea concluída.'); render();
+      if (!nAtual) return;
+      st.textContent = 'Atualizando o que mudou no Astrea…';
+      atualizadas = aplicarConciliacao(P, mapa, etqId, marcarSumidas);
+      return salvar();
+    }).then(function(){
+      gravando = false; st.innerHTML = '<b>Pronto:</b> ' + docs.length.toLocaleString('pt-BR') + ' registros novos gravados' + (atualizadas ? ' e ' + atualizadas.toLocaleString('pt-BR') + ' atualizados' : '') +
+        ' em ' + Math.round((Date.now() - t0) / 1000) + ' s.'; toast('Importação do Astrea concluída.'); render();
     }).catch(function(e){ gravando = false; bt.disabled = false; console.error(e);
       st.textContent = 'Parou com erro: ' + (e.code === 'permission-denied' ? 'sem permissão (as regras do Firestore estão publicadas?)' : e.message) + '. O que já foi gravado fica; clique em Importar de novo para continuar.'; });
   };

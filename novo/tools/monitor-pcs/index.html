@@ -87,8 +87,8 @@
   .ajuda{font-size:.86rem;color:var(--muted);line-height:1.55}
   .ajuda ol{margin:6px 0 0;padding-left:20px}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
-<script src="../../assets/ds-teste.js?v=8" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
 
 </head>
 <body>
@@ -175,6 +175,7 @@
     db.collection('monitorPCs').onSnapshot(function(snap){
       pcs = snap.docs.map(function(d){ const x = d.data(); x.id = d.id; x.quando = x.atualizadoEm ? x.atualizadoEm.toDate() : new Date(0); return x; });
       pcs.sort(function(a, b){
+        if (!!a.instalacaoProblema !== !!b.instalacaoProblema) return a.instalacaoProblema ? -1 : 1;   // sem manutenção primeiro
         const va = (Date.now() - a.quando) < VIVO_MS, vb = (Date.now() - b.quando) < VIVO_MS;
         if (va !== vb) return va ? -1 : 1;
         return (b.ram || 0) - (a.ram || 0);
@@ -203,6 +204,17 @@
       const nv = nivel(p.ram || 0);
       const prob = (p.achados || []).filter(function(a){ return a.nivel === 0; }).length;
       const top = (p.top || []).filter(function(t){ return String(t.n).toLowerCase() !== 'chrome'; }).slice(0, 3);
+      // instalador avisou que a manutenção não foi instalada (clicou em "Não" ou deu erro): cartão só com o aviso
+      if (p.instalacaoProblema) {
+        const em = p.instalacaoProblemaEm && p.instalacaoProblemaEm.toDate ? dataHora(p.instalacaoProblemaEm.toDate()) : '';
+        const negou = p.instalacaoProblema === 'negou';
+        return '<div class="card' + (sel === p.id ? ' sel' : '') + '" role="button" tabindex="0" data-pc="' + esc(p.id) + '">' +
+          '<div class="nome"><span>' + esc(p.pc || p.id) + '</span><span class="vivo">sem manutenção</span></div>' +
+          '<div class="quem">' + esc(p.usuario || '') + (em ? ' · instalou o Portal em ' + em : '') + '</div>' +
+          '<span class="selo crit">! ' + (negou ? 'Clicou em “Não” na permissão do Windows' : 'A manutenção deu erro ao instalar') + '</span>' +
+          '<div class="top" style="margin-top:8px">O Portal funciona, mas este computador não aparece com medições. Para corrigir: rode o instalador de novo neste computador e clique em <b>Sim</b>.' +
+          (negou ? '' : ' (' + esc(p.instalacaoProblema) + ')') + '</div></div>';
+      }
       return '<div class="card' + (sel === p.id ? ' sel' : '') + '" role="button" tabindex="0" data-pc="' + esc(p.id) + '">' +
         '<div class="nome"><span>' + esc(p.pc || p.id) + '</span><span class="vivo' + (vivo ? ' ok' : '') + '">' + (vivo ? 'ao vivo' : 'sem sinal ' + ha(p.quando)) + '</span></div>' +
         '<div class="quem">' + esc(p.usuario || '') + ' · ' + (p.ramTotalGB ? String(p.ramTotalGB).replace('.', ',') + ' GB de memória' : '') + '</div>' +

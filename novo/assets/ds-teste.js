@@ -2,6 +2,14 @@
    Troca <span class="ds-ico" data-ico="nome"> e também as <img src="img/..."> que as ferramentas montam no JavaScript. */
 (function () {
   'use strict';
+  // dentro do portal (iframe) a página fica transparente e mostra o fundo da casca (ds-teste.css: html.gl-embutido)
+  try { if (window.top !== window) document.documentElement.classList.add('gl-embutido'); } catch (e) { document.documentElement.classList.add('gl-embutido'); }
+  // abas internas acessíveis (tablist/tab/tabpanel, setas/Home/End) — o mesmo arquivo que a casca usa
+  (function () {
+    var eu = document.currentScript && document.currentScript.src; if (!eu || window.__fbAbas) return;
+    var s = document.createElement('script'); s.src = eu.replace(/ds-teste\.js(\?.*)?$/, 'glass/abas.js?v=3'); s.defer = true;
+    document.head.appendChild(s);
+  })();
   var P = {
     manual: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7h8M8 10.5h6"/>',
     pops: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M8.5 11l1.5 1.5 3-3M8.5 16.5h7"/>',
@@ -48,7 +56,11 @@
       firebase.auth().onAuthStateChanged(function (u) {
         var sair = function () { try { (window.top || window).location.replace('/'); } catch (e) { location.replace('/'); } };
         if (!u) return sair();
-        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().role !== 'admin') sair(); }).catch(sair); };
+        // só manda de volta quando SABE que não é administrador; falha de leitura (rede oscilando, banco ocupado) tenta de novo
+        // em vez de expulsar o administrador no meio do trabalho (os dados continuam protegidos pelas regras do banco)
+        var tentativas = 0;
+        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().role !== 'admin') sair(); })
+          .catch(function () { if (++tentativas < 4) setTimeout(conferir, 4000 * tentativas); }); };
         if (typeof firebase.firestore === 'function') return conferir();
         // dentro da casca do /novo/ (mesma origem), a página principal já tem a mesma trava
         try { if (window.top !== window && /\/novo\//.test(window.top.location.pathname)) return; } catch (e) {}
@@ -90,7 +102,7 @@
   };
   var mf = /tools\/([\w-]+)\//.exec(location.pathname), FERR = mf ? mf[1] : '';
   var tomPadrao = TOM_FERRAMENTA[FERR] || 'azul';
-  var SEM_TOM = FERR === 'chat' || FERR === 'agenda-teste';   // Agenda: as cores são dos tipos (prazo, audiência, tarefa) e das etiquetas
+  var SEM_TOM = true;   // identidade glass (22/11/2026): sem tons por assunto (azul, lilás, verde-água saíram); tudo no vidro da marca   // Agenda: as cores são dos tipos (prazo, audiência, tarefa) e das etiquetas
   var FORA = '[class*="doc-"],[class*="dc-"],[class*="sig-"],.blk,.preview,.paper,.folha,.pagina-a4,iframe,svg,table,thead,tbody,tr,td,th,button,input,select,textarea,label,a,nav,header.topbar';
   var corCard = '', corCard2 = '';
   function lerCores() {

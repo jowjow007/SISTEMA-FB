@@ -100,6 +100,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
 .hist-dl{flex:0 0 auto;background:var(--panel-3);border:1px solid var(--line-strong);border-radius:7px;padding:6px 10px;font-size:.68rem;color:var(--silver);cursor:pointer;white-space:nowrap}
 .hist-dl:hover{background:var(--panel-2);color:var(--paper)}
 .hist-dl:disabled{opacity:.5;cursor:default}
+.hist-ver-mais{background:none;border:0;padding:0;font:inherit;font-size:.74rem;color:var(--red-bright);white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .date-wrap{display:flex;gap:6px;align-items:stretch}
 .date-wrap input{flex:1;min-width:0}
 .date-pick-btn{flex:0 0 auto;width:36px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel-2);color:var(--silver);cursor:pointer;font-size:.9rem}
@@ -117,6 +118,8 @@ details.subgroup summary:hover{color:var(--paper)}
 #doc-pages-wrap{background:#0e0b0b;border:1px solid var(--line-strong);border-radius:14px;padding:26px;overflow-x:auto;}
 #doc-pages{display:flex;flex-direction:column;align-items:center;gap:24px;}
 .doc-page{
+/* regras do portal atual (v310) */
+  .date-hidden{position:absolute;width:1px !important;max-width:1px !important;height:1px !important;padding:0 !important;border:0 !important;opacity:0;pointer-events:none;}   /* o estilo geral dos campos (largura 100%) esticava este campo escondido e criava rolagem lateral no celular */
     width:210mm;height:297mm;flex:0 0 auto;background:#ffffff;position:relative;
     box-shadow:0 8px 30px rgba(0,0,0,.5);font-family:'Poppins',Arial,sans-serif;color:#1a1a1a;
     overflow:hidden;
@@ -227,9 +230,10 @@ details.subgroup summary:hover{color:var(--paper)}
   .ctr-subnav button{padding:8px 14px;border-radius:9px 9px 0 0;border:1px solid var(--line-strong);border-bottom:none;background:var(--panel-2);color:var(--muted);font-weight:600;font-size:.78rem;cursor:pointer;}
   .ctr-subnav button.active{background:var(--red);color:#fff;border-color:var(--red);}
   #ctr-assoc iframe{display:block;width:100%;height:calc(100vh - 46px);border:none;}
+.hist-sigilo{margin-right:6px;font-size:.85em;}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
-<script src="../../assets/ds-teste.js?v=8" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
 </head>
 <body>
 <nav class="ctr-subnav" id="ctr-subnav">
@@ -279,7 +283,10 @@ document.addEventListener("DOMContentLoaded", function(){
       </div>
 
       <div class="card" id="card-historico">
-        <h2>Últimos documentos gerados</h2>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+          <h2 id="historico-titulo">Últimos documentos gerados</h2>
+          <button type="button" id="historico-ver-mais" class="hist-ver-mais" style="display:none;" aria-expanded="false"></button>
+        </div>
         <p class="desc" id="historico-msg">Faça login no Portal para ver e reaproveitar o histórico da equipe.</p>
         <div id="historico-list"></div>
       </div>
@@ -2214,6 +2221,8 @@ function setTipo(id){
     el.classList.toggle('tipo-hidden', !tipos.includes(id));
   });
   render();
+  historicoAberto=false;
+  if(typeof renderHistoricoDoTipo==='function') renderHistoricoDoTipo();
 }
 setTipo(currentTipo);
 
@@ -2310,10 +2319,14 @@ function resumoDocumento(d){
   else if(d.tipo==='proposta_condominio'){ nome=d.condominio.razaoSocial; valor='R$ '+d.propostaCondominio.honInicial; }
   return { nome: nome||'(sem nome)', valor: valor||'' };
 }
+// contratos do dono ficam sigilosos (só ele vê); os da equipe, todos com acesso a Contratos veem
+const DONO_CONTRATOS = 'jonathan@fonsecaebraga.com.br';
+function souDono(){ return !!(currentUser && String(currentUser.email||'').toLowerCase()===DONO_CONTRATOS); }
 function salvarHistorico(d){
   if(!currentUser || !window.__db) return;
   const { nome, valor } = resumoDocumento(d);
   window.__db.collection('contratosGerados').add({
+    sigiloso: souDono(),
     tipo: d.tipo,
     nomeDisplay: nome,
     valorDisplay: valor,
@@ -2389,11 +2402,30 @@ function preencherFormulario(d){
   window.scrollTo({top:0, behavior:'smooth'});
 }
 document.addEventListener('click',()=>document.querySelectorAll('.hist-menu').forEach(m=>m.remove()));
+// Histórico por tipo (22/11/2026): mostra os 3 últimos do tipo escolhido (contrato PF mostra contratos PF...),
+// com "Ver mais" para abrir até 25 do mesmo tipo — como no Criador de Documentos.
+var historicoTodos=null, historicoAberto=false; // var: setTipo() roda antes destas linhas no carregamento
+var TITULO_HIST={contrato_pf:'Últimos contratos PF', contrato_pj:'Últimos contratos PJ', contrato_condominio:'Últimos contratos de condomínio',
+  proposta_pf_pj:'Últimas propostas PF/PJ', proposta_condominio:'Últimas propostas de condomínio'};
+function renderHistoricoDoTipo(){
+  const titulo=document.getElementById('historico-titulo');
+  if(titulo) titulo.textContent=(TITULO_HIST&&TITULO_HIST[currentTipo])||'Últimos documentos gerados';
+  const mais=document.getElementById('historico-ver-mais');
+  if(!historicoTodos){ if(mais) mais.style.display='none'; return; }
+  const doTipo=historicoTodos.filter(x=>x.tipo===currentTipo).slice(0,25);
+  if(mais){
+    mais.style.display=doTipo.length>3?'':'none';
+    mais.textContent=historicoAberto?'Ver menos':'Ver mais ('+doTipo.length+')';
+    mais.setAttribute('aria-expanded', String(historicoAberto));
+  }
+  renderHistorico(historicoAberto?doTipo:doTipo.slice(0,3));
+}
+document.getElementById('historico-ver-mais').addEventListener('click',()=>{ historicoAberto=!historicoAberto; renderHistoricoDoTipo(); });
 function renderHistorico(docs){
   docs = docs.filter(x=>TIPOS_DESTA_ABA.indexOf(x.tipo)>=0).slice(0,25);   // a coleção também guarda o que o Criador de Documentos gera
   const wrap=document.getElementById('historico-list');
   const msg=document.getElementById('historico-msg');
-  if(docs.length===0){ msg.textContent='Nenhum documento gerado ainda.'; wrap.innerHTML=''; return; }
+  if(docs.length===0){ msg.textContent='Nenhum documento deste tipo gerado ainda.'; wrap.innerHTML=''; return; }
   msg.textContent='Clique no nome para carregar os dados de novo, ou em "Baixar PDF" para baixar sem alterar o formulário atual.';
   wrap.innerHTML='';
   docs.forEach(item=>{
@@ -2401,7 +2433,7 @@ function renderHistorico(docs){
     row.className='hist-row';
     row.innerHTML=`
       <button type="button" class="hist-main">
-        <div class="hist-nome"><span class="hist-tipo">${esc(labelTipo(item.tipo))}</span>${esc(item.nomeDisplay)}</div>
+        <div class="hist-nome"><span class="hist-tipo">${esc(labelTipo(item.tipo))}</span>${item.sigiloso?'<span class="hist-sigilo" title="Sigiloso: só você vê este contrato">🔒</span>':''}${esc(item.nomeDisplay)}</div>
         <div class="hist-meta">${esc(item.valorDisplay||'')}${item.valorDisplay&&item.dataDisplay?' · ':''}${esc(item.dataDisplay||'')}</div>
       </button>
       <div class="hist-acoes"><button type="button" class="hist-dl">Baixar PDF</button><button type="button" class="hist-dl hist-aplicar" title="Usa os dados do cliente deste documento em outro modelo (proposta, contrato…)">Aplicar dados</button></div>
@@ -2440,12 +2472,41 @@ function renderHistorico(docs){
 }
 function carregarHistorico(){
   if(!window.__db) return;
-  window.__db.collection('contratosGerados').orderBy('criadoEm','desc').limit(150)
-    .onSnapshot(snap=>{
-      renderHistorico(snap.docs.map(doc=>doc.data()));
-    }, err=>{
-      document.getElementById('historico-msg').textContent = 'Não foi possível carregar o histórico: '+err.message;
-    });
+  // versão nova: histórico por tipo (3 últimos + Ver mais); portal atual: sigilo do dono
+  const mostrarHistorico = lista=>{ historicoTodos = lista.filter(x=>TIPOS_DESTA_ABA.indexOf(x.tipo)>=0); renderHistoricoDoTipo(); };
+  const erro = err=>{ document.getElementById('historico-msg').textContent = 'Não foi possível carregar o histórico: '+err.message; };
+  if(souDono()){
+    window.__db.collection('contratosGerados').orderBy('criadoEm','desc').limit(150)
+      .onSnapshot(snap=>mostrarHistorico(snap.docs.map(doc=>doc.data())), erro);
+    marcarSigiloAntigos();
+    return;
+  }
+  // demais pessoas: os contratos da equipe (não sigilosos) + os próprios; a ordem é feita aqui (sem índice composto)
+  const partes = { equipe: [], meus: [] };
+  const juntar = ()=>{
+    const vistos = {}, todos = [];
+    partes.equipe.concat(partes.meus).forEach(x=>{ if(!vistos[x.id]){ vistos[x.id]=1; todos.push(x.d); } });
+    todos.sort((a,b)=>((b.criadoEm&&b.criadoEm.toMillis?b.criadoEm.toMillis():Date.now())-(a.criadoEm&&a.criadoEm.toMillis?a.criadoEm.toMillis():Date.now())));
+    mostrarHistorico(todos);
+  };
+  const col = window.__db.collection('contratosGerados');
+  col.where('sigiloso','==',false).onSnapshot(snap=>{ partes.equipe = snap.docs.map(doc=>({id:doc.id, d:doc.data()})); juntar(); }, erro);
+  col.where('criadoPorUid','==',currentUser.uid).onSnapshot(snap=>{ partes.meus = snap.docs.map(doc=>({id:doc.id, d:doc.data()})); juntar(); }, erro);
+}
+// primeira abertura do dono: marca os documentos antigos (sem o campo "sigiloso"): os contratos dele viram sigilosos,
+// o resto fica visível à equipe. Roda sempre que ele abre, mas só grava o que ainda não tem o campo.
+let sigiloMarcado = false;
+function marcarSigiloAntigos(){
+  if(sigiloMarcado || !souDono()) return; sigiloMarcado = true;
+  window.__db.collection('contratosGerados').get().then(snap=>{
+    const faltam = snap.docs.filter(doc=>typeof doc.data().sigiloso !== 'boolean');
+    for(let i=0;i<faltam.length;i+=400){
+      const lote = window.__db.batch();
+      faltam.slice(i,i+400).forEach(doc=>{ const x = doc.data();
+        lote.update(doc.ref, { sigiloso: TIPOS_DESTA_ABA.indexOf(x.tipo)>=0 && x.criadoPorUid===currentUser.uid }); });
+      lote.commit().catch(e=>console.warn('marcar sigilo:', e));
+    }
+  }).catch(e=>console.warn('marcar sigilo:', e));
 }
 (function initFirebase(){
   if(typeof firebaseConfig==='undefined' || !firebaseConfig || firebaseConfig.apiKey==='COLE_AQUI_SUA_API_KEY'){

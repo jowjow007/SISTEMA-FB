@@ -38,8 +38,8 @@ main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
 @media(max-width:600px){.row{flex-wrap:wrap}
 .acoes{width:100%}}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
-<script src="../../assets/ds-teste.js?v=8" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
 </head>
 <body>
 <header>
@@ -75,9 +75,11 @@ if (tipo) document.getElementById('filtro-tipo').value = tipo;
 auth.onAuthStateChanged(function(user){
   if(!user){ document.getElementById('lista').innerHTML = '<p class="msg">Faça login no Portal e abra esta página novamente.</p>'; return; }
   // coleção compartilhada com o Contratos: filtra só os tipos do Criador de Documentos
-  db.collection('contratosGerados').orderBy('criadoEm','desc').limit(1000).onSnapshot(function(snap){
+  // consulta só os tipos do Criador de Documentos (é o que as regras deixam ler; os contratos sigilosos ficam fora)
+  db.collection('contratosGerados').where('tipo', 'in', DOCUMENTOS_TIPOS).onSnapshot(function(snap){
+    var ms = function(t){ return t && t.toMillis ? t.toMillis() : Date.now(); };
     itens = snap.docs.map(function(d){ return {id:d.id, data:d.data()}; })
-      .filter(function(it){ return DOCUMENTOS_TIPOS.indexOf(it.data.tipo) >= 0; });
+      .sort(function(a, b){ return ms(b.data.criadoEm) - ms(a.data.criadoEm); }).slice(0, 1000);
     desenhar();
   }, function(e){
     var p = document.createElement('p'); p.className = 'msg'; p.style.color = 'var(--err)';

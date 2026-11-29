@@ -162,9 +162,30 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
 .seletor-condo{display:flex;align-items:center;gap:10px;margin:0 0 16px;flex-wrap:wrap;}
 .seletor-condo label{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700;}
 .seletor-condo select{min-width:280px;max-width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--panel-2);color:var(--paper);font:inherit;font-size:.92rem;}
+/* regras do portal atual (v310) */
+  .miniatura{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;}
+  .miniatura .lupa{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.65);color:#fff;font-size:.72rem;font-weight:600;border-radius:6px;padding:3px 8px;}
+  .visor{position:fixed;inset:0;z-index:200;background:rgba(8,6,6,.96);display:flex;flex-direction:column;}
+  .visor-topo{display:flex;align-items:center;gap:8px;padding:8px 10px;color:#fff;background:rgba(0,0,0,.4);}
+  .visor-tit{font-size:.86rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+  .visor .espaco{flex:1;}
+  .visor-bt{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-size:.82rem;cursor:pointer;text-decoration:none;white-space:nowrap;}
+  .visor-bt.fechar{font-size:1rem;padding:5px 12px;}
+  .visor-corpo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;overflow:auto;}
+  .visor-corpo.pdf{display:block;padding:12px;text-align:center;}
+  .visor-corpo.pdf canvas{display:block;margin:0 auto 12px;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.5);max-width:100%;height:auto !important;}
+  .visor-img{max-width:100%;max-height:100%;object-fit:contain;display:block;}
+  .visor-seta{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:64px;border:0;border-radius:10px;background:rgba(0,0,0,.45);color:#fff;font-size:2rem;cursor:pointer;}
+  .visor-seta.esq{left:8px;} .visor-seta.dir{right:8px;}
+  .visor-msg{color:#ddd;padding:40px 16px;text-align:center;font-size:.9rem;}
+  .parecer-box{border:1px solid var(--line-strong,#444);border-left:4px solid var(--gold,#c9a227);border-radius:10px;padding:10px 14px;margin:10px 0;}
+  .campo.faltando input,.campo.faltando select{border-color:#e5484d !important;box-shadow:0 0 0 2px rgba(229,72,77,.25);}
+  .campo.faltando label{color:#e5484d;}
+  .falta-topo.info{background:rgba(80,140,255,.12);border-color:#5b8cff;color:#cfe0ff;}
+  .falta-topo{background:rgba(229,72,77,.12);border:1px solid #e5484d;color:#ffb4b6;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-weight:600;font-size:.88rem;}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=8">
-<script src="../../assets/ds-teste.js?v=8" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
+<script src="../../assets/ds-teste.js?v=35" defer></script>
 </head>
 <body>
 <header>
@@ -210,7 +231,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
   var STORAGE_HOST = firebase.__emuladores ? 'http://127.0.0.1:9199' : 'https://firebasestorage.googleapis.com';
 
   var CATEGORIAS = [
-    { id:'ocorrencia', rot:'Ocorrência (BRCondos)' },
+    { id:'ocorrencia', rot:'Ocorrência (BRCondos / Almah)' },
     { id:'prova', rot:'Provas (vídeos, fotos, prints)' },
     { id:'recurso', rot:'Recurso do morador' },
     { id:'resumo', rot:'Resumo do escritório' },
@@ -285,7 +306,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       admin = me.role === 'admin';
       document.getElementById('quem').textContent = me.nome + (equipe ? ' · escritório' : '');
       if (!equipe) return carregarConselho();
-      if (admin) return carregarEquipe();
+      if (admin) { espelharConselho(); return carregarEquipe(); }
       // na equipe, as Sessões são área restrita: sub-aba "sessoes-julgamento" da aba Condomínios (Editar abas)
       return db.collection('configPortal').doc('abas').get().then(function(c){
         var tid = c.exists ? c.data().condominios : '';
@@ -299,6 +320,20 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     });
   });
 
+  // 26/11/2026: o vínculo do conselho também fica no cadastro (users/{uid}.conselho), que é o que a regra das provas lê
+  // (o Storage só pode consultar 2 documentos por pedido). Quando o admin abre as Sessões, acerta quem estiver diferente.
+  function espelharConselho(){
+    Promise.all([db.collection('conselhoMembros').get(), db.collection('users').get()]).then(function(r){
+      var vinc = {}; r[0].forEach(function(d){ vinc[d.id] = d.data().condominios || {}; });
+      var b = db.batch(), n = 0;
+      r[1].forEach(function(d){
+        var u = d.data(); if (!(d.id in vinc) && !Object.keys(u.conselho || {}).length) return;
+        var quer = vinc[d.id] || {};
+        if (JSON.stringify(ordenado(quer)) !== JSON.stringify(ordenado(u.conselho || {}))) { b.update(d.ref, { conselho:quer }); n++; }
+      });
+      if (n) return b.commit();
+    }).catch(function(e){ console.warn('espelho do conselho', e); });
+  }
   function carregarEquipe(){
     return db.collection('dadosPrivados').doc('condominios').get().then(function(snap){
       var lista = [];
@@ -578,18 +613,21 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     }
     if (equipe) h += '<div class="aviso">Você está vendo o recurso <b>como o conselho vê</b>.</div>';
     h += '<div class="passos">' + PASSOS.map(function(p, i){
-      return '<button type="button" class="' + (i === state.passo ? 'on' : '') + '" data-passo="' + i + '"><span class="n">' + (i + 1) + '</span>' + p + '</button>';
+      return '<button type="button" class="' + (i === state.passo ? 'on' : '') + '" data-passo="' + i + '" data-gl-rot="' + p + '"><span class="n">' + (i + 1) + '</span>' + p + '</button>';
     }).join('') + '</div>';
     var p = state.passo;
     if (p === 0) {
       h += '<div class="ficha">'
-        + campoFicha('Ocorrência', '#' + r.ocorrencia) + campoFicha('Unidade', r.unidade) + campoFicha('Morador(a)', r.morador)
+        + campoFicha('Ocorrência', (r.sistema ? r.sistema + ' ' : '') + '#' + r.ocorrencia) + campoFicha('Unidade', r.unidade) + campoFicha('Morador(a)', r.morador)
         + campoFicha('Classificação', r.classificacao) + campoFicha('Penalidade aplicada', r.penalidade)
         + campoFicha('Data do fato', [dataBR(r.dataFato), r.horaFato].filter(Boolean).join(' · ')) + campoFicha('Notificação', dataBR(r.dataNotificacao))
-        + campoFicha('Pedido de recurso', dataBR(r.dataRecurso)) + campoFicha('Quem pediu a abertura', r.quemAbriu) + '</div>';
+        + campoFicha('Pedido de recurso', dataBR(r.dataRecurso)) + campoFicha('Quem pediu a abertura', [r.quemAbriu, r.formaRecebimento ? 'por ' + r.formaRecebimento : ''].filter(Boolean).join(', ')) + '</div>';
       h += r.fatos ? '<h3>Dos fatos</h3><div class="texto">' + esc(r.fatos) + '</div>' : '';
       h += r.historicoUnidade ? '<h3>Histórico da unidade</h3><div class="texto">' + esc(r.historicoUnidade) + '</div>' : '';
       h += r.observacoes ? '<h3>Observações do escritório</h3><div class="texto">' + esc(r.observacoes) + '</div>' : '';
+      if (PARECERES[r.parecer]) h += '<div class="parecer-box"><h3 style="margin:0 0 4px;">Parecer do escritório' + (PARECERES[r.parecer] ? ': <span style="color:' + PARECERES[r.parecer].cor + '">' + esc(PARECERES[r.parecer].rot) + '</span>' : '') + '</h3>'
+        + (r.conclusao ? '<div class="texto" style="margin:0;">' + esc(r.conclusao) + '</div>' : '') + '</div>';
+      h += '<div class="barra" style="margin-top:14px;"><button type="button" class="btn sec peq" data-analise-pdf="' + esc(r.id) + '">📄 Análise do escritório (PDF de uma folha)</button></div>';
     } else if (p === 1) {
       h += telaProvas(r);
     } else if (p === 2) {
@@ -623,9 +661,9 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
         var url = urlsProvas[p.caminho];
         var corpo = !url ? '<button type="button" class="abrir" data-abrir="' + esc(p.caminho) + '">' + ic + ' Abrir ' + (/^video/.test(p.tipo) ? 'vídeo' : /^image/.test(p.tipo) ? 'imagem' : /^audio/.test(p.tipo) ? 'áudio' : 'documento') + ' (' + tamanho(p.tamanho || 0) + ')</button>'
           : /^video/.test(p.tipo) ? '<video controls preload="metadata" src="' + url + '"></video>'
-          : /^image/.test(p.tipo) ? '<a href="' + url + '" target="_blank" rel="noopener"><img src="' + url + '" alt="' + esc(p.nome) + '"></a>'
+          : /^image/.test(p.tipo) ? '<button type="button" class="miniatura" data-ver="' + esc(p.caminho) + '" title="Ver em tela cheia"><img src="' + url + '" alt="' + esc(p.nome) + '"><span class="lupa">⤢ Tela cheia</span></button>'
           : /^audio/.test(p.tipo) ? '<audio controls src="' + url + '" style="width:100%;"></audio>'
-          : '<a class="btn sec" href="' + url + '" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;">📄 Abrir PDF em outra aba</a>';
+          : '<button type="button" class="btn sec" data-ver="' + esc(p.caminho) + '" style="display:block;width:100%;">📄 Abrir documento em tela cheia</button>';
         return '<div class="prova"><div class="cab">' + ic + ' <b>' + esc(p.nome) + '</b></div>' + corpo + '</div>';
       }).join('') + '</div>';
     });
@@ -658,24 +696,45 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       + '<div class="barra"><h2>' + (r.id ? 'Recurso #' + esc(r.ocorrencia) : 'Novo recurso') + '</h2><span class="espaco"></span>'
       + (r.id ? '<button type="button" class="btn sec peq" data-recurso="' + esc(r.id) + '">👁 Ver como o conselho</button>' : '')
       + (r.id ? '<button type="button" class="btn ghost peq" id="excluir-recurso">Excluir</button>' : '') + '</div>';
-    h += '<div class="passos">' + PASSOS_ED.map(function(p, i){
-      return '<button type="button" class="' + (i === state.editarPasso ? 'on' : '') + '" data-edpasso="' + i + '"' + (!r.id && i >= 2 ? ' disabled title="Salve os dados primeiro"' : '') + '><span class="n">' + (i + 1) + '</span>' + p + '</button>';
+    // "Decisão e ementa" só aparece depois do julgamento (data passada, marcada como julgada ou com decisão já lançada)
+    var passosEd = PASSOS_ED.filter(function(p, i){ return i < 3 || (r.id && podeDecidir(recursos[r.id] || r)); });
+    if (state.editarPasso >= passosEd.length) state.editarPasso = 0;
+    h += '<div class="passos">' + passosEd.map(function(p, i){
+      return '<button type="button" class="' + (i === state.editarPasso ? 'on' : '') + '" data-edpasso="' + i + '"><span class="n">' + (i + 1) + '</span>' + p + '</button>';
     }).join('') + '</div>';
     var p = state.editarPasso;
+    h += '<div class="falta-topo" id="ed-falta" style="display:none;"></div>';
     if (p === 0) {
+      var pt = rascunho.penalidadeTipo || '';
+      h += '<div class="aviso" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">📄 <span style="flex:1;min-width:200px;">Tem o PDF da ocorrência ("Acompanhar Ocorrência" do BRCondos)? O portal lê e preenche os campos; você só confere.</span>'
+        + '<label class="btn sec peq" style="cursor:pointer;">Ler o PDF da ocorrência<input type="file" id="ed-pdf-oc" accept="application/pdf,.pdf" style="display:none;"></label>'
+        + '<span id="ed-pdf-st" class="small muted"></span></div>';
       h += '<div class="g2">'
-        + inp('ocorrencia', 'Nº da ocorrência *', '305211') + inp('unidade', 'Unidade *', 'Bloco 2, nº 807')
-        + inp('morador', 'Morador(a)') + inp('titulo', 'Título da ocorrência', 'Estacionamento irregular')
-        + inp('classificacao', 'Classificação', 'Estacionamento') + inp('penalidade', 'Penalidade aplicada', 'Notificação + multa de R$ 821,70')
-        + inp('dataFato', 'Data do fato', '', 'date') + inp('horaFato', 'Horário aproximado', '12h54')
+        + sel('sistema', 'Sistema *', SISTEMAS) + inp('ocorrencia', 'Nº da ocorrência *', '305211')
+        + inp('unidade', 'Unidade *', 'Bloco 2, nº 807') + inp('morador', 'Morador(a)')
+        + inp('titulo', 'Título da ocorrência', 'Estacionamento irregular') + sel('classificacao', 'Classificação *', CLASSIFICACOES)
+        + '<div class="campo"><label>Penalidade aplicada *</label><select id="ed-penalidadeTipo"><option value="">SELECIONE</option>'
+        + '<option value="notificacao"' + (pt === 'notificacao' ? ' selected' : '') + '>Notificação</option><option value="multa"' + (pt === 'multa' ? ' selected' : '') + '>Multa</option></select>'
+        + (!pt && rascunho.penalidade ? '<div class="small muted" style="margin-top:4px;">Cadastro antigo: "' + esc(rascunho.penalidade) + '". Escolha Notificação ou Multa.</div>' : '') + '</div>'
+        + '<div id="multa-box" class="g2" style="grid-column:1/-1;' + (pt === 'multa' ? '' : 'display:none;') + '">'
+        + '<div class="campo"><label>Valor da multa *</label><input id="ed-multaValor" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" value="' + esc(rascunho.multaValor ? reais(rascunho.multaValor) : '') + '"></div>'
+        + inp('multaVencimento', 'Vencimento da multa *', '', 'date') + '</div>'
+        + inp('dataFato', 'Data do fato', '', 'date') + '<div class="campo"><label>Horário aproximado</label><input id="ed-horaFato" inputmode="numeric" autocomplete="off" placeholder="só números, ex.: 1254 → 12h54min" value="' + esc(rascunho.horaFato || '') + '"></div>'
         + inp('dataNotificacao', 'Data da notificação', '', 'date') + inp('dataRecurso', 'Data do pedido de recurso', '', 'date')
-        + inp('quemAbriu', 'Quem pediu a abertura', 'Síndica, por e-mail') + '</div>';
+        + sel('quemAbriu', 'Quem pediu a abertura', QUEM_ABRIU) + sel('formaRecebimento', 'Forma de recebimento', FORMAS_RECEBIMENTO) + '</div>'
+        + (!r.id ? '<div class="aviso">Depois de salvar, os arquivos (ocorrência, provas, recurso do morador) entram no passo <b>3. Arquivos</b>.</div>' : '');
     } else if (p === 1) {
       h += area('fatos', 'Dos fatos', 'O que aconteceu, com data e hora.')
         + area('alegacoes', 'Alegações do morador (resumo do recurso)', 'O que o morador diz em sua defesa.')
         + area('fundamentos', 'Fundamentos da penalidade', 'Artigos do Regimento/Convenção e do Código Civil aplicados.')
         + area('observacoes', 'Observações do escritório', 'Pontos de atenção para o conselho.')
-        + area('historicoUnidade', 'Histórico da unidade', 'Outras ocorrências da mesma unidade (nº e assunto).');
+        + area('historicoUnidade', 'Histórico da unidade', 'Outras ocorrências da mesma unidade (nº e assunto).')
+        + (historicoDaUnidade(rascunho) ? '<div style="margin:-6px 0 10px;"><button type="button" class="btn sec peq" id="ed-hist-auto">↻ Preencher com as outras ocorrências desta unidade no portal</button></div>' : '')
+        + '<div class="campo"><label>Parecer do escritório</label><select id="ed-parecer"><option value="">Sem recomendação</option>'
+        + Object.keys(PARECERES).map(function(k){ return '<option value="' + k + '"' + (rascunho.parecer === k ? ' selected' : '') + '>' + esc(PARECERES[k].rot) + '</option>'; }).join('') + '</select></div>'
+        + '<div id="conclusao-box"' + (rascunho.parecer ? '' : ' style="display:none;"') + '>' + area('conclusao', 'Conclusão do escritório', 'Em poucas linhas: por que o escritório recomenda manter, cancelar ou modular.') + '</div>'
+        + '<div class="aviso">Estes campos formam a <b>Análise do escritório</b>: um PDF de uma folha, colorido e com ícones, que o conselho também vê. '
+        + (rascunho.id ? '<button type="button" class="btn sec peq" data-analise-rascunho="1" style="margin-left:6px;">📄 Ver a análise em PDF</button>' : 'Salve para gerar o PDF.') + '</div>';
     } else if (p === 2) {
       h += '<div class="aviso">Os arquivos ficam no portal só para a leitura do conselho e saem <b>' + DIAS_PROVAS + ' dias depois do julgamento</b>. '
         + 'O original continua no Google Drive do escritório (guarda de 10 anos).</div>'
@@ -716,30 +775,161 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     h += '<div class="navpassos"><span class="small muted" id="ed-status"></span><button type="button" class="btn" id="ed-salvar">' + (r.id ? 'Salvar alterações' : 'Salvar e continuar') + '</button></div>';
     return h;
   }
+  var SISTEMAS = ['BRCondos', 'Almah'];
+  var QUEM_ABRIU = ['Síndica', 'Morador'];
+  var FORMAS_RECEBIMENTO = ['Telefone', 'E-mail', 'WhatsApp', 'Sistema'];
+  // horário digitado só com números: "1254" → "12h54min", "9" → "9h"
+  function formatarHora(txt){
+    var d = String(txt || '').replace(/\D/g, '').slice(0, 4);
+    if (!d) return '';
+    if (d.length <= 2) return d + 'h';
+    var h = d.slice(0, d.length - 2), m = d.slice(-2);
+    return h + 'h' + m + 'min';
+  }
+  var CLASSIFICACOES = ['USO INADEQUADO DA INFRAESTRUTURA DO CONDOMÍNIO.', 'ADEQUAÇÃO', 'ALTA VELOCIDADE', 'ALUGUEL POR TEMPORADA (AIRBNB)', 'ÁREAS DE LAZER',
+    'ATUALIZAÇÃO CADASTRAL', 'AUT - ARMÁRIO INTELIGENTE', 'AUT - FALHA DE COMUNICAÇÃO', 'AUT - ORDEM DE SERVIÇO', 'BARULHO', 'CARREGADOR ELÉTRICO',
+    'CIGARRO/FUMÍGENO', 'CIRCULAÇÃO ANIMAIS', 'CONDUTA ANTISSOCIAL', 'CONDUTA INADEQUADA', 'CONSERVAÇÃO DO LOTE', 'CRIANÇAS', 'DANOS', 'DESACATO URBANIDADE',
+    'DESCARTE DE RESÍDUOS/LIXO', 'ELEVADORES', 'ENTRADA E SAÍDA DE VEÍCULOS', 'ESPAÇOS DE FESTAS', 'ESTACIONAMENTO', 'EVENTO CARONA', 'FACHADA', 'FUMO',
+    'HALLS SOCIAIS', 'INSTALAÇÃO AR CONDICIONADO', 'MUDANÇAS', 'NÃO USO DE MÁSCARA', 'OBJETOS HALLS/ÁREAS COMUNS', 'OBJETOS PELA JANELA', 'OBRAS', 'OUTROS',
+    'PISCINA', 'PONTO DE GÁS/BOTIJÃO DE GÁS', 'PORTARIA', 'PRESTADORES DE SERVIÇOS', 'QUIOSQUES', 'SEGURANÇA E MONITORAMENTO', 'VAGA DE VISITANTES',
+    'VAGAS DE GARAGEM', 'VAZAMENTOS / INFILTRAÇÕES', 'VISITANTES NA PISCINA'];
+  // lista fixa; um valor antigo (digitado antes da lista) continua aparecendo até alguém trocar
+  function sel(k, rot, opcoes){
+    var v = rascunho[k] || '';
+    var ops = opcoes.slice(); if (v && ops.indexOf(v) < 0) ops.unshift(v);
+    return '<div class="campo"><label>' + esc(rot) + '</label><select id="ed-' + k + '"><option value="">SELECIONE</option>'
+      + ops.map(function(o){ return '<option' + (o === v ? ' selected' : '') + (opcoes.indexOf(o) < 0 ? ' value="' + esc(o) + '">' + esc(o) + ' (cadastro antigo)' : '>' + esc(o)) + '</option>'; }).join('') + '</select></div>';
+  }
+  function reais(n){ return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 }); }
+  function valorDeReais(txt){ var d = String(txt || '').replace(/\D/g, ''); return d ? parseInt(d, 10) / 100 : 0; }
+  function textoPenalidade(r){
+    if (r.penalidadeTipo === 'notificacao') return 'Notificação';
+    if (r.penalidadeTipo === 'multa') return 'Multa de ' + reais(r.multaValor) + (r.multaVencimento ? ' — vencimento ' + dataBR(r.multaVencimento) : '');
+    return r.penalidade || '';
+  }
+  function podeDecidir(r){
+    if (!r) return false;
+    if (r.decisao && r.decisao.resultado) return true;
+    if (realizadaOc(r)) return true;
+    var d = dataDaOcorrencia(r);
+    return !!d && new Date(d.length > 10 ? d : d + 'T23:59') <= new Date();
+  }
   function inp(k, rot, ph, tipo){
     return '<div class="campo"><label>' + esc(rot) + '</label><input id="ed-' + k + '" ' + (tipo ? 'type="' + tipo + '" ' : '') + 'value="' + esc(rascunho[k] || '') + '" placeholder="' + esc(ph || '') + '"></div>';
   }
   function area(k, rot, ph){
     return '<div class="campo"><label>' + esc(rot) + '</label><textarea id="ed-' + k + '" placeholder="' + esc(ph || '') + '">' + esc(rascunho[k] || '') + '</textarea></div>';
   }
-  var CAMPOS_TEXTO = ['ocorrencia', 'unidade', 'morador', 'titulo', 'classificacao', 'penalidade', 'dataFato', 'horaFato', 'dataNotificacao', 'dataRecurso', 'quemAbriu',
-                      'fatos', 'alegacoes', 'fundamentos', 'observacoes', 'historicoUnidade'];
+  var CAMPOS_TEXTO = ['sistema', 'ocorrencia', 'unidade', 'morador', 'titulo', 'classificacao', 'penalidadeTipo', 'multaVencimento', 'dataFato', 'horaFato', 'dataNotificacao', 'dataRecurso', 'quemAbriu', 'formaRecebimento',
+                      'fatos', 'alegacoes', 'fundamentos', 'observacoes', 'historicoUnidade', 'parecer', 'conclusao'];
   function lerFormulario(){
     CAMPOS_TEXTO.forEach(function(k){ var el = document.getElementById('ed-' + k); if (el) rascunho[k] = el.value.trim(); });
+    var mv = document.getElementById('ed-multaValor'); if (mv) rascunho.multaValor = valorDeReais(mv.value);
+    if (rascunho.penalidadeTipo !== 'multa' && document.getElementById('ed-penalidadeTipo')) { rascunho.multaValor = 0; rascunho.multaVencimento = ''; }
+    if (rascunho.penalidadeTipo) rascunho.penalidade = textoPenalidade(rascunho);
+    if (document.getElementById('ed-parecer') && !rascunho.parecer) rascunho.conclusao = '';
   }
+  // ---------- histórico da unidade (26/11/2026): as outras ocorrências do mesmo condomínio e da mesma unidade
+  function chaveUnidade(u){ return String(u || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\b(BLOCO|BL|TORRE|APTO?|APARTAMENTO|UNIDADE|CASA|N[O°º]?)\b/g, ' ').replace(/[^A-Z0-9]+/g, ' ').replace(/\b0+(\d)/g, '$1').trim(); }
+  function historicoDaUnidade(r){
+    var k = chaveUnidade(r.unidade); if (!k) return '';
+    return Object.values(recursos).filter(function(x){ return x.id !== r.id && x.condominioSlug === r.condominioSlug && chaveUnidade(x.unidade) === k; })
+      .sort(function(a, b){ return String(b.dataFato || '').localeCompare(String(a.dataFato || '')); })
+      .map(function(x){
+        var dec = x.decisao && x.decisao.resultado ? ({ mantida:'penalidade mantida', cancelada:'penalidade cancelada', modulada:'penalidade modulada' }[x.decisao.resultado] || x.decisao.resultado) : (realizadaOc(x) ? 'julgada' : 'aguardando julgamento');
+        return '#' + (x.ocorrencia || '') + ' — ' + (x.titulo || x.classificacao || 'sem título') + (x.dataFato ? ' (' + dataBR(x.dataFato) + ')' : '') + ' — ' + (x.penalidade || textoPenalidade(x) || '') + (dec ? ' — ' + dec : '');
+      }).join('\n');
+  }
+
+  // ---------- leitura do PDF "Acompanhar Ocorrência" do BRCondos (26/11/2026) ----------
+  function textoDoPdf(arq){
+    return carregarPdfjs().then(function(lib){ return arq.arrayBuffer().then(function(b){ return lib.getDocument({ data:b, isEvalSupported:false }).promise; }); })
+      .then(function(pdf){
+        var pags = [], cad = Promise.resolve();
+        for (var i = 1; i <= Math.min(pdf.numPages, 8); i++) (function(n){
+          cad = cad.then(function(){ return pdf.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(c){
+            var linhas = [], y = null, atual = '';
+            c.items.forEach(function(it){ var yy = Math.round(it.transform[5]); if (y !== null && Math.abs(yy - y) > 2) { linhas.push(atual); atual = ''; } atual += (atual && !/\s$/.test(atual) && it.str && !/^\s/.test(it.str) ? ' ' : '') + it.str; y = yy; });
+            linhas.push(atual); pags[n - 1] = linhas.map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n');
+          });
+        })(i);
+        return cad.then(function(){ return pags.join('\n'); });
+      });
+  }
+  function semAcento(x){ return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+  function lerOcorrenciaBRCondos(txt){
+    var r = {}, m, plano = txt.replace(/\r/g, '');
+    if (/BRCONDOS/i.test(plano)) r.sistema = 'BRCondos'; else if (/ALMAH/i.test(plano)) r.sistema = 'Almah';
+    m = plano.match(/#\s?(\d{4,8})/); if (m) r.ocorrencia = m[1];
+    m = plano.match(/ENVOLVIDOS\s*\n?\s*([^\n]*?N[°ºo]\.?\s*\d+[A-Z]?)/i) || plano.match(/ENVOLVIDOS\s*\n\s*([^\n]{3,60})/i);
+    if (m) r.unidade = m[1].replace(/\s+\d+\s*[×x]\s*$/i, '').trim();
+    m = plano.match(/DATA DA OCORR[ÊE]NCIA[^\d]{0,8}(\d{2})\/(\d{2})\/(\d{4})(?:[^\d]{0,8}(\d{2}):(\d{2}))?/i);   // antes da data vem um ícone (caractere invisível)
+    if (m) { r.dataFato = m[3] + '-' + m[2] + '-' + m[1]; if (m[5]) r.horaFato = formatarHora(m[4] + m[5]); }
+    m = plano.match(/DATA DA OCORR[ÊE]NCIA[\s\S]{0,40}?\d{2}:\d{2}\s*\n([\s\S]{3,160}?)\s+(?:ABERTA|FECHADA|CONCLU[ÍI]DA|EM ANDAMENTO|ENCERRADA|CANCELADA)?\s*#\s?\d{4,8}/i);
+    if (m) r.titulo = m[1].replace(/\s*\n\s*/g, ' ').replace(/\s+(ABERTA|FECHADA|CONCLU[ÍI]DA|ENCERRADA)$/i, '').trim();
+    m = plano.match(/CLASSIFICA[ÇC][ÃA]O:\s*\n?\s*([\s\S]{2,80}?)\s*\n\s*LINHA DO TEMPO/i);
+    if (m) {
+      var cl = semAcento(m[1].replace(/\s+/g, ' ').trim());
+      var achou = CLASSIFICACOES.find(function(c){ return semAcento(c).replace(/[.]/g, '') === cl; }) || CLASSIFICACOES.find(function(c){ var sc = semAcento(c); return sc.indexOf(cl) >= 0 || cl.indexOf(sc.replace(/[.]/g, '')) >= 0; });
+      if (achou) r.classificacao = achou;
+    }
+    // lançamentos: "R$ 821,70 - Set/2026" / "MULTA 20/08/2026 ..." / "NOTIFICAÇÃO 20/08/2026 ..." e o nome do morador na linha seguinte
+    m = plano.match(/\bMULTA\s+(\d{2})\/(\d{2})\/(\d{4})/); var mN = plano.match(/\bNOTIFICA[ÇC][ÃA]O\s+(\d{2})\/(\d{2})\/(\d{4})/);
+    var mv = plano.match(/R\$\s?([\d.]+,\d{2})\s*-\s*[A-Za-zç]{3}\/\d{4}/);
+    if (m || mv) { r.penalidadeTipo = 'multa'; if (mv) r.multaValor = valorDeReais(mv[1]); }
+    else if (mN) r.penalidadeTipo = 'notificacao';
+    var mDN = mN || m; if (mDN) r.dataNotificacao = mDN[3] + '-' + mDN[2] + '-' + mDN[1];
+    m = plano.match(/(?:MULTA|NOTIFICA[ÇC][ÃA]O)\s+\d{2}\/\d{2}\/\d{4}[^\n]*\n(?:[^\n]*N[°ºo][^\n]*\n)?\s*([A-ZÀ-Ý][A-ZÀ-Ý' ]{4,80})\s*(?:\n|$)/);
+    if (m && !/BLOCO|N[°º]|NOTIFICA|MULTA/.test(m[1])) r.morador = m[1].trim().toLowerCase().replace(/(^|\s)(\S)/g, function(x, a, b){ return a + b.toUpperCase(); }).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, function(x){ return x.toLowerCase(); });
+    // textos da notificação: DA OCORRÊNCIA (fatos) e DAS NORMAS APLICÁVEIS (fundamentos)
+    var juntar = function(t){ return t.replace(/-\n(?=[a-zà-ÿ])/g, '').replace(/([^.:;!?])\n(?=[a-zà-ÿ0-9(])/g, '$1 ').replace(/\n{2,}/g, '\n').trim(); };
+    m = plano.match(/\nDA OCORR[ÊE]NCIA\s*\n([\s\S]+?)\n(?:DAS NORMAS APLIC[ÁA]VEIS|DO DIREITO|DA PENALIDADE|DA MULTA)/i);
+    if (m) r.fatos = juntar(m[1]).slice(0, 3000);
+    m = plano.match(/\nDAS NORMAS APLIC[ÁA]VEIS\s*\n([\s\S]+?)(?:\n(?:Diante do exposto|DA MULTA|DA PENALIDADE|Atenciosamente)|$)/i);
+    if (m) r.fundamentos = juntar(m[1]).slice(0, 3000);
+    if (!r.horaFato && r.fatos) { var mh = r.fatos.match(/(\d{1,2})h(\d{2})/); if (mh) r.horaFato = formatarHora(mh[1].padStart(2, '0') + mh[2]); }
+    return r;
+  }
+  window.__lerOcorrenciaBRCondos = lerOcorrenciaBRCondos;   // usado pelos testes
   function abrirEdicao(id, sessaoId){
     var base = id ? recursos[id] : { sessaoId:sessaoId, condominioSlug:(sessoes[sessaoId] || {}).condominioSlug };
     rascunho = JSON.parse(JSON.stringify(base, function(k, v){ return v && v.toDate ? undefined : v; }));
     rascunho.id = id || null;
     ir('editar', { editarPasso:0 });
   }
-  function salvarRecurso(){
+  function salvarRecurso(irPara){
     lerFormulario();
     var st = document.getElementById('ed-status');
-    if (!rascunho.ocorrencia || !rascunho.unidade) { st.innerHTML = '<span class="err">Preencha o nº da ocorrência e a unidade.</span>'; return; }
+    var falta = [];
+    if (!rascunho.ocorrencia) falta.push('nº da ocorrência');
+    if (!rascunho.unidade) falta.push('unidade');
+    if (document.getElementById('ed-sistema')) {   // conferência dos campos fixos só no passo "Dados" (cadastro antigo continua editável nos outros passos)
+      if (!rascunho.sistema) falta.push('sistema');
+      if (!rascunho.classificacao) falta.push('classificação');
+      if (!rascunho.penalidadeTipo) falta.push('penalidade (Notificação ou Multa)');
+      if (rascunho.penalidadeTipo === 'multa' && !(rascunho.multaValor > 0)) falta.push('valor da multa');
+      if (rascunho.penalidadeTipo === 'multa' && !rascunho.multaVencimento) falta.push('vencimento da multa');
+    }
+    document.querySelectorAll('.campo.faltando').forEach(function(c){ c.classList.remove('faltando'); });
+    var topo = document.getElementById('ed-falta');
+    if (falta.length) {
+      var msg = 'Para salvar' + (irPara === 2 ? ' e anexar os arquivos' : '') + ', preencha: ' + falta.join(', ') + '.';
+      if (st) st.innerHTML = '<span class="err">' + esc(msg) + '</span>';
+      if (topo) { topo.textContent = msg; topo.style.display = 'block'; }
+      var mapa = { 'nº da ocorrência':'ocorrencia', 'unidade':'unidade', 'sistema':'sistema', 'classificação':'classificacao', 'penalidade (Notificação ou Multa)':'penalidadeTipo',
+                   'valor da multa':'multaValor', 'vencimento da multa':'multaVencimento' };
+      var primeiro = null;
+      falta.forEach(function(f){ var el = document.getElementById('ed-' + mapa[f]); if (el) { el.closest('.campo').classList.add('faltando'); if (!primeiro) primeiro = el; } });
+      if (primeiro) { primeiro.scrollIntoView({ block:'center', behavior:'smooth' }); try { primeiro.focus({ preventScroll:true }); } catch (e) {} }
+      else if (topo) topo.scrollIntoView({ block:'center' });
+      return;
+    }
+    if (topo) { topo.className = 'falta-topo info'; topo.textContent = irPara === 2 ? 'Salvando os dados para abrir os Arquivos…' : 'Salvando…'; topo.style.display = 'block'; }
     var s = sessoes[rascunho.sessaoId];
     var dados = {};
     CAMPOS_TEXTO.forEach(function(k){ dados[k] = rascunho[k] || ''; });
+    dados.multaValor = rascunho.multaValor || 0;
+    dados.penalidade = textoPenalidade(rascunho);
     dados.ocorrencia = dados.ocorrencia.replace(/^#/, '');
     Object.assign(dados, { sessaoId:rascunho.sessaoId, condominioSlug:s.condominioSlug, condominioNome:s.condominioNome || nomeCondo(s.condominioSlug),
       liberado:!!s.liberada, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid });
@@ -752,14 +942,21 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       return ref.set(dados);
     })).then(function(){
       var novo = !rascunho.id; rascunho.id = ref.id;
-      st.innerHTML = '<span class="ok">Salvo.</span>';
-      if (novo) { state.editarPasso = 1; mostrar(true); }
-    }).catch(function(e){ st.innerHTML = '<span class="err">Não foi possível salvar: ' + esc(e.message) + '</span>'; });
+      if (st) st.innerHTML = '<span class="ok">Salvo.</span>';
+      if (topo) topo.style.display = 'none';
+      if (irPara != null) { state.editarPasso = irPara; mostrar(true); }
+      else if (novo) { state.editarPasso = 1; mostrar(true); }
+    }).catch(function(e){
+      if (st) st.innerHTML = '<span class="err">Não foi possível salvar: ' + esc(e.message) + '</span>';
+      if (topo) { topo.className = 'falta-topo'; topo.textContent = 'Não foi possível salvar: ' + e.message; topo.style.display = 'block'; topo.scrollIntoView({ block:'center' }); }
+    });
   }
 
   // envio dos arquivos para o Storage, um por vez, com barra de progresso
   function enviarArquivos(files, categoria, recursoId, statusEl){
-    var r = recursos[recursoId];
+    // recurso recém-criado: a lista ainda pode não ter chegado do banco; o rascunho tem o condomínio
+    var r = recursos[recursoId] || (rascunho && rascunho.id === recursoId ? rascunho : null);
+    if (!r || !r.condominioSlug) { statusEl.innerHTML = '<span class="err">Salve os dados do recurso antes de enviar arquivos.</span>'; return Promise.resolve(0); }
     var fila = Array.prototype.slice.call(files);
     var enviados = 0;
     function proximo(){
@@ -874,8 +1071,264 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     w.document.close();
   }
 
+  // ---------------------------------------------------------------- visor em tela cheia (imagens e PDFs)
+  // Imagens e PDFs abrem aqui mesmo, por cima da página e em tela cheia: o endereço "blob:" do arquivo não abre
+  // em outra aba no app do Windows nem no celular. O PDF é desenhado pelo pdf.js (funciona também no Android).
+  var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  var PDFJS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
+  var PDFJS_WORKER_SRI = 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2';
+  var pdfjsPronto = null;
+  function carregarPdfjs(){
+    if (pdfjsPronto) return pdfjsPronto;
+    pdfjsPronto = new Promise(function(ok, falha){
+      var s = document.createElement('script');
+      s.src = PDFJS + 'pdf.min.js'; s.integrity = PDFJS_SRI; s.crossOrigin = 'anonymous';
+      s.onload = ok; s.onerror = function(){ falha(new Error('não foi possível carregar o leitor de PDF')); };
+      document.head.appendChild(s);
+    }).then(function(){
+      // o "worker" vem do mesmo CDN, conferido pelo hash, e roda a partir de um blob (worker de outro domínio não é permitido)
+      return fetch(PDFJS + 'pdf.worker.min.js', { integrity:PDFJS_WORKER_SRI }).then(function(r){ return r.text(); }).then(function(t){
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type:'text/javascript' }));
+        return window.pdfjsLib;
+      });
+    });
+    pdfjsPronto.catch(function(){ pdfjsPronto = null; });
+    return pdfjsPronto;
+  }
+  var visorAberto = null;
+  function fecharVisor(){
+    if (!visorAberto) return;
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    visorAberto.remove(); visorAberto = null;
+    document.removeEventListener('keydown', teclaVisor);
+  }
+  function teclaVisor(e){
+    if (!visorAberto) return;
+    if (e.key === 'Escape') { fecharVisor(); return; }
+    if (e.key === 'ArrowRight' && visorAberto._prox) visorAberto._prox(1);
+    if (e.key === 'ArrowLeft' && visorAberto._prox) visorAberto._prox(-1);
+  }
+  function montarVisor(titulo, url, nome){
+    fecharVisor();
+    var v = document.createElement('div');
+    v.className = 'visor'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', titulo);
+    v.innerHTML = '<div class="visor-topo"><span class="visor-tit"></span><span class="espaco"></span>'
+      + '<a class="visor-bt" download>⬇ Baixar</a><button type="button" class="visor-bt" data-visor="cheia" title="Tela cheia">⤢</button>'
+      + '<button type="button" class="visor-bt fechar" data-visor="fechar" aria-label="Fechar">✕</button></div><div class="visor-corpo"></div>';
+    v.querySelector('.visor-tit').textContent = titulo;
+    var a = v.querySelector('a.visor-bt'); a.href = url; a.setAttribute('download', nome || 'arquivo');
+    v.addEventListener('click', function(e){
+      var b = e.target.closest('[data-visor]');
+      if (b && b.dataset.visor === 'fechar') { fecharVisor(); return; }
+      if (b && b.dataset.visor === 'cheia') { telaCheia(v); return; }
+      if (e.target.classList.contains('visor-corpo') && v._fundoFecha) fecharVisor();
+    });
+    document.body.appendChild(v);
+    document.addEventListener('keydown', teclaVisor);
+    visorAberto = v;
+    telaCheia(v);
+    return v;
+  }
+  function telaCheia(el){
+    try {
+      if (document.fullscreenElement) { document.exitFullscreen(); return; }
+      var f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (f) { var p = f.call(el); if (p && p.catch) p.catch(function(){}); }
+    } catch (e) {}
+  }
+  function verImagem(caminho){
+    var r = recursos[state.recursoId];
+    var imgs = (r.provas || []).filter(function(p){ return /^image/.test(p.tipo) && urlsProvas[p.caminho]; });
+    var i = Math.max(0, imgs.findIndex(function(p){ return p.caminho === caminho; }));
+    var v = montarVisor('', '', '');
+    v._fundoFecha = true;
+    var corpo = v.querySelector('.visor-corpo');
+    function pintar(){
+      var p = imgs[i];
+      v.querySelector('.visor-tit').textContent = p.nome + (imgs.length > 1 ? '  (' + (i + 1) + ' de ' + imgs.length + ')' : '');
+      var a = v.querySelector('a.visor-bt'); a.href = urlsProvas[p.caminho]; a.setAttribute('download', p.nome);
+      corpo.innerHTML = '<img class="visor-img" alt="">' + (imgs.length > 1 ? '<button type="button" class="visor-seta esq" aria-label="Anterior">‹</button><button type="button" class="visor-seta dir" aria-label="Próxima">›</button>' : '');
+      corpo.querySelector('img').src = urlsProvas[p.caminho];
+      corpo.querySelector('img').alt = p.nome;
+      var e = corpo.querySelector('.esq'), d = corpo.querySelector('.dir');
+      if (e) e.onclick = function(ev){ ev.stopPropagation(); v._prox(-1); };
+      if (d) d.onclick = function(ev){ ev.stopPropagation(); v._prox(1); };
+    }
+    v._prox = function(n){ i = (i + n + imgs.length) % imgs.length; pintar(); };
+    // deslizar o dedo no celular troca de foto
+    var x0 = null;
+    corpo.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, { passive:true });
+    corpo.addEventListener('touchend', function(e){ if (x0 == null || imgs.length < 2) return; var dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) v._prox(dx < 0 ? 1 : -1); x0 = null; });
+    pintar();
+  }
+  function verPdf(url, nome){
+    var v = montarVisor(nome, url, nome);
+    var corpo = v.querySelector('.visor-corpo');
+    corpo.classList.add('pdf');
+    corpo.innerHTML = '<div class="visor-msg">Abrindo o documento…</div>';
+    carregarPdfjs().then(function(lib){ return lib.getDocument(url).promise; }).then(function(doc){
+      corpo.innerHTML = '';
+      var largura = Math.min(corpo.clientWidth - 24, 1100);
+      var cadeia = Promise.resolve();
+      for (var n = 1; n <= doc.numPages; n++) (function(n){
+        cadeia = cadeia.then(function(){ return doc.getPage(n); }).then(function(pg){
+          if (!visorAberto) return;
+          var base = pg.getViewport({ scale:1 }), escala = largura / base.width, dpr = window.devicePixelRatio || 1;
+          var vp = pg.getViewport({ scale:escala * dpr });
+          var c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+          c.style.width = (vp.width / dpr) + 'px'; c.style.height = (vp.height / dpr) + 'px';
+          corpo.appendChild(c);
+          return pg.render({ canvasContext:c.getContext('2d'), viewport:vp }).promise;
+        });
+      })(n);
+      return cadeia;
+    }).catch(function(e){
+      corpo.innerHTML = '<div class="visor-msg">Não foi possível mostrar o PDF aqui (' + esc(e.message || String(e)) + '). Use o botão <b>⬇ Baixar</b>.</div>';
+    });
+  }
+  function verArquivo(caminho){
+    var r = recursos[state.recursoId];
+    var pv = (r.provas || []).find(function(p){ return p.caminho === caminho; }) || {};
+    var url = urlsProvas[caminho];
+    if (!url) { abrirProva(caminho, true); return; }
+    if (/^image/.test(pv.tipo)) verImagem(caminho);
+    else if (pv.tipo === 'application/pdf') verPdf(url, pv.nome || 'documento.pdf');
+  }
+
+  // ---------------------------------------------------------------- análise do escritório em PDF (uma folha)
+  var PARECERES = {
+    manter:   { rot:'Manter a penalidade', cor:'#b3261e', ico:'martelo' },
+    cancelar: { rot:'Cancelar a penalidade', cor:'#2e7d32', ico:'check' },
+    modular:  { rot:'Modular a penalidade', cor:'#c77700', ico:'balanca' }
+  };
+  var ICA = (function(){
+    var s = function(c){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + c + '</svg>'; };
+    return {
+      casa: s('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
+      pessoa: s('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+      etiqueta: s('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>'),
+      moeda: s('<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.1-1.6"/><path d="M12 6v2M12 16v2"/>'),
+      olho: s('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+      balao: s('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.2A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14h4"/>'),
+      livro: s('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6"/>'),
+      relogio: s('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+      lampada: s('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>'),
+      balanca: s('<path d="M12 3v18M7 21h10"/><path d="M5 7h14"/><path d="m5 7-3 6a3 3 0 0 0 6 0z"/><path d="m19 7-3 6a3 3 0 0 0 6 0z"/>'),
+      check: s('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'),
+      martelo: s('<path d="m14 13-8.5 8.5a2.1 2.1 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>'),
+      calendario: s('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+      sino: s('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+      envelope: s('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'),
+      escudo: s('<path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>')
+    };
+  })();
+  var LOGO_ANALISE = null;
+  function analisePdf(id, deRascunho){
+    if (deRascunho) lerFormulario();
+    var r = deRascunho ? rascunho : recursos[id];
+    if (!r) return;
+    var w = window.open('', '_blank');
+    if (!w) { alert('Permita janelas pop-up para gerar o PDF.'); return; }
+    w.document.write('<p style="font:14px Segoe UI,Arial;margin:30px;">Montando a análise…</p>');
+    var base = location.href.replace(/tools\/sessoes-julgamento\/.*$/, '');
+    var logoUrl = base + 'assets/logo-light-small.png';
+    (LOGO_ANALISE ? Promise.resolve(LOGO_ANALISE) : fetch(logoUrl).then(function(x){ return x.ok ? x.blob() : null; }).then(function(b){
+      return !b ? logoUrl : new Promise(function(ok){ var fr = new FileReader(); fr.onload = function(){ LOGO_ANALISE = fr.result; ok(fr.result); }; fr.onerror = function(){ ok(logoUrl); }; fr.readAsDataURL(b); });
+    }).catch(function(){ return logoUrl; })).then(function(logo){
+      w.document.open(); w.document.write(htmlAnalise(r, logo)); w.document.close();
+    });
+  }
+  function htmlAnalise(r, logo){
+    var condo = r.condominioNome || nomeCondo(r.condominioSlug);
+    var par = PARECERES[r.parecer] || null;
+    var jul = dataDaOcorrencia(r);
+    var t = function(x){ return esc(String(x || '')); };
+    var chip = function(ic, cor, rot, val){ return val ? '<div class="chip"><span class="ci" style="color:' + cor + ';background:' + cor + '1a">' + ICA[ic] + '</span><div><small>' + rot + '</small><b>' + t(val) + '</b></div></div>' : ''; };
+    var marco = function(ic, rot, val){ return '<div class="marco' + (val ? '' : ' vazio') + '"><span class="bola">' + ICA[ic] + '</span><small>' + rot + '</small><b>' + (val ? t(val) : '—') + '</b></div>'; };
+    var bloco = function(n, ic, cor, tit, txt){ return txt ? '<section class="bloco" style="--c:' + cor + '"><h3><span class="bi">' + ICA[ic] + '</span><span class="bn">' + n + '</span>' + tit + '</h3><p>' + t(txt) + '</p></section>' : ''; };
+    var n = 0, num = function(){ return ++n; };
+    var blocos = [
+      bloco(r.fatos ? num() : 0, 'olho', '#2b5fab', 'O que aconteceu', r.fatos),
+      bloco(r.alegacoes ? num() : 0, 'balao', '#7b4bb7', 'O que o morador alega', r.alegacoes),
+      bloco(r.fundamentos ? num() : 0, 'livro', '#a3232b', 'Regras aplicáveis', r.fundamentos),
+      bloco(r.historicoUnidade ? num() : 0, 'relogio', '#1f8a7a', 'Histórico da unidade', r.historicoUnidade),
+      bloco(r.observacoes ? num() : 0, 'lampada', '#c77700', 'Pontos de atenção', r.observacoes)
+    ].join('');
+    var titulo = 'Análise do escritório — #' + (r.ocorrencia || '') + ' — ' + condo;
+    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + t(titulo) + '</title><style>'
+      + '@page{size:A4;margin:0;}*{box-sizing:border-box;}html{--fs:9.6pt;}'
+      + 'body{margin:0;background:#e9e4e4;font-family:"Segoe UI",Arial,sans-serif;color:#222;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
+      + '.barra{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid #ddd;padding:9px;display:flex;gap:8px;justify-content:center;align-items:center;font-size:12px;color:#555;flex-wrap:wrap;}'
+      + '.barra button{font:600 12.5px "Segoe UI",Arial;border-radius:8px;padding:7px 15px;cursor:pointer;border:1px solid #bbb;background:#fff;}.barra .imp{background:#a3232b;border-color:#a3232b;color:#fff;}'
+      + '.pg{width:210mm;min-height:297mm;margin:14px auto;background:#fff;position:relative;box-shadow:0 4px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;}'
+      + '.faixa{height:5mm;background:linear-gradient(90deg,#5e1218,#a3232b 55%,#d0464f);}'
+      + 'header{display:flex;align-items:center;justify-content:space-between;gap:6mm;padding:5mm 12mm 3.5mm;border-bottom:.4mm solid #f0e3e3;}'
+      + 'header img{height:13mm;}header .tit{text-align:right;}header h1{margin:0;font:700 15pt Georgia,serif;color:#7a1a20;letter-spacing:.02em;}'
+      + 'header .sub{font-size:9pt;color:#555;margin-top:1mm;}header .oc{display:inline-block;margin-top:1.5mm;background:#a3232b;color:#fff;border-radius:20px;padding:.6mm 3.5mm;font-weight:700;font-size:9pt;}'
+      + '.conteudo{flex:1;padding:4mm 12mm 0;display:flex;flex-direction:column;gap:3.2mm;font-size:var(--fs);line-height:1.42;}'
+      + '.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:2.5mm;}'
+      + '.chip{display:flex;gap:2.2mm;align-items:center;border:.3mm solid #eadede;border-radius:3mm;padding:2mm 2.4mm;background:#fff;}'
+      + '.ci{width:8.5mm;height:8.5mm;border-radius:2.4mm;display:flex;align-items:center;justify-content:center;flex:none;}.ci svg{width:5mm;height:5mm;}'
+      + '.chip small{display:block;font-size:.78em;color:#888;text-transform:uppercase;letter-spacing:.04em;}.chip b{display:block;font-size:.98em;line-height:1.25;}'
+      + '.linha-tempo{display:grid;grid-template-columns:repeat(4,1fr);position:relative;padding:1mm 0;}'
+      + '.linha-tempo:before{content:"";position:absolute;left:12%;right:12%;top:5.2mm;height:.5mm;background:linear-gradient(90deg,#2b5fab,#7b4bb7,#c77700,#a3232b);}'
+      + '.marco{text-align:center;position:relative;}.marco .bola{width:9mm;height:9mm;margin:0 auto 1mm;border-radius:50%;background:#fff;border:.6mm solid #a3232b;color:#a3232b;display:flex;align-items:center;justify-content:center;position:relative;}'
+      + '.marco .bola svg{width:4.6mm;height:4.6mm;}.marco small{display:block;font-size:.78em;color:#888;text-transform:uppercase;letter-spacing:.04em;}.marco b{font-size:.95em;}.marco.vazio .bola{border-color:#ccc;color:#bbb;}'
+      + '.blocos{columns:2;column-gap:5mm;}'
+      + '.bloco{break-inside:avoid;margin:0 0 3.2mm;border:.3mm solid #ece4e4;border-top:1.1mm solid var(--c);border-radius:2.6mm;padding:2.6mm 3mm 2.6mm;background:#fff;}'
+      + '.bloco h3{display:flex;align-items:center;gap:1.8mm;margin:0 0 1.4mm;font:700 1.05em Georgia,serif;color:var(--c);}'
+      + '.bi{width:6.6mm;height:6.6mm;border-radius:1.8mm;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;}.bi svg{width:4mm;height:4mm;}'
+      + '.bn{font:700 .8em Arial;color:#fff;background:#3a3a3a;border-radius:50%;width:4.4mm;height:4.4mm;display:inline-flex;align-items:center;justify-content:center;flex:none;}'
+      + '.bloco p{margin:0;white-space:pre-wrap;text-align:justify;}'
+      + '.parecer{border-radius:3mm;padding:3mm 4mm;display:flex;gap:3.5mm;align-items:flex-start;break-inside:avoid;}'
+      + '.parecer .pi{width:11mm;height:11mm;border-radius:3mm;display:flex;align-items:center;justify-content:center;color:#fff;flex:none;}.parecer .pi svg{width:6.5mm;height:6.5mm;}'
+      + '.parecer small{display:block;text-transform:uppercase;letter-spacing:.06em;font-size:.78em;font-weight:700;}.parecer .rot{font:700 1.3em Georgia,serif;margin:.4mm 0 1mm;}.parecer p{margin:0;white-space:pre-wrap;text-align:justify;}'
+      + '.vazio-a{color:#888;font-style:italic;}'
+      + 'footer{padding:2.6mm 12mm 4mm;display:flex;justify-content:space-between;gap:6mm;font-size:7.6pt;color:#777;border-top:.3mm solid #eee;margin-top:2mm;}'
+      + 'footer b{color:#7a1a20;}'
+      + '.cortado{position:absolute;right:12mm;bottom:11mm;background:#fff3cd;border:.3mm solid #e0b44c;color:#7a5600;font-size:7.5pt;padding:1mm 2.5mm;border-radius:2mm;}'
+      + '@media print{body{background:#fff;}.barra{display:none;}.pg{margin:0;box-shadow:none;}.pg.multi{min-height:0;}}'
+      + '.pg.multi .conteudo{flex:none;}.pg.multi footer{margin-top:4mm;break-before:avoid;page-break-before:avoid;break-inside:avoid;}'
+      // 28/11/2026: em várias folhas, uma coluna só e os blocos podem continuar na folha seguinte (antes, um bloco longo
+      // pulava inteiro para a outra folha e deixava a coluna da direita em branco); o título fica sempre junto do texto
+      + '.pg.multi .blocos{columns:1;}.pg.multi .bloco{break-inside:auto;}.pg.multi .bloco h3{break-after:avoid;page-break-after:avoid;}'
+      + '.pg.multi .bloco p{orphans:3;widows:3;}.pg.multi .parecer{break-inside:avoid;}'
+      + '</style></head><body>'
+      + '<div class="barra"><button class="imp" onclick="print()">🖨️ Imprimir / Salvar em PDF</button><button onclick="close()">Fechar</button>'
+      + '<span>Na impressão, escolha <b>Salvar como PDF</b>, margens <b>Nenhuma</b> e marque <b>Gráficos de plano de fundo</b>.</span></div>'
+      + '<div class="pg"><div class="faixa"></div>'
+      + '<header><img src="' + t(logo) + '" alt="Fonseca e Braga Sociedade de Advogados"><div class="tit"><h1>Análise do Escritório</h1>'
+      + '<div class="sub">' + t(condo) + (r.titulo || r.classificacao ? ' · ' + t(r.titulo || r.classificacao) : '') + '</div><span class="oc">Ocorrência ' + (r.sistema ? t(r.sistema) + ' ' : '') + '#' + t(r.ocorrencia) + '</span></div></header>'
+      + '<div class="conteudo" id="conteudo">'
+      + '<div class="chips">' + chip('casa', '#a3232b', 'Unidade', r.unidade) + chip('pessoa', '#2b5fab', 'Morador(a)', r.morador || 'não informado')
+      + chip('etiqueta', '#7b4bb7', 'Classificação', r.classificacao || r.titulo) + chip('moeda', '#c77700', 'Penalidade aplicada', textoPenalidade(r)) + '</div>'
+      + '<div class="linha-tempo">' + marco('olho', 'Fato', [dataBR(r.dataFato), r.horaFato].filter(Boolean).join(' · ')) + marco('sino', 'Notificação', dataBR(r.dataNotificacao))
+      + marco('envelope', 'Recurso', dataBR(r.dataRecurso)) + marco('calendario', 'Julgamento', jul ? dataHoraBR(jul) : '') + '</div>'
+      + (blocos ? '<div class="blocos">' + blocos + '</div>' : '<div class="vazio-a">Preencha os fatos, as alegações e os fundamentos no cadastro da ocorrência.</div>')
+      + (par ? '<div class="parecer" style="background:' + (par ? par.cor : '#555') + '12;border:.4mm solid ' + (par ? par.cor : '#999') + '55;">'
+        + '<span class="pi" style="background:' + (par ? par.cor : '#666') + '">' + ICA[par ? par.ico : 'escudo'] + '</span><div style="flex:1;">'
+        + '<small style="color:' + (par ? par.cor : '#555') + '">Parecer do escritório</small>' + (par ? '<div class="rot" style="color:' + par.cor + '">' + t(par.rot) + '</div>' : '')
+        + (r.conclusao ? '<p>' + t(r.conclusao) + '</p>' : '') + '</div></div>' : '')
+      + '</div>'
+      + '<footer><span><b>Fonseca e Braga Sociedade de Advogados</b> · documento de apoio ao Conselho. A decisão final é do Conselho, em sessão.</span><span>Gerado em ' + t(new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' })) + '</span></footer>'
+      + '</div>'
+      // cabe em uma folha: começa em 11 pt e diminui a letra aos poucos até o conteúdo caber (mínimo 6,4 pt)
+      + '<script>(function(){var c=document.getElementById("conteudo"),pg=document.querySelector(".pg"),f=document.querySelector("footer");'
+      + 'function cabe(){var a4=pg.offsetWidth*297/210;return c.scrollHeight<=a4-f.offsetHeight-c.offsetTop+2&&c.scrollWidth<=c.clientWidth+1;}'
+      // 26/11/2026: tenta caber em uma folha diminuindo a letra só até 9 pt; texto maior continua nas folhas seguintes (antes era cortado)
+      + 'function ajustar(){var fs=11;document.documentElement.style.setProperty("--fs",fs+"pt");while(!cabe()&&fs>9){fs=Math.round((fs-0.2)*10)/10;document.documentElement.style.setProperty("--fs",fs+"pt");}'
+      + 'if(!cabe()){document.documentElement.style.setProperty("--fs","10pt");pg.classList.add("multi");'
+      // o rodapé vai para baixo do cabeçalho da 1ª folha (no fim, ele podia sobrar sozinho numa folha em branco)
+      + 'var hd=pg.querySelector("header");if(hd&&f){hd.parentNode.insertBefore(f,hd.nextSibling);f.style.borderTop="0";f.style.borderBottom=".3mm solid #eee";f.style.marginTop="0";f.style.padding="1.6mm 12mm 1.6mm";}'
+      // da 2ª folha em diante, margem em cima e embaixo (a 1ª folha continua com a faixa vermelha encostada no topo)
+      + 'var st=document.createElement("style");st.textContent="@page{size:A4;margin:12mm 0 12mm;}@page :first{margin-top:0;}";document.head.appendChild(st);}}'
+      + 'var img=document.querySelector("header img");function ir(){ajustar();setTimeout(function(){window.print();},350);}'
+      + 'if(img.complete)ir();else{img.onload=ir;img.onerror=ir;}})();<\/script>'
+      + '</body></html>';
+  }
+
   // ---------------------------------------------------------------- provas: leitura autenticada + trilha de auditoria
-  function abrirProva(caminho){
+  function abrirProva(caminho, mostrarDepois){
     var r = recursos[state.recursoId];
     var pv = (r.provas || []).find(function(p){ return p.caminho === caminho; });
     var bucket = firebase.app().options.storageBucket;
@@ -888,7 +1341,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       return resp.blob();
     }).then(function(blob){
       urlsProvas[caminho] = URL.createObjectURL(pv && pv.tipo ? new Blob([blob], { type:pv.tipo }) : blob);
-      setTimeout(function(){ mostrar(true); }, 0);
+      setTimeout(function(){ mostrar(true); if (mostrarDepois !== false && pv && (/^image/.test(pv.tipo) || pv.tipo === 'application/pdf')) verArquivo(caminho); }, 0);
       db.collection('acessosProvasJulgamento').add({ uid:me.uid, nome:me.nome, recursoId:r.id, condominioSlug:r.condominioSlug, arquivo:caminho, em:FV.serverTimestamp() }).catch(function(){});
     }).catch(function(e){
       var msg = /failed to fetch|networkerror|load failed/i.test(e.message || '') ? 'o Storage ainda não autoriza o portal a ler arquivos (CORS). Avise o administrador.' : e.message;
@@ -977,11 +1430,46 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
   function dataOcorrencia(){
     var r = recursos[state.recursoId], atual = dataDaOcorrencia(r);
     var txt = atual ? dataBR(atual) + (atual.length > 10 ? ' ' + atual.slice(11, 16) : '') : '';
-    var data = prompt('Data e hora do julgamento (dd/mm/aaaa hh:mm). Deixe em branco para "a definir":', txt); if (data === null) return;
-    var m = data.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2})[:h](\d{2}))?$/);
-    if (data.trim() && !m) { alert('Use o formato dd/mm/aaaa hh:mm (ex.: 15/12/2026 19:30).'); return; }
-    var iso = m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') + (m[4] ? 'T' + m[4].padStart(2, '0') + ':' + m[5] : '') : '';
-    db.collection('recursosJulgamento').doc(r.id).update({ dataJulgamento:iso, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid }).catch(function(e){ avisoErro(e.message); });
+    pedirDataHora(txt, function(data){
+      var m = data.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2})[:h](\d{2}))?$/);
+      if (data.trim() && !m) return 'Digite a data completa: dia, mês, ano (e a hora, se quiser). Ex.: 151220261930.';
+      if (m && (+m[1] < 1 || +m[1] > 31 || +m[2] < 1 || +m[2] > 12 || (m[4] && (+m[4] > 23 || +m[5] > 59)))) return 'Data ou hora inválida.';
+      var iso = m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') + (m[4] ? 'T' + m[4].padStart(2, '0') + ':' + m[5] : '') : '';
+      db.collection('recursosJulgamento').doc(r.id).update({ dataJulgamento:iso, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid }).catch(function(e){ avisoErro(e.message); });
+    });
+  }
+  // caixinha da data e hora do julgamento (26/11/2026): só números; "151220261930" vira "15/12/2026 19:30" enquanto digita
+  function mascaraDataHora(dg){
+    dg = dg.slice(0, 12); var o = dg.slice(0, 2);
+    if (dg.length > 2) o += '/' + dg.slice(2, 4);
+    if (dg.length > 4) o += '/' + dg.slice(4, 8);
+    if (dg.length > 8) o += ' ' + dg.slice(8, 10);
+    if (dg.length > 10) o += ':' + dg.slice(10, 12);
+    return o;
+  }
+  function pedirDataHora(atual, ok){
+    var fundo = document.createElement('div');
+    fundo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:flex;align-items:center;justify-content:center;padding:16px;';
+    fundo.innerHTML = '<div style="background:var(--panel,#1b1414);border:1px solid var(--line-strong,#444);border-radius:12px;padding:18px;max-width:360px;width:100%;">'
+      + '<h3 style="margin:0 0 6px;">Data e hora do julgamento</h3><p class="small muted" style="margin:0 0 10px;">Digite só os números: dia, mês, ano e hora. Ex.: <b>151220261930</b> → 15/12/2026 19:30. Em branco = "a definir".</p>'
+      + '<input id="dh-in" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa hh:mm" style="width:100%;font-size:1.1rem;letter-spacing:.04em;">'
+      + '<div id="dh-err" class="small" style="color:#ffb4ae;min-height:1.2em;margin-top:6px;"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"><button type="button" class="btn sec peq" id="dh-cancel">Cancelar</button><button type="button" class="btn peq" id="dh-ok">Salvar</button></div></div>';
+    document.body.appendChild(fundo);
+    var inp = fundo.querySelector('#dh-in'), err = fundo.querySelector('#dh-err');
+    inp.value = atual || ''; inp.dataset.dig = (atual || '').replace(/\D/g, '');
+    inp.addEventListener('input', function(e){
+      var dg = inp.value.replace(/\D/g, '');
+      if (/^delete/.test(e.inputType || '') && dg === inp.dataset.dig) dg = dg.slice(0, -1);
+      inp.dataset.dig = dg; inp.value = mascaraDataHora(dg); err.textContent = '';
+    });
+    function fechar(){ fundo.remove(); }
+    function salvar(){ var e = ok(inp.value); if (e) { err.textContent = e; return; } fechar(); }
+    fundo.querySelector('#dh-cancel').addEventListener('click', fechar);
+    fundo.querySelector('#dh-ok').addEventListener('click', salvar);
+    inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') salvar(); else if (e.key === 'Escape') fechar(); });
+    fundo.addEventListener('click', function(e){ if (e.target === fundo) fechar(); });
+    setTimeout(function(){ inp.focus(); }, 30);
   }
   function atualizarOcorrencia(campos, pergunta){
     var r = recursos[state.recursoId];
@@ -1056,11 +1544,19 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     Promise.all([db.collection('users').get(), db.collection('conselhoMembros').get(), db.collection('tabs').get()]).then(function(r){
       pessoas = r[0].docs.map(function(d){ return Object.assign({ uid:d.id }, d.data()); });
       membros = {}; r[1].forEach(function(d){ membros[d.id] = d.data(); });
+      // espelho do vínculo no cadastro (é o que a regra das provas lê): acerta quem ainda não tem ou está diferente
+      var acertos = db.batch(), nAcertos = 0;
+      pessoas.forEach(function(u){
+        var vinc = (membros[u.uid] && membros[u.uid].condominios) || {};
+        if (JSON.stringify(ordenado(vinc)) !== JSON.stringify(ordenado(u.conselho || {}))) { acertos.update(db.collection('users').doc(u.uid), { conselho:vinc }); nAcertos++; }
+      });
+      if (nAcertos) acertos.commit().catch(function(e){ console.warn('espelho do conselho', e); });
       var t = r[2].docs.find(function(d){ return /(^|\/)tools\/condominios(\/|$)/.test(String(d.data().url || '')); });
       tabCondo = t ? t.id : null;
       mostrar(true);
     }).catch(function(e){ avisoErro('Não foi possível carregar os cadastros: ' + e.message); });
   }
+  function ordenado(o){ var r = {}; Object.keys(o || {}).sort().forEach(function(k){ r[k] = o[k]; }); return r; }
   // aprova a conta como cliente (só com a aba das sessões) e grava o vínculo com o condomínio
   function aprovarConselho(uid){
     var u = pessoas.find(function(x){ return x.uid === uid; });
@@ -1074,7 +1570,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     var nomes = Object.assign({}, atual.nomesCondominios || {}); nomes[slug] = nomeCondo(slug);
     var b = db.batch();
     b.set(db.collection('conselhoMembros').doc(uid), { nome:u.displayName || '', email:u.email || '', condominios:vinc, nomesCondominios:nomes, atualizadoPor:me.uid, atualizadoEm:FV.serverTimestamp() });
-    var upd = { role:papel === 'sindico' ? 'sindico' : 'conselheiro', tabs:FV.arrayUnion(tabCondo) };   // tipo de usuário = papel no conselho
+    var upd = { role:papel === 'sindico' ? 'sindico' : 'conselheiro', tabs:FV.arrayUnion(tabCondo), conselho:vinc };   // tipo de usuário = papel no conselho
     if (u.acesso !== 'ativo') Object.assign(upd, { acesso:'ativo', acessoAprovadoPor:me.uid, acessoAprovadoEm:FV.serverTimestamp() });
     b.update(db.collection('users').doc(uid), upd);
     b.delete(db.collection('organograma').doc(uid));   // o autocadastro cria o bloco no organograma; conselheiro não é da equipe
@@ -1083,7 +1579,10 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
   function desvincular(uid){
     var u = pessoas.find(function(x){ return x.uid === uid; });
     if (!confirm('Tirar todos os vínculos de ' + (u.displayName || u.email) + ' com condomínios? Ela(e) deixa de ver as sessões na hora.')) return;
-    db.collection('conselhoMembros').doc(uid).delete().then(function(){ pessoas = null; mostrar(true); }).catch(function(e){ avisoErro(e.message); });
+    var b = db.batch();
+    b.delete(db.collection('conselhoMembros').doc(uid));
+    b.update(db.collection('users').doc(uid), { conselho:{} });
+    b.commit().then(function(){ pessoas = null; mostrar(true); }).catch(function(e){ avisoErro(e.message); });
   }
 
   // ---------------------------------------------------------------- importar pacote (pasta com pacote.json + arquivos)
@@ -1188,8 +1687,37 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     var filtro = document.getElementById('ed-filtro-ementario');
     if (filtro) filtro.addEventListener('input', function(){ state.filtroEmentario = filtro.value; var pos = filtro.selectionStart; filtro.blur(); mostrar(true); var f2 = document.getElementById('ed-filtro-ementario'); f2.focus(); f2.setSelectionRange(pos, pos); });
   }
+  // valor da multa: só números, já formatado em reais enquanto digita
+  app.addEventListener('input', function(e){
+    var t = e.target;
+    if (t.id === 'ed-horaFato') {
+      // apagar com o "h"/"min" no fim tira o último número (senão a máscara devolveria o mesmo texto)
+      var dg = t.value.replace(/[^0-9]/g, '').slice(0, 4);
+      if (/^delete/.test(e.inputType || '') && dg === (t.dataset.dig || '')) dg = dg.slice(0, -1);
+      t.dataset.dig = dg; t.value = formatarHora(dg); return;
+    }
+    if (t.id !== 'ed-multaValor') return;
+    var v = valorDeReais(t.value);
+    t.value = v ? reais(v) : '';
+  });
   app.addEventListener('change', function(e){
     var t = e.target;
+    if (t.id === 'ed-parecer') { var cb = document.getElementById('conclusao-box'); if (cb) cb.style.display = t.value ? '' : 'none'; }
+    if (t.id === 'ed-pdf-oc' && t.files && t.files[0]) {
+      var st = document.getElementById('ed-pdf-st'), arq = t.files[0]; t.value = '';
+      st.textContent = 'Lendo o PDF…';
+      textoDoPdf(arq).then(function(txt){
+        var lido = lerOcorrenciaBRCondos(txt), n = 0;
+        lerFormulario();
+        Object.keys(lido).forEach(function(k){ if (lido[k] && !rascunho[k]) { rascunho[k] = lido[k]; n++; } });
+        if (rascunho.penalidadeTipo) rascunho.penalidade = textoPenalidade(rascunho);
+        if (!rascunho.historicoUnidade && historicoDaUnidade(rascunho)) rascunho.historicoUnidade = historicoDaUnidade(rascunho);
+        mostrar(true);
+        var st2 = document.getElementById('ed-pdf-st');
+        if (st2) st2.textContent = n ? '✓ ' + n + ' campo(s) preenchido(s) a partir do PDF (só os que estavam em branco). Confira antes de salvar.' : 'Não encontrei campos novos neste PDF (os preenchidos não foram trocados).';
+      }).catch(function(err){ st.textContent = 'Não foi possível ler o PDF: ' + (err.message || err); });
+    }
+    if (t.id === 'ed-penalidadeTipo') { var mb = document.getElementById('multa-box'); if (mb) mb.style.display = t.value === 'multa' ? '' : 'none'; }
     if (t.id === 'ed-arquivos') { enviarArquivos(t.files, document.getElementById('ed-categoria').value, rascunho.id, document.getElementById('upl-status')); t.value = ''; }
     if (t.id === 'ed-categoria') state.categoriaUp = t.value;
     if (t.id === 'importar') { importarPacote(t.files); t.value = ''; }
@@ -1204,12 +1732,22 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     if (d.verPor) { state.verPor = d.verPor; mostrar(true); return; }
     if (d.ir) { ir(d.ir); return; }
     if (d.editar) { e.stopPropagation(); abrirEdicao(d.editar); return; }
+    if (el.id === 'ed-hist-auto') { lerFormulario(); rascunho.historicoUnidade = historicoDaUnidade(rascunho); mostrar(true); return; }
     if (d.recurso) { ir('recurso', { recursoId:d.recurso, passo:0 }); return; }
     if (d.sessao) { ir('sessao', { sessaoId:d.sessao }); return; }
     if (d.voltarSessao) { ir('sessao', { sessaoId:d.voltarSessao }); return; }
     if (d.passo != null) { state.passo = parseInt(d.passo, 10); mostrar(true); window.scrollTo(0, 0); return; }
-    if (d.edpasso != null) { if (state.view === 'editar' && state.editarPasso < 2) lerFormulario(); state.editarPasso = parseInt(d.edpasso, 10); mostrar(true); return; }
+    if (d.edpasso != null) {
+      var alvo = parseInt(d.edpasso, 10);
+      if (state.view === 'editar' && state.editarPasso < 2) lerFormulario();
+      // recurso ainda não salvo: ir para "Arquivos" salva os dados primeiro (antes o botão ficava travado sem explicar)
+      if (state.view === 'editar' && !rascunho.id && alvo >= 2) { salvarRecurso(alvo); return; }
+      state.editarPasso = alvo; mostrar(true); return;
+    }
     if (d.abrir) { abrirProva(d.abrir); return; }
+    if (d.ver) { verArquivo(d.ver); return; }
+    if (d.analisePdf) { analisePdf(d.analisePdf); return; }
+    if (d.analiseRascunho != null) { analisePdf(null, true); return; }
     if (d.removerProva != null) { removerProva(rascunho.id, parseInt(d.removerProva, 10)); return; }
     if (d.ementaPdf) { ementaPdf(d.ementaPdf); return; }
     if (d.aprovarConselho) { aprovarConselho(d.aprovarConselho); return; }
