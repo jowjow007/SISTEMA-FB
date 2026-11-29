@@ -243,6 +243,7 @@
     background:var(--muted);border:2px solid var(--panel);
   }
   .presence-dot.online{background:#2ECC71;box-shadow:0 0 6px 1px rgba(46,204,113,0.6);}
+  .presence-dot.ausente{background:#e0b041;box-shadow:0 0 6px 1px rgba(224,176,65,0.5);}
   .card .nome{font-family:var(--font-display);font-weight:700;font-size:1rem;color:var(--paper);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .card .email{font-size:.74rem;color:var(--muted);font-weight:400;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .card .row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem;padding:7px 0;border-top:1px solid rgba(255,255,255,0.06);}
@@ -1141,11 +1142,15 @@
     atualizarSyncHint();
   }
 
-  function estaOnline(uid){
-    const perfil = perfisMap[uid];
-    if (!perfil || !perfil.lastActive || !perfil.lastActive.toMillis) return false;
-    return (Date.now() - perfil.lastActive.toMillis()) < 70000;
+  // 29/11/2026: presença em presenca/{uid}: 'on' verde, 'ausente' amarelo (2 min parado), '' apagada
+  let presencaMap = {};
+  function estadoPresenca(uid){
+    const p = presencaMap[uid];
+    if (!p || p.estado === 'saiu' || !p.em || !p.em.toMillis) return '';
+    if (Date.now() - p.em.toMillis() > 150000) return '';
+    return p.estado === 'ausente' ? 'ausente' : 'on';
   }
+  function estaOnline(uid){ return estadoPresenca(uid) === 'on'; }
 
   function custosDoCard(p){
     const c = p.custos;
@@ -1162,7 +1167,8 @@
 
   function renderCard(p){
     const foto = perfisMap[p.uid] && perfisMap[p.uid].photoBase64;
-    const dot = '<span class="presence-dot' + (estaOnline(p.uid) ? ' online' : '') + '"></span>';
+    const stP = estadoPresenca(p.uid);
+    const dot = '<span class="presence-dot' + (stP === 'on' ? ' online' : stP === 'ausente' ? ' ausente' : '') + '"' + (stP ? ' title="' + (stP === 'on' ? 'Online' : 'Ausente') + '"' : '') + '></span>';
     const avatarInner = foto
       ? '<button type="button" class="avatar avatar-photo" data-action="photo" aria-label="Ampliar foto de ' + escapeHtml(p.displayName || 'colaborador') + '" title="Clique para ampliar a foto" style="background-image:url(' + foto + ')">' + dot + '</button>'
       : '<div class="avatar">' + escapeHtml((p.displayName || '?').charAt(0).toUpperCase()) + dot + '</div>';
@@ -1689,6 +1695,15 @@
         snap.docs.forEach(function(d){ perfisMap[d.id] = d.data(); });
         render();
       });
+      // presença (29/11/2026): documento pequeno, separado da foto; redesenha só se alguém mudou de estado
+      let presAssin = '';
+      const verPresenca = function(){ const a = Object.keys(perfisMap).map(function(u){ return u + ':' + estadoPresenca(u); }).join('|'); if (a !== presAssin){ presAssin = a; render(); } };
+      db.collection('presenca').onSnapshot(function(snap){
+        presencaMap = {};
+        snap.docs.forEach(function(d){ presencaMap[d.id] = d.data(); });
+        verPresenca();
+      }, function(e){ console.warn('presença:', e.message); });
+      setInterval(verPresenca, 20000);
     });
   });
 

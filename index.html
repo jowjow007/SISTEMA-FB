@@ -410,6 +410,7 @@
   .online-face{width:22px;height:22px;border-radius:50%;background:var(--panel-2) center/cover no-repeat;border:2px solid var(--panel);box-shadow:0 0 0 1px #3ecf7a;margin-left:-5px;display:inline-grid;place-items:center;font-size:.6rem;font-weight:700;color:var(--paper);}
   .online-face:first-child{margin-left:0;}
   .online-face.mais{background:var(--panel-2);box-shadow:0 0 0 1px var(--line-strong);}
+  .online-face.ausente{box-shadow:0 0 0 1px #e0b041;opacity:.55;filter:grayscale(.4);}
   @keyframes gearDotPulse{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(1.35);opacity:.7;}}
   .user-menu-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
   .user-menu-dropdown{
@@ -2912,34 +2913,60 @@
   // aberto, para o Chat e os Colaboradores (Gestão) mostrarem a bolinha de status.
   // A cada tique de 25s também soma esse tempo em presencaDiaria/{uid}_{data}, para
   // os Colaboradores (Gestão) mostrarem quanto tempo cada um ficou logado no portal.
-  var presencaIniciada = false;
+  // 29/11/2026 (custo): o sinal ia para perfis/{uid} (o documento com a FOTO) a cada 25 s, e o Google reenviava o
+  // perfil inteiro a todas as telas que escutam os perfis (portal, Chat, Organograma, Aniversariantes): 58 GB e
+  // 8,5 milhões de leituras em novembro. Agora vai para presenca/{uid} (minúsculo: só hora e estado), a cada 55 s.
+  //   estado 'on'      = portal aberto e a pessoa mexeu nos últimos 2 minutos
+  //   estado 'ausente' = portal aberto, mas 2 minutos sem mouse/teclado/toque (bolinha amarela)
+  //   estado 'saiu'    = clicou em Sair ou fechou o portal/app (some na hora); sem aviso, some em até ~2,5 min
+  var presencaIniciada = false, presencaEstado = 'on', presencaUltimaAtividade = Date.now();
+  var PRESENCA_INTERVALO_MS = 55000, PRESENCA_AUSENTE_MS = 2 * 60 * 1000;
+  function gravarPresenca(estado){
+    if (!currentProfile || !currentProfile.uid) return Promise.resolve();
+    presencaEstado = estado;
+    return db.collection('presenca').doc(currentProfile.uid).set({ em: firebase.firestore.FieldValue.serverTimestamp(), estado: estado })
+      .catch(function(e){ console.warn('presença:', e.message); });
+  }
+  window.__fbPresencaSair = function(){ return gravarPresenca('saiu'); };
+  window.__fbPresencaParadoHa = function(ms){ presencaUltimaAtividade = Date.now() - ms; };   // usado pelos testes automáticos
+  // qualquer mexida no portal ou dentro das ferramentas (iframes do mesmo site) conta como atividade
+  function presencaMexeu(){
+    presencaUltimaAtividade = Date.now();
+    if (presencaIniciada && presencaEstado === 'ausente') gravarPresenca('on');
+  }
+  var PRESENCA_EVENTOS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'];
+  var presencaUltimoEvento = 0;
+  function presencaOuvinte(){ var t = Date.now(); if (t - presencaUltimoEvento < 3000 && presencaEstado !== 'ausente') return; presencaUltimoEvento = t; presencaMexeu(); }
+  function vigiarAtividade(win){
+    try { PRESENCA_EVENTOS.forEach(function(ev){ win.addEventListener(ev, presencaOuvinte, { passive: true, capture: true }); }); } catch(e) {}
+  }
+  vigiarAtividade(window);
   function iniciarPresenca(){
     if (presencaIniciada) return;
     presencaIniciada = true;
-    var INTERVALO_MS = 25000;
     function diaAtual(){
       var d = new Date();
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     }
-    function marcarAtivo(){
-      db.collection('perfis').doc(currentProfile.uid).set({
-        lastActive: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-    }
+    function estadoAgora(){ return (Date.now() - presencaUltimaAtividade) >= PRESENCA_AUSENTE_MS ? 'ausente' : 'on'; }
     function heartbeatComTempo(){
-      marcarAtivo();
+      gravarPresenca(estadoAgora());
       var docId = currentProfile.uid + '_' + diaAtual();
       db.collection('presencaDiaria').doc(docId).set({
         uid: currentProfile.uid,
         data: diaAtual(),
-        segundos: firebase.firestore.FieldValue.increment(INTERVALO_MS / 1000)
+        segundos: firebase.firestore.FieldValue.increment(PRESENCA_INTERVALO_MS / 1000)
       }, { merge: true });
     }
-    marcarAtivo();
-    setInterval(heartbeatComTempo, INTERVALO_MS);
+    gravarPresenca('on');
+    setInterval(heartbeatComTempo, PRESENCA_INTERVALO_MS);
+    // passou de 2 minutos parado: vira "ausente" na hora (sem esperar o próximo sinal)
+    setInterval(function(){ if (presencaEstado === 'on' && estadoAgora() === 'ausente') gravarPresenca('ausente'); }, 15000);
     document.addEventListener('visibilitychange', function(){
-      if (document.visibilityState === 'visible') marcarAtivo();
+      if (document.visibilityState === 'visible') { presencaMexeu(); if (presencaEstado !== 'on') gravarPresenca('on'); }
     });
+    // fechou a aba, o navegador ou o app: avisa que saiu (se o aviso não sair a tempo, some em até ~2,5 min)
+    window.addEventListener('pagehide', function(){ gravarPresenca('saiu'); });
   }
 
   // Pisca a aba "Gestão" pro admin quando há solicitação de compra aguardando aprovação
@@ -4091,35 +4118,46 @@
   // Bolinhas com a foto de quem está online agora (só admin e gestor).
   // Busca apenas perfis ativos nos últimos 10 min (evita baixar a foto de todo mundo);
   // "online" = sinal de presença nos últimos 70 s, o mesmo critério do organograma.
-  let onlineUnsub = null, onlinePerfis = [], onlineTimer = null;
+  // 29/11/2026: a presença vem de presenca/{uid} (minúsculo); a foto de cada um é lida UMA vez (cache), não a cada sinal.
+  let onlineUnsub = null, onlinePresenca = {}, onlineFotos = {}, onlineTimer = null;
+  // mesmo critério no Chat e no Organograma: sinal nos últimos 150 s e não saiu
+  function statusPresenca(p){
+    if (!p || p.estado === 'saiu' || !p.em || !p.em.toMillis) return '';
+    if (Date.now() - p.em.toMillis() > 150000) return '';
+    return p.estado === 'ausente' ? 'ausente' : 'on';
+  }
   function subscribeOnline(){
     if (onlineUnsub) { desenharOnline(); return; }
-    function assinar(){
-      if (onlineUnsub) onlineUnsub();
-      const desde = firebase.firestore.Timestamp.fromMillis(Date.now() - 10 * 60 * 1000);
-      onlineUnsub = db.collection('perfis').where('lastActive', '>', desde).onSnapshot(function(snap){
-        onlinePerfis = snap.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); });
-        desenharOnline();
-      }, function(){ onlinePerfis = []; desenharOnline(); });
-    }
-    assinar();
-    setInterval(assinar, 5 * 60 * 1000);
+    onlineUnsub = db.collection('presenca').onSnapshot(function(snap){
+      onlinePresenca = {};
+      snap.docs.forEach(function(d){ onlinePresenca[d.id] = d.data(); });
+      desenharOnline();
+    }, function(){ onlinePresenca = {}; desenharOnline(); });
     onlineTimer = setInterval(desenharOnline, 20000);
+  }
+  function fotoOnline(uid){
+    if (onlineFotos[uid]) return onlineFotos[uid].dados;
+    onlineFotos[uid] = { dados: null };
+    db.collection('perfis').doc(uid).get().then(function(d){ onlineFotos[uid].dados = d.exists ? d.data() : {}; desenharOnline(); })
+      .catch(function(){ onlineFotos[uid].dados = {}; });
+    return null;
   }
   function desenharOnline(){
     const box = document.getElementById('online-strip');
     if (!box) return;
-    const agora = Date.now();
-    const on = onlinePerfis.filter(function(p){
-      return p.lastActive && p.lastActive.toMillis && (agora - p.lastActive.toMillis()) < 70000;
-    }).sort(function(a, b){ return (a.displayName || '').localeCompare(b.displayName || '', 'pt-BR'); });
-    const max = 8;
-    box.innerHTML = '<span class="online-label"><i></i>' + on.length + ' online</span><span class="online-faces">' +
+    const on = Object.keys(onlinePresenca).map(function(uid){
+      const st = statusPresenca(onlinePresenca[uid]); if (!st) return null;
+      const p = fotoOnline(uid) || {};
+      return { uid: uid, st: st, displayName: p.displayName || '', email: p.email || '', photoBase64: p.photoBase64 || '' };
+    }).filter(Boolean).sort(function(a, b){ return (a.st === b.st ? 0 : a.st === 'on' ? -1 : 1) || (a.displayName || '').localeCompare(b.displayName || '', 'pt-BR'); });
+    const max = 8, nAus = on.filter(function(p){ return p.st === 'ausente'; }).length;
+    box.innerHTML = '<span class="online-label"><i></i>' + (on.length - nAus) + ' online' + (nAus ? ' · ' + nAus + ' ausente' + (nAus > 1 ? 's' : '') : '') + '</span><span class="online-faces">' +
       on.slice(0, max).map(function(p){
-        const nome = escapeHtml(p.displayName || p.email || '?');
+        const nome = escapeHtml((p.displayName || p.email || '?') + (p.st === 'ausente' ? ' (ausente)' : ''));
+        const cls = 'online-face' + (p.st === 'ausente' ? ' ausente' : '');
         return p.photoBase64
-          ? '<span class="online-face" title="' + nome + '" style="background-image:url(' + p.photoBase64 + ')"></span>'
-          : '<span class="online-face sem-foto" title="' + nome + '">' + escapeHtml((p.displayName || '?').trim().charAt(0).toUpperCase()) + '</span>';
+          ? '<span class="' + cls + '" title="' + nome + '" style="background-image:url(' + p.photoBase64 + ')"></span>'
+          : '<span class="' + cls + ' sem-foto" title="' + nome + '">' + escapeHtml((p.displayName || '?').trim().charAt(0).toUpperCase()) + '</span>';
       }).join('') +
       (on.length > max ? '<span class="online-face mais" title="' + escapeHtml(on.slice(max).map(function(p){ return p.displayName || ''; }).join(', ')) + '">+' + (on.length - max) + '</span>' : '') +
       '</span>';
@@ -4837,7 +4875,7 @@
     sairBtn.innerHTML = iconeSvg('logout') + '<span>Sair</span>';
     sairBtn.addEventListener('click', function(){
       closeUserMenu();
-      auth.signOut();
+      Promise.race([window.__fbPresencaSair(), new Promise(function(r){ setTimeout(r, 1500); })]).then(function(){ auth.signOut(); });
     });
     els.userMenuDropdown.appendChild(sairBtn);
     renderMobileMais(menuTabs);
@@ -5293,7 +5331,7 @@
     if (primeiraVisivel) primeiraVisivel.click();
   });
   els.mobileLogoutBtn.addEventListener('click', function(){
-    auth.signOut();
+    Promise.race([window.__fbPresencaSair(), new Promise(function(r){ setTimeout(r, 1500); })]).then(function(){ auth.signOut(); });
   });
 
   window.fbCopiar = function(btn, texto, labelOk) {
@@ -5433,6 +5471,7 @@
     ifr.src = buildToolUrl(t);
     ifr.addEventListener('load', function(){
       postThemeToIframe(ifr);
+      try { vigiarAtividade(ifr.contentWindow); } catch(e) {}   // mexer dentro da ferramenta também conta (ausente)
       try { ativarRolagemNoBloco(ifr.contentDocument); } catch(e) { /* página de outro site: o navegador não deixa mexer */ }
     });
     els.content.appendChild(ifr);
