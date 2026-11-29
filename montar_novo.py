@@ -105,6 +105,19 @@ def publicar(destino_portal):
             shutil.copytree(s, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns('node_modules', '*.py'))
         else:
             shutil.copy2(s, d)
+    # Números do Escritório: o robô do DJEN só atualiza o portal principal; aqui a página nova é a do principal (dados do dia)
+    # com o estilo da versão nova (fora o <style>, as duas são iguais)
+    try:
+        pn = os.path.join(destino_portal, 'tools', 'numeros-escritorio', 'index.html')
+        prin = open(pn, encoding='utf-8-sig').read()
+        nova = ler('tools/numeros-escritorio/index.html')
+        est_novo = re.search(r'<style[^>]*>.*?</style>', nova, re.S).group(0)
+        prin = re.sub(r'<style[^>]*>.*?</style>', lambda m: est_novo, prin, count=1, flags=re.S)
+        prin = incluir_ds(prin)
+        open(os.path.join(dst, 'tools', 'numeros-escritorio', 'index.html'), 'w', encoding='utf-8', newline=chr(10)).write(prin)
+        print('números do escritório: dados do portal principal')
+    except Exception as e:
+        print('AVISO: números não atualizados:', e)
     # o número da versão é o do portal principal (versão única portal + app)
     try:
         prin = open(os.path.join(destino_portal, 'index.html'), encoding='utf-8-sig').read()
