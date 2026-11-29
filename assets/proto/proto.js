@@ -166,6 +166,7 @@
   var mapaAberto = false;
   function abrirMapa() {
     montarPainelMapa(); var d = $('pt-mapa'); if (!d) return;
+    if (!mapaAberto) { var q0 = $('pt-mapa-q'); if (q0) q0.value = ''; }   // cada abertura começa com todas as páginas (sem o filtro da vez anterior)
     pintarMapa(); d.hidden = false; d.classList.add('on'); mapaAberto = true;
     var it = $('pt-nav-mapa'); if (it) it.classList.add('on');
     var ts = $('tabstrip'); if (ts) ts.classList.add('pt-mapa-aberto');

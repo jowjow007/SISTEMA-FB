@@ -56,7 +56,11 @@
       firebase.auth().onAuthStateChanged(function (u) {
         var sair = function () { try { (window.top || window).location.replace('/'); } catch (e) { location.replace('/'); } };
         if (!u) return sair();
-        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().role !== 'admin') sair(); }).catch(sair); };
+        // só manda de volta quando SABE que não é administrador; falha de leitura (rede oscilando, banco ocupado) tenta de novo
+        // em vez de expulsar o administrador no meio do trabalho (os dados continuam protegidos pelas regras do banco)
+        var tentativas = 0;
+        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().role !== 'admin') sair(); })
+          .catch(function () { if (++tentativas < 4) setTimeout(conferir, 4000 * tentativas); }); };
         if (typeof firebase.firestore === 'function') return conferir();
         // dentro da casca do /novo/ (mesma origem), a página principal já tem a mesma trava
         try { if (window.top !== window && /\/novo\//.test(window.top.location.pathname)) return; } catch (e) {}

@@ -386,7 +386,7 @@
   }
   // 22/11/2026: sem estrelinhas na lateral (pedido do escritório). Favoritar e desfavoritar ficam na estrela ao lado
   // do título da página; a lista de Favoritos continua no topo da lateral.
-  var ESTRELAS_NA_LATERAL = false;
+  var ESTRELAS_NA_LATERAL = true;   // protótipo 1 aprovado (29/11/2026): estrela à direita de cada página, aparece ao passar o mouse (proto.css)
   function estrelasAbas() {   // idempotente: só mexe no DOM quando algo muda
     var raiz = $('vg-menu'); if (!raiz || !P() || !ESTRELAS_NA_LATERAL) return;
     raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
