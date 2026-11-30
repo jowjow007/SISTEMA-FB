@@ -204,7 +204,7 @@ function ncSalvar(b) {
   var slug = slugify(nome), f = fcLerForm(caixa), quem = (currentProfile && (currentProfile.displayName || currentProfile.email)) || '';
   f.atualizadoPor = quem; f.atualizadoEm = new Date().toLocaleDateString('pt-BR');
   var ref = db.collection('dadosPrivados').doc('condominios'), refFicha = db.collection('condoUnidades').doc(slug);
-  var n = parseInt(f.unidades, 10), completar = false, lista = null;
+  var n = parseInt(f.unidades, 10), completar = false, lista = null, etapa = 'ficha';
   b.disabled = true; st.textContent = 'Salvando…';
   // 30/11/2026: confere ANTES de gravar e grava a ficha ANTES de pôr o nome na lista. Antes, o nome entrava na lista e,
   // se a ficha falhasse (ex.: o condomínio já tinha registro de unidades), o cadastro ficava pela metade e a nova
@@ -219,6 +219,7 @@ function ncSalvar(b) {
     if (n > 0) dados.unidades = n;
     return fcGravarFicha(slug, dados);
   }).then(function (semCpf) {
+    etapa = 'lista';
     if (completar) return db.collection('dadosPrivados').doc('condominios').get().then(function (s) { lista = JSON.parse(s.data().json); return semCpf; });
     return db.runTransaction(function (tx) {
       return tx.get(ref).then(function (s) {
@@ -226,7 +227,9 @@ function ncSalvar(b) {
         d.condominios = d.condominios || [];
         if (d.condominios.some(function (c) { return slugify(c.nome) === slug; })) { lista = d; return; }
         d.condominios.push({ nome: nome, sindico: (f.sindico && f.sindico.nome) || '', plataforma: (f.administradora && f.administradora.nome) || '', cnpj: f.cnpj || '', endereco: f.endereco || '', nota: '' });
-        tx.update(ref, { json: JSON.stringify(d), atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+        // mesmo formato do arquivo condominios.json (recuo de 1 espaço): a regra só aceita a lista se o texto crescer, e o texto
+        // compacto ficava MENOR que o do arquivo mesmo com um condomínio a mais ("Missing or insufficient permissions", 30/11/2026)
+        tx.update(ref, { json: JSON.stringify(d, null, 1), atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
         lista = d;
       });
     }).then(function () { return semCpf; });
@@ -252,8 +255,10 @@ function ncSalvar(b) {
     if (erros.length) alert('O condomínio foi salvo, mas não consegui enviar: ' + erros.join(' e ') + '. Envie pelo botão "Enviar convenções e regimentos".');
   }).catch(function (e) {
     b.disabled = false;
-    st.textContent = 'Não foi possível salvar: ' + (e && e.code === 'permission-denied'
-      ? 'seu usuário não está liberado para alterar condomínios. Peça ao administrador para marcar você em "Quem pode cadastrar e alterar" (nada foi gravado).'
+    var negado = e && e.code === 'permission-denied';
+    st.textContent = 'Não foi possível salvar: ' + (negado && etapa === 'lista'
+      ? 'a ficha foi salva, mas o condomínio não entrou na lista. Tente salvar de novo; se repetir, avise o administrador.'
+      : negado ? 'seu usuário não está liberado para alterar condomínios. Peça ao administrador para marcar você em "Quem pode cadastrar e alterar" (nada foi gravado).'
       : e.message);
   });
 }
