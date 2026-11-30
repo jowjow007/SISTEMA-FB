@@ -203,43 +203,61 @@ function ncSalvar(b) {
   if (!nome) { st.textContent = 'Informe o nome curto do condomínio.'; return; }
   var slug = slugify(nome), f = fcLerForm(caixa), quem = (currentProfile && (currentProfile.displayName || currentProfile.email)) || '';
   f.atualizadoPor = quem; f.atualizadoEm = new Date().toLocaleDateString('pt-BR');
-  var ref = db.collection('dadosPrivados').doc('condominios');
+  var ref = db.collection('dadosPrivados').doc('condominios'), refFicha = db.collection('condoUnidades').doc(slug);
+  var n = parseInt(f.unidades, 10), completar = false, lista = null;
   b.disabled = true; st.textContent = 'Salvando…';
-  db.runTransaction(function (tx) {
-    return tx.get(ref).then(function (s) {
-      if (!s.exists) throw new Error('a lista de condomínios não foi encontrada');
-      var d = JSON.parse(s.data().json);
-      d.condominios = d.condominios || [];
-      if (d.condominios.some(function (c) { return slugify(c.nome) === slug; })) throw new Error('já existe um condomínio com esse nome');
-      d.condominios.push({ nome: nome, sindico: (f.sindico && f.sindico.nome) || '', plataforma: (f.administradora && f.administradora.nome) || '', cnpj: f.cnpj || '', endereco: f.endereco || '', nota: '' });
-      tx.update(ref, { json: JSON.stringify(d), atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
-      return d;
-    });
-  }).then(function (d) {
-    var dados = { condominio: nome, ficha: f, atualizadoPorUid: currentUser.uid, atualizadoPorNome: quem, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() }, n = parseInt(f.unidades, 10);
+  // 30/11/2026: confere ANTES de gravar e grava a ficha ANTES de pôr o nome na lista. Antes, o nome entrava na lista e,
+  // se a ficha falhasse (ex.: o condomínio já tinha registro de unidades), o cadastro ficava pela metade e a nova
+  // tentativa dizia "já existe". Agora um cadastro incompleto (nome na lista, sem ficha) pode ser completado aqui.
+  Promise.all([ref.get(), refFicha.get()]).then(function (r) {
+    if (!r[0].exists) throw new Error('a lista de condomínios não foi encontrada');
+    var naLista = (JSON.parse(r[0].data().json).condominios || []).some(function (c) { return slugify(c.nome) === slug; });
+    var antes = r[1].exists ? r[1].data() : null, temFicha = !!(antes && antes.ficha);
+    if (naLista && temFicha) throw new Error('já existe um condomínio com esse nome');
+    if (!naLista && temFicha && !isAdminUser() && antes.atualizadoPorUid !== currentUser.uid)
+      throw new Error('já existe uma ficha com esse nome no portal. Peça ao administrador para conferir');
+    completar = naLista;
+    var dados = { condominio: nome, ficha: f, atualizadoPorUid: currentUser.uid, atualizadoPorNome: quem, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
     if (n > 0) dados.unidades = n;
+    return fcGravarFicha(slug, dados);
+  }).then(function (semCpf) {
+    if (completar) return db.collection('dadosPrivados').doc('condominios').get().then(function (s) { lista = JSON.parse(s.data().json); return semCpf; });
+    return db.runTransaction(function (tx) {
+      return tx.get(ref).then(function (s) {
+        var d = JSON.parse(s.data().json);
+        d.condominios = d.condominios || [];
+        if (d.condominios.some(function (c) { return slugify(c.nome) === slug; })) { lista = d; return; }
+        d.condominios.push({ nome: nome, sindico: (f.sindico && f.sindico.nome) || '', plataforma: (f.administradora && f.administradora.nome) || '', cnpj: f.cnpj || '', endereco: f.endereco || '', nota: '' });
+        tx.update(ref, { json: JSON.stringify(d), atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+        lista = d;
+      });
+    }).then(function () { return semCpf; });
+  }).then(function (semCpf) {
     // o nome entra na lista da tela de cadastro (síndicos e conselheiros escolhem o condomínio)
     db.collection('publico').doc('condominios').set({ nomes: firebase.firestore.FieldValue.arrayUnion(nome), atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(function () {});
-    return fcGravarFicha(slug, dados).then(function (semCpf) {
-      CONDOMINIOS.length = 0; Array.prototype.push.apply(CONDOMINIOS, d.condominios);
-      unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {});
-      var cad = Promise.resolve(), erros = [];
-      ['convencao', 'regimento'].forEach(function (k) {
-        var a = NC.docs[k]; if (!a) return;
-        cad = cad.then(function () {
-          st.textContent = 'Enviando ' + (k === 'convencao' ? 'a Convenção' : 'o Regimento') + '…';
-          var bonito = (k === 'convencao' ? 'Convenção' : 'Regimento Interno') + ' - ' + nome + '.pdf';
-          return firebase.storage().ref('condominiosDocs/' + slug + '/' + k + '.pdf').put(a, { contentType: 'application/pdf', contentDisposition: 'inline; filename="' + bonito.replace(/[^\x20-\x7e]/g, '_') + '"', customMetadata: { nomeOriginal: bonito } });
-        }).catch(function () { erros.push(k === 'convencao' ? 'Convenção' : 'Regimento'); });
-      });
-      return cad.then(function () { return erros; });
+    CONDOMINIOS.length = 0; Array.prototype.push.apply(CONDOMINIOS, lista.condominios || []);
+    unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {});
+    var cad = Promise.resolve(), erros = [];
+    ['convencao', 'regimento'].forEach(function (k) {
+      var a = NC.docs[k]; if (!a) return;
+      cad = cad.then(function () {
+        st.textContent = 'Enviando ' + (k === 'convencao' ? 'a Convenção' : 'o Regimento') + '…';
+        var bonito = (k === 'convencao' ? 'Convenção' : 'Regimento Interno') + ' - ' + nome + '.pdf';
+        return firebase.storage().ref('condominiosDocs/' + slug + '/' + k + '.pdf').put(a, { contentType: 'application/pdf', contentDisposition: 'inline; filename="' + bonito.replace(/[^\x20-\x7e]/g, '_') + '"', customMetadata: { nomeOriginal: bonito } });
+      }).catch(function () { erros.push(k === 'convencao' ? 'Convenção' : 'Regimento'); });
     });
+    return cad.then(function () { return erros; });
   }).then(function (erros) {
     ncFechar();
     if (typeof carregarDocsCond === 'function') carregarDocsCond(true);
     render();
     if (erros.length) alert('O condomínio foi salvo, mas não consegui enviar: ' + erros.join(' e ') + '. Envie pelo botão "Enviar convenções e regimentos".');
-  }).catch(function (e) { b.disabled = false; st.textContent = 'Não foi possível salvar: ' + e.message; });
+  }).catch(function (e) {
+    b.disabled = false;
+    st.textContent = 'Não foi possível salvar: ' + (e && e.code === 'permission-denied'
+      ? 'este condomínio já tem registro no portal e só o administrador pode alterá-lo. Avise o administrador (nada foi gravado).'
+      : e.message);
+  });
 }
 
 document.addEventListener('click', function (ev) {
