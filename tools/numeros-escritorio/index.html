@@ -400,7 +400,8 @@
     <div class="header-center">
       <h1>Números do Escritório</h1>
       <p class="sub">Panorama consolidado da carteira ativa de processos e casos, extraído diretamente da base de gestão jurídica do escritório.</p>
-      <span class="updated-chip"><span class="dot"></span>Base de dados atualizada em 15 de agosto de 2026</span>
+      <span class="updated-chip"><span class="dot"></span><span id="numAtualizado">Base de dados atualizada em 15 de agosto de 2026</span></span>
+      <button type="button" id="numAtualizarBtn" style="display:none;margin:10px auto 0;font:inherit;font-size:.78rem;font-weight:600;padding:7px 14px;border-radius:999px;border:1px solid var(--line-strong);background:var(--panel-2);color:var(--paper);cursor:pointer">Atualizar com planilhas do Astrea</button>
     </div>
     <img class="brand-logo" id="brand-logo-img-2" src="../../assets/logo-dark.png" alt="Fonseca e Braga">
   </div>
@@ -667,7 +668,7 @@
     <div class="section-head">
       <div>
         <h2>Clientes</h2>
-        <p>Processos, casos, tarefas e andamentos por cliente — RELATORIO-2, 15/08/2026.</p>
+        <p id="cliFonte">Processos, casos, tarefas e andamentos por cliente — RELATORIO-2, 15/08/2026.</p>
       </div>
     </div>
     <div class="kpi-row-3">
@@ -715,7 +716,7 @@
       <div class="table-toggle" style="margin-top:0">
         <table class="areas-table">
           <thead>
-            <tr><th>Cliente</th><th>Processos</th><th>Casos</th><th>Total</th><th>Tarefas</th><th>Andamentos</th></tr>
+            <tr><th>Cliente</th><th>Processos</th><th>Casos</th><th>Total</th><th>Tarefas</th><th class="cliColAnd">Andamentos</th></tr>
           </thead>
           <tbody id="cliTableBodyDemais"></tbody>
         </table>
@@ -744,7 +745,7 @@
       <div class="table-toggle" style="margin-top:0">
         <table class="areas-table">
           <thead>
-            <tr><th>Cliente</th><th>Processos</th><th>Casos</th><th>Total</th><th>Tarefas</th><th>Andamentos</th></tr>
+            <tr><th>Cliente</th><th>Processos</th><th>Casos</th><th>Total</th><th>Tarefas</th><th class="cliColAnd">Andamentos</th></tr>
           </thead>
           <tbody id="cliTableBodyCondo"></tbody>
         </table>
@@ -778,14 +779,14 @@
       <div class="kpi">
         <div class="kpi-icon"><svg class="icon"><use href="#ic-layers"/></svg></div>
         <div class="kpi-value" id="jzMediaAndamentos"></div>
-        <div class="kpi-label">Andamentos por processo/caso</div>
+        <div class="kpi-label" id="jzMediaRot">Andamentos por processo/caso</div>
         <div class="kpi-foot" id="jzAndamentosFoot"></div>
       </div>
       <div class="kpi">
         <div class="kpi-icon"><svg class="icon"><use href="#ic-folder"/></svg></div>
         <div class="kpi-value" id="jzMaxAndamentos"></div>
-        <div class="kpi-label">Maior histórico individual</div>
-        <div class="kpi-foot">Processo mais movimentado da carteira</div>
+        <div class="kpi-label" id="jzMaxRot">Maior histórico individual</div>
+        <div class="kpi-foot" id="jzMaxFoot">Processo mais movimentado da carteira</div>
       </div>
     </div>
   </section>
@@ -806,7 +807,7 @@
 
   <section>
     <div class="month-card">
-      <h3>Distribuição de andamentos por processo/caso</h3>
+      <h3 id="andBucketTit">Distribuição de andamentos por processo/caso</h3>
       <div id="andBucketBars"></div>
     </div>
   </section>
@@ -814,12 +815,12 @@
   <section>
     <div class="areas-chart">
       <div class="section-head" style="margin-bottom:10px">
-        <div><h2 style="font-size:1rem">Os 10 processos com mais andamentos</h2></div>
+        <div><h2 style="font-size:1rem" id="andTopTit">Os 10 processos com mais andamentos</h2></div>
       </div>
       <div class="table-toggle" style="margin-top:0">
         <table class="areas-table">
           <thead>
-            <tr><th>Processo</th><th>Número</th><th>Cliente</th><th>Andamentos</th></tr>
+            <tr><th>Processo</th><th>Número</th><th>Cliente</th><th id="andTopCol">Andamentos</th></tr>
           </thead>
           <tbody id="andTableBody"></tbody>
         </table>
@@ -1195,7 +1196,97 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
 /* ============ RELATORIO-2: Clientes, Juízo, Efetividade, Qualidade ============ */
 // Revisão de segurança (01/11/2026): STATS (clientes, processos, juízos) saiu do HTML público e fica em
 // dadosPrivados/numerosStats no Firestore (só a equipe lê). Esta função roda quando o dado chega (ver fim da página).
+
+// Visão Geral, subtítulos e rodapé com os dados gravados (botão "Atualizar com planilhas do Astrea", 30/11/2026).
+// Antes disso a página mostra os números fixos de agosto/2026, como sempre mostrou.
+function renderVisaoGeral(S) {
+  const vg = document.querySelector('.tab-panel[data-panel="geral"]'); if (!vg || !S.porArea) return;
+  const f = n => Number(n || 0).toLocaleString('pt-BR'), pc = (a, b) => b ? (a / b * 100) : 0, p1 = x => x.toFixed(1).replace('.', ',') + '%';
+  const set = (el, v) => { if (el) el.textContent = v; };
+  const NOMES = { Civel:'Direito Cível', Familia:'Direito das Famílias', Contratual:'Contratual', Trabalhista:'Direito do Trabalho', Tributario:'Direito Tributário',
+    Administrativo:'Administrativo', Criminal:'Direito Criminal', Empresarial:'Direito Empresarial', Previdenciario:'Direito Previdenciário', Consumidor:'Direito do Consumidor',
+    Ambiental:'Direito Ambiental', Eleitoral:'Direito Eleitoral' };
+  const areas = Object.keys(S.porArea).filter(k => k !== 'NaoClassificado');
+  const kv = vg.querySelectorAll('.kpi-row .kpi-value');
+  set(kv[0], f(S.totalGeral)); set(kv[1], f(S.totalProcessos)); set(kv[2], f(S.totalCasos)); set(kv[3], f(areas.length));
+  // condomínio × demais
+  const c = S.condominial || { total: 0, notificacao: 0, casosNormais: 0, processos: 0 }, dem = S.totalGeral - c.total;
+  const pcC = pc(c.total, S.totalGeral), pcD = 100 - pcC;
+  const sb = vg.querySelectorAll('.split-bar .seg'); if (sb[0]) sb[0].style.width = pcC.toFixed(1) + '%'; if (sb[1]) sb[1].style.width = pcD.toFixed(1) + '%';
+  const lg = vg.querySelectorAll('.split-legend > span');
+  if (lg[0]) lg[0].innerHTML = '<span class="sw cond"></span>Condomínio — ' + p1(pcC) + ' da carteira';
+  if (lg[1]) lg[1].innerHTML = 'Demais áreas — ' + p1(pcD) + ' da carteira<span class="sw demais"></span>';
+  const cc = vg.querySelector('.area-card.cond'), cd = vg.querySelector('.area-card.demais');
+  if (cc) {
+    set(cc.querySelector('.ac-pct'), p1(pcC)); set(cc.querySelector('.ac-total'), f(c.total));
+    const m = cc.querySelectorAll('.mini-split > div');
+    [c.notificacao, c.casosNormais, c.processos].forEach((v, i) => { if (m[i]) m[i].style.width = pc(v, c.total).toFixed(1) + '%'; });
+    const b = cc.querySelectorAll('.mini-legend b'), cv = cc.querySelectorAll('.cb-val');
+    [c.notificacao, c.casosNormais, c.processos].forEach((v, i) => { set(b[i], f(v)); set(cv[i], f(v)); });
+  }
+  const proc = Object.keys(S.porArea).filter(k => k !== 'Condominial').reduce((t, k) => t + S.porArea[k].processos, 0);
+  if (cd) {
+    set(cd.querySelector('.ac-pct'), p1(pcD)); set(cd.querySelector('.ac-total'), f(dem));
+    const m = cd.querySelectorAll('.mini-split > div'); if (m[0]) m[0].style.width = pc(proc, dem).toFixed(1) + '%'; if (m[1]) m[1].style.width = pc(dem - proc, dem).toFixed(1) + '%';
+    const b = cd.querySelectorAll('.mini-legend b'); set(b[0], f(proc)); set(b[1], f(dem - proc));
+    const ord = areas.filter(k => k !== 'Condominial').sort((a, b) => S.porArea[b].total - S.porArea[a].total);
+    const cv = cd.querySelectorAll('.cb-val'), cl = cd.querySelectorAll('.cb-label');
+    set(cv[0], f(ord.length));
+    if (ord[0]) { set(cv[1], f(S.porArea[ord[0]].total)); set(cl[1], 'Maior área: ' + (NOMES[ord[0]] || ord[0]) + ' — ver detalhamento abaixo'); }
+  }
+  // gráfico e tabela por área (7 maiores + "Outras áreas"), sem condomínio e sem os não classificados
+  const ord = areas.filter(k => k !== 'Condominial').sort((a, b) => S.porArea[b].total - S.porArea[a].total);
+  const top = ord.slice(0, 7).map((k, i) => ({ nome: NOMES[k] || k, total: S.porArea[k].total, processos: S.porArea[k].processos, casos: S.porArea[k].casos, cor: 'var(--s' + (i + 1) + ')' }));
+  const resto = ord.slice(7);
+  if (resto.length) top.push({ nome: 'Outras áreas', total: resto.reduce((t, k) => t + S.porArea[k].total, 0), processos: resto.reduce((t, k) => t + S.porArea[k].processos, 0), casos: resto.reduce((t, k) => t + S.porArea[k].casos, 0), cor: 'var(--s8)' });
+  const bars = document.getElementById('bars'), tb = document.getElementById('areasTableBody');
+  if (bars && tb && top.length) {
+    bars.innerHTML = ''; tb.innerHTML = '';
+    const mx = Math.max(...top.map(a => a.total));
+    top.forEach(a => {
+      const row = document.createElement('div'); row.className = 'bar-row';
+      row.innerHTML = '<div class="bar-name"><span class="dot" style="background:' + a.cor + '"></span>' + a.nome + '</div><div class="bar-track"><div class="bar-fill" style="width:' + (a.total / mx * 100).toFixed(1) + '%;background:' + a.cor + '"></div></div><div class="bar-nums"><b>' + f(a.total) + '</b> total</div>';
+      bars.appendChild(row);
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><span class="dot" style="background:' + a.cor + '"></span>' + a.nome + '</td><td>' + f(a.total) + '</td><td>' + f(a.processos) + '</td><td>' + f(a.casos) + '</td>';
+      tb.appendChild(tr);
+    });
+  }
+  const nc = (S.porArea.NaoClassificado || { total: 0 }).total, call = vg.querySelector('.areas-chart .callout');
+  if (call) { set(call.querySelector('.ct-title'), f(nc) + ' processos e casos aguardando classificação de matéria');
+    const bo = call.querySelector('.ct-body b'); if (bo) bo.textContent = Math.round(pc(nc, dem)) + '%'; }
+  // instância
+  if (S.instancia) {
+    const ins = S.instancia, tp = ins['1grau'] + ins['2grau'] + ins.outra + ins.nd;
+    vg.querySelectorAll('.inst-card').forEach((card, i) => { const v = [ins['1grau'], ins['2grau'], ins.outra, ins.nd][i]; set(card.querySelector('.iv'), f(v)); set(card.querySelector('.ip'), p1(pc(v, tp))); });
+    const sec = vg.querySelector('.inst-row') && vg.querySelector('.inst-row').closest('section');
+    if (sec) set(sec.querySelector('.section-head p'), 'Grau de tramitação dos ' + f(S.totalProcessos) + ' processos judiciais ativos.');
+  }
+}
+function renderFonte(S) {
+  if (!S.atualizadoEm) return;
+  const d = new Date(S.atualizadoEm + 'T12:00:00').toLocaleDateString('pt-BR'), f = n => Number(n || 0).toLocaleString('pt-BR');
+  document.querySelectorAll('.section-head p').forEach(p => { if (/RELATORIO-2, 15\/08\/2026/.test(p.textContent)) p.textContent = p.textContent.replace(/RELATORIO-2, 15\/08\/2026/, 'Astrea, ' + d); });
+  const fl = document.querySelector('footer .fline');
+  if (fl && /15\/08\/2026/.test(fl.textContent)) fl.innerHTML = '<strong>Fonte:</strong> exportação do Astrea em ' + d + ' — ' + f(S.totalGeral) + ' processos e casos ativos analisados. Publicações via DJEN (OAB 163.443/MG), atualizadas automaticamente todos os dias.';
+  document.querySelectorAll('.kpi-foot').forEach(k => { if (/De um total de 3\.791/.test(k.textContent)) k.textContent = 'De um total de ' + f(S.totalGeral) + ' processos e casos'; });
+}
 function renderStatsPrivados(STATS) {
+if (STATS.atualizadoEm) { renderVisaoGeral(STATS); renderFonte(STATS); }
+// 30/11/2026: dados gerados pelo botão "Atualizar com planilhas do Astrea" (data automática; andamentos = tempo parado)
+if (STATS.atualizadoEm) {
+  const dt = new Date(STATS.atualizadoEm + 'T12:00:00');
+  const dtx = dt.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const el = document.getElementById('numAtualizado'); if (el) el.textContent = 'Base de dados atualizada em ' + dtx;
+  const cf = document.getElementById('cliFonte'); if (cf) cf.textContent = 'Processos, casos, tarefas e pendências por cliente — Astrea, ' + dt.toLocaleDateString('pt-BR') + '.';
+}
+const PARADOS = !!(STATS.andamentos && STATS.andamentos.tipo === 'parados');
+if (PARADOS) {
+  const t = function (id, v) { const e = document.getElementById(id); if (e) e.textContent = v; };
+  t('jzMediaRot', 'Dias, em média, desde o último andamento'); t('jzMaxRot', 'Maior tempo sem andamento (dias)'); t('jzMaxFoot', 'Processo parado há mais tempo');
+  t('andBucketTit', 'Tempo desde o último andamento (processos e casos)'); t('andTopTit', 'Os 10 processos parados há mais tempo'); t('andTopCol', 'Dias parado');
+  document.querySelectorAll('.cliColAnd').forEach(function (e) { e.textContent = 'Pendentes'; });
+}
 
 function simpleBarList(container, items, opts) {
   const max = Math.max(...items.map(i => i.total));
@@ -1249,7 +1340,7 @@ if (STATS.topJuizos) {
 document.getElementById("jzTotalJuizos").textContent = fmt(STATS.totalJuizosDistintos);
 document.getElementById("jzTotalAcoes").textContent = fmt(STATS.totalAcoesDistintas);
 document.getElementById("jzMediaAndamentos").textContent = STATS.andamentos.media.toString().replace(".", ",");
-document.getElementById("jzAndamentosFoot").textContent = `Mediana ${STATS.andamentos.mediana} · total de ${fmt(STATS.andamentos.total)}`;
+document.getElementById("jzAndamentosFoot").textContent = PARADOS ? `Mediana de ${STATS.andamentos.mediana} dias · ${fmt(STATS.andamentos.total)} com data` : `Mediana ${STATS.andamentos.mediana} · total de ${fmt(STATS.andamentos.total)}`;
 document.getElementById("jzMaxAndamentos").textContent = fmt(STATS.andamentos.maximo);
 
 simpleBarList(
@@ -1263,7 +1354,8 @@ simpleBarList(
   { color: "var(--s3)" }
 );
 
-const bucketLabels = { "0":"Sem andamento", "1-5":"1 a 5", "6-15":"6 a 15", "16-30":"16 a 30", "31-60":"31 a 60", "61+":"61 ou mais" };
+const bucketLabels = { "0":"Sem andamento", "1-5":"1 a 5", "6-15":"6 a 15", "16-30":"16 a 30", "31-60":"31 a 60", "61+":"61 ou mais",
+  "0-30":"Até 30 dias", "31-90":"31 a 90 dias", "91-180":"91 a 180 dias", "181-365":"181 dias a 1 ano", "366+":"Mais de 1 ano", "sem":"Sem data de andamento" };
 simpleBarList(
   document.getElementById("andBucketBars"),
   Object.keys(STATS.andamentos.buckets).map(k => ({ nome: bucketLabels[k], total: STATS.andamentos.buckets[k] })),
@@ -1311,6 +1403,7 @@ function renderEfetividade(poloKey, statEl, barsEl) {
 renderEfetividade("Autor", document.getElementById("effAutorStat"), document.getElementById("effAutorBars"));
 renderEfetividade("Reu", document.getElementById("effReuStat"), document.getElementById("effReuBars"));
 document.getElementById("effIndetTotal").textContent = fmt(STATS.efetividade.Indeterminado.total);
+if (STATS.efetividade.estimada && !document.getElementById("effNota")) { const e = document.getElementById("effAutorStat"); const sec = e && e.closest("section"); if (sec) sec.insertAdjacentHTML("beforebegin", '<p id="effNota" style="color:var(--muted);font-size:.85rem;margin:0 0 10px">Estimada pelo texto do último andamento de cada processo (o Astrea não exporta a decisão).</p>'); }
 
 } // fim da seção anterior
 /* ---- Qualidade de Cadastro ---- */
@@ -1319,7 +1412,7 @@ document.getElementById("qTotalProblemas").textContent = fmt(STATS.qualidade.tot
 document.getElementById("qJuizoFaltando").textContent = fmt(STATS.qualidade.faltando.juizoProcesso);
 document.getElementById("qEtiquetaFaltando").textContent = fmt(STATS.qualidade.faltando.etiqueta);
 
-const qLabels = { advogado:"Sem advogado responsável", juizoProcesso:"Processo sem juízo", acaoProcesso:"Processo sem tipo de ação", etiqueta:"Sem etiqueta de área", papel:"Sem papel do cliente definido", statusVazio:"Sem status" };
+const qLabels = { advogado:"Sem advogado responsável", juizoProcesso:"Processo sem juízo", acaoProcesso:"Processo sem tipo de ação", etiqueta:"Sem etiqueta de área", papel:(STATS.atualizadoEm ? "Processo sem papel do cliente" : "Sem papel do cliente definido"), statusVazio:"Sem status" };
 simpleBarList(
   document.getElementById("qBars"),
   Object.keys(STATS.qualidade.faltando).map(k => ({ nome: qLabels[k], total: STATS.qualidade.faltando[k] })),
@@ -1339,6 +1432,7 @@ window.renderStatsPrivados = renderStatsPrivados;
 
 <link rel="stylesheet" href="agenda-relatorio.css">
 <script src="agenda-relatorio.js"></script>
+<script src="atualizar-astrea.js?v=1"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
@@ -1557,7 +1651,8 @@ window.renderStatsPrivados = renderStatsPrivados;
         const primeiro = Array.from(document.querySelectorAll('.tab-btn')).find(function(b){ return b.style.display !== 'none'; });
         if (primeiro) primeiro.click();
       }
-      if (!r[0]) { aviso('Os dados deste painel ainda não foram carregados no sistema (administrador: tools/admin-seguranca).'); return; }
+      if (eu.role === 'admin' && window.NumerosAstrea) window.NumerosAstrea.ligarBotao(db, user, Object.assign({}, r[0] || {}, r[1] || {}, r[2] || {}, r[3] || {}));
+      if (!r[0]) { aviso('Os dados deste painel ainda não foram carregados no sistema (administrador: botão "Atualizar com planilhas do Astrea", no topo).'); return; }
       window.renderStatsPrivados(Object.assign({}, r[0], r[1] || {}, r[2] || {}, r[3] || {}));
       document.querySelectorAll('.aviso-privado').forEach(function(a){ a.remove(); });
     }).catch(function(){ aviso('Seu acesso não permite ver estes dados.'); });
