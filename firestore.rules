@@ -768,6 +768,12 @@ service cloud.firestore {
       allow read: if isEquipe();
       allow write: if isAdmin();
       allow create: if podeCadastrarCondo();
+      // 30/11/2026: quem cadastra condomínio pode completar um registro que ainda não tem ficha (ex.: só o número de
+      // unidades importado antes) ou a ficha que ele mesmo salvou por último; ficha de outra pessoa só o administrador
+      allow update: if podeCadastrarCondo()
+                    && (!('ficha' in resource.data) || resource.data.get('atualizadoPorUid', '') == request.auth.uid)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['condominio', 'ficha', 'unidades', 'atualizadoPorUid', 'atualizadoPorNome', 'atualizadoEm'])
+                    && request.resource.data.atualizadoPorUid == request.auth.uid;
     }
     match /condoCadastradores/{uid} {
       allow read: if isAdmin() || (isEquipe() && request.auth.uid == uid);
@@ -777,6 +783,12 @@ service cloud.firestore {
     match /condoFichaRestrita/{slug} {
       allow read, write: if isAdmin();
       allow create: if podeCadastrarCondo();   // quem cadastra informa o CPF, mas não lê os CPFs guardados
+      // ... e pode regravá-lo enquanto a ficha do condomínio não existe ou é a que ele mesmo salvou (mesma regra acima)
+      allow update: if podeCadastrarCondo()
+                    && (!exists(/databases/$(database)/documents/condoUnidades/$(slug))
+                        || !('ficha' in get(/databases/$(database)/documents/condoUnidades/$(slug)).data)
+                        || get(/databases/$(database)/documents/condoUnidades/$(slug)).data.get('atualizadoPorUid', '') == request.auth.uid)
+                    && request.resource.data.atualizadoPorUid == request.auth.uid;
     }
     match /notificacoesGeradas/{docId} {
       // o síndico aprovador lê só as do próprio condomínio (a consulta filtra por condominioSlug)
