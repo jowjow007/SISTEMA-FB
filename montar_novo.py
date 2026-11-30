@@ -115,6 +115,9 @@ def publicar(destino_portal):
         prin = re.sub(r'<style[^>]*>.*?</style>', lambda m: est_novo, prin, count=1, flags=re.S)
         prin = incluir_ds(prin)
         open(os.path.join(dst, 'tools', 'numeros-escritorio', 'index.html'), 'w', encoding='utf-8', newline=chr(10)).write(prin)
+        for extra in ('atualizar-astrea.js',):   # arquivos novos da página de Números (botão do Astrea, 30/11/2026)
+            orig = os.path.join(destino_portal, 'tools', 'numeros-escritorio', extra)
+            if os.path.exists(orig): shutil.copy2(orig, os.path.join(dst, 'tools', 'numeros-escritorio', extra))
         print('números do escritório: dados do portal principal')
     except Exception as e:
         print('AVISO: números não atualizados:', e)
