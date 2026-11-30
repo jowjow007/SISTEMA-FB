@@ -247,6 +247,8 @@
   .sig-line .rule{border-top:1pt solid #1a1a1a;margin-bottom:1.6mm;}
   .sig-line .name{font-weight:700;font-size:9pt;}
   .sig-line .doc{font-size:8.6pt;}
+  .sig-line.sig-contratada{width:auto;}
+  .sig-line.sig-contratada .doc{white-space:nowrap;}
   .sig-pair{display:flex;justify-content:center;gap:14mm;flex-wrap:wrap;}
 
   .sec-bar{background:#8a1f1a;color:#fff;font-weight:700;text-align:center;padding:1.8mm 3mm;margin:3.2mm 0 2.2mm;font-size:8.8pt;letter-spacing:.01em;}
@@ -556,7 +558,7 @@ document.addEventListener("DOMContentLoaded", function(){
       <div class="card" data-tipo-only="contrato_pf contrato_pj" data-modalidade="avulso">
         <h2>Honorários (Cláusula 8)</h2>
         <div class="grid2">
-          <div class="field"><label>Valor (R$)</label><input id="h-valor" placeholder="7.500,00"></div>
+          <div class="field"><label>Valor (R$)</label><input id="h-valor" class="moeda-field" inputmode="decimal" placeholder="R$ 7.500,00"></div>
           <div class="field"><label>Valor por extenso</label><input id="h-valor-extenso" readonly></div>
         </div>
         <div class="field">
@@ -574,12 +576,12 @@ document.addEventListener("DOMContentLoaded", function(){
 
         <div id="grupo-parcelado" style="display:none;">
           <div class="grid2">
-            <div class="field"><label>Entrada</label><input id="h-entrada" value="NÃO APLICÁVEL"></div>
+            <div class="field"><label>Entrada</label><input id="h-entrada" class="moeda-field" data-na="1" inputmode="decimal" value="NÃO APLICÁVEL"></div>
             <div class="field"><label>Data(s) de pagamento (entrada)</label><input id="h-data-entrada" class="date-field" value="NÃO APLICÁVEL"></div>
           </div>
           <div class="grid2">
-            <div class="field"><label>Valor da parcela</label><input id="h-valor-parcela" value="NÃO APLICÁVEL"></div>
-            <div class="field"><label>Quantidade de parcelas</label><input id="h-qtd-parcelas" value="NÃO APLICÁVEL"></div>
+            <div class="field"><label>Valor da parcela</label><input id="h-valor-parcela" class="moeda-field" data-na="1" inputmode="decimal" value="NÃO APLICÁVEL"></div>
+            <div class="field"><label>Quantidade de parcelas</label><input id="h-qtd-parcelas" type="hidden" value="NÃO APLICÁVEL"><select id="h-qtd-sel"><option value="NA">Não aplicável</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="outro">Outro valor…</option></select><input id="h-qtd-outro" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="Quantas parcelas?" style="display:none;margin-top:6px"><div class="hint" id="h-qtd-info" style="margin-top:4px"></div></div>
           </div>
           <div class="grid2">
             <div class="field"><label>Data do 1º pagto./1ª parc.</label><input id="h-data-1parc" class="date-field" value="NÃO APLICÁVEL"></div>
@@ -1105,7 +1107,7 @@ function preencherDatasDeHoje(){
 }
 function coletarDados(){
   preencherDatasDeHoje();
-  document.getElementById('h-valor-extenso').value = valorExtenso(document.getElementById('h-valor').value);
+  document.getElementById('h-valor-extenso').value = valorExtenso(semRS(document.getElementById('h-valor').value));
   document.getElementById('m-valor-extenso').value = valorExtenso(document.getElementById('m-valor').value);
   return {
     tipo: currentTipo,
@@ -1152,13 +1154,13 @@ function coletarDados(){
       escopo: escopo.filter(x=>x.trim()!=='')
     },
     hon:{
-      valor: document.getElementById('h-valor').value.trim(),
+      valor: semRS(moedaNorm(document.getElementById('h-valor').value)),
       valorExtenso: document.getElementById('h-valor-extenso').value,
       forma: document.getElementById('h-forma').value,
       dataAvista: document.getElementById('h-data-avista').value,
-      entrada: document.getElementById('h-entrada').value,
+      entrada: moedaNormNA(document.getElementById('h-entrada').value),
       dataEntrada: document.getElementById('h-data-entrada').value,
-      valorParcela: document.getElementById('h-valor-parcela').value,
+      valorParcela: moedaNormNA(document.getElementById('h-valor-parcela').value),
       qtdParcelas: document.getElementById('h-qtd-parcelas').value,
       data1Parc: document.getElementById('h-data-1parc').value,
       hon13: 'NÃO APLICÁVEL',
@@ -1454,7 +1456,7 @@ function buildContratoAvulso(d){
   assinaturasContratante(d).forEach(b=>blocks.push(b));
 
   blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
-  blocks.push(C(`<div class="sig-line"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advocacia)<br>CNPJ nº 57.704.224/0001-00</div></div>`));
+  blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advocacia)<br>CNPJ nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
@@ -1651,7 +1653,7 @@ function buildContratoAssessoria(d){
   assinaturasContratante(d).forEach(b=>blocks.push(b));
 
   blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
-  blocks.push(C(`<div class="sig-line"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
+  blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
@@ -1818,7 +1820,7 @@ function buildContratoCondominio(d){
   </div>`));
 
   blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
-  blocks.push(C(`<div class="sig-line"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
+  blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
@@ -2443,6 +2445,7 @@ function preencherFormulario(d){
   const hMap={valor:'h-valor',forma:'h-forma',dataAvista:'h-data-avista',entrada:'h-entrada',dataEntrada:'h-data-entrada',valorParcela:'h-valor-parcela',qtdParcelas:'h-qtd-parcelas',data1Parc:'h-data-1parc',cons:'h-cons',consForma:'h-cons-forma',consParcelas:'h-cons-parcelas',consData1:'h-cons-data1',cons13:'h-cons-13',consData13:'h-cons-data13',boleto:'h-boleto',multa:'h-multa',juros:'h-juros',correcao:'h-correcao',indice:'h-indice',penal:'h-penal',cobranca:'h-cobranca',exito:'h-exito'};
   Object.keys(hMap).forEach(k=>{ if(h[k]!=null) document.getElementById(hMap[k]).value=h[k]; });
   atualizarFormaPagamento(false);
+  if(typeof exibirMoedas==='function'){ exibirMoedas(); sincronizarQtd(); }
 
   const pj=d.pj||{};
   ['razaoSocial:pj-razao-social','nomeFantasia:pj-nome-fantasia','cnpj:pj-cnpj','email:pj-email','sedeEnd:pj-sede-end','sedeNum:pj-sede-num','sedeCompl:pj-sede-compl','bairro:pj-bairro','cidadeUf:pj-cidade-uf','cep:pj-cep','cel:pj-cel','tel:pj-tel','whatsapp:pj-whatsapp']
@@ -2653,10 +2656,86 @@ function atualizarFormaPagamento(resetar){
   if(resetar){
     if(!avista){ resetParaNaoAplicavel(CAMPOS_AVISTA); } else { document.getElementById('h-data-avista').value='NO ATO DA ASSINATURA DO CONTRATO'; }
     if(!parcelado) resetParaNaoAplicavel(CAMPOS_PARCELADO);
+    if(typeof sincronizarQtd==='function') sincronizarQtd();
     if(!consultoria) resetParaNaoAplicavel(CAMPOS_CONSULTORIA);
   }
   scheduleRender();
 }
+
+/* ---------- honorários do avulso: dinheiro e quantidade de parcelas (30/11/2026) ---------- */
+function semRS(v){ return String(v||'').replace(/^\s*R\$\s*/,'').trim(); }
+function moedaFormatar(v){
+  const t=String(v||'').replace(/[^\d,]/g,''); if(!t) return '';
+  const partes=t.split(','), inteiro=(partes[0]||'0').replace(/^0+(?=\d)/,'')||'0', dec=(partes[1]||'').slice(0,2).padEnd(2,'0');
+  return 'R$ '+Number(inteiro).toLocaleString('pt-BR')+','+dec;
+}
+// o contrato usa sempre o valor já formatado, mesmo com o campo ainda em edição
+function moedaNorm(v){ return /\d/.test(String(v||'')) ? moedaFormatar(moedaPlano(v)) : ''; }
+function moedaNormNA(v){ return moedaNorm(v) || 'NÃO APLICÁVEL'; }
+function moedaPlano(v){   // para editar: "R$ 3.000,00" -> "3000,00"
+  if(/^\s*N[ÃA]O APLIC/i.test(v||'')) return '';
+  return semRS(v).replace(/\./g,'');
+}
+function ligarMoeda(el){
+  const na = el.dataset.na==='1';
+  el.addEventListener('focus',()=>{
+    if(/^\s*N[ÃA]O APLIC/i.test(el.value)){ el.value=''; } else { el.value=moedaPlano(el.value); } try{ el.select(); }catch(e){} el._selecionou=true;
+  });
+  el.addEventListener('mouseup',e=>{ if(el._selecionou){ e.preventDefault(); el._selecionou=false; } });   // o clique não desfaz a seleção
+  el.addEventListener('input',()=>{
+    let v=el.value.replace(/[^\d,]/g,''); const i=v.indexOf(','); if(i>=0) v=v.slice(0,i+1)+v.slice(i+1).replace(/,/g,'').slice(0,2);
+    if(v!==el.value) el.value=v;
+    atualizarQtdParcelas(); scheduleRender();
+  });
+  el.addEventListener('blur',()=>{
+    const f=moedaFormatar(el.value); el.value = f || (na ? 'NÃO APLICÁVEL' : '');
+    if(el.id==='h-valor') document.getElementById('h-valor-extenso').value=valorExtenso(semRS(el.value));
+    atualizarQtdParcelas(); scheduleRender();
+  });
+}
+function exibirMoedas(){   // ao carregar ou reabrir do histórico: mostra como dinheiro
+  document.querySelectorAll('.moeda-field').forEach(el=>{
+    if(document.activeElement===el) return;
+    if(/^\s*N[ÃA]O APLIC/i.test(el.value)) return;
+    const f=moedaFormatar(semRS(el.value).replace(/\./g,''));
+    el.value = f || (el.dataset.na==='1' ? 'NÃO APLICÁVEL' : '');
+  });
+}
+function extensoParcelas(n){   // parcela é feminino: uma, duas, duzentas
+  return extensoInt(n).replace(/\bum\b/g,'uma').replace(/\bdois\b/g,'duas').replace(/entos\b/g,'entas').replace(/\bcem\b/,'cem').toUpperCase();
+}
+function temEntrada(){ const v=document.getElementById('h-entrada').value; return !!v && !/^\s*N[ÃA]O APLIC/i.test(v) && /\d/.test(v); }
+function qtdEscolhida(){
+  const sel=document.getElementById('h-qtd-sel'), outro=document.getElementById('h-qtd-outro');
+  if(sel.value==='NA') return 0;
+  if(sel.value==='outro'){ const n=parseInt(outro.value,10); return n>0 ? Math.min(n,60) : 0; }
+  return parseInt(sel.value,10);
+}
+function atualizarQtdParcelas(){
+  const sel=document.getElementById('h-qtd-sel'), outro=document.getElementById('h-qtd-outro'), info=document.getElementById('h-qtd-info'), campo=document.getElementById('h-qtd-parcelas');
+  if(!sel) return;
+  outro.style.display = sel.value==='outro' ? '' : 'none';
+  const n=qtdEscolhida(), ent=temEntrada();
+  campo.value = n ? (ent ? 'ENTRADA + ' : '')+n+' ('+extensoParcelas(n)+')' : 'NÃO APLICÁVEL';
+  info.textContent = !n ? '' : ent ? 'Entrada + '+n+' = '+(n+1)+' parcelas' : n+(n===1?' parcela':' parcelas');
+}
+function sincronizarQtd(){   // do texto guardado (histórico ou "NÃO APLICÁVEL") para a lista
+  const sel=document.getElementById('h-qtd-sel'), outro=document.getElementById('h-qtd-outro');
+  if(!sel) return;
+  const m=String(document.getElementById('h-qtd-parcelas').value||'').match(/\d+/), n=m?parseInt(m[0],10):0;
+  if(!n){ sel.value='NA'; outro.value=''; }
+  else if(n<=6){ sel.value=String(n); outro.value=''; }
+  else { sel.value='outro'; outro.value=String(n); }
+  atualizarQtdParcelas();
+}
+document.querySelectorAll('.moeda-field').forEach(ligarMoeda);
+document.getElementById('h-qtd-sel').addEventListener('change',()=>{
+  atualizarQtdParcelas();
+  if(document.getElementById('h-qtd-sel').value==='outro') document.getElementById('h-qtd-outro').focus();
+  scheduleRender();
+});
+document.getElementById('h-qtd-outro').addEventListener('input',()=>{ atualizarQtdParcelas(); scheduleRender(); });
+exibirMoedas(); sincronizarQtd();
 document.getElementById('h-forma').addEventListener('change', ()=>atualizarFormaPagamento(true));
 atualizarFormaPagamento(false);
 

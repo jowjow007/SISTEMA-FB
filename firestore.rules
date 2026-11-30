@@ -768,10 +768,9 @@ service cloud.firestore {
       allow read: if isEquipe();
       allow write: if isAdmin();
       allow create: if podeCadastrarCondo();
-      // 30/11/2026: quem cadastra condomínio pode completar um registro que ainda não tem ficha (ex.: só o número de
-      // unidades importado antes) ou a ficha que ele mesmo salvou por último; ficha de outra pessoa só o administrador
+      // 30/11/2026 (v319): quem o administrador liberou em "Quem pode cadastrar e alterar" altera qualquer ficha
+      // (só os campos da ficha; o resto do documento continua só do administrador)
       allow update: if podeCadastrarCondo()
-                    && (!('ficha' in resource.data) || resource.data.get('atualizadoPorUid', '') == request.auth.uid)
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['condominio', 'ficha', 'unidades', 'atualizadoPorUid', 'atualizadoPorNome', 'atualizadoEm'])
                     && request.resource.data.atualizadoPorUid == request.auth.uid;
     }
@@ -783,12 +782,20 @@ service cloud.firestore {
     match /condoFichaRestrita/{slug} {
       allow read, write: if isAdmin();
       allow create: if podeCadastrarCondo();   // quem cadastra informa o CPF, mas não lê os CPFs guardados
-      // ... e pode regravá-lo enquanto a ficha do condomínio não existe ou é a que ele mesmo salvou (mesma regra acima)
+      // ... e grava CPF novo por cima (o portal só manda os CPFs preenchidos); ler continua só para o administrador
       allow update: if podeCadastrarCondo()
-                    && (!exists(/databases/$(database)/documents/condoUnidades/$(slug))
-                        || !('ficha' in get(/databases/$(database)/documents/condoUnidades/$(slug)).data)
-                        || get(/databases/$(database)/documents/condoUnidades/$(slug)).data.get('atualizadoPorUid', '') == request.auth.uid)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sindico', 'subsindico', 'conselho', 'atualizadoPorUid', 'atualizadoEm'])
                     && request.resource.data.atualizadoPorUid == request.auth.uid;
+    }
+    // administradoras dos condomínios (nome + link do sistema), 30/11/2026: a equipe lê; quem cadastra condomínio inclui e corrige o link
+    match /condoAdministradoras/{chave} {
+      allow read: if isEquipe();
+      allow create, update: if (isAdmin() || podeCadastrarCondo())
+                    && request.resource.data.keys().hasOnly(['nome', 'url', 'atualizadoPorUid', 'atualizadoEm'])
+                    && request.resource.data.nome is string && request.resource.data.nome.size() > 0 && request.resource.data.nome.size() <= 80
+                    && request.resource.data.url is string && request.resource.data.url.size() <= 300
+                    && request.resource.data.atualizadoPorUid == request.auth.uid;
+      allow delete: if isAdmin();
     }
     match /notificacoesGeradas/{docId} {
       // o síndico aprovador lê só as do próprio condomínio (a consulta filtra por condominioSlug)

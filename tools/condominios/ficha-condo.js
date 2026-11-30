@@ -6,7 +6,65 @@
    administrador e gravados em condoUnidades/{slug}.ficha (a equipe lê; só o admin grava — regra já existente).
    Usa as funções globais da página (escapeHtml, slugify, isAdminUser, unidadesState, render, db...).
    ================================================================================================ */
-var FC = { editando: null, rascunho: null, aviso: '', cpfs: {} };
+var FC = { editando: null, rascunho: null, aviso: '', cpfs: {}, adms: null };
+
+/* quem pode editar a ficha: o administrador e quem ele liberou em "Quem pode cadastrar e alterar" (30/11/2026) */
+function fcPodeEditar() { return isAdminUser() || (typeof podeCadastrarCondo === 'function' && podeCadastrarCondo()); }
+
+/* ---------------------------------------------------------------- administradoras (lista fixa + as cadastradas pela equipe)
+   condoAdministradoras/{chave} = { nome, url }. As duas de sempre já vêm prontas; cadastrar uma nova ou trocar o link no
+   formulário fica guardado para os próximos cadastros. */
+var FC_ADMS_PADRAO = [{ nome: 'AlmahCondos', url: 'https://app.almahcondos.com.br/' }, { nome: 'BRCondos', url: 'https://ssl.brcondos.com.br/Me' }];
+function fcAdmChave(n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, ''); }
+function fcAdmLista() {
+  var m = {}; FC_ADMS_PADRAO.concat(FC.adms || []).forEach(function (a) { if (a && a.nome) m[fcAdmChave(a.nome)] = { nome: a.nome, url: a.url || '' }; });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+}
+function fcAdmAchar(nome) { var k = fcAdmChave(nome); return k ? fcAdmLista().filter(function (a) { return fcAdmChave(a.nome) === k; })[0] || null : null; }
+function fcCarregarAdms() {
+  if (FC.adms || !db) return Promise.resolve();
+  FC.adms = [];
+  return db.collection('condoAdministradoras').get().then(function (snap) {
+    FC.adms = snap.docs.map(function (d) { return d.data(); });
+    document.querySelectorAll('select[data-fadm="sel"]').forEach(fcAdmOpcoes);
+  }).catch(function () {});
+}
+function fcAdmOpcoes(sel) {   // (re)monta as opções mantendo a escolha
+  var atual = sel.getAttribute('data-atual') || '', achada = fcAdmAchar(atual), lista = fcAdmLista();
+  if (atual && !achada) lista.push({ nome: atual, url: '' });
+  sel.innerHTML = '<option value="">— escolha —</option>' + lista.map(function (a) {
+    var esc = fcEsc(a.nome); return '<option value="' + esc + '"' + (achada ? (fcAdmChave(a.nome) === fcAdmChave(atual) ? ' selected' : '') : (a.nome === atual ? ' selected' : '')) + '>' + esc + '</option>';
+  }).join('') + '<option value="__nova">+ Cadastrar nova administradora…</option>';
+}
+function fcAdmCampos(a, c) {
+  var nome = a.nome || (c.plataforma ? String(c.plataforma) : ''), achada = fcAdmAchar(nome);
+  var canonico = achada ? achada.nome : nome, url = a.sistemaUrl || (achada ? achada.url : '');
+  return '<label class="fc-f"><span>Nome</span><select data-fadm="sel" data-atual="' + fcEsc(canonico) + '"></select>'
+    + '<input type="hidden" data-fk="adm.nome" value="' + fcEsc(canonico) + '">'
+    + '<input data-fadm="novo" placeholder="Nome da nova administradora" style="display:none;margin-top:6px"></label>'
+    + fcIn('adm.sistemaUrl', 'Link do sistema', url, 'https://…');
+}
+document.addEventListener('change', function (ev) {
+  var sel = ev.target.closest && ev.target.closest('select[data-fadm="sel"]'); if (!sel) return;
+  var lab = sel.closest('.fc-fgrade') || sel.parentNode, oculto = lab.querySelector('[data-fk="adm.nome"]'), novo = lab.querySelector('[data-fadm="novo"]'), link = lab.querySelector('[data-fk="adm.sistemaUrl"]');
+  if (sel.value === '__nova') { novo.style.display = ''; novo.value = ''; oculto.value = ''; if (link) link.value = ''; novo.focus(); return; }
+  novo.style.display = 'none'; oculto.value = sel.value; sel.setAttribute('data-atual', sel.value);
+  var a = fcAdmAchar(sel.value); if (link) link.value = a ? a.url : '';
+});
+document.addEventListener('input', function (ev) {
+  if (!ev.target.matches || !ev.target.matches('[data-fadm="novo"]')) return;
+  var lab = ev.target.closest('.fc-fgrade') || ev.target.parentNode; lab.querySelector('[data-fk="adm.nome"]').value = ev.target.value.trim();
+});
+// depois de salvar a ficha: guarda a administradora nova ou o link novo (não impede o salvamento se falhar)
+function fcGuardarAdm(adm) {
+  var nome = String((adm && adm.nome) || '').trim(), url = fcUrl(adm && adm.sistemaUrl);
+  if (!nome || !url || !db || !currentUser) return;
+  var ex = fcAdmAchar(nome); if (ex && ex.url === url) return;
+  var reg = { nome: ex ? ex.nome : nome, url: url, atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
+  db.collection('condoAdministradoras').doc(fcAdmChave(reg.nome)).set(reg).then(function () {
+    FC.adms = (FC.adms || []).filter(function (a) { return fcAdmChave(a.nome) !== fcAdmChave(reg.nome); }).concat([{ nome: reg.nome, url: url }]);
+  }).catch(function () {});
+}
 
 function fcEsc(s) { return escapeHtml(s == null ? '' : s); }
 function fcLista(v) { return (Array.isArray(v) ? v : String(v || '').split(/\n+/)).map(function (x) { return String(x).trim(); }).filter(Boolean); }
@@ -39,8 +97,16 @@ function fcParaGravar(sep, dados) {
 function fcGravarFicha(slug, dados) {
   var sep = fcSeparar(dados.ficha), b = db.batch();
   b.set(db.collection('condoUnidades').doc(slug), fcParaGravar(sep, dados), { merge: true });
-  if (sep.tem || FC.cpfs[slug]) b.set(db.collection('condoFichaRestrita').doc(slug), { sindico: sep.cpfs.sindico, subsindico: sep.cpfs.subsindico, conselho: sep.cpfs.conselho, atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
-  return b.commit().then(function () { FC.cpfs[slug] = sep.cpfs; return sep.ficha; });
+  if (isAdminUser()) {
+    if (sep.tem || FC.cpfs[slug]) b.set(db.collection('condoFichaRestrita').doc(slug), { sindico: sep.cpfs.sindico, subsindico: sep.cpfs.subsindico, conselho: sep.cpfs.conselho, atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+  } else if (sep.tem) {
+    var so = { atualizadoPorUid: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
+    if (sep.cpfs.sindico) so.sindico = sep.cpfs.sindico;
+    if (sep.cpfs.subsindico) so.subsindico = sep.cpfs.subsindico;
+    if (Object.keys(sep.cpfs.conselho).length) so.conselho = sep.cpfs.conselho;
+    b.set(db.collection('condoFichaRestrita').doc(slug), so, { merge: true });
+  }
+  return b.commit().then(function () { if (isAdminUser()) FC.cpfs[slug] = sep.cpfs; fcGuardarAdm((sep.ficha || {}).administradora); return sep.ficha; });
 }
 // ao abrir como administrador: carrega os CPFs e move os que ainda estiverem no documento da equipe
 function fcCarregarRestrito(mapa) {
@@ -122,14 +188,14 @@ function fcGeral(c) {
   var blocos = fcLista(f.blocos);
   var h = '<div class="fc-topo"><p class="lead" style="margin:0;font-size:.84rem;">Dados do condomínio, da administradora e de quem responde por ele.'
     + (f.atualizadoPor ? ' <span class="cc-vazio">Atualizado por ' + fcEsc(f.atualizadoPor) + (f.atualizadoEm ? ' em ' + fcEsc(f.atualizadoEm) : '') + '.</span>' : '') + '</p>'
-    + (isAdminUser() ? '<button type="button" class="btn secondary" data-fc="editar" data-fc-slug="' + fcEsc(slug) + '">✎ Editar a ficha</button>' : '') + '</div>';
+    + (fcPodeEditar() ? '<button type="button" class="btn secondary" data-fc="editar" data-fc-slug="' + fcEsc(slug) + '">✎ Editar a ficha</button>' : '') + '</div>';
   if (FC.aviso) { h += '<div class="fc-aviso" role="status">' + fcEsc(FC.aviso) + '</div>'; FC.aviso = ''; }
   h += fcSecao('ficha', 'Ficha cadastral', 'Identificação do condomínio.',
     '<div class="fc-grade">' + fcCampo('Nome', f.nomeCompleto || c.nome) + fcCampo('CNPJ', f.cnpj || c.cnpj) + fcCampo('Endereço', f.endereco || c.endereco)
     + fcCampo('Cadastro municipal (CMC)', f.cmc) + fcCampo('Quantidade de unidades', f.unidades || reg.unidades) + '</div>'
     + (blocos.length ? '<div class="fc-blocos"><span>Unidades por bloco</span>' + blocos.map(function (x) { return '<em>' + fcEsc(x) + '</em>'; }).join('') + '</div>' : ''));
   h += fcSecao('adm', 'Administradora', 'Quem administra o condomínio e o sistema usado no dia a dia.',
-    '<div class="fc-adm"><div><b>' + fcEsc(a.nome || (c.plataforma ? String(c.plataforma).toUpperCase() : '—')) + '</b>' + (a.contato ? '<p>' + fcEsc(a.contato).replace(/\n/g, '<br>') + '</p>' : '') + '</div>'
+    '<div class="fc-adm"><div><b>' + fcEsc(a.nome || (c.plataforma ? String(c.plataforma).toUpperCase() : '—')) + '</b>' + (a.contato ? '<p>' + fcEsc(a.contato).replace(/\n/g, '<br>') + '</p>' : '') + (a.email ? '<p><a href="mailto:' + fcEsc(a.email) + '">' + fcIcone('email') + fcEsc(a.email) + '</a></p>' : '') + '</div>'
     + (url ? '<a class="btn" href="' + fcEsc(url) + '" target="_blank" rel="noopener noreferrer">' + fcIcone('link') + ' Acessar o sistema da administradora</a>' : '<span class="cc-vazio">Link do sistema não informado.</span>') + '</div>');
   h += fcSecao('pessoa', 'Síndico e subsíndico', 'Mandato, documento e contatos.',
     '<div class="fc-pessoas">' + fcPessoa('Síndico(a)', Object.assign({ nome: c.sindico }, f.sindico || {})) + fcPessoa('Subsíndico(a)', f.subsindico) + '</div>');
@@ -154,14 +220,17 @@ function fcPessoaForm(pre, p, comCargo, idx) {
 }
 function fcFormulario(c, rascunho) {
   var r = rascunho || FC.rascunho || {}, a = r.administradora || {}, b = r.banco || {};
+  if (!FC.adms) fcCarregarAdms();
+  setTimeout(function () { document.querySelectorAll('select[data-fadm="sel"]').forEach(fcAdmOpcoes); }, 0);
   var h = '<div class="fc-form">'
     + '<div class="fc-colar"><b>Atalho: colar a ficha da administradora</b><p>Na administradora (ex.: BRCondos › Início), selecione a página toda, copie (Ctrl+C) e cole aqui. Os campos abaixo são preenchidos sozinhos; confira antes de salvar.</p>'
     + '<textarea id="fc-colar" rows="3" placeholder="Cole aqui o texto da Ficha Cadastral…"></textarea><button type="button" class="btn secondary" data-fc="colar">Preencher a partir do texto</button></div>'
     + '<fieldset><legend>Ficha cadastral</legend><div class="fc-fgrade">' + fcIn('nomeCompleto', 'Nome', r.nomeCompleto || c.nome) + fcIn('cnpj', 'CNPJ', r.cnpj || c.cnpj)
     + fcIn('endereco', 'Endereço', r.endereco || c.endereco) + fcIn('cmc', 'Cadastro municipal (CMC)', r.cmc) + fcIn('unidades', 'Quantidade de unidades', r.unidades, '', 'number')
     + fcTa('blocos', 'Unidades por bloco (um por linha)', r.blocos, 'Bloco A: 98') + '</div></fieldset>'
-    + '<fieldset><legend>Administradora</legend><div class="fc-fgrade">' + fcIn('adm.nome', 'Nome', a.nome || (c.plataforma ? String(c.plataforma).toUpperCase() : ''))
-    + fcIn('adm.sistemaUrl', 'Link do sistema', a.sistemaUrl, 'https://…') + fcTa('adm.contato', 'Contato / observações', a.contato) + '</div></fieldset>'
+    + '<fieldset><legend>Administradora</legend><div class="fc-fgrade">' + fcAdmCampos(a, c) + fcIn('adm.email', 'E-mail', a.email, 'contato@administradora.com.br', 'email')
+    + fcTa('adm.contato', 'Contato / observações', a.contato) + '</div><p class="cc-vazio" style="margin:6px 0 0;font-size:.74rem">Escolha na lista: o link já vem preenchido. Se o link mudar, corrija aqui; o novo link fica guardado para os próximos cadastros.</p></fieldset>'
+    + (isAdminUser() ? '' : '<p class="cc-vazio" style="margin:0 0 8px;font-size:.76rem">Os CPFs/CNPJs já cadastrados ficam guardados e só o administrador vê. Preencha só para incluir ou trocar; deixar em branco não apaga o que já existe.</p>')
     + '<fieldset><legend>Síndico(a)</legend><div class="fc-fgrade">' + fcPessoaForm('sind.', Object.assign({ nome: c.sindico }, r.sindico || {})) + '</div></fieldset>'
     + '<fieldset><legend>Subsíndico(a)</legend><div class="fc-fgrade">' + fcPessoaForm('sub.', r.subsindico) + '</div></fieldset>'
     + '<fieldset><legend>Conselho fiscal / deliberativo</legend>' + (r.conselho || []).map(function (p, i) {
@@ -249,7 +318,7 @@ document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('[data-fc]'); if (!b) return;
   var acao = b.getAttribute('data-fc');
   if (acao === 'editar') {
-    var c = CONDOMINIOS[state.condoIdx]; if (!c || !isAdminUser()) return;
+    var c = CONDOMINIOS[state.condoIdx]; if (!c || !fcPodeEditar()) return;
     FC.editando = slugify(c.nome); FC.rascunho = JSON.parse(JSON.stringify(fcFicha(c)));
     render(); var p = document.querySelector('.fc-form input'); if (p) p.focus();
     return;
@@ -267,7 +336,7 @@ document.addEventListener('click', function (ev) {
     return;
   }
   if (acao === 'salvar') {
-    if (!isAdminUser() || !db) return;
+    if (!fcPodeEditar() || !db) return;
     var slug = b.getAttribute('data-fc-slug'), nome = b.getAttribute('data-fc-nome'), f = fcLerForm(), stt = document.getElementById('fc-status');
     var quem = (currentProfile && (currentProfile.displayName || currentProfile.email)) || '';
     f.atualizadoPor = quem; f.atualizadoEm = new Date().toLocaleDateString('pt-BR');
@@ -277,6 +346,7 @@ document.addEventListener('click', function (ev) {
     fcGravarFicha(slug, dados).then(function (semCpf) {
       unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {});
       FC.editando = null; FC.rascunho = null; FC.aviso = 'Ficha salva.'; render();
-    }).catch(function (e) { b.disabled = false; if (stt) stt.textContent = 'Não foi possível salvar: ' + e.message; });
+    }).catch(function (e) { b.disabled = false; if (stt) stt.textContent = 'Não foi possível salvar: ' + (e && e.code === 'permission-denied'
+      ? 'seu usuário não está liberado para alterar fichas. Peça ao administrador para marcar você em "Quem pode cadastrar e alterar".' : e.message); });
   }
 });
