@@ -19,12 +19,12 @@ function ncCarregarPermissao() {
   }).catch(function () { NC_CAD.pode = false; });
 }
 function ncBotao() {
-  return (isAdminUser() ? '<button type="button" class="btn secondary" data-nc="permissoes">Quem pode cadastrar</button>' : '')
+  return (isAdminUser() ? '<button type="button" class="btn secondary" data-nc="permissoes">Quem pode cadastrar e alterar</button>' : '')
     + (podeCadastrarCondo() ? '<button type="button" class="btn" data-nc="abrir">+ Novo Condomínio</button>' : '');
 }
 // administrador escolhe quem cadastra condomínios e envia convenções e regimentos
 function ncPermissoes() {
-  var f = ncCaixa('<p class="nc-lead">Marque quem pode cadastrar condomínios e enviar convenções e regimentos.</p><div id="nc-pessoas" class="nc-lista">Carregando…</div><p id="nc-perm-status" class="nc-status" role="status"></p><div class="fc-acoes"><button type="button" class="btn ghost" data-nc="fechar">Cancelar</button><button type="button" class="btn" data-nc="salvar-perm" disabled>Salvar</button></div>');
+  var f = ncCaixa('<p class="nc-lead">Marque quem pode cadastrar condomínios novos, alterar as fichas dos que já existem e enviar convenções e regimentos. Os CPFs guardados continuam visíveis só para o administrador.</p><div id="nc-pessoas" class="nc-lista">Carregando…</div><p id="nc-perm-status" class="nc-status" role="status"></p><div class="fc-acoes"><button type="button" class="btn ghost" data-nc="fechar">Cancelar</button><button type="button" class="btn" data-nc="salvar-perm" disabled>Salvar</button></div>');
   Promise.all([db.collection('users').get(), db.collection('condoCadastradores').get()]).then(function (r) {
     var marcados = {}; r[1].docs.forEach(function (d) { marcados[d.id] = 1; });
     NC.pessoas = r[0].docs.map(function (d) { return Object.assign({ uid: d.id }, d.data()); })
@@ -213,9 +213,7 @@ function ncSalvar(b) {
     if (!r[0].exists) throw new Error('a lista de condomínios não foi encontrada');
     var naLista = (JSON.parse(r[0].data().json).condominios || []).some(function (c) { return slugify(c.nome) === slug; });
     var antes = r[1].exists ? r[1].data() : null, temFicha = !!(antes && antes.ficha);
-    if (naLista && temFicha) throw new Error('já existe um condomínio com esse nome');
-    if (!naLista && temFicha && !isAdminUser() && antes.atualizadoPorUid !== currentUser.uid)
-      throw new Error('já existe uma ficha com esse nome no portal. Peça ao administrador para conferir');
+    if (naLista && temFicha) throw new Error('já existe um condomínio com esse nome. Para alterar, abra o condomínio › Ver a ficha completa › ✎ Editar a ficha');
     completar = naLista;
     var dados = { condominio: nome, ficha: f, atualizadoPorUid: currentUser.uid, atualizadoPorNome: quem, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
     if (n > 0) dados.unidades = n;
@@ -255,7 +253,7 @@ function ncSalvar(b) {
   }).catch(function (e) {
     b.disabled = false;
     st.textContent = 'Não foi possível salvar: ' + (e && e.code === 'permission-denied'
-      ? 'este condomínio já tem registro no portal e só o administrador pode alterá-lo. Avise o administrador (nada foi gravado).'
+      ? 'seu usuário não está liberado para alterar condomínios. Peça ao administrador para marcar você em "Quem pode cadastrar e alterar" (nada foi gravado).'
       : e.message);
   });
 }
