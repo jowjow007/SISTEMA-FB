@@ -148,7 +148,7 @@ function fcCard(c, i) {
   var sind = s.nome || c.sindico || '';
   var linha = function (rot, valor) { return '<div class="cc-l"><dt>' + rot + '</dt><dd>' + valor + '</dd></div>'; };
   return '<article class="condo-card cc">'
-    + '<header class="cc-cab"><span class="cc-ic">' + fcIcone('predio') + '</span><div class="cc-tt"><h3>' + fcEsc(c.nome) + '</h3>'
+    + '<header class="cc-cab"><span class="cc-ic">' + fcIcone('predio') + '</span><div class="cc-tt"><h3>' + fcEsc(nomeCondo(c)) + '</h3>'
     + '<span>' + fcEsc(f.cnpj || c.cnpj || '') + '</span></div><span class="badge ativo">Ativo</span></header>'
     + '<dl class="cc-dl">'
     + linha('Síndico(a)', sind ? '<b>' + fcEsc(sind) + '</b>' + (s.vigencia ? '<small>Mandato: ' + fcEsc(s.vigencia) + '</small>' : '') : '<span class="cc-vazio">não informado</span>')
@@ -225,6 +225,7 @@ function fcFormulario(c, rascunho) {
   var h = '<div class="fc-form">'
     + '<div class="fc-colar"><b>Atalho: colar a ficha da administradora</b><p>Na administradora (ex.: BRCondos › Início), selecione a página toda, copie (Ctrl+C) e cole aqui. Os campos abaixo são preenchidos sozinhos; confira antes de salvar.</p>'
     + '<textarea id="fc-colar" rows="3" placeholder="Cole aqui o texto da Ficha Cadastral…"></textarea><button type="button" class="btn secondary" data-fc="colar">Preencher a partir do texto</button></div>'
+    + (FC.editando === slugify(c.nome) ? '<fieldset><legend>Nome no portal</legend><div class="fc-fgrade"><label class="fc-f"><span>Título (como aparece na lista e no topo)</span><input id="fc-titulo" maxlength="120" value="' + fcEsc(nomeCondo(c)) + '"></label></div><p class="cc-vazio" style="margin:6px 0 0;font-size:.74rem">Corrige só o nome que aparece. Ficha, documentos, notificações e Sessões continuam ligados a este condomínio.</p></fieldset>' : '')
     + '<fieldset><legend>Ficha cadastral</legend><div class="fc-fgrade">' + fcIn('nomeCompleto', 'Nome', r.nomeCompleto || c.nome) + fcIn('cnpj', 'CNPJ', r.cnpj || c.cnpj)
     + fcIn('endereco', 'Endereço', r.endereco || c.endereco) + fcIn('cmc', 'Cadastro municipal (CMC)', r.cmc) + fcIn('unidades', 'Quantidade de unidades', r.unidades, '', 'number')
     + fcTa('blocos', 'Unidades por bloco (um por linha)', r.blocos, 'Bloco A: 98') + '</div></fieldset>'
@@ -342,9 +343,11 @@ document.addEventListener('click', function (ev) {
     f.atualizadoPor = quem; f.atualizadoEm = new Date().toLocaleDateString('pt-BR');
     var dados = { condominio: nome, ficha: f, atualizadoPorUid: currentUser.uid, atualizadoPorNome: quem, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() };
     var n = parseInt(f.unidades, 10); if (n > 0) dados.unidades = n;
+    var tit = ((document.getElementById('fc-titulo') || {}).value || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+    if (tit) dados.titulo = tit;
     b.disabled = true; if (stt) stt.textContent = 'Salvando…';
     fcGravarFicha(slug, dados).then(function (semCpf) {
-      unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {});
+      unidadesState.porSlug[slug] = Object.assign({}, unidadesState.porSlug[slug] || {}, { condominio: nome, ficha: semCpf }, n > 0 ? { unidades: n } : {}, tit ? { titulo: tit } : {});
       FC.editando = null; FC.rascunho = null; FC.aviso = 'Ficha salva.'; render();
     }).catch(function (e) { b.disabled = false; if (stt) stt.textContent = 'Não foi possível salvar: ' + (e && e.code === 'permission-denied'
       ? 'seu usuário não está liberado para alterar fichas. Peça ao administrador para marcar você em "Quem pode cadastrar e alterar".' : e.message); });
