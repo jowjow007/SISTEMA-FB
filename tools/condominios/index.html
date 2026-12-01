@@ -429,7 +429,7 @@
 .fc-form legend{font-size:.8rem;font-weight:700;padding:0 6px}
 .fc-fgrade{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 14px}
 .fc-f span{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
-.fc-f input,.fc-f textarea,#fc-colar{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--card-line);border-radius:6px;background:var(--card);color:var(--text);font:inherit;font-size:.84rem}
+.fc-f input,.fc-f textarea,.fc-f select,#fc-colar{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--card-line);border-radius:6px;background:var(--card);color:var(--text);font:inherit;font-size:.84rem}
 .fc-colar{border:1px dashed var(--card-line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
 .fc-colar p{font-size:.78rem;color:var(--muted);margin:4px 0 8px}
 .fc-colar .btn{margin-top:8px}
@@ -753,7 +753,7 @@ function abrirEnvioDocsCond(){
   var itens = [], enviando = false;
   function fechar(){ if (enviando && !confirm('O envio ainda está em andamento. Fechar mesmo assim?')) return; f.remove(); }
   f.querySelector('[data-e-fechar]').onclick = fechar;
-  function opcoes(sel){ return '<option value="">— ignorar —</option>' + CONDOMINIOS.map(function(c){ return '<option' + (c.nome === sel ? ' selected' : '') + '>' + escapeHtml(c.nome) + '</option>'; }).join(''); }
+  function opcoes(sel){ return '<option value="">— ignorar —</option>' + CONDOMINIOS.map(function(c){ return '<option value="' + escapeHtml(c.nome) + '"' + (c.nome === sel ? ' selected' : '') + '>' + escapeHtml(nomeCondo(c)) + '</option>'; }).join(''); }
   function receber(lista){
     var vistos = {};
     itens = Array.prototype.filter.call(lista, function(a){ return /\.pdf$/i.test(a.name); }).map(function(a){
@@ -801,6 +801,8 @@ function escapeHtml(s){
   });
 }
 
+/* nome que aparece: o título corrigido na ficha (condoUnidades/{slug}.titulo) ou o nome original, que continua sendo a chave */
+function nomeCondo(c){ if (!c) return ''; var u = ((typeof unidadesState !== 'undefined' && unidadesState.porSlug) || {})[slugify(c.nome)]; return (u && u.titulo) || c.nome; }
 function slugify(s){
   var accentRange = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
   return (s || '').toString().toLowerCase()
@@ -1153,7 +1155,7 @@ function viewCondoDetail(){
   ];
   var html = '<button class="back-link" data-back-condo>← Voltar para clientes</button>'
     + '<div class="kicker">Condomínio</div>'
-    + '<h1 style="margin-bottom:4px;">'+c.nome+'</h1>'
+    + '<h1 style="margin-bottom:4px;">'+escapeHtml(nomeCondo(c))+'</h1>'
     + '<p class="lead" style="margin-bottom:20px;">Síndico(a): '+c.sindico+'</p>'
     + '<div class="subtabs">' + subtabs.map(function(t){
         var active = t.id===state.condoSubtab ? ' active' : '';
@@ -1178,7 +1180,7 @@ function viewCondoDetail(){
           ? '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;line-height:1.55;">'+c.nota+'</div></div></div>'
           : '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;color:var(--muted);">Nenhuma particularidade registrada — segue o procedimento padrão.</div></div></div>');
   } else if(state.condoSubtab === 'regimento'){
-    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção condominial e regimento interno de ' + escapeHtml(c.nome) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c) + blocoConvocacao(c, true);
+    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção condominial e regimento interno de ' + escapeHtml(nomeCondo(c)) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c) + blocoConvocacao(c, true);
   } else if(state.condoSubtab === 'relatorios'){
     html += viewCondoRelatorios(c);
   } else {
@@ -1190,7 +1192,7 @@ function viewCondoDetail(){
 function viewCondoRelatorios(c){
   var relatorios = RELATORIOS[c.nome] || [];
   if (!relatorios.length){
-    return '<div class="empty-tab">Nenhum relatório condominial publicado ainda para '+c.nome+'.</div>';
+    return '<div class="empty-tab">Nenhum relatório condominial publicado ainda para '+escapeHtml(nomeCondo(c))+'.</div>';
   }
   return '<p class="lead" style="margin-bottom:18px;font-size:.85rem;">Relatórios de acompanhamento jurídico enviados ao condomínio, prontos para consulta, envio à administradora ou download.</p>'
     + '<div class="grid g3">' + relatorios.map(function(r){
@@ -1571,7 +1573,7 @@ function viewCalcAssembleia(){
   var condominioField = '<div><label>Condomínio</label><select id="calc-condominio"><option value="">— selecionar —</option>'
     + CONDOMINIOS.map(function(c){
         var sel = c.nome === a.condominio ? ' selected' : '';
-        return '<option value="'+escapeHtml(c.nome)+'"'+sel+'>'+escapeHtml(c.nome)+'</option>';
+        return '<option value="'+escapeHtml(c.nome)+'"'+sel+'>'+escapeHtml(nomeCondo(c))+'</option>';
       }).join('') + '</select></div>';
 
   var unidadesInfo = '';
@@ -2059,7 +2061,7 @@ function viewGerarNotificacao(){
       + '<div class="nom-form">'
         + '<div><label>Condomínio</label><select id="gn-condominio">' + CONDOMINIOS.map(function(c){
             var sel = c.nome === gerarState.condSel ? ' selected' : '';
-            return '<option value="'+escapeHtml(c.nome)+'"'+sel+'>'+escapeHtml(c.nome)+'</option>';
+            return '<option value="'+escapeHtml(c.nome)+'"'+sel+'>'+escapeHtml(nomeCondo(c))+'</option>';
           }).join('') + '</select></div>'
         + '<div><label>Tipo</label><select id="gn-tipo">'
           + '<option'+(gerarState.tipoSel==='Advertência'?' selected':'')+'>Advertência</option>'
@@ -2365,7 +2367,7 @@ function viewAssignPanel(){
       body = CONDOMINIOS.map(function(c){
         var slug = slugify(c.nome);
         var atual = aprovState.condoAprov.filter(function(a){ return a.slug === slug; })[0];
-        return '<div class="assign-row"><div class="cn">'+escapeHtml(c.nome)+'</div>'
+        return '<div class="assign-row"><div class="cn">'+escapeHtml(nomeCondo(c))+'</div>'
           + '<select id="assign-'+slug+'"><option value="">— selecionar —</option>' + aprovState.allUsers.map(function(u){
               var sel = atual && atual.aprovadorUid === u.uid ? ' selected' : '';
               var nome = u.displayName || u.email;
@@ -2449,7 +2451,7 @@ function viewRelatoriosCondominiais(){
     + '<div class="grid g3">' + comReports.map(function(c){
         var relatorios = RELATORIOS[c.nome];
         return '<div class="relatorio-col">'
-          + '<h2 class="section-h" style="font-size:1rem;"><span class="ic">🏢</span> '+c.nome+'</h2>'
+          + '<h2 class="section-h" style="font-size:1rem;"><span class="ic">🏢</span> '+escapeHtml(nomeCondo(c))+'</h2>'
           + relatorios.map(function(r){
               return '<div class="card" style="display:flex;flex-direction:column;margin-bottom:14px;">'
                 + '<div class="icon-sq">📄</div>'
