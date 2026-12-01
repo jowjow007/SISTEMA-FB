@@ -634,6 +634,8 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       h += r.alegacoes ? '<div class="texto">' + esc(r.alegacoes) + '</div>' : '<div class="vazio">O escritório ainda não resumiu as alegações do morador. Veja o recurso dele nas provas (categoria "Recurso do morador").</div>';
     } else {
       h += telaDecisaoLeitura(r);
+      if (equipe) h += '<div class="barra" style="margin-top:14px;"><button type="button" class="btn verde" id="dec-lancar">'
+        + (r.decisao && r.decisao.resultado ? '✎ Editar decisão e ementa' : '✍ Lançar decisão e ementa') + '</button></div>';
     }
     h += '<div class="navpassos">' + (p > 0 ? '<button type="button" class="btn sec" data-passo="' + (p - 1) + '">← ' + PASSOS[p - 1] + '</button>' : '<span></span>')
       + (p < PASSOS.length - 1 ? '<button type="button" class="btn" data-passo="' + (p + 1) + '">' + PASSOS[p + 1] + ' →</button>' : '<span></span>') + '</div>';
@@ -891,6 +893,16 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     return r;
   }
   window.__lerOcorrenciaBRCondos = lerOcorrenciaBRCondos;   // usado pelos testes
+  // botão da aba "Decisão": abre o passo "Decisão e ementa" do editor (01/12/2026)
+  function lancarDecisao(){
+    var r = recursos[state.recursoId]; if (!r) return;
+    var abrir = function(){ abrirEdicao(r.id); state.editarPasso = 3; mostrar(true); window.scrollTo(0, 0); };
+    if (podeDecidir(r)) return abrir();
+    if (!confirm('O julgamento desta ocorrência ainda não foi marcado como realizado.\nMarcar como julgada e lançar a decisão e a ementa agora?')) return;
+    db.collection('recursosJulgamento').doc(r.id).update({ realizada:true, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid })
+      .then(function(){ r.realizada = true; abrir(); })
+      .catch(function(e){ avisoErro('Não foi possível: ' + e.message); });
+  }
   function abrirEdicao(id, sessaoId){
     var base = id ? recursos[id] : { sessaoId:sessaoId, condominioSlug:(sessoes[sessaoId] || {}).condominioSlug };
     rascunho = JSON.parse(JSON.stringify(base, function(k, v){ return v && v.toDate ? undefined : v; }));
@@ -1768,6 +1780,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       case 'desfazer-realizada': db.collection('sessoesJulgamento').doc(state.sessaoId).update({ realizada:false }).catch(function(e){ avisoErro(e.message); }); break;
       case 'excluir-sessao': if (confirm('Excluir esta sessão vazia?')) db.collection('sessoesJulgamento').doc(state.sessaoId).delete().then(function(){ ir('lista'); }); break;
       case 'ed-salvar': salvarRecurso(); break;
+      case 'dec-lancar': lancarDecisao(); break;
       case 'dec-salvar': salvarDecisao(); break;
       case 'dec-sugerir': sugerirEmenta(); break;
       case 'dec-apagar':
