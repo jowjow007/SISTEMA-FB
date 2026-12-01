@@ -635,7 +635,9 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     } else {
       h += telaDecisaoLeitura(r);
       if (equipe) h += '<div class="barra" style="margin-top:14px;"><button type="button" class="btn verde" id="dec-lancar">'
-        + (r.decisao && r.decisao.resultado ? '✎ Editar decisão e ementa' : '✍ Lançar decisão e ementa') + '</button></div>';
+        + (r.decisao && r.decisao.resultado ? '✎ Editar decisão e ementa' : '✍ Lançar decisão e ementa') + '</button>'
+        + '<label class="btn sec" style="cursor:pointer;">📄 ' + (r.ementaPdf ? 'Trocar ementa em PDF' : 'Enviar ementa em PDF') + '<input type="file" id="ler-ementa-pdf" accept="application/pdf,.pdf" style="display:none;"></label>'
+        + '<span id="ementa-pdf-st" class="small muted"></span></div>';
     }
     h += '<div class="navpassos">' + (p > 0 ? '<button type="button" class="btn sec" data-passo="' + (p - 1) + '">← ' + PASSOS[p - 1] + '</button>' : '<span></span>')
       + (p < PASSOS.length - 1 ? '<button type="button" class="btn" data-passo="' + (p + 1) + '">' + PASSOS[p + 1] + ' →</button>' : '<span></span>') + '</div>';
@@ -671,16 +673,20 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     });
     return h;
   }
+  function botaoEmentaPdf(r){
+    return r.ementaPdf && r.ementaPdf.caminho ? '<button type="button" class="btn sec peq" data-ementa-arquivo="' + esc(r.id) + '">📄 Ver ementa (PDF)</button>' : '';
+  }
   function telaDecisaoLeitura(r){
     var d = r.decisao;
     if (!d || !d.resultado) {
+      if (r.ementaPdf && r.ementaPdf.caminho) return '<div class="decisao"><div class="muted small" style="margin-bottom:8px;">Ementa de julgamento enviada em PDF.</div>' + botaoEmentaPdf(r) + '</div>';
       return '<div class="vazio">' + (realizadaOc(r) ? 'Ocorrência julgada. O escritório vai lançar aqui a decisão do conselho e a ementa.' : 'A decisão será registrada aqui pelo escritório depois da sessão de julgamento.') + '</div>';
     }
     return '<div class="decisao"><div class="res">' + esc(RESULTADOS[d.resultado].rot) + (d.resultado === 'modulada' && d.modulacao ? ' — ' + esc(MODULACOES[d.modulacao] || '') : '') + '</div>'
       + (d.detalhe ? '<div style="margin-bottom:8px;">' + esc(d.detalhe) + '</div>' : '')
       + '<div class="muted small">Sessão de ' + esc(dataBR(d.dataSessao)) + (votacaoTexto(d) ? ' · votação: ' + esc(votacaoTexto(d)) : '') + '</div>'
       + (d.ementa ? '<h3 style="margin-top:14px;">Ementa</h3><div class="texto">' + esc(d.ementa) + '</div>' : '')
-      + '<button type="button" class="btn sec peq" data-ementa-pdf="' + esc(r.id) + '">⬇ Ementa em PDF</button></div>';
+      + (d.ementa ? '<button type="button" class="btn sec peq" data-ementa-pdf="' + esc(r.id) + '">⬇ Ementa em PDF</button>' : '') + ' ' + botaoEmentaPdf(r) + '</div>';
   }
   function votacaoTexto(d){
     var f = parseInt(d.votosFavor, 10), c = parseInt(d.votosContra, 10), a = parseInt(d.abstencoes, 10);
@@ -767,6 +773,10 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
         + '<div class="campo"><label>Abstenções</label><input type="number" min="0" id="dec-abst" value="' + esc(d.abstencoes == null ? '' : d.abstencoes) + '"></div></div>'
         + '<label class="small" style="display:flex;gap:6px;align-items:center;margin-bottom:12px;"><input type="checkbox" id="dec-unanime"' + (d.unanime ? ' checked' : '') + '> Decisão unânime</label>'
         + '<div class="campo"><label>Ementa de julgamento</label><textarea id="dec-ementa" style="min-height:180px;">' + esc(d.ementa || '') + '</textarea></div>'
+        + '<div class="campo"><label>Ementa em PDF (opcional)</label><div class="barra" style="margin:0;">'
+        + ((recursos[r.id] || r).ementaPdf ? '<span class="small">✔ ' + esc((recursos[r.id] || r).ementaPdf.nome) + '</span>' + botaoEmentaPdf(recursos[r.id] || r) : '<span class="small muted">Nenhum PDF enviado.</span>')
+        + '<label class="btn sec peq" style="cursor:pointer;">📄 ' + ((recursos[r.id] || r).ementaPdf ? 'Trocar o PDF' : 'Enviar o PDF da ementa') + '<input type="file" id="dec-ementa-pdf" accept="application/pdf,.pdf" style="display:none;"></label>'
+        + '<span id="ementa-pdf-st" class="small muted"></span></div></div>'
         + '<div class="barra"><button type="button" class="btn sec peq" id="dec-sugerir">✨ Sugerir ementa a partir dos dados</button>'
         + (d.resultado ? '<button type="button" class="btn sec peq" data-ementa-pdf="' + esc(r.id) + '">⬇ Ementa em PDF</button>' : '')
         + '<span class="espaco"></span>'
@@ -903,6 +913,29 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       .then(function(){ r.realizada = true; abrir(); })
       .catch(function(e){ avisoErro('Não foi possível: ' + e.message); });
   }
+  // ementa em PDF (01/12/2026): fica em ementaPdf, fora das provas (não sai com a limpeza de 90 dias)
+  function enviarEmentaPdf(f, recursoId){
+    var st = document.getElementById('ementa-pdf-st'), r = recursos[recursoId];
+    if (!f || !r) return;
+    if (!(f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) { if (st) st.innerHTML = '<span class="err">Envie um arquivo PDF.</span>'; return; }
+    if (f.size > 60 * 1024 * 1024) { if (st) st.innerHTML = '<span class="err">PDF grande demais (máximo 60 MB).</span>'; return; }
+    var caminho = 'julgamentos/' + r.condominioSlug + '/' + r.id + '/ementa-' + Date.now() + '.pdf', antigo = r.ementaPdf && r.ementaPdf.caminho;
+    if (st) st.textContent = 'Enviando a ementa…';
+    storage.ref(caminho).put(f, { contentType:'application/pdf' }).then(function(){
+      var info = { nome:f.name, caminho:caminho, tamanho:f.size, enviadoEm:Date.now(), enviadoPor:me.uid };
+      return db.collection('recursosJulgamento').doc(r.id).update({ ementaPdf:info, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid }).then(function(){
+        r.ementaPdf = info; if (rascunho && rascunho.id === r.id) rascunho.ementaPdf = info;
+        if (antigo) storage.ref(antigo).delete().catch(function(){});
+        mostrar(true);
+        var st2 = document.getElementById('ementa-pdf-st'); if (st2) st2.innerHTML = '<span class="ok">✔ Ementa em PDF enviada.</span>';
+      });
+    }).catch(function(e){ var st3 = document.getElementById('ementa-pdf-st'); if (st3) st3.innerHTML = '<span class="err">Não foi possível enviar: ' + esc(e.message) + '</span>'; });
+  }
+  function abrirEmentaPdf(id){
+    var r = recursos[id]; if (!r || !r.ementaPdf) return;
+    storage.ref(r.ementaPdf.caminho).getDownloadURL().then(function(url){ verPdf(url, r.ementaPdf.nome || 'ementa.pdf'); })
+      .catch(function(e){ avisoErro('Não foi possível abrir a ementa: ' + e.message); });
+  }
   function abrirEdicao(id, sessaoId){
     var base = id ? recursos[id] : { sessaoId:sessaoId, condominioSlug:(sessoes[sessaoId] || {}).condominioSlug };
     rascunho = JSON.parse(JSON.stringify(base, function(k, v){ return v && v.toDate ? undefined : v; }));
@@ -1019,7 +1052,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
       dataSessao:document.getElementById('dec-data').value, votosFavor:num('dec-favor'), votosContra:num('dec-contra'), abstencoes:num('dec-abst'),
       unanime:document.getElementById('dec-unanime').checked, ementa:document.getElementById('dec-ementa').value.trim(),
       registradoPor:me.uid, registradoPorNome:me.nome, registradoEm:FV.serverTimestamp() };
-    if (!dec.ementa && !confirm('Salvar sem ementa? Você pode escrever depois.')) return;
+    if (!dec.ementa && !(r.ementaPdf && r.ementaPdf.caminho) && !confirm('Salvar sem ementa? Você pode escrever depois ou enviar o PDF.')) return;
     var expira = (r.decisao && r.provasExpiramEm) ? r.provasExpiramEm : TS.fromMillis(Date.now() + DIAS_PROVAS * 86400000);
     db.collection('recursosJulgamento').doc(r.id).update({ decisao:dec, provasExpiramEm:expira, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid })
       .then(function(){ rascunho.decisao = dec; alert('Decisão salva. O conselho já vê o resultado e a ementa.'); ir('recurso', { recursoId:r.id, passo:3 }); })
@@ -1732,6 +1765,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     if (t.id === 'ed-penalidadeTipo') { var mb = document.getElementById('multa-box'); if (mb) mb.style.display = t.value === 'multa' ? '' : 'none'; }
     if (t.id === 'ed-arquivos') { enviarArquivos(t.files, document.getElementById('ed-categoria').value, rascunho.id, document.getElementById('upl-status')); t.value = ''; }
     if (t.id === 'ed-categoria') state.categoriaUp = t.value;
+    if (t.id === 'ler-ementa-pdf' || t.id === 'dec-ementa-pdf') { enviarEmentaPdf(t.files[0], t.id === 'dec-ementa-pdf' ? rascunho.id : state.recursoId); t.value = ''; }
     if (t.id === 'importar') { importarPacote(t.files); t.value = ''; }
     if (t.id === 'sel-condo') { state.condo = t.value; mostrar(true); }
   });
@@ -1762,6 +1796,7 @@ table.t th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:
     if (d.analiseRascunho != null) { analisePdf(null, true); return; }
     if (d.removerProva != null) { removerProva(rascunho.id, parseInt(d.removerProva, 10)); return; }
     if (d.ementaPdf) { ementaPdf(d.ementaPdf); return; }
+    if (d.ementaArquivo) { abrirEmentaPdf(d.ementaArquivo); return; }
     if (d.aprovarConselho) { aprovarConselho(d.aprovarConselho); return; }
     if (d.desvincular) { desvincular(d.desvincular); return; }
     switch (el.id) {

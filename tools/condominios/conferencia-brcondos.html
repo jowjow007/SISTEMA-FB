@@ -98,13 +98,17 @@
   var OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
-  function script(src, sri){ return new Promise(function(ok, erro){ var s = document.createElement('script'); s.src = src; if (sri) { s.integrity = sri; s.crossOrigin = 'anonymous'; } s.onload = ok; s.onerror = function(){ erro(new Error('não foi possível carregar ' + src.split('/').pop())); }; document.head.appendChild(s); }); }
+  // com SRI e, se a cópia guardada no aparelho não puder ser conferida, de novo sem SRI (mesmo caminho do Novo condomínio)
+  function script(src, sri){ return scriptUma(src, sri).catch(function(e){ if (!sri) throw e; return scriptUma(src + (src.indexOf('?') < 0 ? '?' : '&') + 's=1', null); }); }
+  function scriptUma(src, sri){ return new Promise(function(ok, erro){ var s = document.createElement('script'); s.src = src; if (sri) { s.integrity = sri; s.crossOrigin = 'anonymous'; } s.onload = ok; s.onerror = function(){ erro(new Error('não foi possível carregar ' + src.split('/').pop())); }; document.head.appendChild(s); }); }
   var pdfPronto = null;
   function pdfjs(){
     if (pdfPronto) return pdfPronto;
     pdfPronto = script(PDFJS + 'pdf.min.js', PDFJS_SRI).then(function(){
       return fetch(PDFJS + 'pdf.worker.min.js', { integrity:PDFJS_WORKER_SRI }).then(function(r){ return r.text(); }).then(function(t){
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type:'text/javascript' })); return window.pdfjsLib; });
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type:'text/javascript' })); return window.pdfjsLib; })
+        .catch(function(){   // "Failed to fetch": a cópia guardada não pôde ser conferida — usa o endereço direto, como o Novo condomínio
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; return window.pdfjsLib; });
     });
     pdfPronto.catch(function(){ pdfPronto = null; });
     return pdfPronto;
