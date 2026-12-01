@@ -97,10 +97,15 @@ self.addEventListener('fetch', (event) => {
   // para o portal abrir sem internet (app para Windows). O endereço muda quando a versão muda, então não envelhecem.
   if (CDN_FIXOS.some((p) => req.url.indexOf(p) === 0)) {
     event.respondWith(
-      caches.open(CACHE_CDN).then((cache) => cache.match(req).then((cached) => cached || fetch(req).then((res) => {
-        if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
-        return res;
-      })))
+      caches.open(CACHE_CDN).then((cache) => cache.match(req).then((cached) => {
+        // cópia "opaca" (guardada de um <script> sem CORS) não serve para pedido com CORS/integridade: o navegador recusa
+        // ("Failed to fetch"). Nesse caso busca na rede e troca a cópia guardada pela versão com CORS (serve para os dois).
+        if (cached && (cached.type !== 'opaque' || req.mode === 'no-cors')) return cached;
+        return fetch(req).then((res) => {
+          if (res && (res.ok || (res.type === 'opaque' && !cached))) cache.put(req, res.clone());
+          return res;
+        }).catch((e) => { if (cached) return cached; throw e; });
+      }))
     );
     return;
   }
