@@ -12,7 +12,8 @@
 // gmail.readonly) e papel "Usuário do Cloud Datastore" no projeto sistema-fb-4cce5. A chave JSON fica em
 // Configurações do projeto › Propriedades do script › CHAVE_JSON — nunca neste arquivo nem no GitHub.
 //
-// Funções para rodar pelo editor: testarAcessos (não grava nada), conferirAgora, instalarAgendamento.
+// Funções para rodar pelo editor: testarAcessos (não grava nada), conferirAgora, instalarAgendamento,
+// incluirCoResponsaveisNosParados (uma vez, depois de pôr alguém em coResponsaveis de uma caixa).
 
 var CONFIG = {
   projetoFirestore: 'sistema-fb-4cce5',
@@ -21,8 +22,10 @@ var CONFIG = {
   // Ordem importa: um e-mail endereçado ao condomínio e ao Jonathan entra como "condominio" (a caixa principal)
   // e guarda as outras em "tambemEm" — no portal ele aparece nas duas listas, avisando quem mais está no e-mail.
   caixas: [
-    { id: 'condominio', endereco: 'condominio@fonsecaebraga.com.br', responsavel: 'yasmin@fonsecaebraga.com.br' },
-    // coResponsaveis: também veem e podem marcar os e-mails desta caixa (piloto do jurídico com a Dra. Micaela, 19/11/2026)
+    // coResponsaveis: também veem e podem marcar os e-mails desta caixa (piloto do jurídico com a Dra. Micaela, 19/11/2026;
+    // condomínio com o Divino, 02/12/2026)
+    { id: 'condominio', endereco: 'condominio@fonsecaebraga.com.br', responsavel: 'yasmin@fonsecaebraga.com.br',
+      coResponsaveis: ['divino@fonsecaebraga.com.br'] },
     { id: 'juridico',   endereco: 'juridico@fonsecaebraga.com.br',   responsavel: 'avsoares@fonsecaebraga.com.br',
       coResponsaveis: ['micaela@fonsecaebraga.com.br'] },
     { id: 'meu',        endereco: 'jonathan@fonsecaebraga.com.br',   responsavel: 'jonathan@fonsecaebraga.com.br' }
@@ -31,12 +34,13 @@ var CONFIG = {
     'jonathan@fonsecaebraga.com.br': 'Jonathan Fonseca',
     'yasmin@fonsecaebraga.com.br': 'Dra. Yasmin',
     'avsoares@fonsecaebraga.com.br': 'Ana Vitória',
-    'micaela@fonsecaebraga.com.br': 'Dra. Micaela'
+    'micaela@fonsecaebraga.com.br': 'Dra. Micaela',
+    'divino@fonsecaebraga.com.br': 'Divino Gonçalves'
   },
   // Únicas caixas que o robô abre. Responsável fora desta lista: só vale a resposta vista na caixa principal
   // (ou o botão "Marcar respondido" no portal).
   caixasLiberadas: ['jonathan@fonsecaebraga.com.br', 'yasmin@fonsecaebraga.com.br', 'avsoares@fonsecaebraga.com.br',
-                    'micaela@fonsecaebraga.com.br'],
+                    'micaela@fonsecaebraga.com.br', 'divino@fonsecaebraga.com.br'],
   diasNovos: 7,        // e-mails recebidos nos últimos N dias entram na conferência
   diasAcompanhar: 30,  // por quanto tempo se continua procurando a resposta
   // As abas do Gmail (Social, Atualizações…) NÃO entram no filtro: nesta caixa elas recebem e-mails de verdade.
@@ -122,6 +126,28 @@ function conferirAgora() {
     try { gravar('emailsConferenciaMeta', 'ultima', resumo); } catch (e2) { Logger.log('Falha ao gravar o resumo: ' + e2); }
     Logger.log(JSON.stringify(resumo));
   }
+}
+
+// Varredura (02/12/2026): quem entrou em coResponsaveis de uma caixa passa a constar também nos e-mails dessa caixa
+// que ainda estão parados (status "pendente"). Não mexe no responsável principal, nos já respondidos nem nos ignorados.
+// Pode rodar mais de uma vez: quem já consta não é repetido.
+function incluirCoResponsaveisNosParados() {
+  var feitos = 0, nomes = [];
+  consultar(filtroCampo('status', 'EQUAL', 'pendente')).forEach(function(d) {
+    var cx = CONFIG.caixas.filter(function(c) { return c.id === d.caixa; })[0];
+    if (!cx || !(cx.coResponsaveis || []).length) return;
+    var atual = d.coResponsaveis || [];
+    var faltam = cx.coResponsaveis.filter(function(u) { return u !== d.responsavelEmail && atual.indexOf(u) < 0; });
+    if (!faltam.length) return;
+    var co = atual.concat(faltam);
+    var coNomes = co.map(function(u, i) { return (d.coResponsaveisNomes || [])[i] && atual.indexOf(u) >= 0 ? d.coResponsaveisNomes[i] : (CONFIG.nomes[u] || u); });
+    atualizar(COLECAO, d._id, { coResponsaveis: co, coResponsaveisNomes: coNomes });
+    feitos++;
+    nomes.push((d.recebidoEm ? Utilities.formatDate(new Date(d.recebidoEm), 'America/Sao_Paulo', 'dd/MM/yyyy') : '') + ' · ' + (d.deNome || d.deEmail || '') + ' · ' + (d.assunto || ''));
+  });
+  Logger.log('✓ ' + feitos + ' e-mail(s) parado(s) passaram a ter os corresponsáveis da caixa.');
+  nomes.forEach(function(n) { Logger.log('  ' + n); });
+  return feitos;
 }
 
 function instalarAgendamento() {

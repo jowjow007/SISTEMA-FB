@@ -235,6 +235,7 @@ var GOOGLE_CLIENT_ID = "433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googl
     .doc-page:last-child{page-break-after:auto;break-after:auto;}
   }
 </style>
+<script src="../../assets/pessoas-base.js?v=1"></script>
 </head>
 <body>
 <header>
@@ -835,8 +836,23 @@ function novaPessoa(){
     razaoSocial:'', cnpj:'', sedeCidade:'Uberlândia', sedeEstado:'Minas Gerais', sedeEndereco:'',
     repCargo:'sócio(a)', repNome:'', repNacionalidade:'', repProfissao:'', repCpf:''};
 }
+(function(){
+  // Declaração de hipossuficiência: campo "Buscar na base" acima do nome
+  document.addEventListener('DOMContentLoaded', function(){
+    const f=document.getElementById('hp-nome'); if(!f || !window.BasePessoas) return;
+    const campo=f.closest('.field'), cx=document.createElement('div'); campo.parentNode.insertBefore(cx, campo);
+    BasePessoas.campoBusca(cx,{tipo:'pf', aoEscolher:c=>{
+      const p=BasePessoas.paraContratante(c), d=BasePessoas.paraDocPessoa(c);
+      const set=(id,v)=>{ const e=document.getElementById(id); if(e && v) e.value=v; };
+      set('hp-nome',p.nome); set('hp-nacionalidade',(d.nacionalidade||'')); set('hp-estado-civil',p.estadoCivil);
+      set('hp-rg',p.rg); set('hp-rg-orgao',p.rgOrgao); set('hp-cpf',p.cpf); set('hp-endereco',d.endereco);
+      scheduleRender();
+    }});
+  });
+})();
 function pessoaFieldsHtml(o){
   return `
+    <div data-bp></div>
     <div class="segmented" style="margin-bottom:10px;">
       <button type="button" data-settipo="pf" class="${o.tipo==='pf'?'active':''}">Pessoa Física</button>
       <button type="button" data-settipo="pj" class="${o.tipo==='pj'?'active':''}">Pessoa Jurídica</button>
@@ -872,6 +888,9 @@ function pessoaFieldsHtml(o){
     </div>`;
 }
 function wirePessoaBlock(div,o,rerender){
+  // base única de pessoas: escolher alguém já cadastrado preenche o bloco (02/12/2026)
+  const bp=div.querySelector('[data-bp]');
+  if(bp && window.BasePessoas) BasePessoas.campoBusca(bp,{aoEscolher:c=>{ Object.assign(o, BasePessoas.paraDocPessoa(c)); rerender(); scheduleRender(); }});
   div.querySelectorAll('[data-f]').forEach(inp=>{
     inp.addEventListener('input',()=>{ o[inp.dataset.f]=inp.value; scheduleRender(); });
   });
@@ -2325,6 +2344,8 @@ function salvarHistorico(d){
     criadoPorNome: currentUser.displayName || currentUser.email,
     dados: d
   }).catch(err=>console.error('Não foi possível salvar no histórico:', err));
+  // as pessoas do documento entram na base única (sem ligação com o documento)
+  if(window.BasePessoas) BasePessoas.guardar(BasePessoas.pessoasDeDocumento(d));
 }
 function preencherFormulario(d){
   setTipo(d.tipo);
@@ -2527,6 +2548,7 @@ try{
     window.__db = firebase.firestore();
     firebase.auth().onAuthStateChanged(user=>{
       currentUser = user;
+      if(user && window.BasePessoas) BasePessoas.iniciar(window.__db, user.uid, 'documentos');
       if(user && !nomeUsuarioLogado) nomeUsuarioLogado = user.displayName || '';
       if(!user){
         document.getElementById('historico-msg').textContent = 'Faça login no Portal para ver e reaproveitar o histórico da equipe.';

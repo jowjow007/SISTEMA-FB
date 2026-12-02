@@ -440,6 +440,7 @@
     h += chipsCondos();
     h += '<div class="barra"><h2>Ocorrências' + (state.condo ? ' — ' + esc(nomeCondo(state.condo)) : '') + '</h2><span class="espaco"></span>'
       + '<button type="button" class="btn sec peq" data-ir="ementario">📚 Ementário</button>'
+      + (equipe ? '<button type="button" class="btn sec peq" id="rel-sem-ementa" title="Lista para imprimir: ocorrências já julgadas que ainda não têm a ementa em PDF">🖨️ Julgadas sem ementa</button>' : '')
       + (admin ? '<button type="button" class="btn sec peq" data-ir="conselheiros">👥 Conselheiros</button>' : '')
       + (equipe && state.condo ? '<button type="button" class="btn peq" id="nova-ocorrencia">+ Nova ocorrência</button>' : '')
       + (admin ? '<label class="btn sec peq" style="cursor:pointer;">⬆ Importar pacote<input type="file" id="importar" webkitdirectory multiple style="display:none;"></label>' : '')
@@ -1101,6 +1102,96 @@
       + '<div class="ass">Conselho Consultivo do ' + esc(nomeCondoTxt) + '<br>Registro: Fonseca e Braga — Sociedade de Advogados</div></div>'
       + '<script>window.onload=function(){setTimeout(function(){window.print();},400);};<\/script></body></html>');
     w.document.close();
+  }
+
+  // ---------------------------------------------------------------- relatório "Julgadas sem ementa" (02/12/2026)
+  // Ocorrências já julgadas (de todos os condomínios) que ainda não têm a ementa em PDF no portal, para imprimir e
+  // marcar à caneta "Na pasta" quando o PDF for guardado. Mesmo visual do relatório da Conferência de E-mails.
+  function semEmentaPdf(r){ return realizadaOc(r) && !(r.ementaPdf && r.ementaPdf.caminho); }
+  function relatorioSemEmenta(){
+    var L = Object.values(recursos).filter(semEmentaPdf);
+    var w = window.open('', '_blank');
+    if (!w) { alert('Permita janelas pop-up para gerar o relatório.'); return; }
+    w.document.write('<p style="font:14px Segoe UI,Arial;margin:30px;">Montando o relatório…</p>');
+    var base = location.href.replace(/tools\/sessoes-julgamento\/.*$/, '');
+    var logoUrl = base + 'assets/logo-light-small.png';
+    (LOGO_ANALISE ? Promise.resolve(LOGO_ANALISE) : fetch(logoUrl).then(function(x){ return x.ok ? x.blob() : null; }).then(function(b){
+      return !b ? logoUrl : new Promise(function(ok){ var fr = new FileReader(); fr.onload = function(){ LOGO_ANALISE = fr.result; ok(fr.result); }; fr.onerror = function(){ ok(logoUrl); }; fr.readAsDataURL(b); });
+    }).catch(function(){ return logoUrl; })).then(function(logo){
+      w.document.open(); w.document.write(htmlSemEmenta(L, logo)); w.document.close();
+    });
+  }
+  function htmlSemEmenta(L, logo){
+    var dataJulg = function(r){ return String(((r.decisao || {}).dataSessao) || dataDaOcorrencia(r) || ''); };
+    var nomeC = function(r){ return r.condominioNome || nomeCondo(r.condominioSlug); };
+    var soTexto = L.filter(function(r){ return r.decisao && String(r.decisao.ementa || '').trim(); }).length;
+    var semDecisao = L.filter(function(r){ return !(r.decisao && r.decisao.resultado); }).length;
+    var grupos = {};
+    L.forEach(function(r){ var k = nomeC(r); (grupos[k] = grupos[k] || []).push(r); });
+    var nomes = Object.keys(grupos).sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); });
+    var arquivo = function(r){
+      var d = dataJulg(r).slice(0, 10).split('-');
+      return '(COND. ' + String(nomeC(r)).toUpperCase().replace(/^COND(OMÍNIO)?\.?\s*/, '') + ' X ' + String(r.unidade || '').toUpperCase() + ') #' + r.ocorrencia
+        + ' – EMENTA DE JULGAMENTO' + (d.length === 3 ? ' – ' + d[2] + '.' + d[1] + '.' + String(d[0]).slice(2) : '');
+    };
+    var situacao = function(r){
+      if (!(r.decisao && r.decisao.resultado)) return '<span class="sit atr">Decisão não lançada</span>';
+      return '<b>' + esc((RESULTADOS[r.decisao.resultado] || {}).rot || '') + '</b>'
+        + (String(r.decisao.ementa || '').trim() ? '<br><small class="ok">texto da ementa já lançado (falta o PDF)</small>' : '<br><small class="pend">sem ementa</small>');
+    };
+    var n = 0;
+    var tabelas = nomes.map(function(c, gi){
+      var rs = grupos[c].sort(function(a, b){ return dataJulg(a).localeCompare(dataJulg(b)) || String(a.ocorrencia).localeCompare(String(b.ocorrencia), 'pt-BR', { numeric:true }); });
+      return '<h2><span class="num">' + (gi + 1) + '</span>' + esc(c) + ' <small>(' + rs.length + ')</small></h2><table><thead><tr><th>#</th><th>Ocorrência</th><th>Unidade</th><th>Assunto</th><th>Julgada em</th><th>Decisão no portal</th><th class="caixinha-cab">Na pasta</th></tr></thead><tbody>'
+        + rs.map(function(r){ n++;
+          return '<tr><td class="n">' + n + '</td><td><b>#' + esc(r.ocorrencia) + '</b></td><td>' + esc(r.unidade || '') + (r.morador ? '<br><small>' + esc(r.morador) + '</small>' : '') + '</td>'
+            + '<td>' + esc(r.titulo || r.classificacao || '') + '<br><small class="arq">' + esc(arquivo(r)) + '.pdf</small></td>'
+            + '<td>' + (dataJulg(r) ? esc(dataBR(dataJulg(r))) : '—') + '</td><td>' + situacao(r) + '</td><td class="caixinha"><span></span></td></tr>';
+        }).join('') + '</tbody></table>';
+    }).join('');
+    var card = function(cor, num, rot, sub){ return '<div class="card"><div class="ci" style="color:' + cor + ';background:' + cor + '14">●</div><div><b>' + num + '</b><span>' + rot + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div></div>'; };
+    var agora = new Date();
+    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Sessões de Julgamento — julgadas sem ementa</title><style>'
+      + '@page{size:A4;margin:14mm 12mm 16mm;@bottom-center{content:"Fonseca e Braga Sociedade de Advogados · Sessões de Julgamento · página " counter(page) " de " counter(pages);font:8pt Georgia,serif;color:#888;}}'
+      + '*{box-sizing:border-box;}body{margin:0;font:10pt/1.4 "Segoe UI",Arial,sans-serif;color:#222;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
+      + '.folha{max-width:190mm;margin:0 auto;padding:18px 0;}'
+      + '.barra{position:sticky;top:0;background:#fff;border-bottom:1px solid #ddd;padding:10px;display:flex;gap:8px;justify-content:center;z-index:5;}'
+      + '.barra button{font:600 10pt "Segoe UI",Arial;border-radius:8px;padding:8px 16px;cursor:pointer;border:1px solid #bbb;background:#fff;}.barra .imp{background:#a3232b;border-color:#a3232b;color:#fff;}'
+      + 'header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:3px solid #a3232b;padding-bottom:12px;}'
+      + 'header img{height:54px;}header .tit{text-align:right;}header h1{font:700 15pt Georgia,serif;margin:0;color:#7a1a20;}header p{margin:2px 0 0;font-size:9pt;color:#555;}'
+      + '.selo{display:inline-block;background:#a3232b;color:#fff;border-radius:20px;padding:2px 12px;font-weight:700;font-size:9pt;margin-top:4px;}'
+      + 'h2{font:700 11.5pt Georgia,serif;color:#7a1a20;margin:18px 0 8px;display:flex;align-items:center;gap:8px;break-after:avoid;}h2 small{font:400 9pt "Segoe UI",Arial;color:#777;}h2 .num{background:#a3232b;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font:700 10pt Arial;}'
+      + '.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;}'
+      + '.card{border:1px solid #e3d6d6;border-radius:10px;padding:9px 10px;display:flex;gap:10px;align-items:center;break-inside:avoid;}'
+      + '.card .ci{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;font-size:16px;}'
+      + '.card b{display:block;font-size:15pt;line-height:1.1;}.card span{display:block;font-size:8.5pt;color:#444;}.card small{display:block;font-size:7.5pt;color:#888;}'
+      + '.leg{border:1px dashed #cdb;border-radius:10px;background:#fbf8f6;padding:9px 12px;margin-top:12px;font-size:8.6pt;break-inside:avoid;}.leg b.t{display:block;margin-bottom:4px;color:#7a1a20;}'
+      + '.leg ul{margin:0;padding-left:16px;}.leg li{margin:2px 0;}'
+      + 'table{width:100%;border-collapse:collapse;font-size:8.4pt;}thead{display:table-header-group;}tr{break-inside:avoid;}'
+      + 'th{background:#7a1a20;color:#fff;text-align:left;padding:5px 6px;font-weight:600;}td{border-bottom:1px solid #e8e0e0;padding:5px 6px;vertical-align:top;}'
+      + 'tbody tr:nth-child(even) td{background:#faf6f6;}td.n{text-align:center;}'
+      + 'small{color:#777;font-size:7.6pt;}small.arq{color:#2b5fab;word-break:break-word;}small.ok{color:#2e7d32;font-weight:600;}small.pend{color:#c77700;font-weight:600;}.atr{color:#b3261e;font-weight:600;}'
+      + '.caixinha{text-align:center;width:58px;}.caixinha span{display:inline-block;width:14px;height:14px;border:1.5px solid #555;border-radius:3px;}.caixinha-cab{text-align:center;}'
+      + '.vazio{border:1px solid #d7e8d7;background:#f3faf3;color:#2e7d32;border-radius:10px;padding:10px 12px;font-weight:600;margin-top:14px;}'
+      + '.assin{margin-top:26px;display:grid;grid-template-columns:1fr 1fr;gap:30px;font-size:8.6pt;color:#555;break-inside:avoid;}.assin div{border-top:1px solid #777;padding-top:4px;text-align:center;}'
+      + '@media print{.barra{display:none;}.folha{padding:0;max-width:none;}}'
+      + '</style></head><body>'
+      + '<div class="barra"><button class="imp" onclick="print()">🖨️ Imprimir / salvar em PDF</button><button onclick="close()">Fechar</button></div>'
+      + '<div class="folha"><header><img src="' + esc(logo) + '" alt="Fonseca e Braga Sociedade de Advogados"><div class="tit"><h1>Sessões de Julgamento — julgadas sem ementa</h1>'
+      + '<div class="selo">ementas a guardar na pasta</div><p>Gerado em ' + esc(agora.toLocaleDateString('pt-BR') + ' ' + agora.toLocaleTimeString('pt-BR').slice(0, 5)) + ' por ' + esc(me.nome) + '</p></div></header>'
+      + '<div class="cards">'
+      + card('#c77700', L.length, 'Julgadas sem ementa em PDF', L.length ? 'em ' + nomes.length + ' condomínio(s)' : 'tudo em dia')
+      + card('#2e7d32', soTexto, 'Já têm o texto da ementa', 'falta só o PDF')
+      + card('#b3261e', semDecisao, 'Sem decisão lançada', semDecisao ? 'lançar a decisão também' : 'todas lançadas')
+      + '</div>'
+      + '<div class="leg"><b class="t">Como usar esta lista</b><ul>'
+      + '<li>Estão aqui as ocorrências já julgadas que ainda <b>não têm a ementa em PDF</b> no portal.</li>'
+      + '<li>Guarde o PDF da ementa na pasta e marque à caneta <b>Na pasta</b>. O nome sugerido do arquivo está em azul, abaixo do assunto.</li>'
+      + '<li><b>Decisão no portal</b>: mostra se o resultado e o texto da ementa já foram lançados. "Decisão não lançada" pede também o lançamento do resultado.</li>'
+      + '</ul></div>'
+      + (L.length ? tabelas : '<div class="vazio">✓ Todas as ocorrências julgadas já têm a ementa em PDF.</div>')
+      + '<div class="assin"><div>Conferido por</div><div>Data</div></div>'
+      + '</div></body></html>';
   }
 
   // ---------------------------------------------------------------- visor em tela cheia (imagens e PDFs)
@@ -1791,6 +1882,7 @@
       case 'novo-recurso': abrirEdicao(null, state.sessaoId); break;
       case 'editar-sessao': editarSessao(); break;
       case 'nova-ocorrencia': novaOcorrencia(); break;
+      case 'rel-sem-ementa': relatorioSemEmenta(); break;
       case 'oc-data': dataOcorrencia(); break;
       case 'oc-liberar': atualizarOcorrencia({ liberado:true }, 'Liberar a ocorrência #' + recursos[state.recursoId].ocorrencia + ' ao conselho?\nSíndico e conselheiros passam a ver o resumo e as provas.'); break;
       case 'oc-recolher': atualizarOcorrencia({ liberado:false }, 'Recolher esta ocorrência? O conselho deixa de ver.'); break;

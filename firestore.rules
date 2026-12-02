@@ -129,8 +129,10 @@ service cloud.firestore {
     // ser apagadas ao fim do teste. Só quem tem a aba (ou o admin) lê e grava; cliente/processo/publicação só o admin apaga.
     // As permissões finas (advogado, assistente, estagiário) ficam na tela durante o teste.
     function agendaTeste() { return temAbaRestrita('agenda-teste'); }
+    // base única de pessoas (02/12/2026): o cadastro de clientes/contatos da Agenda é lido e completado por toda a equipe
+    // (Documentos e Contratos buscam e guardam as pessoas aqui); a Agenda em si continua restrita
     match /agTeste_clientes/{id} {
-      allow read, create, update: if agendaTeste();
+      allow read, create, update: if agendaTeste() || isEquipe();
       allow delete: if isAdmin();
     }
     match /agTeste_casos/{id} {

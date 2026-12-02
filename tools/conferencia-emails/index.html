@@ -361,7 +361,7 @@
       <span class="baixar-box"><button type="button" class="bt baixar" id="r-baixar" aria-haspopup="true" aria-expanded="false">🖨️ Relatório para imprimir ▾</button>
         <span class="baixar-menu" id="r-baixar-menu" hidden>
           <span class="bm-rot">Quais e-mails</span>
-          <span class="bm-tipo"><button type="button" class="on" data-rtipo="completo">Completo</button><button type="button" data-rtipo="pend">Só os não respondidos</button></span>
+          <span class="bm-tipo"><button type="button" class="on" data-rtipo="completo">Completo</button><button type="button" data-rtipo="pend">Só os parados (qualquer data)</button></span>
           <span class="bm-rot">Caixa</span>
           <button type="button" data-plan="">Todas as caixas</button>
           <button type="button" data-plan="meu">Meu e-mail</button>
@@ -1127,7 +1127,9 @@
   // tipo: 'completo' (todos os e-mails) ou 'pend' (só os não respondidos)
   function relatorioImpressao(caixa, tipo){
     const soPend = tipo === 'pend';
-    const r = intervalo(), L = doPeriodo(caixa || '').filter(function(m){ return !soPend || !fechado(st(m)); })
+    // "Só os não respondidos" (02/12/2026): todos os parados, de qualquer data (o período não esconde nenhum)
+    const r = intervalo(), L = (soPend ? todos.filter(function(m){ return !caixa || m.caixa === caixa || (m.tambemEm || []).indexOf(caixa) >= 0; }) : doPeriodo(caixa || ''))
+      .filter(function(m){ return !soPend || !fechado(st(m)); })
       .sort(function(a, b){ return data(a.recebidoEm) - data(b.recebidoEm); });
     const e = escapeHtml;
     const ic = function(nome, cor){ return '<span class="ic" style="color:' + cor + '">' + (ICONES[nome] || '') + '</span>'; };
@@ -1147,7 +1149,7 @@
     const foraPrazo = tempos.filter(function(h){ return h > PRAZO_H; }).length;
     const pct = function(x){ return L.length ? Math.round(x * 100 / L.length) + '%' : '—'; };
     const nomeCx = caixa ? (CAIXAS[caixa] || caixa) : 'Todas as caixas';
-    const per = (r.de.getTime() > 0 ? r.de.toLocaleDateString('pt-BR') : (L.length ? data(L[0].recebidoEm).toLocaleDateString('pt-BR') : '—')) + ' a ' + r.ate.toLocaleDateString('pt-BR');
+    const per = soPend ? 'todos os parados, de qualquer data' : (r.de.getTime() > 0 ? r.de.toLocaleDateString('pt-BR') : (L.length ? data(L[0].recebidoEm).toLocaleDateString('pt-BR') : '—')) + ' a ' + r.ate.toLocaleDateString('pt-BR');
     const cc = function(m){ const o = [m.caixa].concat(m.tambemEm || []).filter(function(k){ return k !== (caixa || m.caixa); }); return o.map(function(k){ return CAIXAS[k] || k; }).join(', '); };
     const sit = function(m){ const x = SIT[st(m)] || SIT.pendente; return '<span class="sit" style="color:' + x.cor + '">' + ic(x.ico, x.cor) + e(x.rot) + '</span>'; };
 
@@ -1189,7 +1191,8 @@
         : '';
       const espera = !fechado(s) ? e(idade(horasDesde(rec)).replace('há ', '')) + ' esperando resposta' : '';
       return '<div class="ficha"><div class="f-topo"><span class="fn">' + (i + 1) + '</span><div class="f-tit"><b>' + e(m.assunto || '(sem assunto)') + '</b>' + sit(m) + '</div>' +
-          '<span class="f-conf"><span class="caixinha"><span></span></span> Conferido</span></div>' +
+          (soPend ? '<span class="f-conf">Tratou? <span class="caixinha"><span></span></span> Sim <span class="caixinha"><span></span></span> Não</span>'
+                  : '<span class="f-conf"><span class="caixinha"><span></span></span> Conferido</span>') + '</div>' +
         '<dl class="f-grade">' +
           campo('Recebido em', e(dataHora(rec)) + (espera ? ' · <b class="atr">' + espera + '</b>' : '')) +
           campo('Caixa', e(CAIXAS[m.caixa] || m.caixa) + (cc(m) ? ' · <span class="cc">CC: ' + e(cc(m)) + '</span>' : '')) +
@@ -1261,7 +1264,8 @@
       '<div class="leg"><b class="t">Como ler este relatório</b><ul>' +
         Object.keys(SIT).map(function(k){ const x = SIT[k]; return '<li>' + ic(x.ico, x.cor) + '<span><b style="color:' + x.cor + '">' + e(x.rot) + ':</b> ' + e(x.exp) + '</span></li>'; }).join('') +
         '<li><span class="ic" style="color:#2b5fab">' + ICONES.envelope + '</span><span><b style="color:#2b5fab">CC:</b> o e-mail também foi enviado para outra caixa.</span></li>' +
-        '<li><span class="caixinha" style="width:auto"><span></span></span><span>&nbsp;<b>Conferido:</b> marque à caneta cada linha que você conferiu.</span></li>' +
+        (soPend ? '<li><span class="caixinha" style="width:auto"><span></span></span><span>&nbsp;<b>Tratou? Sim / Não:</b> marque à caneta se o e-mail já foi tratado; use as Observações para anotar o que foi feito.</span></li>'
+                : '<li><span class="caixinha" style="width:auto"><span></span></span><span>&nbsp;<b>Conferido:</b> marque à caneta cada linha que você conferiu.</span></li>') +
       '</ul></div>' +
       (soPend ? '' : '<h2><span class="num">1</span>Precisam de atenção — sem resposta</h2>' +
       (semResp.length ? '<table>' + cabTab(true) + '<tbody>' + semResp.map(function(m, i){ return linhaEmail(m, i, true); }).join('') + '</tbody></table>'
@@ -1270,8 +1274,8 @@
       (linhasResp ? '<table><thead><tr><th>Responsável</th>' + (soPend ? '<th>Sem resposta</th><th>Há mais de ' + PRAZO_H + ' h</th>'
         : '<th>Recebidos</th><th>Respondidos</th><th>Sem resposta</th><th>+' + PRAZO_H + ' h</th><th>Ignorados</th><th>Tempo médio</th>') + '</tr></thead><tbody>' + linhasResp + '</tbody></table>' : '<div class="vazio">Nada neste período.</div>') +
       '<h2><span class="num">' + (soPend ? 2 : 3) + '</span>' + (soPend ? 'Fichas dos e-mails sem resposta' : 'Todos os e-mails do período — ficha completa') + ' (' + L.length + ')</h2>' +
-      (L.length ? L.map(ficha).join('') : '<div class="vazio">' + (soPend ? '✓ Nenhum e-mail sem resposta neste período.' : 'Nenhum e-mail neste período.') + '</div>') +
-      '<div class="assin"><div>Conferido por</div><div>Data</div></div>' +
+      (L.length ? L.map(ficha).join('') : '<div class="vazio">' + (soPend ? '✓ Nenhum e-mail parado.' : 'Nenhum e-mail neste período.') + '</div>') +
+      '<div class="assin"><div>' + (soPend ? 'Tratado por' : 'Conferido por') + '</div><div>Data</div></div>' +
       '</div></body></html>';
     const w = window.open('', '_blank');
     if (!w) { toast('O navegador bloqueou a nova janela. Permita pop-ups para o portal e tente de novo.'); return; }

@@ -283,6 +283,7 @@
   #ctr-assoc iframe{display:block;width:100%;height:calc(100vh - 46px);border:none;}
 .hist-sigilo{margin-right:6px;font-size:.85em;}
 </style>
+<script src="../../assets/pessoas-base.js?v=1"></script>
 </head>
 <body>
 <nav class="ctr-subnav" id="ctr-subnav">
@@ -356,6 +357,7 @@ document.addEventListener("DOMContentLoaded", function(){
       <div class="card" data-tipo-only="contrato_pj">
         <h2>Contratante — Pessoa Jurídica</h2>
         <p class="desc">Dados da empresa contratante e de cada sócio/representante legal (assinam o contrato).</p>
+        <div id="pj-bp"></div>
         <div class="field"><label>Razão social</label><input id="pj-razao-social"></div>
         <div class="field"><label>Nome de fantasia</label><input id="pj-nome-fantasia"></div>
         <div class="grid2">
@@ -903,6 +905,7 @@ function renderContratantes(){
       <div class="row-head"><strong>Contratante ${idx+1}</strong>
         ${contratantes.length>1?'<button type="button" class="btn ghost" data-remove="'+c.id+'">remover</button>':''}
       </div>
+      <div data-bp></div>
       <div class="field"><label>Nome completo</label><input data-f="nome" value="${esc(c.nome)}"></div>
       <div class="grid3">
         <div class="field"><label>Nacionalidade</label><input data-f="nacionalidade" value="${esc(c.nacionalidade)}"></div>
@@ -934,6 +937,8 @@ function renderContratantes(){
     div.querySelectorAll('[data-f]').forEach(inp=>{
       inp.addEventListener('input',()=>{ c[inp.dataset.f]=inp.value; scheduleRender(); });
     });
+    const bp=div.querySelector('[data-bp]');
+    if(bp && window.BasePessoas) BasePessoas.campoBusca(bp,{tipo:'pf', aoEscolher:x=>{ Object.assign(c, BasePessoas.paraContratante(x)); renderContratantes(); scheduleRender(); }});
     const rm=div.querySelector('[data-remove]');
     if(rm) rm.addEventListener('click',()=>{ contratantes=contratantes.filter(x=>x.id!==c.id); renderContratantes(); scheduleRender(); });
     wrap.appendChild(div);
@@ -973,6 +978,16 @@ function novoRepresentante(){
     rg:'', rgOrgao:'', cpf:'', email:'', logradouro:'', numero:'', complemento:'',
     bairro:'', cidadeUf:'', cep:'', cel:'', tel:'', whatsapp:'', tambemPF:false};
 }
+document.addEventListener('DOMContentLoaded', function(){
+  const cx=document.getElementById('pj-bp'); if(!cx || !window.BasePessoas) return;
+  BasePessoas.campoBusca(cx,{tipo:'pj', aoEscolher:x=>{
+    const e=BasePessoas.paraEmpresa(x), ids={razaoSocial:'pj-razao-social', nomeFantasia:'pj-nome-fantasia', cnpj:'pj-cnpj', email:'pj-email', sedeEnd:'pj-sede-end',
+      sedeNum:'pj-sede-num', sedeCompl:'pj-sede-compl', bairro:'pj-bairro', cidadeUf:'pj-cidade-uf', cep:'pj-cep', cel:'pj-cel'};
+    Object.keys(ids).forEach(k=>{ const el=document.getElementById(ids[k]); if(el && e[k]) el.value=e[k]; });
+    if((e.representantes||[]).length){ representantes = e.representantes.map(r=>Object.assign(novoRepresentante(), r)); renderRepresentantes(); }
+    scheduleRender();
+  }});
+});
 function renderRepresentantes(){
   const wrap=document.getElementById('representantes-list');
   wrap.innerHTML='';
@@ -983,6 +998,7 @@ function renderRepresentantes(){
       <div class="row-head"><strong>Representante ${idx+1}</strong>
         ${representantes.length>1?'<button type="button" class="btn ghost" data-remove="'+c.id+'">remover</button>':''}
       </div>
+      <div data-bp></div>
       <div class="field"><label>Nome completo</label><input data-f="nome" value="${esc(c.nome)}"></div>
       <div class="field"><label>Cargo</label><input data-f="cargo" value="${esc(c.cargo)}"></div>
       <div class="grid3">
@@ -1019,6 +1035,8 @@ function renderRepresentantes(){
     div.querySelectorAll('[data-fc]').forEach(inp=>{
       inp.addEventListener('change',()=>{ c[inp.dataset.fc]=inp.checked; scheduleRender(); });
     });
+    const bp=div.querySelector('[data-bp]');
+    if(bp && window.BasePessoas) BasePessoas.campoBusca(bp,{tipo:'pf', aoEscolher:x=>{ Object.assign(c, BasePessoas.paraContratante(x)); renderRepresentantes(); scheduleRender(); }});
     const rm=div.querySelector('[data-remove]');
     if(rm) rm.addEventListener('click',()=>{ representantes=representantes.filter(x=>x.id!==c.id); renderRepresentantes(); scheduleRender(); });
     wrap.appendChild(div);
@@ -2430,6 +2448,8 @@ function salvarHistorico(d){
     criadoPorNome: currentUser.displayName || currentUser.email,
     dados: d
   }).catch(err=>console.error('Não foi possível salvar no histórico:', err));
+  // as pessoas do contrato entram na base única — só a pessoa, sem ligação com o contrato (vale para os sigilosos)
+  if(window.BasePessoas) BasePessoas.guardar(BasePessoas.pessoasDeContrato(d));
 }
 function preencherFormulario(d){
   if(d.tipo==='contrato_pf'||d.tipo==='contrato_pj') MODALIDADE[d.tipo]=modalidadeDe(d);
@@ -2498,7 +2518,70 @@ function preencherFormulario(d){
   window.scrollTo({top:0, behavior:'smooth'});
 }
 document.addEventListener('click',()=>document.querySelectorAll('.hist-menu').forEach(m=>m.remove()));
+var TIPOS_DOCS_PESSOAS = {procuracao:'Procuração', hipossuficiencia:'Hipossuficiência', carta_preposicao:'Carta de Preposição', recibo:'Recibo', termo_repasse:'Termo de Repasse'};
+// solução rápida (02/12/2026): os dados das pessoas de uma procuração (ou outro documento) preenchem um contrato ou proposta
+function usarPessoasDoDocumento(dd, alvo, nome){
+  const ps = BasePessoas.pessoasDeDocumento(dd), pfs = ps.filter(p=>p.tipo==='PF'), pjs = ps.filter(p=>p.tipo==='PJ');
+  const d = coletarDados(); d.tipo = alvo; d.modalidade = MODALIDADE[alvo] || '';
+  if(alvo==='contrato_pf') d.contratantes = (pfs.length ? pfs : []).map(p=>Object.assign(novoContratante(), BasePessoas.paraContratante(p)));
+  if(alvo==='contrato_pj'){
+    const e = pjs[0];
+    if(e) d.pj = Object.assign({}, d.pj, BasePessoas.paraEmpresa(e));
+    d.pj.representantes = (e && (e.representantes||[]).length ? e.representantes.map(r=>Object.assign(novoRepresentante(), r))
+                                                           : pfs.map(p=>Object.assign(novoRepresentante(), BasePessoas.paraContratante(p))));
+  }
+  if(alvo==='proposta_pf_pj'){
+    const p = pjs[0] || pfs[0];
+    if(p) d.proposta = Object.assign({}, d.proposta, p.tipo==='PJ' ? {subtipo:'pj', nome:p.nome, cnpj:BasePessoas.fmtDoc(p.doc)}
+                                                                    : {subtipo:'pf', nome:p.nome, cpf:BasePessoas.fmtDoc(p.doc), profissao:p.profissao||''});
+  }
+  preencherFormulario(d);
+  document.getElementById('gerar-status').textContent = labelTipo(alvo)+' montado com os dados de "'+(nome||'')+'" — confira as partes, valores e cláusulas antes de gerar o PDF.';
+  window.scrollTo(0,0);
+}
+function renderOutrosDocumentos(docs){
+  let box = document.getElementById('historico-outros');
+  if(!box){ box = document.createElement('div'); box.id = 'historico-outros'; document.getElementById('historico-list').after(box); }
+  const lista = docs.filter(x=>TIPOS_DOCS_PESSOAS[x.tipo]).slice(0,15);
+  if(!lista.length || !window.BasePessoas){ box.innerHTML=''; return; }
+  box.innerHTML = '<h3 style="font-size:.82rem;margin:14px 0 6px;">Procurações e outros documentos</h3><p class="desc" style="margin:0 0 8px;">Use os dados das pessoas de um documento já feito em um contrato ou proposta.</p>';
+  lista.forEach(item=>{
+    const row=document.createElement('div'); row.className='hist-row';
+    row.innerHTML = '<div class="hist-main" style="cursor:default"><div class="hist-nome"><span class="hist-tipo">'+esc(TIPOS_DOCS_PESSOAS[item.tipo])+'</span>'+esc(item.nomeDisplay||'')+'</div>'
+      + '<div class="hist-meta">'+esc(item.dataDisplay||'')+'</div></div><div class="hist-acoes"><button type="button" class="hist-dl hist-usar">Usar os dados em ▾</button></div>';
+    const bt=row.querySelector('.hist-usar');
+    bt.addEventListener('click',ev=>{
+      ev.stopPropagation();
+      const aberto=row.querySelector('.hist-menu'); document.querySelectorAll('.hist-menu').forEach(m=>m.remove()); if(aberto) return;
+      const menu=document.createElement('div'); menu.className='hist-menu';
+      menu.innerHTML='<div class="tit">Usar os dados em</div>'+['contrato_pf','contrato_pj','proposta_pf_pj'].map(t=>'<button type="button" data-alvo="'+t+'">'+esc(labelTipo(t))+'</button>').join('');
+      menu.querySelectorAll('[data-alvo]').forEach(b=>b.addEventListener('click',e=>{ e.stopPropagation(); menu.remove(); usarPessoasDoDocumento(item.dados, b.dataset.alvo, item.nomeDisplay); }));
+      bt.parentNode.appendChild(menu);
+    });
+    box.appendChild(row);
+  });
+}
+// dono: leva para a base as pessoas de tudo o que já foi gerado (contratos, propostas e documentos), sem ligação com eles
+function botaoImportarBase(){
+  if(!souDono() || !window.BasePessoas || document.getElementById('bp-importar')) return;
+  const b=document.createElement('button'); b.type='button'; b.id='bp-importar'; b.className='btn secondary small'; b.style.marginTop='10px';
+  b.textContent='Levar para a base as pessoas de todo o histórico';
+  const st=document.createElement('p'); st.className='hint'; st.id='bp-importar-st';
+  b.addEventListener('click',()=>{
+    b.disabled=true; st.textContent='Lendo o histórico…';
+    window.__db.collection('contratosGerados').get().then(snap=>{
+      const pessoas=[];
+      snap.forEach(doc=>{ const it=doc.data(), d=it.dados||{};
+        (TIPOS_DOCS_PESSOAS[it.tipo] ? BasePessoas.pessoasDeDocumento(d) : BasePessoas.pessoasDeContrato(d)).forEach(p=>pessoas.push(p)); });
+      st.textContent='Guardando '+pessoas.length+' registro(s)…';
+      return BasePessoas.guardar(pessoas);
+    }).then(r=>{ b.disabled=false; st.textContent = r.erro ? 'Não foi possível: '+r.erro : '✔ Base atualizada: '+r.novos+' pessoa(s) nova(s) e '+r.completados+' cadastro(s) completado(s). Quem não tinha CPF/CNPJ ficou de fora.'; })
+      .catch(e=>{ b.disabled=false; st.textContent='Não foi possível: '+e.message; });
+  });
+  const card=document.getElementById('card-historico'); card.appendChild(b); card.appendChild(st);
+}
 function renderHistorico(docs){
+  renderOutrosDocumentos(docs);
   docs = docs.filter(x=>TIPOS_DESTA_ABA.indexOf(x.tipo)>=0).slice(0,25);   // a coleção também guarda o que o Criador de Documentos gera
   const wrap=document.getElementById('historico-list');
   const msg=document.getElementById('historico-msg');
@@ -2551,6 +2634,7 @@ function carregarHistorico(){
   if(!window.__db) return;
   const erro = err=>{ document.getElementById('historico-msg').textContent = 'Não foi possível carregar o histórico: '+err.message; };
   if(souDono()){
+    botaoImportarBase();
     window.__db.collection('contratosGerados').orderBy('criadoEm','desc').limit(150)
       .onSnapshot(snap=>renderHistorico(snap.docs.map(doc=>doc.data())), erro);
     marcarSigiloAntigos();
@@ -2593,6 +2677,7 @@ function marcarSigiloAntigos(){
   window.__db = firebase.firestore();
   auth.onAuthStateChanged(user=>{
     currentUser = user;
+    if(user && window.BasePessoas) BasePessoas.iniciar(window.__db, user.uid, 'contratos');
     if(!user){
       document.getElementById('historico-msg').textContent = 'Faça login no Portal para ver e reaproveitar o histórico da equipe.';
       document.getElementById('historico-list').innerHTML='';
