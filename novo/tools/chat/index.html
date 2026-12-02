@@ -234,6 +234,15 @@ a{color:inherit}
 .picker-item .sub{font-size:.68rem;color:var(--muted)}
 .picker-item input[type=checkbox]{flex:0 0 auto}
 .modal-foot{display:flex;justify-content:flex-end;gap:8px}
+  /* membros do grupo (02/12/2026): tocar no nome do grupo no topo da conversa */
+  #thread-info.grupo{cursor:pointer;border-radius:8px;}
+  #thread-info.grupo:hover .thread-title{text-decoration:underline;}
+  #thread-info.grupo .thread-sub{color:var(--paper-dim,var(--muted));}
+  .membros-lista{overflow-y:auto;flex:1;border-top:1px solid var(--line);margin:6px 0 12px;}
+  .membro-item{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line);}
+  .membro-item .avatar{width:34px;height:34px;flex:0 0 auto;}
+  .membro-item .nome{font-size:.88rem;color:var(--paper);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .membro-item .sub{font-size:.7rem;color:var(--muted);flex:0 0 auto;}
 .modal .err{color:var(--ds-ac);font-size:.75rem;min-height:1.1em;margin:0 0 8px}
 .btn{border:1px solid var(--red);background:var(--red-deep);color:var(--ds-on-ac);border-radius:20px;padding:7px 16px;font-size:.8rem;font-weight:600;cursor:pointer}
 .btn:hover{background:var(--red)}
@@ -433,7 +442,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
     <div id="thread-active" style="display:none;flex:1;flex-direction:column;min-height:0;">
       <div class="thread-head">
         <button class="back-btn" id="btn-voltar"></button>
-        <div>
+        <div id="thread-info" role="button" tabindex="-1">
           <div class="thread-title" id="thread-title">—</div>
           <div class="thread-sub" id="thread-sub"></div>
         </div>
@@ -557,6 +566,16 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       <button class="btn ghost" id="tags-fechar">Fechar</button>
       <button class="btn" id="tag-form-salvar">Criar etiqueta</button>
     </div>
+  </div>
+</div>
+
+<!-- modal: membros do grupo (só leitura; para todos os participantes) -->
+<div class="modal-backdrop" id="membros-backdrop">
+  <div class="modal">
+    <h3 id="membros-titulo">Membros</h3>
+    <p class="hint" id="membros-hint"></p>
+    <div class="membros-lista" id="membros-lista"></div>
+    <div class="modal-foot"><button class="btn ghost" id="membros-fechar">Fechar</button></div>
   </div>
 </div>
 
@@ -1226,9 +1245,34 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
   }
 
   function subConversa(c){
-    if (c.tipo === 'grupo') return (c.participantes || []).length + ' membros';
+    var grupo = c.tipo === 'grupo', info = document.getElementById('thread-info');
+    if (info){ info.classList.toggle('grupo', grupo); info.tabIndex = grupo ? 0 : -1; info.title = grupo ? 'Ver os membros do grupo' : ''; }
+    if (grupo) return (c.participantes || []).length + ' membros · ver quem são ›';
     return '';
   }
+  // membros do grupo (02/12/2026): tocar no nome do grupo, no topo da conversa, mostra quem participa
+  function abrirMembros(){
+    var c = conversas.filter(function(x){ return x.id === activeId; })[0];
+    if (!c || c.tipo !== 'grupo') return;
+    var ps = (c.participantes || []).slice().sort(function(a, b){
+      if (a === myUid) return -1; if (b === myUid) return 1;
+      return nomeDe(a).localeCompare(nomeDe(b), 'pt-BR');
+    });
+    document.getElementById('membros-titulo').textContent = tituloConversa(c);
+    document.getElementById('membros-hint').textContent = ps.length + (ps.length === 1 ? ' membro' : ' membros');
+    document.getElementById('membros-lista').innerHTML = ps.map(function(u){
+      var marca = u === myUid ? 'você' : (c.criadoPor === u ? 'criou o grupo' : '');
+      return '<div class="membro-item">' + avatarHtml(nomeDe(u), fotoDe(u), false, u) +
+        '<span class="nome">' + escapeHtml(nomeDe(u)) + '</span>' + (marca ? '<span class="sub">' + marca + '</span>' : '') + '</div>';
+    }).join('');
+    document.getElementById('membros-backdrop').classList.add('open');
+  }
+  function fecharMembros(){ document.getElementById('membros-backdrop').classList.remove('open'); }
+  document.getElementById('thread-info').addEventListener('click', abrirMembros);
+  document.getElementById('thread-info').addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); abrirMembros(); } });
+  document.getElementById('membros-fechar').addEventListener('click', fecharMembros);
+  document.getElementById('membros-backdrop').addEventListener('click', function(e){ if (e.target.id === 'membros-backdrop') fecharMembros(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && document.getElementById('membros-backdrop').classList.contains('open')) fecharMembros(); });
 
   function avatarConversaHtml(c){
     if (c.tipo === 'grupo') return avatarHtml(null, c.fotoGrupoBase64, true);
@@ -1791,7 +1835,9 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
     var listEl = els.msgList;
     // Na primeira carga da conversa, vai sempre ao fim. Nas atualizações seguintes (nova msg, reação, leitura,
     // mensagens antigas carregadas em cima), mantém parada a mensagem que a pessoa está lendo.
-    var noFim = primeiraRenderConversa || (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 120);
+    // 02/12/2026: "grudadoNoFim" só fica falso quando a pessoa rola para cima; uma foto que terminou de carregar
+    // (e empurrou a lista) não conta como "saiu do fim" — antes a conversa abria parada no meio
+    var noFim = primeiraRenderConversa || grudadoNoFim || (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 120);
     primeiraRenderConversa = false;
     var topoLista = listEl.getBoundingClientRect().top, ancora = null;
     if (!noFim){
@@ -1810,7 +1856,8 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
         tpl.innerHTML = it.h;
         var novo = tpl.content.firstElementChild;
         novo.__k = it.k; novo.__h = it.h;
-        if (el){ if (el === cursor) cursor = cursor.nextSibling; el.remove(); }
+        if (roFim) roFim.observe(novo);
+        if (el){ if (el === cursor) cursor = cursor.nextSibling; if (roFim) roFim.unobserve(el); el.remove(); }
         el = novo;
       }
       delete mapa[it.k];
@@ -1818,7 +1865,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       if (el === cursor) cursor = cursor.nextSibling;
       else listEl.insertBefore(el, cursor);
     });
-    while (cursor){ var prox = cursor.nextSibling; listEl.removeChild(cursor); cursor = prox; }
+    while (cursor){ var prox = cursor.nextSibling; if (roFim && cursor.nodeType === 1) roFim.unobserve(cursor); listEl.removeChild(cursor); cursor = prox; }
 
     if (noFim) {
       listEl.scrollTop = listEl.scrollHeight;
@@ -1844,6 +1891,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       if (temMaisAntigas && activeId){ pularPara = id; carregandoAntigas = true; limiteMsgs += 200; ouvirMensagens(activeId); }
       return;
     }
+    grudadoNoFim = false;   // foi até uma mensagem antiga: não volta sozinho para o fim
     alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
     alvo.classList.add('highlight');
     setTimeout(function(){ alvo.classList.remove('highlight'); }, 1200);
@@ -1917,9 +1965,18 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
     grudadoNoFim = l.scrollHeight - l.scrollTop - l.clientHeight < 120;
     if (l.scrollTop < 400) carregarAntigas();
   }, { passive: true });
-  els.msgList.addEventListener('load', function(ev){
-    if (ev.target && ev.target.tagName === 'IMG' && grudadoNoFim) els.msgList.scrollTop = els.msgList.scrollHeight;
-  }, true);
+  // 02/12/2026: a área da conversa muda de tamanho depois de aberta (celular: topo/rodapé terminam de montar; fotos,
+  // áudios e transcrições crescem). Enquanto a pessoa não rolou para cima, continua mostrando a última mensagem.
+  var roFim = window.ResizeObserver ? new ResizeObserver(function(){
+    var l = els.msgList;
+    if (grudadoNoFim && activeId && l.scrollHeight - l.scrollTop - l.clientHeight > 1) l.scrollTop = l.scrollHeight;
+  }) : null;
+  if (roFim) roFim.observe(els.msgList);
+  function manterNoFim(ev){
+    if (ev.target && (ev.target.tagName === 'IMG' || ev.target.tagName === 'AUDIO') && grudadoNoFim) els.msgList.scrollTop = els.msgList.scrollHeight;
+  }
+  els.msgList.addEventListener('load', manterNoFim, true);
+  els.msgList.addEventListener('loadedmetadata', manterNoFim, true);
 
   els.lightbox.addEventListener('click', function(e){ if (e.target.id === 'lightbox-baixar') return; els.lightbox.classList.remove('open'); });
   // ⬇ Baixar (26/11/2026): salva a foto no computador (no app do Windows vai para Downloads)
@@ -3054,6 +3111,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       bcAlvo.rolar = false;
       if (bcAchados.length) bcCont.textContent = (bcPos + 1) + ' de ' + bcAchados.length;
       els.msgList.querySelectorAll('mark.bc').length && limparMarcas();
+      grudadoNoFim = false;   // foi até a mensagem procurada: não volta sozinho para o fim
       row.scrollIntoView({ block: 'center' });   // direto, sem animação: a animação brigava com a lista sendo redesenhada
       row.classList.add('highlight'); setTimeout(function(){ row.classList.remove('highlight'); }, 1200);
     }

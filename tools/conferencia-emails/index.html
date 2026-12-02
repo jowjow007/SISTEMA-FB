@@ -664,7 +664,12 @@
         bts += '<button type="button" class="bt" data-reabrir="' + m.id + '">Reabrir</button>';
       }
       // o responsável já aparece no seletor enquanto o e-mail está aberto
-      const para = m.responsavelEmail && (eu.admin ? !resp : respsDe(m).length > 1) ? ' · responsável: <b>' + escapeHtml(nomesResp(m)) + '</b>' : '';
+      let para = m.responsavelEmail && (eu.admin ? !resp : respsDe(m).length > 1) ? ' · responsável: <b>' + escapeHtml(nomesResp(m)) + '</b>' : '';
+      // 02/12/2026: com a caixinha do admin aparecendo só o principal, mostra também quem divide a caixa (ex.: Divino no condomínio)
+      if (resp){
+        const outros = respsDe(m).filter(function(e){ return e !== m.responsavelEmail; }).map(nomeDe);
+        if (outros.length) para = ' · também: <b>' + escapeHtml(outros.length > 1 ? outros.slice(0, -1).join(', ') + ' e ' + outros[outros.length - 1] : outros[0]) + '</b>';
+      }
       const rec = recebidos[m.id];
       const veio = m.atribuidoPor && m.atribuidoPor !== eu.email
         ? ' · ↪ enviado por <b>' + escapeHtml(nomeDe(m.atribuidoPor)) + '</b>' + (m.atribuidoEm ? ' ' + quando(data(m.atribuidoEm)) : '') : '';
