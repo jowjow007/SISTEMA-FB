@@ -693,7 +693,13 @@ service cloud.firestore {
     }
     match /emailsConferenciaDescartes/{docId} {
       allow read: if isDonoConferencia();
-      allow write: if false;
+      // Tela Descartados: o dono só marca/desmarca "excluído da lista" (o registro nunca é apagado)
+      allow update: if isDonoConferencia()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['excluido', 'excluidoEm', 'excluidoPor'])
+                    && request.resource.data.excluido is bool
+                    && request.resource.data.excluidoEm == request.time
+                    && request.resource.data.excluidoPor == request.auth.token.email;
+      allow create, delete: if false;
     }
     // Pedido "Trazer para a conferência" (tela Descartados, só o dono). O id é o do e-mail no Gmail; o robô atende
     // na rodada seguinte (status 'pedido' → 'feito'/'jaExistia'/'erro'). Nunca muda nem some pelo portal.

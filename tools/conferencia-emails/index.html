@@ -288,6 +288,9 @@
   .desc .acoes-desc{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px;}
   .desc .ok-resg{font-size:.76rem;color:var(--green);font-weight:600;}
   .desc .erro-resg{font-size:.76rem;color:var(--red-bright);font-weight:600;}
+  .desc.excl{opacity:.6;border-left-color:var(--line-strong);}
+  .desc .tag-excl{font-size:.72rem;color:var(--muted);font-weight:700;}
+  .chk-excl{display:inline-flex;gap:6px;align-items:center;font-size:.76rem;color:var(--muted);cursor:pointer;}
 
   @media (max-width:700px){
     main{padding:16px 16px 50px;}
@@ -344,8 +347,10 @@
         <option value="automatico">Parece automático</option>
       </select>
       <select id="d-dias"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select>
+      <label class="chk-excl"><input type="checkbox" id="d-excl"> Mostrar excluídos</label>
     </div>
     <div class="resumo" id="d-resumo"></div>
+    <div class="lote" id="d-lote" hidden></div>
     <div class="lista" id="d-lista"></div>
   </section>
 
@@ -495,6 +500,7 @@
   let abaAtual = 'conf';
   let descartes = [], descCarregado = 0, descErro = '';   // emailsConferenciaDescartes (só o dono)
   let resgates = {};        // id -> pedido "Trazer para a conferência"
+  let dModoLote = false, dSel = {}, dVisiveis = [];       // ações em lote dos Descartados
   let histLimite = POR_PAGINA;
   let periodo = 'mes', ordem = 'total', ordemDesc = true;
 
@@ -1475,9 +1481,11 @@
       const d = data(v.recebidoEm);
       if (!d || d.getTime() < desde) return false;
       if (mot && v.motivo !== mot) return false;
+      if (v.excluido && !$('d-excl').checked) return false;
       return !q || norm([v.assunto, v.deNome, v.deEmail, v.para, v.cc, v.motivoDetalhe, MOTIVOS_DESC[v.motivo]].join(' ')).indexOf(q) >= 0;
     }).sort(function(a, b){ return data(b.recebidoEm) - data(a.recebidoEm); });
     const nFora = L.filter(function(v){ return v.motivo === 'foraDasCaixas'; }).length;
+    pintarLoteDesc(L.filter(function(v){ return !v.excluido; }));
     $('d-resumo').innerHTML = descErro ? 'Não foi possível carregar os descartados: ' + escapeHtml(descErro)
       : L.length + ' e-mail(s) que o robô deixou fora da conferência nos últimos ' + dias + ' dias' +
         (L.length ? ' (' + nFora + ' não endereçado(s) às caixas, ' + (L.length - nFora) + ' que parece(m) automático(s))' : '') +
@@ -1486,7 +1494,9 @@
     $('d-lista').innerHTML = L.length ? L.map(function(v){
       const r = resgates[v.id], ja = naConf[v.id];
       let acao;
-      if (ja) acao = '<span class="ok-resg">✓ Já está na conferência</span>';
+      if (v.excluido) acao = '<span class="tag-excl">Excluído da lista' + (data(v.excluidoEm) ? ' em ' + dataHora(data(v.excluidoEm)) : '') + '</span>' +
+        '<button type="button" class="bt" data-dres="' + escapeHtml(v.id) + '">Restaurar</button>';
+      else if (ja) acao = '<span class="ok-resg">✓ Já está na conferência</span>';
       else if (r && r.status === 'erro') acao = '<span class="erro-resg">O robô não conseguiu trazer: ' + escapeHtml(r.erro || 'erro') + '</span>';
       else if (r) acao = '<span class="ok-resg">⏳ Pedido feito — entra na conferência na próxima rodada do robô</span>';
       else {
@@ -1497,8 +1507,8 @@
           }).join('') + '</select>' +
           '<button type="button" class="bt p" data-resg="' + escapeHtml(v.id) + '">Trazer para a conferência</button>';
       }
-      return '<div class="env desc">' +
-        '<div><div class="linha1"><span class="mot ' + escapeHtml(v.motivo || '') + '">' + escapeHtml(MOTIVOS_DESC[v.motivo] || v.motivo || '?') + '</span>' +
+      return '<div class="env desc' + (v.excluido ? ' excl' : '') + '">' +
+        '<div><div class="linha1">' + (dModoLote && !v.excluido ? '<input type="checkbox" class="sel" data-dsel="' + escapeHtml(v.id) + '"' + (dSel[v.id] ? ' checked' : '') + ' aria-label="Selecionar este e-mail">' : '') + '<span class="mot ' + escapeHtml(v.motivo || '') + '">' + escapeHtml(MOTIVOS_DESC[v.motivo] || v.motivo || '?') + '</span>' +
           '<span class="assunto">' + marca(v.assunto || '(sem assunto)', q) + '</span></div>' +
           '<div class="de">' + marca(v.deNome || v.deEmail, q) + (v.deEmail && v.deEmail !== v.deNome ? ' &lt;' + marca(v.deEmail, q) + '&gt;' : '') + '</div>' +
           '<div class="det"><b>Para:</b> ' + marca(v.para || '—', q) + (v.cc ? ' · <b>Cc:</b> ' + marca(v.cc, q) : '') + '</div>' +
@@ -1509,6 +1519,57 @@
       '</div>';
     }).join('') : '<div class="vazio">' + (descErro ? 'Erro ao carregar.' : (descartes.length ? 'Nada encontrado com esses filtros.' : 'Nenhum e-mail descartado no período.')) + '</div>';
   }
+  // Ações em lote: "Excluir da lista" só marca o descarte (excluido = true); o registro continua guardado, e o robô
+  // não o recria (só cria descartes que ainda não existem). "Mostrar excluídos" + Restaurar desfazem.
+  function pintarLoteDesc(sels){
+    dVisiveis = sels;
+    const el = $('d-lote');
+    if (!sels.length) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    if (!dModoLote) { el.className = 'lote fechado'; el.innerHTML = '<button type="button" class="bt p" id="dlote-abrir">AÇÕES EM LOTE</button>'; return; }
+    const n = sels.filter(function(v){ return dSel[v.id]; }).length, todos = n === sels.length;
+    el.className = 'lote';
+    el.innerHTML = '<button type="button" class="bt" id="dlote-fechar" title="Sair das ações em lote">✕ Cancelar</button>' +
+      '<label><input type="checkbox" class="sel" id="dlote-todos"' + (todos ? ' checked' : '') + '> Selecionar todos (' + sels.length + ')</label>' +
+      '<span class="qtd">' + (n ? n + (n === 1 ? ' selecionado' : ' selecionados') : 'Marque os e-mails') + '</span>' +
+      (n ? '<button type="button" class="bt p" id="dlote-excluir">Excluir da lista</button>' : '');
+    $('dlote-todos').indeterminate = n > 0 && !todos;
+  }
+  function marcarExcluidos(ids, excluir){
+    if (!ids.length) return Promise.resolve();
+    const ts = firebase.firestore.FieldValue.serverTimestamp(), partes = [];
+    for (let i = 0; i < ids.length; i += 400) partes.push(ids.slice(i, i + 400));
+    return Promise.all(partes.map(function(pt){
+      const b = db.batch();
+      pt.forEach(function(id){ b.update(db.collection('emailsConferenciaDescartes').doc(id), { excluido: excluir, excluidoEm: ts, excluidoPor: eu.email }); });
+      return b.commit();
+    })).then(function(){
+      descartes.forEach(function(v){ if (ids.indexOf(v.id) >= 0) { v.excluido = excluir; v.excluidoEm = new Date(); } });
+    });
+  }
+  function excluirSelecionados(){
+    const ids = dVisiveis.filter(function(v){ return dSel[v.id]; }).map(function(v){ return v.id; });
+    if (!ids.length) return;
+    if (!confirm('Excluir ' + ids.length + (ids.length === 1 ? ' e-mail' : ' e-mails') + ' da lista de descartados? O e-mail continua no Gmail; aqui ele some da lista (dá para ver de novo em "Mostrar excluídos" e restaurar).')) return;
+    const bt = $('dlote-excluir'); if (bt) { bt.disabled = true; bt.textContent = 'Excluindo…'; }
+    marcarExcluidos(ids, true)
+      .then(function(){ dSel = {}; dModoLote = false; toast(ids.length + (ids.length === 1 ? ' e-mail excluído' : ' e-mails excluídos') + ' da lista.'); renderDesc(); })
+      .catch(function(err){ toast('Não foi possível excluir: ' + err.message); renderDesc(); });
+  }
+  document.addEventListener('change', function(e){
+    const c = e.target;
+    if (c.dataset && c.dataset.dsel) { if (c.checked) dSel[c.dataset.dsel] = true; else delete dSel[c.dataset.dsel]; pintarLoteDesc(dVisiveis); return; }
+    if (c.id === 'dlote-todos') { dSel = {}; if (c.checked) dVisiveis.forEach(function(v){ dSel[v.id] = true; }); renderDesc(); return; }
+    if (c.id === 'd-excl') renderDesc();
+  });
+  document.addEventListener('click', function(e){
+    if (!e.target.closest) return;
+    if (e.target.closest('#dlote-excluir')) { excluirSelecionados(); return; }
+    if (e.target.closest('#dlote-abrir')) { dModoLote = true; dSel = {}; renderDesc(); return; }
+    if (e.target.closest('#dlote-fechar')) { dModoLote = false; dSel = {}; renderDesc(); return; }
+    const r = e.target.closest('[data-dres]');
+    if (r) { r.disabled = true; marcarExcluidos([r.dataset.dres], false).then(function(){ toast('Restaurado na lista.'); renderDesc(); }).catch(function(err){ toast('Erro: ' + err.message); renderDesc(); }); }
+  });
   function pedirResgate(id, caixa){
     db.collection('emailsConferenciaResgates').doc(id).set({ caixa: caixa, status: 'pedido', porEmail: eu.email,
       em: firebase.firestore.FieldValue.serverTimestamp() })
