@@ -695,6 +695,19 @@ service cloud.firestore {
       allow read: if isDonoConferencia();
       allow write: if false;
     }
+    // Pedido "Trazer para a conferência" (tela Descartados, só o dono). O id é o do e-mail no Gmail; o robô atende
+    // na rodada seguinte (status 'pedido' → 'feito'/'jaExistia'/'erro'). Nunca muda nem some pelo portal.
+    match /emailsConferenciaResgates/{docId} {
+      allow read: if isDonoConferencia();
+      allow create: if isDonoConferencia()
+                    && exists(/databases/$(database)/documents/emailsConferenciaDescartes/$(docId))
+                    && request.resource.data.keys().hasOnly(['caixa', 'status', 'porEmail', 'em'])
+                    && request.resource.data.caixa in ['condominio', 'juridico', 'meu']
+                    && request.resource.data.status == 'pedido'
+                    && request.resource.data.porEmail == request.auth.token.email
+                    && request.resource.data.em == request.time;
+      allow update, delete: if false;
+    }
     // Contratos é área restrita: só quem tem a aba (liberada pelo admin com senha) lê e gera contratos.
     // A mesma coleção guarda o histórico do Criador de Documentos (procuração, recibo...), com tipos próprios:
     // esses a equipe toda usa (a consulta do Criador filtra por esses tipos).

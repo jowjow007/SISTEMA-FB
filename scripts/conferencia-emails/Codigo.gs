@@ -12,6 +12,8 @@
 // gmail.readonly) e papel "Usuário do Cloud Datastore" no projeto sistema-fb-4cce5. A chave JSON fica em
 // Configurações do projeto › Propriedades do script › CHAVE_JSON — nunca neste arquivo nem no GitHub.
 //
+// 5) Atende os pedidos "Trazer para a conferência" feitos na tela Descartados do portal (emailsConferenciaResgates).
+//
 // Funções para rodar pelo editor: testarAcessos (não grava nada), conferirAgora, instalarAgendamento,
 // incluirCoResponsaveisNosParados (uma vez, depois de pôr alguém em coResponsaveis de uma caixa).
 
@@ -64,6 +66,8 @@ var ESCOPO_FIRESTORE = 'https://www.googleapis.com/auth/datastore';
 var COLECAO = 'emailsConferencia';
 var TEXTOS = 'emailsConferenciaTextos';
 var DESCARTES = 'emailsConferenciaDescartes';
+// Pedidos do dono (tela Descartados do portal): "trazer este e-mail descartado para a conferência".
+var RESGATES = 'emailsConferenciaResgates';
 var LIMITE_TEXTO = 3000;
 var CABECALHOS = ['From', 'To', 'Cc', 'Subject', 'Message-ID', 'Auto-Submitted', 'Precedence',
                   'List-Unsubscribe', 'List-Id', 'X-Autoreply', 'X-Autorespond'];
@@ -114,6 +118,7 @@ function conferirAgora() {
   try {
     migrarTextos();
     resumo.novos = registrarNovos();
+    try { resumo.resgatados = atenderResgates(); } catch (e4) { Logger.log('Falha ao atender os pedidos de resgate: ' + e4); }
     try { completarTambemEm(); } catch (e3) { Logger.log('Falha ao completar tambemEm: ' + e3); }
     var r = atualizarRespostas();
     resumo.respondidos = r.respondidos;
@@ -184,7 +189,9 @@ function registrarNovos() {
       deEmail: c.de.email.slice(0, 150),
       assunto: (m.h['subject'] || '(sem assunto)').slice(0, 300),
       para: (m.h['to'] || '').slice(0, 300),
-      motivo: c.motivo
+      cc: (m.h['cc'] || '').slice(0, 300),
+      motivo: c.motivo,
+      motivoDetalhe: (c.detalhe || '').slice(0, 200)
     } });
   });
   var corpos = {};
@@ -193,9 +200,19 @@ function registrarNovos() {
   });
   manter.forEach(function(x) {
     var m = x.m, c = x.c;
-    var resp = c.caixa.responsavel, co = (c.caixa.coResponsaveis || []).filter(function(u) { return u !== resp; });
     textos.push({ id: m.id, dados: { recebidoTexto: corpos[m.id] || limparTrecho(m.snippet), criadoEm: new Date() } });
-    novos.push({ id: m.id, dados: {
+    novos.push({ id: m.id, dados: documentoConferencia(m, c) });
+  });
+  if (Object.keys(descartados).length) cache.putAll(descartados, 21600);
+  criarVarios(DESCARTES, descartes);
+  criarVarios(TEXTOS, textos);
+  return criarVarios(COLECAO, novos);
+}
+
+// O documento de um e-mail na conferência (c = resultado de classificar, com a caixa já decidida).
+function documentoConferencia(m, c) {
+    var resp = c.caixa.responsavel, co = (c.caixa.coResponsaveis || []).filter(function(u) { return u !== resp; });
+    return {
       caixa: c.caixa.id,
       tambemEm: c.outras || [],
       assunto: (m.h['subject'] || '(sem assunto)').slice(0, 300),
@@ -213,12 +230,33 @@ function registrarNovos() {
       status: 'pendente',
       textos: false,
       criadoEm: new Date()
-    } });
+    };
+}
+
+// Pedidos "Trazer para a conferência" (tela Descartados, só o dono): o e-mail entra na caixa escolhida como
+// pendente, igual a um e-mail novo, e o pedido fica marcado como atendido (ou com o erro).
+function atenderResgates() {
+  var feitos = 0;
+  consultar(filtroCampo('status', 'EQUAL', 'pedido'), 50, RESGATES).forEach(function(r) {
+    var cx = CONFIG.caixas.filter(function(c) { return c.id === r.caixa; })[0];
+    var m = gmail(CONFIG.caixaPrincipal, 'messages/' + r._id, { format: 'full' });
+    if (!cx || !m) {
+      atualizar(RESGATES, r._id, { status: 'erro', erro: !cx ? 'caixa desconhecida' : 'e-mail não encontrado no Gmail', atendidoEm: new Date() });
+      return;
+    }
+    m = paraMensagem(m);
+    var c = { caixa: cx, de: separarRemetente(m.h['from']),
+              outras: caixasDoEmail((m.h['to'] || '').toLowerCase(), (m.h['cc'] || '').toLowerCase())
+                .map(function(x) { return x.id; }).filter(function(id) { return id !== cx.id; }) };
+    var dados = documentoConferencia(m, c);
+    dados.resgatado = true;
+    dados.resgatadoEm = new Date();
+    criarVarios(TEXTOS, [{ id: m.id, dados: { recebidoTexto: textoDaMensagem(m.payload) || limparTrecho(m.snippet), criadoEm: new Date() } }]);
+    var criado = criarVarios(COLECAO, [{ id: m.id, dados: dados }]);
+    atualizar(RESGATES, r._id, { status: criado ? 'feito' : 'jaExistia', atendidoEm: new Date() });
+    feitos++;
   });
-  if (Object.keys(descartados).length) cache.putAll(descartados, 21600);
-  criarVarios(DESCARTES, descartes);
-  criarVarios(TEXTOS, textos);
-  return criarVarios(COLECAO, novos);
+  return feitos;
 }
 
 function atualizarRespostas() {
@@ -339,12 +377,13 @@ function paraMensagem(m) {
 // Decide a caixa do e-mail, ou o motivo de ficar de fora.
 function classificar(m) {
   var de = separarRemetente(m.h['from']);
-  if (automatico(m.h, de.email)) return { motivo: 'automatico', de: de };
+  var auto = automatico(m.h, de.email);
+  if (auto) return { motivo: 'automatico', detalhe: auto, de: de };
   var para = (m.h['to'] || '').toLowerCase();
   var cc = (m.h['cc'] || '').toLowerCase();
   var achadas = caixasDoEmail(para, cc);
   if (achadas.length) return { caixa: achadas[0], de: de, outras: achadas.slice(1).map(function(cx) { return cx.id; }) };
-  return { motivo: 'foraDasCaixas', de: de };
+  return { motivo: 'foraDasCaixas', detalhe: para || cc ? 'Para/Cc sem as caixas conferidas (ou só em cópia)' : 'sem Para/Cc (cópia oculta?)', de: de };
 }
 
 // Todas as caixas a que o e-mail foi endereçado, na ordem de CONFIG.caixas.
@@ -385,16 +424,22 @@ function abaGmail(rotulos) {
   return 'sem aba';
 }
 
+// Devolve o motivo (texto) quando o e-mail é automático; '' quando não é.
 function automatico(h, email) {
-  var ignorado = CONFIG.remetentesIgnorados.some(function(r) {
+  var ignorado = CONFIG.remetentesIgnorados.filter(function(r) {
     r = r.toLowerCase();
     return r.charAt(0) === '@' || r.charAt(0) === '.' ? email.slice(-r.length) === r : email === r;
-  });
-  if (ignorado) return true;
-  if ((h['auto-submitted'] || 'no').trim().toLowerCase() !== 'no') return true;
-  if (/^(bulk|list|junk|auto_reply)$/i.test((h['precedence'] || '').trim())) return true;
-  if (h['list-unsubscribe'] || h['list-id'] || h['x-autoreply'] || h['x-autorespond']) return true;
-  return /(^|[._+-])(no-?reply|nao[._-]?respond[ae]r?|donotreply|do-not-reply|mailer-daemon|postmaster|newsletter|bounces?|notifica(coes|cao|tions?))([._+-]|@)/i.test(email);
+  })[0];
+  if (ignorado) return 'remetente na lista de ignorados (' + ignorado + ')';
+  var auto = (h['auto-submitted'] || 'no').trim().toLowerCase();
+  if (auto !== 'no') return 'cabeçalho Auto-Submitted: ' + auto;
+  var prec = (h['precedence'] || '').trim();
+  if (/^(bulk|list|junk|auto_reply)$/i.test(prec)) return 'cabeçalho Precedence: ' + prec;
+  if (h['list-unsubscribe']) return 'tem link de cancelar inscrição (List-Unsubscribe)';
+  if (h['list-id']) return 'veio de lista de e-mails (List-Id)';
+  if (h['x-autoreply'] || h['x-autorespond']) return 'resposta automática (X-Autoreply)';
+  return /(^|[._+-])(no-?reply|nao[._-]?respond[ae]r?|donotreply|do-not-reply|mailer-daemon|postmaster|newsletter|bounces?|notifica(coes|cao|tions?))([._+-]|@)/i.test(email)
+    ? 'endereço do remetente parece automático (' + email + ')' : '';
 }
 
 // Primeira mensagem do fio, depois do recebimento, enviada por alguém do escritório (rascunhos não contam).
@@ -591,8 +636,8 @@ function filtroCampo(campo, op, valor) {
   return { fieldFilter: { field: { fieldPath: campo }, op: op, value: paraFs(valor) } };
 }
 
-function consultar(onde, limite) {
-  var q = { from: [{ collectionId: COLECAO }] };
+function consultar(onde, limite, colecao) {
+  var q = { from: [{ collectionId: colecao || COLECAO }] };
   if (onde) q.where = onde;
   if (limite) q.limit = limite;
   var r = fs('post', ':runQuery', { structuredQuery: q });
