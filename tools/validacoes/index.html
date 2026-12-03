@@ -379,15 +379,17 @@
   }
 
   // ---------- sugestões ao digitar: processos da Agenda (Astrea) e das validações anteriores ----------
-  // Só quem tem a aba Agenda lê agTeste_*; para os demais, as sugestões vêm só das validações já feitas.
+  // 02/12/2026: toda a equipe lê processos (agTeste_casos) e clientes (agTeste_clientes) para as sugestões; se uma das
+  // leituras falhar (regra antiga, sem conexão), a outra continua valendo, e as validações já feitas sempre entram.
   const FONTE = { p: null, lista: [], pronta: false };
   let escolhido = null;
   function carregarFonte(){
     if (FONTE.p) return FONTE.p;
-    FONTE.p = Promise.all([db.collection('agTeste_casos').get(), db.collection('agTeste_clientes').get()]).then(function(r){
-      const cli = {}; r[1].docs.forEach(function(d){ const x = d.data(); cli[d.id] = x.nome || x.razaoSocial || ''; });
+    const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }).catch(function(){ return []; }); };
+    FONTE.p = Promise.all([ler('agTeste_casos'), ler('agTeste_clientes')]).then(function(r){
+      const cli = {}; r[1].forEach(function(d){ const x = d.data(); cli[d.id] = x.nome || x.razaoSocial || ''; });
       const mapa = {};
-      r[0].docs.forEach(function(d){
+      r[0].forEach(function(d){
         const k = d.data(), nd = soDig(k.numero), chave = nd.length >= 15 ? nd : 'caso:' + d.id;
         const nomes = (k.clientes || []).map(function(id){ return cli[id] || ''; }).filter(Boolean);
         if (mapa[chave]) { nomes.forEach(function(n){ if (mapa[chave].clientes.indexOf(n) < 0) mapa[chave].clientes.push(n); }); if (!mapa[chave].contraria && k.contraria) mapa[chave].contraria = k.contraria; return; }
