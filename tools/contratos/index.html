@@ -175,7 +175,17 @@ details.subgroup summary:hover{color:var(--paper)}
 .cover-sub{text-align:center;font-size:9.5pt;margin:2mm 0 4mm;}
 /* regras do portal atual (posteriores a 07/11/2026), trazidas para a versão nova */
 .doc-footer svg{width:9px;height:9px;flex:0 0 auto;overflow:visible;}
-/* ---- capa (contratos e propostas) ---- */
+  /* ---- timbrado do parceiro: Fonseca, Braga e Oliveira (03/12/2026) ---- */
+  .doc-fundo-fbo{position:absolute;inset:0;width:210mm;height:297mm;z-index:0;pointer-events:none;}
+  .doc-header.fbo{padding:7mm 18mm 2mm;}
+  .doc-header.fbo img{height:24mm;}
+  .doc-advs-fbo{position:absolute;top:9mm;right:12mm;width:50mm;z-index:1;}
+  .doc-pagenum.fbo{top:auto;bottom:22mm;}
+  .timbre-esc{display:flex;gap:6px;margin-bottom:10px;}
+  .timbre-esc label{flex:1;display:flex;align-items:center;gap:6px;font-size:.8rem;border:1px solid var(--line-strong);border-radius:8px;padding:7px 9px;cursor:pointer;}
+  .timbre-esc label:has(input:checked){border-color:var(--red,#a3262a);background:rgba(163,38,42,.12);}
+
+  /* ---- capa (contratos e propostas) ---- */
   .doc-page.capa{background:linear-gradient(180deg,#2a0b10 0%,#1c080b 55%,#120506 100%);color:#f3ebe3;}
 .capa-foto{position:absolute;left:0;top:0;width:210mm;height:160mm;display:block;}
 .capa-veu{position:absolute;left:0;top:0;width:210mm;height:161mm;background:linear-gradient(180deg,rgba(28,8,11,.35) 0%,rgba(28,8,11,0) 30%,rgba(28,8,11,.45) 70%,#200a0d 100%);}
@@ -672,6 +682,11 @@ document.addEventListener("DOMContentLoaded", function(){
       </div>
 
       <div class="card">
+        <div class="field" style="margin-bottom:6px;"><label>Timbrado</label></div>
+        <div class="timbre-esc" id="f-timbrado">
+          <label><input type="radio" name="f-timbrado" value="fb" checked> Fonseca e Braga</label>
+          <label><input type="radio" name="f-timbrado" value="fbo"> Fonseca, Braga e Oliveira (parceiro)</label>
+        </div>
         <label class="chk-capa"><input type="checkbox" id="f-capa" checked> Incluir capa (foto da fachada, padrão do escritório)</label>
         <button class="btn" id="btn-gerar" type="button" style="width:100%">Gerar PDF</button>
         <button class="btn" id="btn-gerar-imagem" type="button" style="width:100%;margin-top:8px;background:transparent;border:1px solid var(--line-strong);color:var(--muted);font-size:.8rem;">PDF em imagem (modo antigo, arquivo grande)</button>
@@ -1159,6 +1174,7 @@ function coletarDados(){
     dataRaw: document.getElementById('f-data').value,
     foroRef: document.getElementById('f-foro-ref').value.trim()||'do(a) Contratante',
     capa: document.getElementById('f-capa').checked,
+    timbrado: ((document.querySelector('input[name="f-timbrado"]:checked')||{}).value) || 'fb',
     proposta:{
       subtipo: document.getElementById('pp-subtipo').value,
       nome: val('pp-nome'), responsavel: val('pp-responsavel'), cnpj: val('pp-cnpj'),
@@ -1265,6 +1281,19 @@ function areaTableBlocks(d){
 }
 function tabela(linhas){ return C(`<div class="hon-tbl">${linhas.join('')}</div>`); }
 function C(html){ return {type:'raw', html}; }
+/* timbrado do parceiro (03/12/2026): o escritório do Dr. Eliseu entra como 2ª contratada; as duas são,
+   em conjunto, "a CONTRATADA" no restante do texto */
+// timbrado do parceiro (03/12/2026): os tributos sobre os honorários ficam a cargo do(a) CONTRATANTE
+const TRIBUTOS_FBO = 'Os tributos incidentes sobre os honorários advocatícios ajustados neste Contrato, inclusive os decorrentes da emissão da(s) respectiva(s) nota(s) fiscal(is) de serviço, serão de responsabilidade exclusiva do(a) <strong>CONTRATANTE</strong> e acrescidos aos valores devidos à <strong>CONTRATADA</strong>, de modo que esta receba os honorários pelo valor líquido pactuado.';
+function contratadaParceiro(blocks, rotCnpj){
+  const ult = blocks[blocks.length-1];
+  ult.html = ult.html.replace('<strong>CONTRATADA: ', '<strong>CONTRATADAS: ').replace(/Minas Gerais\.<\/div>$/, 'Minas Gerais; e</div>');
+  blocks.push(C(`<div class="blk"><strong>ELISEU MARQUES DE OLIVEIRA SOCIEDADE INDIVIDUAL DE ADVOCACIA</strong>, pessoa jurídica de direito privado, inscrita no <strong>${rotCnpj}</strong> sob o nº <strong>05.801.370/0001-41</strong>, com sede nesta cidade de Uberlândia, Estado de Minas Gerais, na Rua Rio de Janeiro, 208, Bairro Brasil, CEP 38400-658, neste ato representada pelo sócio-administrador <strong>ELISEU MARQUES DE OLIVEIRA</strong>, brasileiro, casado, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>30.327</strong>, residente e domiciliado nesta cidade de Uberlândia, Estado de Minas Gerais; ambas doravante denominadas, em conjunto, simplesmente <strong>CONTRATADA</strong>.</div>`));
+}
+function assinaturaParceiro(blocks, rotCnpj){
+  blocks.push(C(`<div class="sig-line sig-contratada" style="margin-top:10mm;"><div class="name">Eliseu Marques de Oliveira Sociedade Individual de Advocacia</div><div class="doc">${rotCnpj} nº 05.801.370/0001-41</div></div>`));
+  blocks.push(C(`<div class="sig-line" style="margin-top:12mm;"><div class="rule"></div><div class="name">Eliseu Marques de Oliveira</div><div class="doc">OAB/MG nº 30.327</div></div>`));
+}
 function clause(num,text){ return {type:'clause', num, text}; }
 function sub(letter,text){ return {type:'sub', letter, text}; }
 function clauseTitle(text){ return C(`<div class="blk" style="font-weight:700;margin-top:2.6mm;">${esc(text)}</div>`); }
@@ -1319,6 +1348,7 @@ function buildContratoAvulso(d){
   partesContratante(d).forEach(b=>blocks.push(b));
 
   blocks.push(C(`<div class="blk"><strong>CONTRATADA: FONSECA E BRAGA SOCIEDADE DE ADVOGADOS</strong> (JONATHAN FONSECA SOCIEDADE INDIVIDUAL DE ADVOCACIA), pessoa jurídica de direito privado, inscrita no <strong>CNPJ</strong> sob o nº <strong>57.704.224/0001-00</strong>, com sede nesta cidade de Uberlândia, Estado de Minas Gerais, na Rua Senador Salgado Filho, 426, Bairro Tabajaras, CEP 38400-236, neste ato representada pelo sócio-administrador <strong>JONATHAN FONSECA</strong>, brasileiro, casado, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>163.443</strong>, e pelo sócio <strong>HECY BRAGA</strong>, brasileiro, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>95.948</strong>, ambos residentes e domiciliados nesta cidade de Uberlândia, Estado de Minas Gerais.</div>`));
+  if(d.timbrado==='fbo') contratadaParceiro(blocks, 'CNPJ');
 
   blocks.push(clause('1.', fmt(d.caso.objeto || 'O presente Contrato tem por objeto a prestação de serviços advocatícios em favor do(a) **CONTRATANTE**.')));
   blocks.push(clause('2.', fmt(d.caso.escopoIntro)));
@@ -1367,6 +1397,7 @@ function buildContratoAvulso(d){
   blocks.push(clause('13.', 'Os custos administrativos decorrentes da emissão e/ou da gestão de boleto bancário e/ou fatura, quando utilizados, serão de responsabilidade exclusiva do(a) <strong>CONTRATANTE</strong> e acrescidos ao valor devido, conforme a Tabela de Custos Administrativos vigente na data do respectivo lançamento, mantida e periodicamente atualizada pela <strong>CONTRATADA</strong>. Em caso de necessidade de substituição, reemissão, prorrogação ou alteração de qualquer desses instrumentos, por inadimplência ou solicitação do(a) <strong>CONTRATANTE</strong>, poderá ser acrescido novo encargo operacional correspondente.'));
   blocks.push(clause('14.', 'Não haverá cobrança de custo administrativo quando o pagamento for realizado por PIX.'));
   blocks.push(clause('15.', 'Os custos administrativos previstos na <strong>Cláusula 13</strong> deste Contrato não se confundem com os honorários advocatícios contratados, tampouco os substituem, constituindo encargos operacionais autônomos e complementares.'));
+  if(d.timbrado==='fbo') blocks.push(clause('15.1.', TRIBUTOS_FBO));
   blocks.push(clause('16.', 'VALOR DOS HONORÁRIOS EM SEDE DE CANCELAMENTO / DESISTÊNCIA / DISSOLUÇÃO / RENÚNCIA / RESCISÃO / REVOGAÇÃO / ROMPIMENTO: TOTALIDADE.'));
   blocks.push(clause('17.', 'As atividades relacionadas ao objeto deste Contrato serão desenvolvidas, preferencialmente, em '+esc(d.cidade)+', de forma presencial e/ou remota, conforme a natureza da demanda, a conveniência operacional e a estratégia definida para o caso.'));
   blocks.push(clause('18.', 'No que for aplicável, os atos extrajudiciais poderão ser praticados perante tabelionato de notas ou órgão competente escolhido pelos interessados.'));
@@ -1429,12 +1460,13 @@ function buildContratoAvulso(d){
   blocks.push(C(`<div class="blk center" style="margin-top:4mm;">${esc(d.cidade)}, ${esc(d.dataExtenso)}.</div>`));
   assinaturasContratante(d).forEach(b=>blocks.push(b));
 
-  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
+  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>${d.timbrado==='fbo'?'CONTRATADAS':'CONTRATADA'}:</strong></div>`));
   blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advocacia)<br>CNPJ nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
   </div>`));
+  if(d.timbrado==='fbo') assinaturaParceiro(blocks, 'CNPJ');
   blocks.push(C(`<div class="blk" style="margin-top:8mm;"><strong>TESTEMUNHAS:</strong></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:14mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">&nbsp;</div></div>
@@ -1453,6 +1485,7 @@ function buildContratoAssessoria(d){
   blocks.push(C(`<div class="blk center" style="font-weight:700;font-size:10pt;margin-bottom:3.5mm;">CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE ADVOCACIA, ASSESSORIA E CONSULTORIA JURÍDICA EMPRESARIAL</div>`));
   partesContratante(d).forEach(b=>blocks.push(b));
   blocks.push(C(`<div class="blk"><strong>CONTRATADA: FONSECA E BRAGA SOCIEDADE DE ADVOGADOS</strong> (JONATHAN FONSECA SOCIEDADE INDIVIDUAL DE ADVOCACIA), pessoa jurídica de direito privado, inscrita no <strong>CNPJ/MF</strong> sob o nº <strong>57.704.224/0001-00</strong>, com sede nesta cidade de Uberlândia, Estado de Minas Gerais, na Rua Senador Salgado Filho, 426, Bairro Tabajaras, CEP 38400-236, neste ato representada pelo sócio-administrador <strong>JONATHAN FONSECA</strong>, brasileiro, casado, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>163.443</strong>, e pelo sócio <strong>HECY BRAGA</strong>, brasileiro, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>95.948</strong>, ambos residentes e domiciliados nesta cidade de Uberlândia, Estado de Minas Gerais.</div>`));
+  if(d.timbrado==='fbo') contratadaParceiro(blocks, 'CNPJ/MF');
 
   blocks.push(clauseTitle('CLÁUSULA PRIMEIRA – DO OBJETO E DO ESCOPO OPERACIONAL DOS SERVIÇOS'));
   blocks.push(clause('1.1.', 'O presente Contrato tem por objeto a prestação contínua de serviços de advocacia, assessoria e consultoria jurídica empresarial, em favor do(a) <strong>CONTRATANTE</strong>, de forma preventiva, personalizada, estratégica e alinhada às necessidades legais e operacionais abrangidas pelas áreas de atuação contempladas neste Instrumento.'));
@@ -1514,6 +1547,7 @@ function buildContratoAssessoria(d){
   blocks.push(clause('4.1.', 'O(A) <strong>CONTRATANTE</strong> adimplirá à <strong>CONTRATADA</strong> pelos serviços profissionais conforme avençado, cujos valores encontram-se detalhados no <strong>QUADRO DE RESUMO DOS HONORÁRIOS ADVOCATÍCIOS</strong>.'));
   blocks.push(clause('4.2.', 'Os honorários advocatícios ajustados neste Contrato deverão ser quitados pelo(a) <strong>CONTRATANTE</strong> mediante o(s) pagamento(s) de boleto(s) bancário(s) e/ou fatura(s) emitido(s) pela <strong>CONTRATADA</strong>, ou por empresa por ela designada, com vencimento(s) na(s) data(s) previamente acordada(s) entre as partes. A quitação por tais meios dispensa a emissão de recibo(s) específico(s), servindo o(s) próprio(s) comprovante(s) de pagamento como documento(s) hábil(eis) e suficiente(s) para fins de prova da quitação parcial e/ou total da obrigação contratual.'));
   blocks.push(clause('4.3.', 'Os custos administrativos decorrentes da emissão e/ou da gestão de(s) boleto(s) bancário(s) e/ou fatura(s) serão de responsabilidade exclusiva do(a) <strong>CONTRATANTE</strong>, sendo acrescidos ao valor de cada parcela, conforme a Tabela de Custos Administrativos vigente na data da cobrança, mantida e periodicamente atualizada pela <strong>CONTRATADA</strong>. Tais valores não se confundem com os honorários advocatícios contratados, tampouco os substituem, constituindo encargos operacionais autônomos e complementares.'));
+  if(d.timbrado==='fbo') blocks.push(clause('4.3.1.', TRIBUTOS_FBO));
   if(m.carenciaOn){
     blocks.push(clause('4.4.', 'É expressamente convencionado que, no ano de '+esc(m.carenciaAno)+', a mensalidade permanecerá em R$ '+esc(m.carenciaValor)+', sem incidência de reajuste, sendo a primeira recomposição contratual autorizada apenas a partir de '+esc(m.carenciaData)+', nos termos da Cláusula Quinta.'));
   }
@@ -1626,12 +1660,13 @@ function buildContratoAssessoria(d){
   blocks.push(C(`<div class="blk center" style="margin-top:4mm;">${esc(d.cidade)}, ${esc(d.dataExtenso)}.</div>`));
   assinaturasContratante(d).forEach(b=>blocks.push(b));
 
-  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
+  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>${d.timbrado==='fbo'?'CONTRATADAS':'CONTRATADA'}:</strong></div>`));
   blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
   </div>`));
+  if(d.timbrado==='fbo') assinaturaParceiro(blocks, 'CNPJ/MF');
   blocks.push(C(`<div class="blk" style="margin-top:8mm;"><strong>TESTEMUNHAS:</strong></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:14mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">&nbsp;</div></div>
@@ -1651,6 +1686,7 @@ function buildContratoCondominio(d){
   blocks.push(C(`<div class="blk"><strong>REPRESENTANTE LEGAL / SÍNDICO(A):</strong></div>`));
   blocks.push(C(qualTableContratante(d.sindico)));
   blocks.push(C(`<div class="blk"><strong>CONTRATADA: FONSECA E BRAGA SOCIEDADE DE ADVOGADOS</strong> (JONATHAN FONSECA SOCIEDADE INDIVIDUAL DE ADVOCACIA), pessoa jurídica de direito privado, inscrita no <strong>CNPJ/MF</strong> sob o nº <strong>57.704.224/0001-00</strong>, com sede nesta cidade de Uberlândia, Estado de Minas Gerais, na Rua Senador Salgado Filho, 426, Bairro Tabajaras, CEP 38400-236, neste ato representada pelo sócio-administrador <strong>JONATHAN FONSECA</strong>, brasileiro, casado, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>163.443</strong>, e pelo sócio <strong>HECY BRAGA</strong>, brasileiro, advogado, inscrito na <strong>OAB/MG</strong> sob o nº <strong>95.948</strong>, ambos residentes e domiciliados nesta cidade de Uberlândia, Estado de Minas Gerais.</div>`));
+  if(d.timbrado==='fbo') contratadaParceiro(blocks, 'CNPJ/MF');
 
   blocks.push(clauseTitle('CLÁUSULA PRIMEIRA – DO OBJETO E DA ESPECIFICAÇÃO DOS SERVIÇOS'));
   blocks.push(clause('1.1.', 'A <strong>CONTRATADA</strong> prestará serviços de advocacia, assessoria e consultoria jurídicas nas seguintes <strong>ÁREAS DE ATUAÇÃO</strong>:'));
@@ -1688,6 +1724,7 @@ function buildContratoCondominio(d){
   blocks.push(clause('4.1.', 'O(A) <strong>CONTRATANTE</strong> adimplirá à <strong>CONTRATADA</strong> pelos serviços profissionais conforme avençado, cujos valores encontram-se detalhados no <strong>QUADRO DE RESUMO DOS HONORÁRIOS ADVOCATÍCIOS</strong>.'));
   blocks.push(clause('4.2.', 'Os honorários advocatícios ajustados neste Contrato deverão ser quitados pelo(a) <strong>CONTRATANTE</strong> mediante o(s) pagamento(s) de boleto(s) bancário(s) e/ou fatura(s), emitido(s) pela <strong>CONTRATADA</strong> ou por empresa por ela designada, com vencimento(s) na(s) data(s) previamente acordada(s) entre as partes. A quitação por tais meios dispensa a emissão de recibo(s) específico(s), servindo o(s) próprio(s) comprovante(s) de pagamento como documento(s) hábil(eis) e suficiente(s) para fins de prova do adimplemento parcial e/ou total da obrigação contratual.'));
   blocks.push(clause('4.3.', 'Fica desde já pactuado que os custos administrativos relativos à emissão e à gestão dos boletos bancários e/ou faturas são de responsabilidade exclusiva do(a) <strong>CONTRATANTE</strong>, sendo acrescidos ao valor de cada parcela, conforme a Tabela de Custos Administrativos vigente na data da cobrança, mantida e periodicamente atualizada pela <strong>CONTRATADA</strong>. Tais valores não se confundem com os honorários advocatícios contratados, tampouco os substituem, constituindo encargos operacionais autônomos, de natureza complementar.'));
+  if(d.timbrado==='fbo') blocks.push(clause('4.3.1.', TRIBUTOS_FBO));
   blocks.push(clause('4.4.', 'O valor do(s) boleto(s) bancário(s) e/ou fatura(s) será reajustado anualmente, sempre no dia 1º (primeiro) de janeiro de cada ano de vigência contratual, com base na tabela interna de reajustes praticada pela <strong>CONTRATADA</strong>, refletindo os custos operacionais e de manutenção administrativa.'));
   blocks.push(clause('4.5.', 'Os honorários contemplam a prestação de contas, a qual será apresentada quando solicitada pelo(a) <strong>CONTRATANTE</strong>, no prazo definido pela <strong>CONTRATADA</strong>, salvo ajuste diverso entre as partes.'));
   blocks.push(clause('4.6.', 'Os honorários advocatícios não serão devolvidos em caso de êxito, ou não, de ação, acordo, atividade, causa, demanda, execução, intervenção, negociação, processo e/ou trabalho, visto que a atividade advocatícia é de meio, e não de resultado, nos termos da legislação vigente e da jurisprudência consolidada.'));
@@ -1793,12 +1830,13 @@ function buildContratoCondominio(d){
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">${esc(d.sindico.nome)}</div><div class="doc">CPF/MF nº ${esc(d.sindico.cpf)}</div></div>
   </div>`));
 
-  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>CONTRATADA:</strong></div>`));
+  blocks.push(C(`<div class="blk center" style="margin-top:6mm;"><strong>${d.timbrado==='fbo'?'CONTRATADAS':'CONTRATADA'}:</strong></div>`));
   blocks.push(C(`<div class="sig-line sig-contratada"><div class="name">Fonseca e Braga Sociedade de Advogados</div><div class="doc">(Jonathan Fonseca Sociedade Individual de Advogados)<br>CNPJ/MF nº 57.704.224/0001-00</div></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:8mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Jonathan Fonseca</div><div class="doc">OAB/MG nº 163.443</div></div>
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">Hecy Braga</div><div class="doc">OAB/MG nº 95.948</div></div>
   </div>`));
+  if(d.timbrado==='fbo') assinaturaParceiro(blocks, 'CNPJ/MF');
   blocks.push(C(`<div class="blk" style="margin-top:8mm;"><strong>TESTEMUNHAS:</strong></div>`));
   blocks.push(C(`<div class="sig-pair" style="margin-top:14mm;">
     <div class="sig-line" style="margin:0;"><div class="rule"></div><div class="name">&nbsp;</div></div>
@@ -1977,12 +2015,17 @@ function blockToHtml(b){
 }
 
 /* ---------- montagem visual da carta / rodapé / marca d'água ---------- */
+// timbrado em uso no desenho atual: 'fb' (Fonseca e Braga) ou 'fbo' (parceiro Fonseca, Braga e Oliveira)
+let TIMBRADO = 'fb';
 function docHeaderHtml(){
+  if(TIMBRADO==='fbo') return `<img class="doc-fundo-fbo" src="../../assets/timbre-fbo/fundo.jpg" alt="">
+  <img class="doc-advs-fbo" src="../../assets/timbre-fbo/advogados.png" alt="">
+  <div class="doc-header fbo"><img src="../../assets/timbre-fbo/logo-light.png" alt="Fonseca, Braga e Oliveira"></div>`;
   return `<div class="doc-watermark"><img src="../../assets/favicon.png" alt=""></div>
   <div class="doc-header"><img src="../../assets/logo-light.png" alt="Fonseca e Braga"></div>`;
 }
 function docFooterHtml(pageNum,totalPages){
-  return `<div class="doc-pagenum">${pageNum}/${totalPages}</div>
+  return `<div class="doc-pagenum${TIMBRADO==='fbo'?' fbo':''}">${pageNum}/${totalPages}</div>
   <div class="doc-autor"></div>
   <div class="doc-footer">
     <div class="l1"><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.5.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.3 21 3 13.7 3 4.9 3 4.4 3.4 4 4 4h3.2c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.5.1.3 0 .7-.2 1L6.6 10.8z"/></svg><span>+55 34 3225-2737</span>
@@ -2019,7 +2062,7 @@ function makeCapa(d){
   const c=capaInfo(d), pn=partesNome(c.nome), tam = pn.nome.length>70 ? ' p' : pn.nome.length>38 ? ' m' : '';
   const page=document.createElement('div');
   page.className='doc-page capa';
-  page.innerHTML = `<img class="capa-foto" src="../../assets/capa-contratos.jpg" alt="">
+  page.innerHTML = `<img class="capa-foto" src="../../assets/${d.timbrado==='fbo'?'timbre-fbo/':''}capa-contratos.jpg" alt="">
     <div class="capa-veu"></div><div class="capa-moldura"></div>
     <div class="capa-corpo">
       <div class="capa-rotulo">${c.prop?'Proposta de prestação de<br>serviços advocatícios':'Contrato de prestação de<br>serviços advocatícios'}</div>
@@ -2028,7 +2071,7 @@ function makeCapa(d){
       ${pn.pre?`<div class="capa-nome-pre">${esc(pn.pre)}</div>`:''}<div class="capa-nome${tam}">${esc(pn.nome)}</div>
       ${c.sub?`<div class="capa-sub">${esc(c.sub)}</div>`:''}
     </div>
-    <div class="capa-pe"><img src="../../assets/logo-dark.png" alt="Fonseca e Braga">
+    <div class="capa-pe">${d.timbrado==='fbo' ? '<img src="../../assets/timbre-fbo/logo-dark.png" alt="Fonseca, Braga e Oliveira" style="height:18mm">' : '<img src="../../assets/logo-dark.png" alt="Fonseca e Braga">'}
       <div class="dir">${esc(c.local)}${c.data?' · '+esc(c.data):''}${c.validade?'<br><b>Válida até '+esc(c.validade)+'</b>':''}<br>www.fonsecaebraga.com.br</div></div>`;
   return page;
 }
@@ -2249,6 +2292,7 @@ function render(){
   }
   const blocks = buildDocumento(d);
   const wrap=document.getElementById('doc-pages');
+  TIMBRADO = d.timbrado==='fbo' ? 'fbo' : 'fb';
   const pages = paginate(blocks, wrap);
   if(d.capa) wrap.insertBefore(makeCapa(d), wrap.firstChild);
   status.textContent = pages.length+' página(s)' + (d.capa?' + capa':'');
@@ -2308,6 +2352,7 @@ async function gerarPDFdeDados(d, filename){
   let numPaginas = 0;
   try{
     await FONTES;
+    TIMBRADO = d.timbrado==='fbo' ? 'fbo' : 'fb';
     const pages = paginate(blocks, offscreen);
     numPaginas = pages.length;
     if(d.capa){ const capa=makeCapa(d); offscreen.insertBefore(capa, offscreen.firstChild); pages.unshift(capa); }
@@ -2452,6 +2497,7 @@ function preencherFormulario(d){
   document.getElementById('f-data').value = (d.datasRaw&&d.datasRaw.data)||'';
   document.getElementById('f-foro-ref').value = d.foroRef||'do(a) Contratante';
   document.getElementById('f-capa').checked = d.capa!==false;
+  { const t = d.timbrado==='fbo' ? 'fbo' : 'fb'; const r = document.querySelector('input[name="f-timbrado"][value="'+t+'"]'); if(r) r.checked = true; }
 
   const p=d.proposta||{};
   document.getElementById('pp-subtipo').value = p.subtipo||'pj';
