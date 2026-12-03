@@ -105,7 +105,8 @@
     var docPessoa = function (o) { if (!o) return; if (o.tipo === 'pj') { out.push(pjDoc(o)); if (o.repNome && o.repCpf) out.push(pf({ nome: o.repNome, cpf: o.repCpf, nacionalidade: o.repNacionalidade, profissao: o.repProfissao })); } else out.push(pf(o)); };
     if (d.tipo === 'procuracao') (pr.outorgantes || []).forEach(docPessoa);
     if (d.tipo === 'recibo') { docPessoa(rc.pagador); docPessoa(rc.recebedor); }
-    if (d.tipo === 'hipossuficiencia') out.push(pf({ nome: hp.nome, cpf: hp.cpf, nacionalidade: hp.nacionalidade, estadoCivil: hp.estadoCivil, rg: hp.rg, rgOrgao: hp.rgOrgao,
+    if (d.tipo === 'hipossuficiencia' && hp.tipo === 'pj') docPessoa(Object.assign({}, hp.pj, { tipo: 'pj' }));
+    else if (d.tipo === 'hipossuficiencia') out.push(pf({ nome: hp.nome, cpf: hp.cpf, nacionalidade: hp.nacionalidade, estadoCivil: hp.estadoCivil, rg: hp.rg, rgOrgao: hp.rgOrgao,
       profissao: (hp.profissoes || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.nome || x.profissao)) || ''; }).filter(Boolean).join(', '), endereco: hp.endereco }));
     if (d.tipo === 'carta_preposicao' && cp.razao) {
       out.push({ tipo: 'PJ', nome: txt(cp.razao), doc: soDig(cp.cnpj), enderecos: [], endereco: [txt(cp.sedeEndereco), txt(cp.sedeCidade)].filter(Boolean).join(', '),

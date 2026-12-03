@@ -306,6 +306,12 @@ body.modo-cobrancas #pag-status{display:none}
       <!-- ===================== HIPOSSUFICIÊNCIA ===================== -->
       <div class="card" data-tipo-only="hipossuficiencia">
         <h2>Declarante</h2>
+        <div class="segmented" id="hp-tipo" style="margin-bottom:10px;">
+          <button type="button" data-hptipo="pf" class="active">Pessoa Física</button>
+          <button type="button" data-hptipo="pj">Pessoa Jurídica</button>
+        </div>
+        <div id="hp-pj-box" style="display:none;"></div>
+        <div id="hp-pf-box">
         <div class="field"><label>Nome completo</label><input id="hp-nome"></div>
         <div class="grid3">
           <div class="field"><label>Nacionalidade</label><input id="hp-nacionalidade" placeholder="brasileiro / brasileira"></div>
@@ -320,6 +326,7 @@ body.modo-cobrancas #pag-status{display:none}
         <div id="hp-profissoes-list"></div>
         <button class="btn secondary small" id="btn-add-hp-profissao" type="button">+ Adicionar profissão/registro</button>
         <div class="field" style="margin-top:12px;"><label>Endereço completo (residente e domiciliado à...)</label><input id="hp-endereco" placeholder="Rua..., nº..., Bairro..., Cidade/UF, CEP"></div>
+        </div>
       </div>
 
       <!-- ===================== TERMO DE REPASSE ===================== -->
@@ -968,6 +975,24 @@ function renderHpProfissoes(){
   });
 }
 document.getElementById('btn-add-hp-profissao').addEventListener('click',()=>{ hpProfissoes.push(''); renderHpProfissoes(); scheduleRender(); });
+// 02/12/2026: declaração também para Pessoa Jurídica (mesmo bloco de empresa da procuração; o seletor PF/PJ interno fica escondido)
+let hpTipo='pf', hpPj=Object.assign(novaPessoa(),{tipo:'pj'});
+function renderHpPj(){
+  const box=document.getElementById('hp-pj-box');
+  hpPj.tipo='pj';
+  box.innerHTML=pessoaFieldsHtml(hpPj);
+  box.querySelectorAll('.segmented,.pessoa-pf').forEach(e=>e.remove());
+  box.querySelector('.pessoa-pj').style.display='';
+  wirePessoaBlock(box,hpPj,renderHpPj);
+}
+function setHpTipo(t){
+  hpTipo = t==='pj' ? 'pj' : 'pf';
+  document.querySelectorAll('#hp-tipo [data-hptipo]').forEach(b=>b.classList.toggle('active', b.dataset.hptipo===hpTipo));
+  document.getElementById('hp-pf-box').style.display = hpTipo==='pf' ? '' : 'none';
+  document.getElementById('hp-pj-box').style.display = hpTipo==='pj' ? '' : 'none';
+  if(hpTipo==='pj' && !document.getElementById('hp-pj-box').firstChild) renderHpPj();
+}
+document.querySelectorAll('#hp-tipo [data-hptipo]').forEach(b=>b.addEventListener('click',()=>{ setHpTipo(b.dataset.hptipo); scheduleRender(); }));
 hpProfissoes.push('');
 renderHpProfissoes();
 
@@ -1261,6 +1286,7 @@ function coletarDados(){
       sbsNome: val('sbs-nome'), sbsNacionalidade: val('sbs-nacionalidade'), sbsEstadoCivil: val('sbs-estado-civil'), sbsOab: val('sbs-oab')
     },
     hipossuficiencia:{
+      tipo: hpTipo, pj: Object.assign({}, hpPj),
       nome: val('hp-nome'), nacionalidade: val('hp-nacionalidade'), estadoCivil: val('hp-estado-civil'),
       rg: val('hp-rg'), rgOrgao: val('hp-rg-orgao'), cpf: val('hp-cpf'),
       profissoes: hpProfissoes, endereco: val('hp-endereco')
@@ -1309,6 +1335,7 @@ function coletarDados(){
 function validar(d){
   if(d.tipo==='procuracao') return (d.procuracao.outorgantes.length>0 && d.procuracao.procuradores.length>0) ? null : 'Preencha ao menos um outorgante e um procurador.';
   if(d.tipo==='substabelecimento') return (d.substabelecimento.sbNome.trim()!=='' && d.substabelecimento.sbsNome.trim()!=='') ? null : 'Preencha o(a) advogado(a) que substabelece e o(a) substabelecido(a).';
+  if(d.tipo==='hipossuficiencia' && d.hipossuficiencia.tipo==='pj') return (d.hipossuficiencia.pj.razaoSocial||'').trim()!=='' ? null : 'Preencha a razão social da empresa declarante.';
   if(d.tipo==='hipossuficiencia') return d.hipossuficiencia.nome.trim()!=='' ? null : 'Preencha o nome do(a) declarante.';
   if(d.tipo==='termo_repasse'){
     if(d.termoRepasse.clienteNome.trim()==='') return 'Preencha o nome do cliente.';
@@ -1346,7 +1373,7 @@ function nomeArquivo(d){
   let partes=[], doc='DOCUMENTO', valor='';
   if(d.tipo==='procuracao'){ partes=[nomePessoaDoc(d.procuracao.outorgantes[0])]; doc='PROCURAÇÃO'; }
   if(d.tipo==='substabelecimento'){ partes=[nomePessoaDoc(d.substabelecimento.cliente)]; doc='SUBSTABELECIMENTO'; }
-  if(d.tipo==='hipossuficiencia'){ partes=[d.hipossuficiencia.nome]; doc='DECLARAÇÃO DE HIPOSSUFICIÊNCIA'; }
+  if(d.tipo==='hipossuficiencia'){ partes=[d.hipossuficiencia.tipo==='pj' ? nomePessoaDoc(d.hipossuficiencia.pj) : d.hipossuficiencia.nome]; doc='DECLARAÇÃO DE HIPOSSUFICIÊNCIA'; }
   if(d.tipo==='termo_repasse'){
     // formato especial: CLIENTE - TERMO DE REPASSE - R$ [valor líquido] - NÚMERO DO PROCESSO
     const tr=d.termoRepasse;
@@ -1410,7 +1437,18 @@ function buildSubstabelecimento(d){
   ];
 }
 
+function buildHipossuficienciaPJ(d){
+  const o=d.hipossuficiencia.pj||{};
+  return [
+    C(`<div class="doc-h1">Declaração de Hipossuficiência Financeira</div>`),
+    C(`<div class="blk" style="text-indent:10mm;">${pessoaTexto(Object.assign({},o,{tipo:'pj'}))}, <strong>DECLARA</strong>, para os devidos fins de direito, que não dispõe de recursos financeiros para arcar com as custas e despesas processuais e/ou honorários advocatícios sucumbenciais sem prejuízo da manutenção de suas atividades, fazendo jus aos benefícios da gratuidade da justiça, nos termos dos arts. 98 e 99 do Código de Processo Civil e da Súmula 481 do Superior Tribunal de Justiça.</div>`),
+    C(`<div class="blk" style="text-indent:10mm;">Por ser expressão da verdade, firma a presente declaração para fins judiciais.</div>`),
+    C(`<div class="blk center" style="margin-top:8mm;">${esc(d.cidadeUf)}, ${esc(d.dataExtenso)}.</div>`),
+    C(`<div class="sig-line" style="margin:calc(14mm*var(--fit,1)) auto 0;"><div class="rule"></div><div class="name">${esc(o.razaoSocial)}</div><div class="doc">CNPJ sob o nº. ${esc(o.cnpj)}</div>${o.repNome?`<div class="doc">${esc(o.repNome)}${o.repCargo?' – '+esc(o.repCargo):''}</div>`:''}</div>`)
+  ];
+}
 function buildHipossuficiencia(d){
+  if(d.hipossuficiencia.tipo==='pj') return buildHipossuficienciaPJ(d);
   const h=d.hipossuficiencia;
   const profissoesTxt = h.profissoes.filter(x=>x.trim()!=='').map(esc).join(', ');
   return [
@@ -2305,8 +2343,9 @@ function resumoDocumento(d){
     nome = c ? (c.tipo==='pj'?c.razaoSocial:c.nome) : '';
     meta = d.substabelecimento.sbsNome ? 'substabelecido a '+d.substabelecimento.sbsNome : '';
   } else if(d.tipo==='hipossuficiencia'){
-    nome = d.hipossuficiencia.nome;
-    meta = d.hipossuficiencia.cpf ? 'CPF '+d.hipossuficiencia.cpf : '';
+    const hpj = d.hipossuficiencia.tipo==='pj' ? (d.hipossuficiencia.pj||{}) : null;
+    nome = hpj ? hpj.razaoSocial : d.hipossuficiencia.nome;
+    meta = hpj ? (hpj.cnpj ? 'CNPJ '+hpj.cnpj : '') : (d.hipossuficiencia.cpf ? 'CPF '+d.hipossuficiencia.cpf : '');
   } else if(d.tipo==='termo_repasse'){
     nome = d.termoRepasse.clienteNome;
     const valor = d.termoRepasse.modo==='parcelada' ? d.termoRepasse.valorParcelado : d.termoRepasse.valor;
@@ -2401,6 +2440,9 @@ function preencherFormulario(d){
     hpProfissoes = (h.profissoes&&h.profissoes.length) ? h.profissoes.slice() : [''];
     renderHpProfissoes();
     document.getElementById('hp-endereco').value = h.endereco||'';
+    hpPj = Object.assign(novaPessoa(), h.pj||{}, {tipo:'pj'});
+    document.getElementById('hp-pj-box').innerHTML='';
+    setHpTipo(h.tipo||'pf');
   }
 
   if(d.tipo==='termo_repasse'){
