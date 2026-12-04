@@ -1494,7 +1494,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v330</span>
+      <span class="version-tag">v331</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -3110,6 +3110,7 @@
   let taRecebidasProntas = false, taEnviadasProntas = false, taDecidido = false;
   function taChaveSessao(){ return 'fb-aviso-tarefas-' + (currentProfile && currentProfile.uid); }
   function taTalvezMostrar(){
+    if (entradaPeloChat) return;
     if (taDecidido || !taRecebidasProntas || !taEnviadasProntas || !currentProfile) return;
     let jaMostrado = false;
     try { jaMostrado = sessionStorage.getItem(taChaveSessao()) === '1'; } catch(e) {}
@@ -3437,6 +3438,17 @@
     selectTab(chat.id);
     chamarNaFerramenta(chat.id, '__abrirConversaPorId', [id]);
   }
+  // 04/12/2026: quem entra tocando na notificação do Chat vai direto para a conversa. As janelas automáticas
+  // (comunicados, aniversários, PIX, holerites, foto, tarefas) ficam para a próxima entrada normal no portal;
+  // o contrato de associação continua valendo. Com o portal já aberto, o toque fecha essas janelas.
+  var entradaPeloChat = false;
+  try { entradaPeloChat = !!new URLSearchParams(location.search).get('conversa'); } catch(e) {}
+  function fecharAvisosParaChat(){
+    ['com-backdrop', 'cel-backdrop', 'banco-backdrop', 'holrem-backdrop', 'hol-backdrop', 'aviso-foto-backdrop', 'ta-backdrop'].forEach(function(id){
+      const el = document.getElementById(id); if (!el) return;
+      if (id === 'cel-backdrop') { try { celPararAnimacao(); } catch(e) {} el.remove(); } else el.classList.remove('show');
+    });
+  }
   let conversaDoLinkTratada = false;
   function abrirConversaDoLink(){
     if (conversaDoLinkTratada) return;
@@ -3447,7 +3459,7 @@
   }
   // toque na notificação com o portal já aberto: o service worker pede para abrir a conversa
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function(ev){
-    if (ev.data && typeof ev.data.fbAbrirConversa === 'string') abrirConversaChat(ev.data.fbAbrirConversa.slice(0, 200));
+    if (ev.data && typeof ev.data.fbAbrirConversa === 'string') { entradaPeloChat = true; fecharAvisosParaChat(); abrirConversaChat(ev.data.fbAbrirConversa.slice(0, 200)); }
   });
   // com addEventListener a fila de mensagens do service worker só abre com startMessages()
   try { if ('serviceWorker' in navigator && navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); } catch(e) {}
@@ -3462,7 +3474,7 @@
       snap.forEach(function(d){ comCiencias[d.data().comunicadoId] = d.data(); });
     }).catch(function(){ /* sem permissão ainda: trata como nenhuma ciência registrada */ }).then(function(){
       comAtualizarDot();
-      comMostrarProximo();
+      if (!entradaPeloChat) comMostrarProximo();
     });
   }
   function comMostrarProximo(){
@@ -3887,9 +3899,11 @@
   // ---------- Dados de pagamento: pop-up para quem ainda não informou a chave PIX ----------
   // Aparece depois dos comunicados obrigatórios; "Lembrar depois" adia só até o próximo acesso.
   function verificarDadosBancarios(){
+    if (entradaPeloChat) return;
     if (!currentProfile || ehContaCliente(currentProfile.role) || currentProfile.pixChave) return;
     let tentativas = 0;
     const esperar = function(){
+      if (entradaPeloChat) return;
       const com = document.getElementById('com-backdrop');
       if (com && com.classList.contains('show') && tentativas++ < 600) { setTimeout(esperar, 1500); return; }
       document.getElementById('banco-pix-tipo').value = currentProfile.pixTipo || 'cpf';
@@ -3943,6 +3957,7 @@
   function nomeCompetencia(c){ const p = c.split('-'); return MESES_PT[Number(p[1]) - 1] + '/' + p[0]; }
   let holremCompetencia = null;
   function verificarLembreteHolerites(){
+    if (entradaPeloChat) return;
     if (!currentProfile || ehContaCliente(currentProfile.role)) return;
     const hoje = window.__hojeTesteHolerites ? new Date(window.__hojeTesteHolerites + 'T12:00:00') : new Date();
     const chaveDia = 'fb-holrem-' + currentProfile.uid + '-' + hoje.toISOString().slice(0, 10);
@@ -3979,6 +3994,7 @@
         ? '<p class="empty-hint" style="text-align:left;">Faltam: ' + pend.faltam.map(function(c){ return escapeHtml(c.nome); }).join(', ') + '</p>' : '';
       let tentativas = 0;
       const mostrar = function(){
+        if (entradaPeloChat) return;
         const ocupado = ['com-backdrop', 'banco-backdrop'].some(function(id){ const el = document.getElementById(id); return el && el.classList.contains('show'); });
         if (ocupado && tentativas++ < 600) { setTimeout(mostrar, 1500); return; }
         try { localStorage.setItem(chaveDia, '1'); } catch(e) {}
@@ -4044,6 +4060,7 @@
   });
 
   function verificarAvisoFotoObrigatoria(){
+    if (entradaPeloChat) return;
     const nome = normalizarNome(currentProfile.displayName);
     if (AVISO_FOTO_ALVOS.indexOf(nome) === -1) return;
 
