@@ -1323,6 +1323,23 @@ function areaTableBlocks(d){
   }
   return [C(`<div class="hon-tbl areas">${blocks.join('')}</div>`)];   // bloco só (não se divide) e compacta, para caber sem pular página
 }
+/* 04/12/2026: no quadro de honorários só entram as linhas preenchidas; vazio ou "NÃO APLICÁVEL" sai,
+   e a numeração segue sem buracos. A 1ª linha (valor) sempre entra. */
+function aplicavel(v){ v=String(v==null?'':v).trim(); return !!v && !/^N[ÃA]O\s+APLIC/i.test(v) && !/^R\$\s*(\(|$)/.test(v); }
+/* encargos do atraso: só cita o que estiver preenchido (multa, juros, correção, cláusula penal) */
+function encargosAtraso(inicio, multa, juros, correcao, penal, artigo){
+  const L=[]; if(aplicavel(multa)) L.push('multa de '+esc(multa)); if(aplicavel(juros)) L.push('juros de '+esc(juros)); if(aplicavel(correcao)) L.push('correção monetária');
+  const fim=', sem prejuízo de perdas e danos'+(aplicavel(penal)?' e '+artigo+'aplicação da Cláusula Penal':'')+'.';
+  if(!L.length) return inicio.replace(/\s*$/,'')+' perdas e danos'+(aplicavel(penal)?', sem prejuízo da aplicação da Cláusula Penal':'')+'.';
+  return inicio+(L.length>1?L.slice(0,-1).join(', ')+' e '+L[L.length-1]:L[0])+fim;
+}
+function clausulaPenal(inicio, penal){
+  return aplicavel(penal) ? inicio+' à Cláusula Penal correspondente a '+esc(penal)+' sobre o valor total do presente Instrumento.'
+    : inicio+' à reparação das perdas e danos que causar, nos termos da legislação vigente.';
+}
+function linhasQuadro(rows, prefixo){
+  return rows.filter((r,idx)=>idx===0 || aplicavel(r[1])).map((r,idx)=>honRow(prefixo+(idx+1)+'.  '+r[0], r[1], idx===0));
+}
 function tabela(linhas){ return C(`<div class="hon-tbl">${linhas.join('')}</div>`); }
 function C(html){ return {type:'raw', html}; }
 /* timbrado do parceiro (03/12/2026): o escritório do Dr. Eliseu entra como 2ª contratada; as duas são,
@@ -1407,30 +1424,32 @@ function buildContratoAvulso(d){
   blocks.push(clause('8.', '<strong>QUADRO DE RESUMO DOS HONORÁRIOS ADVOCATÍCIOS:</strong>'));
   let honHtml='';
   const h=d.hon;
-  honHtml+=honRow('8.1.  VALOR', 'R$ '+h.valor+' ('+h.valorExtenso+')', true);
-  honHtml+=honRow('8.2.  FORMA(S) DE PAGAMENTO', h.forma);
-  honHtml+=honRow('8.3.  DATA DE PAGAMENTO (À VISTA)', h.dataAvista);
-  honHtml+=honRow('8.4.  ENTRADA', h.entrada);
-  honHtml+=honRow('8.5.  DATA(S) DE PAGAMENTO (ENTRADA)', h.dataEntrada);
-  honHtml+=honRow('8.6.  VALOR DA PARCELA', h.valorParcela);
-  honHtml+=honRow('8.7.  QUANTIDADE DE PARCELAS', h.qtdParcelas);
-  honHtml+=honRow('8.8.  DATA DO(A) 1º PAGTO./1ª PARC./1ª MENS.', h.data1Parc);
-  honHtml+=honRow('8.9.  13º PAGAMENTO/13ª PARCELA/13ª MENSALIDADE', h.hon13);
-  honHtml+=honRow('8.10.  DATA(S) DO(A) 13º PAGTO./13ª PARC./13ª MENS.', h.data13);
-  honHtml+=honRow('8.11.  HONORÁRIOS DE CONSULTORIA', h.cons);
-  honHtml+=honRow('8.12.  FORMA(S) DE PAGAMENTO', h.consForma);
-  honHtml+=honRow('8.13.  QUANTIDADE DE PARCELAS', h.consParcelas);
-  honHtml+=honRow('8.14.  DATA DO 1º (PRIMEIRO) PAGTO. (CONS./MENS.)', h.consData1);
-  honHtml+=honRow('8.15.  13º PAGAMENTO/13ª PARCELA (CONS./MENS.)', h.cons13);
-  honHtml+=honRow('8.16.  DATA(S) DO(A) 13º PAGTO./13ª PARC. (CONS./MENS.)', h.consData13);
-  honHtml+=honRow('8.17.  BOLETO(S)/FATURA(S)', h.boleto);
-  honHtml+=honRow('8.18.  MULTA/ATRASO (PAGTO./PARC./MENS./CONS.)', h.multa);
-  honHtml+=honRow('8.19.  JUROS/ATRASO (PAGTO./PARC./MENS./CONS.)', h.juros);
-  honHtml+=honRow('8.20.  CORREÇÃO MONETÁRIA (PAGTO./PARC./MENS./CONS.)', h.correcao);
-  honHtml+=honRow('8.21.  ÍNDICE DE ATUALIZAÇÃO', h.indice);
-  honHtml+=honRow('8.22.  CLÁUSULA PENAL', h.penal);
-  honHtml+=honRow('8.23.  HONORÁRIOS (COBRANÇA EXTRAJUD. E/OU JUD.)', h.cobranca);
-  honHtml+=honRow('8.24.  HONORÁRIOS DE ÊXITO', h.exito);
+  honHtml=linhasQuadro([
+    ['VALOR', 'R$ '+h.valor+' ('+h.valorExtenso+')'],
+    ['FORMA(S) DE PAGAMENTO', h.forma],
+    ['DATA DE PAGAMENTO (À VISTA)', h.dataAvista],
+    ['ENTRADA', h.entrada],
+    ['DATA(S) DE PAGAMENTO (ENTRADA)', h.dataEntrada],
+    ['VALOR DA PARCELA', h.valorParcela],
+    ['QUANTIDADE DE PARCELAS', h.qtdParcelas],
+    ['DATA DO(A) 1º PAGTO./1ª PARC./1ª MENS.', h.data1Parc],
+    ['13º PAGAMENTO/13ª PARCELA/13ª MENSALIDADE', h.hon13],
+    ['DATA(S) DO(A) 13º PAGTO./13ª PARC./13ª MENS.', h.data13],
+    ['HONORÁRIOS DE CONSULTORIA', h.cons],
+    ['FORMA(S) DE PAGAMENTO', h.consForma],
+    ['QUANTIDADE DE PARCELAS', h.consParcelas],
+    ['DATA DO 1º (PRIMEIRO) PAGTO. (CONS./MENS.)', h.consData1],
+    ['13º PAGAMENTO/13ª PARCELA (CONS./MENS.)', h.cons13],
+    ['DATA(S) DO(A) 13º PAGTO./13ª PARC. (CONS./MENS.)', h.consData13],
+    ['BOLETO(S)/FATURA(S)', h.boleto],
+    ['MULTA/ATRASO (PAGTO./PARC./MENS./CONS.)', h.multa],
+    ['JUROS/ATRASO (PAGTO./PARC./MENS./CONS.)', h.juros],
+    ['CORREÇÃO MONETÁRIA (PAGTO./PARC./MENS./CONS.)', h.correcao],
+    ['ÍNDICE DE ATUALIZAÇÃO', h.indice],
+    ['CLÁUSULA PENAL', h.penal],
+    ['HONORÁRIOS (COBRANÇA EXTRAJUD. E/OU JUD.)', h.cobranca],
+    ['HONORÁRIOS DE ÊXITO', h.exito]
+  ], '8.').join('');
   // cada linha é um bloco atômico próprio para permitir quebra de página no meio da tabela, como no modelo original
   honHtml.match(/<div class="hon-row[^>]*>.*?<\/div><\/div>/g).forEach(rowHtml=>blocks.push(C(rowHtml)));
 
@@ -1454,7 +1473,7 @@ function buildContratoAvulso(d){
   blocks.push(clause('25.', 'Os honorários advocatícios não são reembolsáveis em hipótese alguma, ainda que não seja alcançado o resultado pretendido em ação, acordo, atividade, causa, demanda, execução, intervenção, negociação, processo e/ou trabalho, bem como em caso de desistência ou revogação do mandato pelo(a) <strong>CONTRATANTE</strong>, considerando que a advocacia constitui obrigação de meio, e não de resultado, nos termos da legislação vigente e da jurisprudência consolidada.'));
   blocks.push(clause('26.', 'Se houver ampliação do escopo, aumento da complexidade ou da carga laboral, de forma desproporcional ou excessiva, a <strong>CONTRATADA</strong> poderá propor a readequação dos honorários advocatícios, mediante anuência do(a) <strong>CONTRATANTE</strong>.'));
   blocks.push(clause('27.', 'Atividades não abrangidas e/ou não previstas neste Contrato, bem como situações de maior complexidade, serão objeto de aditivo específico ou novo contrato, com definição própria de escopo e remuneração.'));
-  blocks.push(clause('28.', 'O atraso no pagamento acarretará a incidência de multa de '+esc(h.multa)+', juros de '+esc(h.juros)+' e correção monetária, sem prejuízo de perdas e danos e da aplicação da Cláusula Penal.'));
+  blocks.push(clause('28.', aplicavel(h.multa)||aplicavel(h.juros)||aplicavel(h.correcao) ? encargosAtraso('O atraso no pagamento acarretará a incidência de ', h.multa, h.juros, h.correcao, h.penal, 'da ') : encargosAtraso('O atraso no pagamento sujeitará o(a) <strong>CONTRATANTE</strong> às', '', '', '', h.penal, 'da ')));
   blocks.push(clause('29.', 'Caso o pagamento venha a ser parcelado mediante ajuste escrito posterior, a inadimplência de qualquer parcela poderá acarretar o vencimento antecipado das demais, independentemente de notificação, sem prejuízo das medidas legais cabíveis.'));
   blocks.push(clause('30.', 'A inadimplência, independentemente de sua duração, autorizará a <strong>CONTRATADA</strong> a suspender e/ou rescindir a prestação dos serviços, ficando o(a) <strong>CONTRATANTE</strong>, única e exclusivamente, responsável por todo e qualquer prejuízo administrativo, cartorário, contábil, contratual, econômico, financeiro, fiscal, jurídico, processual e/ou procedimental.'));
   blocks.push(clause('31.', 'O inadimplemento também autoriza a <strong>CONTRATADA</strong> a adotar as medidas administrativas e/ou judiciais cabíveis para a satisfação dos honorários, incluindo a propositura de ação de cobrança, a execução deste Contrato, o protesto em cartório e as demais providências legais aplicáveis. Todas essas medidas serão precedidas de comunicação formal ao(à) <strong>CONTRATANTE</strong>, nos termos da legislação vigente.'));
@@ -1481,8 +1500,8 @@ function buildContratoAvulso(d){
   blocks.push(clause('44.', 'A rescisão deste Contrato poderá ocorrer mediante notificação formal, por escrito, sem prejuízo das obrigações já constituídas e da observância dos prazos legais aplicáveis ao mandato.'));
   blocks.push(clause('45.', 'Ocorrendo rescisão contratual unilateral, renúncia, revogação ou substabelecimento, a <strong>CONTRATADA</strong> preservará o direito à integralidade dos honorários advocatícios fixos contratados, nos termos deste Contrato, bem como ao reembolso das despesas, custos e encargos incorridos durante a execução dos trabalhos.'));
   blocks.push(clause('46.', 'Em caso de renúncia ao mandato, a <strong>CONTRATADA</strong> continuará a representar o(a) <strong>CONTRATANTE</strong> durante os 10 (dez) dias seguintes à notificação, salvo se houver substituição antes do término desse prazo.'));
-  blocks.push(clause('47.', 'Havendo descumprimento, ainda que parcial, deste Contrato, a parte que lhe der causa ficará sujeita à Cláusula Penal correspondente a '+esc(h.penal)+' sobre o valor total do presente Instrumento.'));
-  blocks.push(clause('48.', 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, haverá o acréscimo de '+esc(h.cobranca)+' sobre o valor total do débito, a título de remuneração pelo trabalho de cobrança, sem prejuízo da incidência dos demais encargos contratuais e de eventual apuração de perdas e danos.'));
+  blocks.push(clause('47.', clausulaPenal('Havendo descumprimento, ainda que parcial, deste Contrato, a parte que lhe der causa ficará sujeita', h.penal)));
+  blocks.push(clause('48.', aplicavel(h.cobranca) ? 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, haverá o acréscimo de '+esc(h.cobranca)+' sobre o valor total do débito, a título de remuneração pelo trabalho de cobrança, sem prejuízo da incidência dos demais encargos contratuais e de eventual apuração de perdas e danos.' : 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, incidirão os demais encargos contratuais, sem prejuízo de eventual apuração de perdas e danos.'));
   blocks.push(clause('49.', 'O presente Contrato obriga as partes, bem como seus respectivos herdeiros e sucessores.'));
   blocks.push(clause('50.', 'Os serviços advocatícios constituem obrigação de meio, e não de resultado, razão pela qual a <strong>CONTRATADA</strong> não garante decisões e/ou resultados favoráveis ao(à) <strong>CONTRATANTE</strong>.'));
   blocks.push(clause('51.', 'O(A) <strong>CONTRATANTE</strong> declara, desde já, que está ciente dos riscos que compõem toda e qualquer ação, acordo, atividade, causa, demanda, execução, intervenção, negociação, processo e/ou trabalho relacionado à advocacia, assessoria e consultoria jurídicas.'));
@@ -1566,7 +1585,7 @@ function buildContratoAssessoria(d){
     ['2.1.17.  HONORÁRIOS (COBRANÇA JUDICIAL)', m.cobrancaJudicial],
     ['2.1.18.  HONORÁRIOS DE ÊXITO', m.exito]
   ];
-  blocks.push(tabela(rows18.map((r,idx)=>honRow(r[0],r[1],idx===0))));
+  blocks.push(tabela(linhasQuadro(rows18.map(r=>[r[0].replace(/^2\.1\.\d+\.\s+/,''), r[1]]), '2.1.')));
   if(m.valorPos){
     blocks.push(clause('2.2.', 'Encerrado o período inicial previsto neste Contrato, os honorários advocatícios mensais passarão a ser de R$ '+esc(m.valorPos)+', a partir do '+esc(m.mesPos)+' mês de vigência, permanecendo inalteradas as demais disposições contratuais aplicáveis à cobrança, ao vencimento, ao reajuste e aos encargos moratórios.'));
   }
@@ -1607,7 +1626,7 @@ function buildContratoAssessoria(d){
   blocks.push(clause('5.3.', 'A base de cálculos a ser aplicada, tanto no reajuste (item 5.1.) quanto na atualização (item 5.2.), obedecerá ao montante vigente naquela oportunidade.'));
 
   blocks.push(clauseTitle('CLÁUSULA SEXTA – DA MULTA POR ATRASO, DOS JUROS E DA CORREÇÃO MONETÁRIA'));
-  blocks.push(clause('6.1.', 'Em caso de atraso no pagamento, sobre os valores vencidos serão aplicados multa de '+esc(m.multa)+', juros de '+esc(m.juros)+' e correção monetária, sem prejuízo de perdas e danos e aplicação da Cláusula Penal.'));
+  blocks.push(clause('6.1.', aplicavel(m.multa)||aplicavel(m.juros)||aplicavel(m.correcao) ? encargosAtraso('Em caso de atraso no pagamento, sobre os valores vencidos serão aplicados ', m.multa, m.juros, m.correcao, m.penal, '') : encargosAtraso('Em caso de atraso no pagamento, o(a) <strong>CONTRATANTE</strong> ficará sujeito(a) às', '', '', '', m.penal, '')));
   blocks.push(clause('6.2.', 'Na hipótese de inadimplência de qualquer parcela, a <strong>CONTRATADA</strong> notificará formalmente o(a) <strong>CONTRATANTE</strong> para que promova a regularização do débito no prazo de 5 (cinco) dias, contados do recebimento da notificação. Não havendo pagamento no prazo assinalado, as parcelas vincendas poderão ser consideradas antecipadamente vencidas, caracterizando a perda do benefício do pagamento parcelado, sem prejuízo das demais medidas legais e contratuais cabíveis.'));
   blocks.push(clause('6.3.', 'Havendo inadimplência, independente do período, poderá a <strong>CONTRATADA</strong> suspender e/ou rescindir a prestação dos serviços, ficando o(a) <strong>CONTRATANTE</strong>, única e exclusivamente, responsável por todo e qualquer prejuízo, seja administrativo, cartorário, contábil, contratual, econômico, financeiro, fiscal, jurídico, processual e/ou procedimental.'));
   blocks.push(clause('6.4.', 'Em caso de inadimplemento, fica autorizada a <strong>CONTRATADA</strong> a adotar as medidas administrativas e/ou judiciais cabíveis para a satisfação dos honorários, incluindo a propositura de ações judiciais de cobrança, execução do presente Contrato, protesto em cartório e demais providências legais aplicáveis. Todas as medidas serão precedidas de comunicação formal ao(à) <strong>CONTRATANTE</strong>, nos termos da legislação vigente.'));
@@ -1663,7 +1682,7 @@ function buildContratoAssessoria(d){
   blocks.push(clause('15.6.', 'Caso seja de interesse da <strong>CONTRATANTE</strong> que determinado(s) processo(s), procedimento(s), atividade(s), demanda(s), projeto(s) e/ou trabalho(s) em curso permaneça(m) sob o patrocínio da <strong>CONTRATADA</strong>, deverá ser formalizado instrumento contratual próprio, com ajuste específico de escopo e honorários.'));
 
   blocks.push(clauseTitle('CLÁUSULA DÉCIMA SEXTA – DA CLÁUSULA PENAL'));
-  blocks.push(clause('16.1.', 'Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa poderá ser responsabilizada em Cláusula Penal correspondente a '+esc(m.penal)+' sobre o valor total do presente Instrumento.'));
+  blocks.push(clause('16.1.', aplicavel(m.penal) ? 'Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa poderá ser responsabilizada em Cláusula Penal correspondente a '+esc(m.penal)+' sobre o valor total do presente Instrumento.' : clausulaPenal('Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa ficará sujeita', '')));
   blocks.push(clause('16.2.', 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, haverá o acréscimo de '+esc(m.cobrancaExtra)+' (extrajudicial) ou '+esc(m.cobrancaJudicial)+' (judicial) sobre o valor total do débito, a título de remuneração pelo trabalho, sem prejuízo de eventual apuração de perdas e danos.'));
 
   blocks.push(clauseTitle('CLÁUSULA DÉCIMA SÉTIMA – DOS HERDEIROS E/OU SUCESSORES'));
@@ -1756,7 +1775,7 @@ function buildContratoCondominio(d){
     ['HONORÁRIOS (COBRANÇA EXTRAJUDICIAL)', m.cobranca],
     ['HONORÁRIOS DE ÊXITO', m.exito]
   ];
-  blocks.push(tabela(rows.map((r,idx)=>honRow('2.1.'+(idx+1)+'.  '+r[0],r[1],idx===0))));
+  blocks.push(tabela(linhasQuadro(rows, '2.1.')));
   blocks.push(clause('2.2.', 'Os serviços poderão ser realizados tanto pela <strong>CONTRATADA</strong> como por qualquer / quaisquer outro(a)(s) advogado(a)(s), associado(a)(s), colaborador(a)(es) e/ou parceiro(a)(s) da Fonseca e Braga Sociedade de Advogados, desde que habilitado(a)(s) para a execução.'));
   blocks.push(clause('2.3.', 'Todas as atividades administrativas, cartorárias e/ou paralegais serão desenvolvidas com exclusividade pela <strong>CONTRATADA</strong> e conforme facultado no item 2.2. deste Contrato.'));
 
@@ -1780,7 +1799,7 @@ function buildContratoCondominio(d){
   blocks.push(clause('5.3.', 'A base de cálculos a ser aplicada, tanto no reajuste (item 5.1.) quanto na atualização (item 5.2.), obedecerá ao montante vigente naquela oportunidade.'));
 
   blocks.push(clauseTitle('CLÁUSULA SEXTA – DA MULTA POR ATRASO, DOS JUROS E DA CORREÇÃO MONETÁRIA'));
-  blocks.push(clause('6.1.', 'Em caso de atraso no pagamento, sobre os valores vencidos serão aplicados multa de '+esc(m.multa)+', juros de '+esc(m.juros)+' e correção monetária, sem prejuízo de perdas e danos e aplicação da Cláusula Penal.'));
+  blocks.push(clause('6.1.', aplicavel(m.multa)||aplicavel(m.juros)||aplicavel(m.correcao) ? encargosAtraso('Em caso de atraso no pagamento, sobre os valores vencidos serão aplicados ', m.multa, m.juros, m.correcao, m.penal, '') : encargosAtraso('Em caso de atraso no pagamento, o(a) <strong>CONTRATANTE</strong> ficará sujeito(a) às', '', '', '', m.penal, '')));
   blocks.push(clause('6.2.', 'Na circunstância de inadimplência de qualquer parcela, as demais (vincendas) poderão ser consideradas automaticamente vencidas, ou seja, haverá o vencimento antecipado deste Contrato com a consequente perda do benefício do pagamento mensal, tudo a critério da <strong>CONTRATADA</strong>.'));
   blocks.push(clause('6.3.', 'Havendo inadimplência, independente do período, poderá a <strong>CONTRATADA</strong> suspender e/ou rescindir a prestação dos serviços, ficando o(a) <strong>CONTRATANTE</strong>, única e exclusivamente, responsável por todo e qualquer prejuízo, seja administrativo, cartorário, contábil, contratual, econômico, financeiro, fiscal, jurídico, processual e/ou procedimental.'));
   blocks.push(clause('6.4.', 'Em caso de não cumprimento das obrigações de pagamento, ou configurada a inadimplência, fica autorizada à <strong>CONTRATADA</strong> a adoção de medidas administrativas e/ou judiciais cabíveis para o recebimento dos honorários devidos, incluindo a propositura de ações judiciais, inserção do nome do(a) <strong>CONTRATANTE</strong> em cadastros de proteção ao crédito (SERASA, SPC Brasil) e a realização de protestos em cartório, nos termos da legislação vigente. Todas as medidas serão precedidas de comunicação formal ao(à) <strong>CONTRATANTE</strong>.'));
@@ -1829,8 +1848,8 @@ function buildContratoCondominio(d){
   blocks.push(clause('14.5.', 'Caso seja de interesse do(a) <strong>CONTRATANTE</strong> que o(s) processo(s) em curso(s) permaneça(m) sob o patrocínio da <strong>CONTRATADA</strong>, deverá ser pactuado novo Contrato de Prestação de Serviços e Honorários Advocatícios.'));
 
   blocks.push(clauseTitle('CLÁUSULA DÉCIMA QUINTA – DA CLÁUSULA PENAL'));
-  blocks.push(clause('15.1.', 'Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa poderá ser responsabilizada em Cláusula Penal correspondente a '+esc(m.penal)+' sobre o valor total do presente Instrumento.'));
-  blocks.push(clause('15.2.', 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, haverá o acréscimo de '+esc(m.cobranca)+' sobre o valor total do débito, a título de remuneração pelo trabalho, sem prejuízo de eventual apuração de perdas e danos.'));
+  blocks.push(clause('15.1.', aplicavel(m.penal) ? 'Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa poderá ser responsabilizada em Cláusula Penal correspondente a '+esc(m.penal)+' sobre o valor total do presente Instrumento.' : clausulaPenal('Havendo descumprimento, ainda que parcial, deste Contrato, a parte que der causa ficará sujeita', '')));
+  blocks.push(clause('15.2.', aplicavel(m.cobranca) ? 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, haverá o acréscimo de '+esc(m.cobranca)+' sobre o valor total do débito, a título de remuneração pelo trabalho, sem prejuízo de eventual apuração de perdas e danos.' : 'No caso de inadimplência e necessidade de cobrança extrajudicial e/ou judicial, incidirão os demais encargos contratuais, sem prejuízo de eventual apuração de perdas e danos.'));
 
   blocks.push(clauseTitle('CLÁUSULA DÉCIMA SEXTA – DOS HERDEIROS E/OU SUCESSORES'));
   blocks.push(clause('16.1.', 'O presente Contrato vincula e obriga o(a) <strong>CONTRATANTE</strong>, independentemente de alterações contratuais, assembleias, atas, deliberações futuras, destituições, votações ou qualquer outra mudança na estrutura administrativa, permanecendo integralmente válido e exigível perante eventuais cessionários, representantes legais e/ou sucessores.'));
