@@ -263,6 +263,8 @@
   }
   .msg-list{overflow-anchor:none;}
   .msg-antigas{align-self:center;font-size:.72rem;color:var(--muted);padding:6px 0 2px;}
+  .naolidas-sep{align-self:stretch;display:flex;align-items:center;gap:10px;margin:12px 0 6px;font-size:.7rem;font-weight:600;color:var(--red-bright);text-transform:uppercase;letter-spacing:.04em;}
+  .naolidas-sep::before,.naolidas-sep::after{content:"";flex:1;height:1px;background:var(--red-bright);opacity:.45;}
   .day-sep{align-self:center;font-size:.68rem;color:var(--muted);background:var(--panel-2);padding:3px 12px;border-radius:20px;margin:10px 0;}
   .msg-sistema{align-self:center;font-size:.74rem;color:var(--muted);text-align:center;margin:2px 0 12px;}
   .msg-row{display:flex;gap:10px;max-width:74%;margin:8px 0;align-items:flex-start;}
@@ -927,6 +929,16 @@
   var lendoIds = {};            // confirmações de leitura já enviadas (não repetir a cada atualização)
   var pularPara = null;         // citação de mensagem antiga ainda não carregada
   var grudadoNoFim = true;      // a pessoa está no fim da conversa (fotos que terminam de carregar não a tiram de lá)
+  // 04/12/2026: ao abrir uma conversa com mensagens não lidas, a tela vai para a primeira delas (com a faixa
+  // "Mensagens não lidas") e fica ali enquanto fotos e áudios terminam de carregar, até a pessoa mexer na conversa
+  var aberturaAte = 0;          // até quando a posição de abertura é mantida (ms)
+  var naoLidasSepId = null;     // primeira mensagem não lida desta abertura (a faixa fica acima dela)
+  function aberturaAtiva(){ return aberturaAte > Date.now(); }
+  function posicionarAbertura(){
+    var l = els.msgList, sep = naoLidasSepId && l.querySelector('.naolidas-sep');
+    if (sep) l.scrollTop += sep.getBoundingClientRect().top - l.getBoundingClientRect().top - 8;
+    else l.scrollTop = l.scrollHeight;
+  }
   var renderPendente = false;
   var novaFotoUrl = null;       // URL do Storage após upload (ou null)
   var novoDocumento = null;   // {dataUrl, nome, tipo, tamanho}
@@ -1798,6 +1810,7 @@
     mensagensCache = [];
     limiteMsgs = PASSO_MSGS; temMaisAntigas = false; carregandoAntigas = false;
     lendoIds = {}; pularPara = null; grudadoNoFim = true;
+    aberturaAte = Date.now() + 8000; naoLidasSepId = null;
     var bcb = document.getElementById('busca-conv'); if (bcb && bcb.classList.contains('show')) document.getElementById('busca-conv-x').click();
     cancelarResposta();
     var prefsAtual = tagsPorConversa[id];
@@ -1847,6 +1860,13 @@
           carregandoAntigas = false;
         }
         mensagensCache = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }).reverse();
+        // a primeira não lida é anotada antes de marcar como lidas (depois disso a confirmação já chegou)
+        if (aberturaAtiva() && !naoLidasSepId){
+          for (var q = 0; q < mensagensCache.length; q++){
+            var mq = mensagensCache[q];
+            if (mq.autorUid !== myUid && mq.tipo !== 'sistema' && (mq.lidaPor || []).indexOf(myUid) === -1 && !lendoIds[mq.id]){ naoLidasSepId = mq.id; break; }
+          }
+        }
         agendarRender();
         marcarComoLidas();
       }, function(){ carregandoAntigas = false; });
@@ -1918,6 +1938,7 @@
         return;
       }
 
+      if (m.id === naoLidasSepId) itens.push({ k: 'naolidas', h: '<div class="naolidas-sep">Mensagens não lidas</div>' });
       var own = m.autorUid === myUid;
       out += '<div class="msg-row ' + (own ? 'own' : 'other') + '" data-msg-id="' + m.id + '">';
       if (!own) out += avatarHtml(nomeDe(m.autorUid), fotoDe(m.autorUid), false);
@@ -2029,7 +2050,9 @@
     });
     while (cursor){ var prox = cursor.nextSibling; if (roFim && cursor.nodeType === 1) roFim.unobserve(cursor); listEl.removeChild(cursor); cursor = prox; }
 
-    if (noFim) {
+    if (aberturaAtiva()) {
+      posicionarAbertura();
+    } else if (noFim) {
       listEl.scrollTop = listEl.scrollHeight;
     } else if (ancora && porChave[ancora.k]) {
       listEl.scrollTop += (porChave[ancora.k].getBoundingClientRect().top - listEl.getBoundingClientRect().top) - ancora.d;
@@ -2053,7 +2076,7 @@
       if (temMaisAntigas && activeId){ pularPara = id; carregandoAntigas = true; limiteMsgs += 200; ouvirMensagens(activeId); }
       return;
     }
-    grudadoNoFim = false;   // foi até uma mensagem antiga: não volta sozinho para o fim
+    grudadoNoFim = false; aberturaAte = 0;   // foi até uma mensagem antiga: não volta sozinho para o fim
     alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
     alvo.classList.add('highlight');
     setTimeout(function(){ alvo.classList.remove('highlight'); }, 1200);
@@ -2131,11 +2154,18 @@
   // áudios e transcrições crescem). Enquanto a pessoa não rolou para cima, continua mostrando a última mensagem.
   var roFim = window.ResizeObserver ? new ResizeObserver(function(){
     var l = els.msgList;
-    if (grudadoNoFim && activeId && l.scrollHeight - l.scrollTop - l.clientHeight > 1) l.scrollTop = l.scrollHeight;
+    if (activeId && aberturaAtiva()) posicionarAbertura();
+    else if (grudadoNoFim && activeId && l.scrollHeight - l.scrollTop - l.clientHeight > 1) l.scrollTop = l.scrollHeight;
   }) : null;
+  // a pessoa mexeu na conversa (rolou, tocou, clicou): a posição de abertura deixa de ser mantida
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(tipo){
+    els.msgList.addEventListener(tipo, function(){ aberturaAte = 0; }, { passive: true });
+  });
   if (roFim) roFim.observe(els.msgList);
   function manterNoFim(ev){
-    if (ev.target && (ev.target.tagName === 'IMG' || ev.target.tagName === 'AUDIO') && grudadoNoFim) els.msgList.scrollTop = els.msgList.scrollHeight;
+    if (!ev.target || (ev.target.tagName !== 'IMG' && ev.target.tagName !== 'AUDIO')) return;
+    if (aberturaAtiva()) posicionarAbertura();
+    else if (grudadoNoFim) els.msgList.scrollTop = els.msgList.scrollHeight;
   }
   els.msgList.addEventListener('load', manterNoFim, true);
   els.msgList.addEventListener('loadedmetadata', manterNoFim, true);
@@ -2488,6 +2518,7 @@
 
   function enviarMensagem(){
     if (!activeId || enviandoMsg) return;
+    aberturaAte = 0; grudadoNoFim = true;   // quem envia vê a própria mensagem no fim
     if (gravador && gravador.state === 'recording'){ enviarAposParar = true; pararGravacao(); return; }
     if (subindoAnexo){
       enviarAoTerminar = true;
@@ -3273,7 +3304,7 @@
       bcAlvo.rolar = false;
       if (bcAchados.length) bcCont.textContent = (bcPos + 1) + ' de ' + bcAchados.length;
       els.msgList.querySelectorAll('mark.bc').length && limparMarcas();
-      grudadoNoFim = false;   // foi até a mensagem procurada: não volta sozinho para o fim
+      grudadoNoFim = false; aberturaAte = 0;   // foi até a mensagem procurada: não volta sozinho para o fim
       row.scrollIntoView({ block: 'center' });   // direto, sem animação: a animação brigava com a lista sendo redesenhada
       row.classList.add('highlight'); setTimeout(function(){ row.classList.remove('highlight'); }, 1200);
     }
