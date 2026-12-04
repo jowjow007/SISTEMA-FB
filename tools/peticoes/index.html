@@ -1268,7 +1268,13 @@ function montarBlocos(d){
     });
     paragrafos(d.aposTitulo).forEach(function(s){ B.push({t:'p', texto:s}); });
   }
-  if(d.enderecamento && !parecer && !notif) B.push({t:'ender', linhas: paragrafos(d.enderecamento).map(function(l){ return l.toUpperCase(); })});
+  if(d.enderecamento && !parecer && !notif){
+    // cada destinatário ("AO SENHOR PRESIDENTE…" / "À Coordenação-Geral…") começa linha própria; a quebra no meio de um continua emendada
+    var enderTxt = String(d.enderecamento), enderBranco = /\n\s*\n/.test(enderTxt);
+    var enderLs = paragrafos(enderTxt.replace(/\n[ \t]*(?=(?:AOS?|ÀS?)\s+\S)/gi, '\n\n'));
+    if(!enderBranco) enderLs = enderLs.filter(Boolean);
+    B.push({t:'ender', linhas: enderLs.map(function(l){ return l.toUpperCase(); })});
+  }
   if(d.processo && !parecer && !notif) B.push({t:'processo', texto:d.processo});
   var rotulos = notif ? [] : (d.rotulos||'').split('\n').map(function(l){ return l.trim(); }).filter(Boolean);
   rotulos.forEach(function(l){
@@ -2388,16 +2394,17 @@ function parsearPeticao(raw, opts){
   var i = 0;
   while(i < linhas.length && !linhas[i]) i++;
   var ender = [];
+  // "À Coordenação-Geral de ..." em letra comum abaixo do 1º destinatário (órgãos administrativos, INPI), mesmo após linha em branco
+  function enderOrgao(x){ return /^(?:AOS?|Aos?|ÀS?|Às?)\s+[A-ZÀ-Ý]/.test(x) && x.length <= 160 && !/[.;:]$/.test(x); }
   while(i < linhas.length && !opts.semEnder){
     var le = linhas[i];
     if(!le){
       var pe = proxima(i);
-      if(ender.length && pe && ehMaiusculas(pe) && (ENDER_CONT_RE.test(pe) || ENDER_KW.test(pe)) && !PROC_RE.test(pe)){ i++; continue; }
+      if(ender.length && pe && ((ehMaiusculas(pe) && (ENDER_CONT_RE.test(pe) || ENDER_KW.test(pe))) || enderOrgao(pe)) && !PROC_RE.test(pe)){ i++; continue; }
       break;
     }
     // "À Coordenação-Geral de ..." em minúsculas logo abaixo do 1º destinatário (órgãos administrativos, INPI)
-    var enderCont = ender.length && /^(?:AOS?|Aos?|ÀS?|Às?)\s+[A-ZÀ-Ý]/.test(le) && le.length <= 160 && !/[.;:]$/.test(le);
-    if(!(ehMaiusculas(le) || enderCont || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
+    if(!(ehMaiusculas(le) || (ender.length && enderOrgao(le)) || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
     ender.push(le); i++;
   }
   resultado.enderecamento = ender.join('\n');
