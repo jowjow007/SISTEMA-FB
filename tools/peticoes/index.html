@@ -2363,7 +2363,8 @@ function parsearPeticao(raw, opts){
   function tituloDe(k){
     var l = linhas[k];
     if(!l || l.length > 180 || ehMarcaImagem(l) || l.indexOf('\t') >= 0) return null;
-    var continua = /^[a-zà-ÿ]/.test(proxima(k));   // a linha seguinte continua a frase: não é título
+    // a linha seguinte continua a frase: não é título (a não ser que seja alínea: "11. Pedidos" / "a) Conhecer...")
+    var px = proxima(k), continua = /^[a-zà-ÿ]/.test(px) && !/^[a-z](?:\.\d{1,2})?[.)\-–]\s/.test(px);
     var m = l.match(NUMHEAD_RE);
     if(m && !continua && !/[.,:]$/.test(l) && !/\.\s+[A-ZÀ-Ý]/.test(m[2])) return {nivel:1, texto:m[2].trim(), num:m[1]};
     var s = ehSubsecao(l);
@@ -2394,7 +2395,9 @@ function parsearPeticao(raw, opts){
       if(ender.length && pe && ehMaiusculas(pe) && (ENDER_CONT_RE.test(pe) || ENDER_KW.test(pe)) && !PROC_RE.test(pe)){ i++; continue; }
       break;
     }
-    if(!(ehMaiusculas(le) || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
+    // "À Coordenação-Geral de ..." em minúsculas logo abaixo do 1º destinatário (órgãos administrativos, INPI)
+    var enderCont = ender.length && /^(?:AOS?|Aos?|ÀS?|Às?)\s+[A-ZÀ-Ý]/.test(le) && le.length <= 160 && !/[.;:]$/.test(le);
+    if(!(ehMaiusculas(le) || enderCont || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
     ender.push(le); i++;
   }
   resultado.enderecamento = ender.join('\n');
@@ -2638,6 +2641,15 @@ function parsearPeticao(raw, opts){
   if(ultimaSig < 0 && jLocal >= 0){
     var jTit = cauda.findIndex(function(x, j){ return j > jLocal && x && x[0] !== '[' && ehMaiusculas(x) && x.length <= 120 && !FECH_RE.test(x); });
     if(jTit >= 0) ultimaSig = jTit - 1;
+    else {
+      // assinatura com campos em branco ("____", "[NOME DO PROCURADOR]", "[OAB/UF ...]"): o resto é texto após a assinatura
+      var jPh = -1;
+      for(var jp = jLocal + 1, vistosPh = 0; jp < cauda.length && vistosPh < 6; jp++){
+        var xp = cauda[jp]; if(!xp) continue; vistosPh++;
+        if(/^_{5,}$/.test(xp) || /^\[[^\]]{2,80}\]$/.test(xp)) jPh = jp; else break;
+      }
+      if(jPh >= 0) ultimaSig = jPh;
+    }
   }
   if(ultimaSig >= 0){
     resultado.aposAssinatura = cauda.slice(ultimaSig + 1).map(function(x, j){
