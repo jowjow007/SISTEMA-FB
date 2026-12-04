@@ -91,7 +91,7 @@ with sync_playwright() as p:
     # ---- Beto (sem a aba) ----
     bt, eb = abrir('beto')
     ok('ainda não tem acesso' in bt.inner_text('#pag'), 'quem não tem a aba não vê nada')
-    lido = bt.evaluate("() => firebase.firestore().collection('agTeste_clientes').get().then(s => 'leu ' + s.size, e => e.code)")
+    lido = bt.evaluate("() => firebase.firestore().collection('agTeste_atividades').get().then(s => 'leu ' + s.size, e => e.code)")
     ok(lido == 'permission-denied', 'Beto barrado pelas regras: ' + str(lido))
     ok(not ea and not et, 'sem erros de script ' + str(ea + et))
     ok(not F.pedidos_producao, 'nenhum pedido à produção ' + str(F.pedidos_producao[:3]))

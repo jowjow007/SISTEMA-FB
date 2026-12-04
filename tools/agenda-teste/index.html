@@ -9,6 +9,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
+<script src="astrea-backup.js"></script>
 <script>
 (function(){
   // a Agenda tem o próprio claro/escuro (botão no topo); começa no claro, como o Astrea
@@ -497,6 +498,8 @@ firebase.initializeApp(firebaseConfig);
 var auth = firebase.auth(), db = firebase.firestore();
 var MODO = 'real', CHAVE = 'agendaTestePortal';
 var COLS = {clientes:'agTeste_clientes', casos:'agTeste_casos', atividades:'agTeste_atividades', publicacoes:'agTeste_publicacoes'};
+// backup do Astrea (03/12/2026): linha do tempo dos processos e histórico das publicações; só são lidas quando alguém abre
+var COL_AND = 'agTeste_andamentos', COL_PUBA = 'agTeste_pubAstrea', COL_PUBT = 'agTeste_pubTexto';
 var PERFIL_TXT = {admin:'Administrador: vê, edita e comenta tudo.', advogado:'Advogado: cria prazos, clientes e processos; edita o que é seu; comenta em tudo.',
   assistente:'Assistente: cria tarefas nos próprios prazos, cadastra clientes e trata publicações; comenta em tudo.', estagiario:'Estagiário: conclui as próprias tarefas e comenta só onde é responsável.'};
 var COLUNAS = ['A Fazer', 'Fazendo', 'Concluído'], PRIORIDADES = ['Baixa', 'Média', 'Alta', 'Urgente'];
@@ -1113,6 +1116,14 @@ function alternarConclusao(a){
 
 // ---------- detalhe da atividade ----------
 var aberto = null, abaAtual = 'atividades', subAbertos = {};
+// o que o backup do Astrea trouxe sobre a atividade: quem mudou a situação, quando, por quê e o local da audiência
+function infoAstrea(a){
+  var p = [];
+  if (a.astreaAlteradoPor) p.push('situação mudada por ' + esc(usuario(a.astreaAlteradoPor).nome) + (a.astreaAlteradoEm ? ' em ' + quando(a.astreaAlteradoEm) : ''));
+  if (a.astreaRazao) p.push('motivo: ' + esc(a.astreaRazao));
+  if (a.local) p.push('local: ' + esc(a.local));
+  return p.length ? '<div><b>No Astrea:</b> <span class="sutil">' + p.join(' · ') + '</span></div>' : '';
+}
 function abrirDetalhe(id){ var f = $('#fundo-det'); if (f) f.remove(); aberto = id;
   historico('f:' + id, function(){ return db.collection(COLS.atividades).where('paiId', '==', id); }, function(){ inval(); if (aberto === id && atv(id)) desenharDetalhe(); }); abaAtual = (encadeia(atv(id)) || filhas(atv(id)).length) ? 'atividades' : 'comentarios'; subAbertos = {}; desenharDetalhe(); }
 function fecharDetalhe(){ aberto = null; var f = $('#fundo-det'); if (f) f.remove(); }
@@ -1170,7 +1181,7 @@ function desenharDetalhe(){
     (pub ? '<div><b>Origem:</b> <a class="lk" id="d-pub" style="text-transform:none;">publicação de ' + dataBR(pub.disponibilizacao) + ' (' + esc(pub.tipoAto) + ')</a></div>' : '') +
     (function(){ var kb = '<div><b>Quadro Kanban:</b> Kanban Padrão &nbsp;&nbsp; <b>Coluna:</b> <button class="dropv" data-col="' + a.id + '"' + (co ? '' : ' disabled') + '>' + (a.concluida ? 'Concluído' : a.coluna) + ' <i class="car"></i></button></div>',
       rs = '<div><b>Responsável:</b> <button class="dropv" data-resp="' + a.id + '"' + (ed ? '' : ' disabled') + '>' + esc(usuario(a.responsavel).nome) + ' <i class="car"></i></button></div>',
-      cp = '<div><b>Criado por:</b> <span class="sutil">' + esc(usuario(a.criadoPor).nome) + '</span></div>',
+      cp = '<div><b>Criado por:</b> <span class="sutil">' + esc(usuario(a.astreaCriadoPor || a.criadoPor).nome) + (a.astreaCriadoPor ? ' (no Astrea)' : '') + '</span></div>' + infoAstrea(a),
       pr = '<div><b>Prioridade:</b> <button class="dropv" data-prio="' + a.id + '"' + (ed ? '' : ' disabled') + '>' + esc(a.prioridade || 'Baixa') + ' <span class="sutil" style="margin-left:3px;">' + ic('maisc', 15) + '</span></button></div>';
       return a.tipo === 'tarefa' ? rs + kb + cp + pr : kb + rs + cp; })() + '</div><div class="abas">' +
     ((encadeia(a) || fs.length) ? '<button data-aba="atividades" class="' + (abaAtual === 'atividades' ? 'on' : '') + '">Atividades <span class="n">' + fs.length + '</span></button>' : '') +
@@ -1681,6 +1692,18 @@ function abrirCaso(id, aba){
         return '<div class="item" data-at="' + a.id + '"><span class="tipo ' + a.tipo + '" style="min-width:86px;">' + TIPOS[a.tipo].toUpperCase() + '</span><span class="' + (!a.concluida && a.data && a.data < HOJE ? 'vermelho' : 'sutil') + '" style="min-width:80px;">' + (dataBR(a.data) || 'sem data') + '</span>' +
           '<span class="tt" style="' + (a.concluida ? 'text-decoration:line-through;color:var(--muted);' : '') + '">' + esc(a.titulo) + '</span>' + (fs.length ? '<span class="mini-txt">' + fs.filter(function(x){ return x.concluida; }).length + '/' + fs.length + ' tarefas</span>' : '') +
           '<span class="av" style="margin-left:auto;">' + iniciais(a.responsavel) + '</span></div>'; }).join('') : '<div class="aviso">Nenhuma atividade.</div>') + '</div>';
+  } else if (abaCaso === 'linha'){
+    var L = LINHA[k.id];
+    if (!L){ L = LINHA[k.id] = {pronto:false, itens:[], lim:150};
+      db.collection(COL_AND).where('casoId', '==', k.id).get().then(function(snap){ L.itens = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })
+        .sort(function(x, y){ return (y.data || '').localeCompare(x.data || ''); }); L.pronto = true; if ($('#fundo-caso')) abrirCaso(k.id); })
+        .catch(function(e){ L.erro = e.message; L.pronto = true; if ($('#fundo-caso')) abrirCaso(k.id); }); }
+    corpo = !L.pronto ? '<p class="aviso">Carregando a linha do tempo…</p>' : L.erro ? '<p class="aviso">Não foi possível carregar: ' + esc(L.erro) + '</p>' :
+      !L.itens.length ? '<div class="aviso">Sem andamentos importados do Astrea para este ' + k.tipo + '.</div>' :
+      '<p class="sutil" style="margin:0 0 8px;">' + L.itens.length.toLocaleString('pt-BR') + ' registros do Astrea (andamentos, publicações, prazos, tarefas feitas e anotações), do mais novo para o mais antigo.</p>' +
+      L.itens.slice(0, L.lim).map(function(h){ return '<div class="cm"><div class="q"><span><b>' + (h.data ? dataBR(h.data.slice(0, 10)) + (h.data.length > 10 ? ' ' + h.data.slice(11, 16) : '') : 'sem data') + '</b> · ' + esc(h.tipo) +
+        (h.por ? ' · ' + esc(usuario(h.por).nome) : '') + '</span></div><div style="white-space:pre-wrap;">' + esc(h.txt) + '</div></div>'; }).join('') +
+      (L.itens.length > L.lim ? '<button class="btn sec mini" id="k-linha-mais">Mostrar mais (' + (L.itens.length - L.lim).toLocaleString('pt-BR') + ')</button>' : '');
   } else if (abaCaso === 'publicacoes'){
     corpo = k.numero ? (pubs.length ? pubs.map(function(p){ return '<div class="cm"><div class="q"><span><b>' + dataBR(p.disponibilizacao) + '</b> · ' + esc(p.fonte) + ' · ' + esc(p.tipoAto) + '</span><span class="pill ' + p.status + '">' + p.status.toUpperCase() + '</span></div>' + esc(p.texto) + '</div>'; }).join('')
       : '<div class="aviso">Nenhuma publicação recebida para este número.</div>') : '<div class="aviso">Casos sem número de processo não recebem publicações.</div>';
@@ -1690,7 +1713,15 @@ function abrirCaso(id, aba){
       (k.distribuicao ? '<dt>Distribuição</dt><dd>' + dataBR(k.distribuicao) + '</dd>' : '') + '<dt>Cliente(s)</dt><dd>' + k.clientes.map(function(cid){ var c = cliente(cid); return c ? '<a class="lk" style="text-transform:none;" data-cli="' + cid + '">' + esc(c.nome) + '</a>' : ''; }).join(', ') + '</dd>' +
       (k.contraria ? '<dt>Parte contrária</dt><dd>' + esc(k.contraria) + '</dd>' : '') + (k.numero ? '<dt>Número</dt><dd>' + esc(fmtCnj(k.numero)) + '</dd>' : '') + (k.tribunal ? '<dt>Tribunal / órgão</dt><dd>' + esc(k.tribunal) + (k.orgao ? ' · ' + esc(k.orgao) : '') + '</dd>' : '') +
       '<dt>Área</dt><dd>' + esc(k.area) + '</dd><dt>Fase</dt><dd>' + esc(k.fase) + '</dd><dt>Situação</dt><dd>' + (k.status === 'ativo' ? 'Ativo' : 'Arquivado') + '</dd>' + (k.valor ? '<dt>Valor da causa</dt><dd>R$ ' + esc(k.valor) + '</dd>' : '') +
-      '<dt>Responsável</dt><dd>' + esc(usuario(k.responsavel).nome) + '</dd>' + (k.obs ? '<dt>Observações</dt><dd>' + esc(k.obs) + '</dd>' : '') + '</dl>';
+      '<dt>Responsável</dt><dd>' + esc(usuario(k.responsavel).nome) + '</dd>' + (k.obs ? '<dt>Observações</dt><dd>' + esc(k.obs) + '</dd>' : '') +
+      (k.pasta ? '<dt>Pasta (Astrea)</dt><dd>' + esc(k.pasta) + '</dd>' : '') + (k.instancia ? '<dt>Instância</dt><dd>' + esc(k.instancia) + 'ª</dd>' : '') +
+      (k.encerramento ? '<dt>Encerramento</dt><dd>' + dataBR(k.encerramento) + '</dd>' : '') + (k.numOutro ? '<dt>Nº no Astrea</dt><dd>' + esc(k.numOutro) + '</dd>' : '') +
+      (k.url && /^https?:\/\//i.test(k.url) ? '<dt>No tribunal</dt><dd><a class="lk" style="text-transform:none;" href="' + esc(k.url) + '" target="_blank" rel="noopener">abrir o processo ↗</a></dd>' : '') +
+      ((k.docsAstrea || []).length ? '<dt>Documentos (Astrea)</dt><dd>' + k.docsAstrea.slice().sort(function(x, y){ return (y.em || '').localeCompare(x.em || ''); }).map(function(x){
+        return '<div style="margin-bottom:4px;">' + (x.link && /^https?:\/\//i.test(x.link) ? '<a class="lk" style="text-transform:none;" href="' + esc(x.link) + '" target="_blank" rel="noopener">' + esc(x.desc || x.arquivo || 'documento') + ' ↗</a>' : '<b>' + esc(x.desc || 'documento') + '</b>') +
+          (x.arquivo ? ' <span class="sutil">· ' + esc(x.arquivo) + '</span>' : '') + ' <span class="sutil">· ' + (x.em ? quando(x.em) : '') + (x.por ? ' · ' + esc(usuario(x.por).nome) : '') + '</span></div>'; }).join('') +
+        '<span class="sutil">Os arquivos ficam no Astrea; aqui aparece a lista.</span></dd>' : '') + '</dl>';
+
   }
   var f = modal('<div class="m-topo"><h2>' + (k.tipo === 'processo' ? 'Processo' : 'Caso') + (codCaso(k) ? ' <span class="cod" style="font-size:.95rem;">' + codCaso(k) + '</span>' : '') + '</h2><div class="m-icos"><button id="k-et" title="Etiquetas"' + (ed ? '' : ' disabled') + '>' + ic('tag', 18) + '</button>' +
       '<button id="k-ed" title="Editar"' + (ed ? '' : ' disabled') + '>' + ic('lapis', 17) + '</button><button id="k-x" title="Fechar">' + ic('x', 19) + '</button></div></div>' +
@@ -1699,7 +1730,9 @@ function abrirCaso(id, aba){
     '<div class="campos" style="margin-left:0;"><div><b>Assunto:</b> ' + esc(k.titulo) + '</div>' + (k.numero ? '<div><b>Número:</b> ' + esc(fmtCnj(k.numero)) + ' &nbsp; <span class="sutil">' + esc(k.tribunal) + ' · ' + esc(k.orgao) + '</span></div>' : '') +
       '<div><b>Responsável:</b> ' + esc(usuario(k.responsavel).nome) + ' &nbsp; <b>Fase:</b> ' + esc(k.fase) + ' &nbsp; <span class="pill ' + (k.status === 'arquivado' ? 'arquivado' : k.tipo) + '">' + (k.status === 'arquivado' ? 'ARQUIVADO' : 'ATIVO') + '</span></div></div>' +
     '<div class="abas" style="margin-left:0;"><button data-ab="atividades" class="' + (abaCaso === 'atividades' ? 'on' : '') + '">Atividades <span class="n">' + ats.length + '</span></button>' +
-      '<button data-ab="publicacoes" class="' + (abaCaso === 'publicacoes' ? 'on' : '') + '">Publicações' + (pubs.length ? ' <span class="n">' + pubs.length + '</span>' : '') + '</button><button data-ab="dados" class="' + (abaCaso === 'dados' ? 'on' : '') + '">Dados</button></div>' +
+      '<button data-ab="publicacoes" class="' + (abaCaso === 'publicacoes' ? 'on' : '') + '">Publicações' + (pubs.length ? ' <span class="n">' + pubs.length + '</span>' : '') + '</button>' +
+      '<button data-ab="linha" class="' + (abaCaso === 'linha' ? 'on' : '') + '">Linha do tempo' + (LINHA[k.id] && LINHA[k.id].itens.length ? ' <span class="n">' + LINHA[k.id].itens.length + '</span>' : '') + '</button>' +
+      '<button data-ab="dados" class="' + (abaCaso === 'dados' ? 'on' : '') + '">Dados</button></div>' +
     '<div class="aba" style="margin-left:0;">' + corpo + '</div>', (k.tipo === 'processo' ? 'tarefa' : 'compromisso') + ' largo');
   f.id = 'fundo-caso';
   $('#k-x', f).onclick = function(){ f.remove(); };
@@ -1709,7 +1742,9 @@ function abrirCaso(id, aba){
   $$('[data-at]', f).forEach(function(r){ r.onclick = function(){ f.remove(); abrirDetalhe(r.getAttribute('data-at')); }; });
   $$('[data-cli]', f).forEach(function(r){ r.onclick = function(){ f.remove(); abrirCliente(r.getAttribute('data-cli')); }; });
   if ($('#k-novaat', f)) $('#k-novaat', f).onclick = function(){ f.remove(); formAtividade(null, {casoId:k.id, responsavel:k.responsavel}); };
+  if ($('#k-linha-mais', f)) $('#k-linha-mais', f).onclick = function(){ LINHA[k.id].lim += 300; abrirCaso(k.id); };
 }
+var LINHA = {};
 function formCaso(k, pre){
   var novo = !k; k = k || Object.assign({tipo:'processo', titulo:'', clientes:[], contraria:'', contrariaIds:[], numero:'', tribunal:'', orgao:'', sistema:'', distribuicao:'', area:'Cível', fase:'Inicial', responsavel:EU, status:'ativo', valor:'', obs:'', etiquetas:[]}, pre || {});
   var cls = k.clientes.slice(), contraIds = (k.contrariaIds || []).slice();
@@ -1911,11 +1946,12 @@ function renderPublicacoes(){
     .sort(function(x, y){ return y.disponibilizacao.localeCompare(x.disponibilizacao); });
   var cont = {}; D.publicacoes.forEach(function(p){ cont[p.status] = (cont[p.status] || 0) + 1; });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1><p class="subt">Intimações do DJEN pela OAB do escritório. Cada publicação é ligada ao processo pelo número e vira prazo na Agenda.</p></div><div class="acoes">' +
-    '<button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
+    '<button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
     (D.djenAtualizadoEm ? '<p class="aviso" style="margin:-10px 0 14px;">DJEN · OAB 163.443/MG · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
     '<div class="filtros"><button class="dd" id="pb-status">' + ({nova:'Novas (' + (cont.nova || 0) + ')', tratada:'Tratadas (' + (cont.tratada || 0) + ')', descartada:'Descartadas (' + (cont.descartada || 0) + ')', todas:'Todas'})[F_PUB.status] + ' <i class="car"></i></button>' +
     '<input class="busca-in" id="pb-busca" placeholder="Texto, nº do processo, vara ou cliente" value="' + esc(F_PUB.busca) + '"></div>' +
     '<div class="card">' + (lista.length ? lista.map(pubHtml).join('') : '<div class="vazio">' + (F_PUB.status === 'nova' ? 'Nenhuma publicação nova. Tudo tratado! 🎉' : 'Nenhuma publicação encontrada.') + '</div>') + '</div>';
+  $('#pb-hist').onclick = abrirHistPubAstrea;
   $('#pb-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['nova', 'Novas'], ['tratada', 'Tratadas'], ['descartada', 'Descartadas'], ['todas', 'Todas']], F_PUB.status, function(v){ F_PUB.status = v; render(); }); };
   var bi = $('#pb-busca'); bi.oninput = function(){ F_PUB.busca = bi.value; var pos = bi.selectionStart; renderPublicacoes(); var n = $('#pb-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#pb-buscar').onclick = buscarDjen;
@@ -2081,7 +2117,8 @@ function prepararAstrea(ag, ct){
     P.clientes.push({id:ja || id, novo:!ja, dados:{tipo:pj ? 'PJ' : 'PF', nome:nome, doc:doc, fone:txtAst(r['Telefone']), email:txtAst(r['Email']), endereco:txtAst(r['Endereço']), obs:extra.join('\n'),
       astreaTipo:/cliente/i.test(tipoA) ? 'Cliente' : 'Contato', astrea:true, criadoPor:EU, criadoEm:quandoAst(r['Data de cadastro']) || agora()}});
   });
-  var cont = {};
+  var cont = {}, doBkp = {};
+  D.atividades.forEach(function(x){ if (/^astb_/.test(x.id)) doBkp[x.tipo + '|' + (x.data || '') + '|' + norm(x.titulo).replace(/\s+/g, ' ').trim() + '|' + (x.casoId || '')] = 1; });
   (ag || []).forEach(function(r){
     var tt = norm(r['Tipo']); if (!txtAst(r['Data']) && !txtAst(r['Título']) && !tt) return; P.lidosAg++;
     var tipo = /prazo/.test(tt) ? 'prazo' : /audi/.test(tt) ? 'audiencia' : /tarefa/.test(tt) ? 'tarefa' : 'compromisso';
@@ -2100,7 +2137,8 @@ function prepararAstrea(ag, ct){
     var base = 'ast_' + hashAst([r['Data'], r['Hora'], r['Tipo'], resp, r['Título'], tits, num, r['Data de criação'], txtAst(r['Observação da atividade']).slice(0, 300)].join('|'));
     cont[base] = (cont[base] || 0) + 1; var id = cont[base] > 1 ? base + '_' + cont[base] : base;
     var pr = norm(r['Prioridade']);
-    P.atividades.push({id:id, novo:!atv(id), kch:kch, resp:resp, etqs:etqs, cancel:cancel, temCriacao:!!dataAst(r['Data de criação']), dados:{tipo:tipo, titulo:txtAst(r['Título']) || TIPOS[tipo], data:dt ? dt.d : '', hora:hora,
+    var jaBkp = doBkp[tipo + '|' + (dt ? dt.d : '') + '|' + norm(txtAst(r['Título']) || TIPOS[tipo]).replace(/\s+/g, ' ').trim() + '|' + (kch ? 'astk_' + hashAst(kch) : '')];
+    P.atividades.push({id:id, novo:!atv(id) && !jaBkp, kch:kch, resp:resp, etqs:etqs, cancel:cancel, temCriacao:!!dataAst(r['Data de criação']), dados:{tipo:tipo, titulo:txtAst(r['Título']) || TIPOS[tipo], data:dt ? dt.d : '', hora:hora,
       prioridade:/urg/.test(pr) ? 'Urgente' : /alta/.test(pr) ? 'Alta' : /media/.test(pr) ? 'Média' : 'Baixa', descricao:String(r['Observação da atividade'] || ''),
       concluida:!aberta, concluidaEm:aberta ? null : (quandoAst(r['Data de conclusão']) || (dt ? dt.d + 'T12:00:00-03:00' : agora())), coluna:aberta ? 'A Fazer' : 'Concluído',
       envolvidos:txtAst(r['Envolvidos']), criadoEm:quandoAst(r['Data de criação']) || agora()}});
@@ -2250,15 +2288,177 @@ function gravarEmLotes(docs, aoAvancar){
   }
   return proximo();
 }
+// ================= backup completo do Astrea (.zip) — 03/12/2026 =================
+// Lê o .zip no navegador, mostra o que é novo e o que já existe, e só grava depois de confirmar. Nada é apagado nem
+// sobrescrito: o que já está na Agenda só ganha os campos que faltam (código do Astrea, documentos, comentários…).
+function gravarParalelo(docs, modo, aoAvancar){
+  var lotes = [], i = 0;
+  while (i < docs.length){ var l = [], tam = 0; while (i < docs.length && l.length < 400 && tam < 3e6){ l.push(docs[i]); tam += JSON.stringify(docs[i][2]).length + 200; i++; } lotes.push(l); }
+  var feitos = 0, prox = 0;
+  function trabalhador(){
+    if (prox >= lotes.length) return Promise.resolve();
+    var l = lotes[prox++], b = db.batch();
+    l.forEach(function(d){ var ref = db.collection(d[0]).doc(d[1]); if (modo === 'merge') b.set(ref, d[2], {merge:true}); else b.set(ref, d[2]); });
+    return b.commit().then(function(){ feitos += l.length; aoAvancar(feitos, docs.length); return trabalhador(); });
+  }
+  return Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+}
+function importarBackup(){
+  if (MEU_ROLE !== 'admin') return;
+  if (!window.AstreaBackup || typeof DecompressionStream === 'undefined') return toast('Este navegador não consegue abrir o .zip. Use o Chrome ou o app do portal atualizado.');
+  var f = modal('<div class="m-topo"><h2>Importar backup do Astrea</h2><div class="m-icos"><button id="bk-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso">Escolha o arquivo <b>BACKUP_TOTAL…zip</b> (ou um BACKUP_DIFFERENTIAL…zip) baixado do Astrea. Ele é lido aqui no seu navegador. Só entra o que <b>não</b> está na Agenda; ' +
+      'o que já existe só ganha os campos que faltam. Nada é apagado nem sobrescrito. Você confere o resumo antes de gravar.</p>' +
+    '<div class="form" style="margin-top:12px;"><div class="full"><label>Backup do Astrea (.zip)</label><input type="file" id="bk-arq" accept=".zip"></div></div>' +
+    '<div id="bk-res"></div><div class="aviso" id="bk-st" style="margin-top:8px;"></div>' +
+    '<div class="form-acoes"><button class="btn sec" id="bk-c">Fechar</button><button class="btn" id="bk-ler">Ler backup</button><button class="btn" id="bk-ok" style="display:none;">Importar</button></div>', 'neutro largo');
+  var P = null, st = $('#bk-st', f), gravando = false;
+  $('#bk-x', f).onclick = $('#bk-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; importe de novo depois para completar — não duplica)')) return; f.remove(); };
+  $('#bk-ler', f).onclick = function(){
+    var arq = $('#bk-arq', f).files[0], bt = this; if (!arq){ st.textContent = 'Escolha o arquivo .zip.'; return; }
+    bt.disabled = true; st.textContent = 'Carregando tudo o que já está na Agenda (para não duplicar)…';
+    var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); }), idsPub = {};
+    Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; return db.collection(COL_PUBA).get(); })
+      .then(function(snap){ snap.forEach(function(d){ idsPub[d.id] = 1; }); st.textContent = 'Abrindo o .zip…'; return arq.arrayBuffer(); })
+      .then(function(buf){ return AstreaBackup.lerZip(buf); })
+      .then(function(T){
+        if (!T['Processos'] || !T['Prazos']) throw new Error('este .zip não parece ser um backup do Astrea (faltam Processos.csv e Prazos.csv)');
+        st.textContent = 'Comparando com a Agenda… (pode levar alguns segundos)';
+        return new Promise(function(ok){ setTimeout(function(){ ok(AstreaBackup.preparar(T, {norm:norm, soDig:soDig, hashAst:hashAst, tribunalCnj:tribunalCnj, agora:agora(), pubAstreaIds:idsPub,
+          existente:{casos:D.casos, clientes:D.clientes, atividades:D.atividades, publicacoes:D.publicacoes}})); }, 30); });
+      }).then(function(plano){ P = plano; $('#bk-res', f).innerHTML = resumoBackup(P); st.textContent = ''; bt.style.display = 'none'; $('#bk-ok', f).style.display = ''; })
+      .catch(function(e){ console.error(e); bt.disabled = false; st.textContent = 'Não foi possível ler: ' + e.message; });
+  };
+  $('#bk-ok', f).onclick = function(){
+    var mapa = {};
+    $$('[data-bk-usu]', f).forEach(function(s){ var c = s.getAttribute('data-bk-usu'); if (s.value && s.value !== '__ex') mapa[c] = s.value; });
+    var etqId = {}, novas = D.etiquetas.slice(), cor = novas.length;
+    Object.keys(P.etiquetas).concat(['Cancelada no Astrea']).forEach(function(nome){ var e = novas.filter(function(x){ return norm(x.nome) === norm(nome); })[0];
+      if (!e){ var c0 = (P.etiquetas[nome] || {}).cor; e = {id:'ea' + hashAst(nome).slice(0, 8), nome:nome, cor:/^#[0-9a-f]{6}$/i.test(c0 || '') ? c0 : CORES_ASTREA[norm(nome.trim())] || (/cancel/i.test(nome) ? '#757575' : PALETA_AST[cor++ % PALETA_AST.length])}; novas.push(e); }
+      etqId[nome] = e.id; });
+    var R = AstreaBackup.montar(P, {eu:EU, agora:agora(), cols:{clientes:COLS.clientes, casos:COLS.casos, atividades:COLS.atividades, publicacoes:COLS.publicacoes,
+      andamentos:COL_AND, pubAstrea:COL_PUBA, pubTexto:COL_PUBT}}, mapa, etqId);
+    // primeiro o que aparece na Agenda (clientes, processos, atividades), depois o histórico
+    var ordem = [COLS.clientes, COLS.casos, COLS.atividades, COLS.publicacoes, COL_PUBA, COL_PUBT, COL_AND];
+    R.novos.sort(function(a, b){ return ordem.indexOf(a[0]) - ordem.indexOf(b[0]); });
+    if (!R.novos.length && !R.atualizar.length){ st.textContent = 'Nada novo nem a completar.'; return; }
+    var bt = this; bt.disabled = true; gravando = true; $$('select', f).forEach(function(s){ s.disabled = true; });
+    var t0 = Date.now(), total = R.novos.length + R.atualizar.length;
+    function prog(feito){ var seg = (Date.now() - t0) / 1000, resta = feito ? Math.round(seg * (total - feito) / feito) : 0;
+      st.textContent = 'Gravando… ' + feito.toLocaleString('pt-BR') + ' de ' + total.toLocaleString('pt-BR') + ' (' + Math.round(100 * feito / total) + '%)' + (resta > 5 ? ' · faltam uns ' + Math.ceil(resta / 60) + ' min' : ''); }
+    D.etiquetas = novas;
+    Promise.resolve(salvar()).then(function(){ return gravarParalelo(R.atualizar, 'merge', function(i){ prog(i); }); })
+      .then(function(){ return gravarParalelo(R.novos, 'set', function(i){ prog(R.atualizar.length + i); }); })
+      .then(function(){ gravando = false; delete HIST.tudo; PUBA = null; LINHA = {};
+        st.innerHTML = '<b>Pronto.</b> ' + R.novos.length.toLocaleString('pt-BR') + ' registros novos e ' + R.atualizar.length.toLocaleString('pt-BR') + ' completados em ' + Math.max(1, Math.round((Date.now() - t0) / 60000)) + ' min. Pode importar de novo quando quiser: não duplica.';
+        bt.style.display = 'none'; render(); })
+      .catch(function(e){ gravando = false; console.error(e); bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message + '. O que já foi gravado fica; clique em Importar de novo para continuar (não duplica).'; });
+  };
+}
+function resumoBackup(P){
+  function n(x){ return Number(x || 0).toLocaleString('pt-BR'); }
+  var aN = P.atividades, porTipo = {}, ab = 0; aN.forEach(function(a){ porTipo[a.tipo] = (porTipo[a.tipo] || 0) + 1; if (!a.dados.concluida) ab++; });
+  var lidas = Object.keys(P.cont).reduce(function(s, k){ return s + P.cont[k]; }, 0);
+  var q = {}; P.pubs.forEach(function(p){ var k = p.dados.status + '/' + (p.dados.quemFonte || ''); q[k] = (q[k] || 0) + 1; });
+  var opts = '<option value="__ex">Sem usuário no portal (mantém o nome)</option>' + Object.keys(NOMES).sort(function(a, b){ return NOMES[a].localeCompare(NOMES[b]); })
+    .map(function(u){ return '<option value="' + u + '">' + esc(NOMES[u]) + '</option>'; }).join('');
+  var us = Object.keys(P.usuarios).sort(function(a, b){ return P.usuarios[b].n - P.usuarios[a].n; });
+  return '<div class="aviso" style="margin-top:12px;line-height:1.7;">' +
+    '<b>Clientes e contatos:</b> ' + n(P.clientes.length) + ' novos · ' + n(P.clientesEnriq.length) + ' já cadastrados ganham dados que faltavam (telefone, e-mail, endereço, nascimento…)<br>' +
+    '<b>Processos e casos:</b> ' + n(P.casos.length) + ' novos · ' + n(P.casosEnriq.length) + ' já cadastrados ganham dados que faltavam (vara, valor, partes, pasta, documentos…)<br>' +
+    '<b>Atividades:</b> ' + n(lidas) + ' no backup · ' + n(lidas - aN.length) + ' já estavam na Agenda · <b>' + n(aN.length) + ' novas</b>' +
+      (aN.length ? ' (' + Object.keys(TIPOS).map(function(t){ return n(porTipo[t]) + ' ' + TIPOS[t].toLowerCase(); }).join(', ') + '; ' + n(ab) + ' a concluir)' : '') + '<br>' +
+    '<b>Comentários:</b> ' + n(P.comentarios) + ' novos nas atividades · <b>Documentos:</b> ' + n(P.docs) + ' (lista nos processos)<br>' +
+    '<b>Linha do tempo:</b> ' + n(P.andamentos.length) + ' registros (andamentos, publicações, anotações) nos processos<br>' +
+    '<b>Publicações:</b> ' + n(P.pubs.length) + (P.pubsExistentes ? ' (' + n(P.pubsExistentes) + ' já importadas antes — só atualizam)' : '') + ' · tratadas: ' + n(q['tratada/registro']) + ' com registro de quem tratou, ' +
+      n(q['tratada/estimado']) + ' estimadas, ' + n(q['tratada/']) + ' sem registro · rejeitadas: ' + n((q['rejeitada/'] || 0) + (q['rejeitada/registro'] || 0)) +
+      ' · <b class="vermelho">' + n(P.pubs.filter(function(p){ return p.dados.status === 'recebida'; }).length) + ' sem tratamento</b>' + (P.pubsNovas.length ? ' (' + n(P.pubsNovas.length) + ' entram em Publicações › Novas)' : '') + '<br>' +
+    '<b>Etiquetas:</b> ' + n(Object.keys(P.etiquetas).length) + '</div>' +
+    '<p class="aviso" style="margin-top:12px;"><b>Pessoas do Astrea:</b> ligue cada uma a alguém do portal. Quem já saiu fica "sem usuário", com o nome guardado.</p>' +
+    '<div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' + us.map(function(c){ var u = P.usuarios[c], sug = casarResp(u.nome);
+      return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(u.nome) + ' <span class="sutil">' + esc(u.login) + ' · ' + n(u.n) + '</span></span><select data-bk-usu="' + esc(c) + '">' +
+        (sug ? opts.replace('value="' + sug + '"', 'value="' + sug + '" selected') : opts) + '</select></div>'; }).join('') + '</div>' +
+    '<p class="aviso" style="margin-top:10px;">Vai gravar cerca de ' + n(P.clientes.length + P.casos.length + aN.length + P.andamentos.length + 2 * P.pubs.length + P.pubsNovas.length) + ' registros novos e completar ' +
+      n(P.clientesEnriq.length + P.casosEnriq.length + P.atividadesEnriq.length) + '. Na primeira vez leva alguns minutos; não feche esta janela até terminar.</p>';
+}
+// ---------- Publicações › Histórico do Astrea: todas as publicações, quem tratou e em quanto tempo ----------
+var PUBA = null, F_HP = {per:'90', pessoa:'', status:'', busca:'', est:true, lim:200};
+function diasEntre(a, b){ if (!a || !b) return null; var x = Date.parse(a.slice(0, 10) + 'T12:00:00Z'), y = Date.parse(b.slice(0, 10) + 'T12:00:00Z'); return isNaN(x) || isNaN(y) ? null : Math.round((y - x) / 864e5); }
+function abrirHistPubAstrea(){
+  if (!PUBA){ PUBA = {pronto:false, itens:[]};
+    db.collection(COL_PUBA).get().then(function(snap){ PUBA.itens = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }).sort(function(x, y){ return (y.data || '').localeCompare(x.data || ''); });
+      PUBA.pronto = true; desenharHistPub(); }).catch(function(e){ PUBA.pronto = true; PUBA.erro = e.message; desenharHistPub(); }); }
+  desenharHistPub();
+}
+function desenharHistPub(){
+  var velho = $('#fundo-hp'), rolar = velho ? ($('.modal', velho) || {}).scrollTop : 0; if (velho) velho.remove();
+  var corpo;
+  if (!PUBA.pronto) corpo = '<p class="aviso">Carregando o histórico…</p>';
+  else if (PUBA.erro) corpo = '<p class="aviso">Não foi possível carregar: ' + esc(PUBA.erro) + '</p>';
+  else if (!PUBA.itens.length) corpo = '<p class="aviso">Nenhuma publicação do Astrea importada ainda. Use <b>Importar do Astrea › Importar backup (.zip)</b>.</p>';
+  else {
+    var ini = F_HP.per === 'tudo' ? '' : /^\d{4}$/.test(F_HP.per) ? F_HP.per + '-01-01' : mais(-(+F_HP.per)), fim = /^\d{4}$/.test(F_HP.per) ? F_HP.per + '-12-31' : '9999';
+    var b = norm(F_HP.busca);
+    var noPer = PUBA.itens.filter(function(p){ return (!ini || (p.data || '') >= ini) && (p.data || '') <= fim; });
+    var L = noPer.filter(function(p){ if (F_HP.status && p.status !== F_HP.status) return false; var quem = p.quemFonte === 'estimado' && !F_HP.est ? '' : p.quem;
+      if (F_HP.pessoa && quem !== F_HP.pessoa) return false; var k = p.casoId ? caso(p.casoId) : null;
+      return !b || norm([p.numero, fmtCnj(p.numero), p.orgao, p.vara, p.trecho, p.nota, k ? rotuloCaso(k) : ''].join(' ')).indexOf(b) >= 0; });
+    // painel por pessoa (no período, sem o filtro de pessoa)
+    var por = {}, semQuem = 0, cont = {tratada:0, rejeitada:0, recebida:0};
+    noPer.forEach(function(p){ cont[p.status] = (cont[p.status] || 0) + 1; if (p.status !== 'tratada') return;
+      var quem = p.quemFonte === 'estimado' && !F_HP.est ? '' : p.quem; if (!quem){ semQuem++; return; }
+      var x = por[quem] = por[quem] || {reg:0, est:0, dias:[]}; if (p.quemFonte === 'registro') x.reg++; else x.est++;
+      var d = diasEntre(p.lancamento || p.data, p.quando); if (d != null && d >= 0) x.dias.push(d); });
+    var pessoas = Object.keys(por).sort(function(a, c){ return (por[c].reg + por[c].est) - (por[a].reg + por[a].est); });
+    function med(l){ if (!l.length) return '—'; var s = l.slice().sort(function(a, b){ return a - b; }), m = s.length >> 1; var v = s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; return v === 0 ? 'mesmo dia' : String(v).replace('.', ',') + (v === 1 ? ' dia' : ' dias'); }
+    corpo = '<div class="filtros" style="flex-wrap:wrap;gap:8px;">' +
+        '<select id="hp-per">' + [['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias'], ['365', 'Últimos 12 meses'], ['2026', '2026'], ['2025', '2025'], ['tudo', 'Tudo']].map(function(o){ return '<option value="' + o[0] + '"' + (F_HP.per === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<select id="hp-st"><option value="">Todas as situações</option>' + [['tratada', 'Tratadas'], ['rejeitada', 'Rejeitadas'], ['recebida', 'Sem tratamento']].map(function(o){ return '<option value="' + o[0] + '"' + (F_HP.status === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<select id="hp-pes"><option value="">Todas as pessoas</option>' + pessoas.map(function(u){ return '<option value="' + esc(u) + '"' + (F_HP.pessoa === u ? ' selected' : '') + '>' + esc(usuario(u).nome) + '</option>'; }).join('') + '</select>' +
+        '<label style="display:flex;gap:6px;align-items:center;font-size:.82rem;"><input type="checkbox" id="hp-est"' + (F_HP.est ? ' checked' : '') + '> contar as estimadas</label>' +
+        '<input class="busca-in" id="hp-busca" placeholder="Nº do processo, vara, cliente ou texto" value="' + esc(F_HP.busca) + '"></div>' +
+      '<div class="aviso" style="margin:8px 0;line-height:1.6;"><b>' + noPer.length.toLocaleString('pt-BR') + ' publicações no período:</b> ' + cont.tratada.toLocaleString('pt-BR') + ' tratadas · ' + cont.rejeitada.toLocaleString('pt-BR') + ' rejeitadas · ' +
+        (cont.recebida ? '<b class="vermelho">' + cont.recebida + ' sem tratamento</b>' : '0 sem tratamento') + ' · ' + semQuem.toLocaleString('pt-BR') + ' tratadas sem registro de quem fez.<br>' +
+        '<span class="sutil">O Astrea não guarda quem marcou a publicação como tratada. "Registrado" = a pessoa deixou anotação ou criou tarefa a partir da publicação. "Estimado" = primeira anotação, prazo ou tarefa feita no mesmo processo até 5 dias depois.</span></div>' +
+      '<table class="tab-hp" style="width:100%;border-collapse:collapse;font-size:.84rem;margin-bottom:12px;"><thead><tr style="text-align:left;"><th>Pessoa</th><th>Registradas</th><th>Estimadas</th><th>Total</th><th>Tempo até tratar (mediana)</th><th>Em até 2 dias</th></tr></thead><tbody>' +
+        pessoas.map(function(u){ var x = por[u], t = x.reg + x.est, ate2 = x.dias.filter(function(d){ return d <= 2; }).length;
+          return '<tr style="border-top:1px solid rgba(128,128,128,.3);"><td>' + esc(usuario(u).nome) + '</td><td>' + x.reg + '</td><td>' + x.est + '</td><td><b>' + t + '</b></td><td>' + med(x.dias) + '</td><td>' + (x.dias.length ? Math.round(100 * ate2 / x.dias.length) + '%' : '—') + '</td></tr>'; }).join('') +
+      '</tbody></table>' +
+      '<p class="sutil" style="margin:0 0 6px;">' + L.length.toLocaleString('pt-BR') + ' publicações na lista' + (L.length > F_HP.lim ? ' (mostrando ' + F_HP.lim + ')' : '') + '</p>' +
+      L.slice(0, F_HP.lim).map(function(p){ var k = p.casoId ? caso(p.casoId) : null, d = diasEntre(p.lancamento || p.data, p.quando);
+        return '<div class="cm"><div class="q"><span><b>' + (dataBR(p.data) || '—') + '</b> · ' + esc(fmtCnj(p.numero) || 'sem nº') + (p.orgao ? ' · ' + esc(p.orgao) : '') + '</span>' +
+          '<span class="pill ' + (p.status === 'tratada' ? 'tratada' : p.status === 'rejeitada' ? 'descartada' : 'nova') + '">' + (p.status === 'recebida' ? 'SEM TRATAMENTO' : p.status.toUpperCase()) + '</span></div>' +
+          (k ? '<a class="lk" style="text-transform:none;" data-hp-caso="' + k.id + '">' + esc(rotuloCaso(k)) + '</a><br>' : '') +
+          (p.quem && (F_HP.est || p.quemFonte !== 'estimado') ? '<span class="sutil">Tratada por <b>' + esc(usuario(p.quem).nome) + '</b>' + (p.quemFonte === 'estimado' ? ' (estimado)' : '') + (p.quando ? ' em ' + dataBR(p.quando.slice(0, 10)) : '') + (d != null && d >= 0 ? ' · ' + (d ? d + (d === 1 ? ' dia' : ' dias') : 'mesmo dia') + ' depois de chegar' : '') + '</span><br>' : '') +
+          (p.nota ? '<div class="mini-txt">' + esc(p.nota) + '</div>' : '') +
+          '<div class="mini-txt" data-hp-txt="' + p.id + '">' + esc(p.trecho) + ' <a class="lk" style="text-transform:none;" data-hp-ver="' + p.id + '">ver texto completo</a></div></div>'; }).join('') +
+      (L.length > F_HP.lim ? '<button class="btn sec mini" id="hp-mais">Mostrar mais</button>' : '');
+  }
+  var f = modal('<div class="m-topo"><h2>Publicações — histórico do Astrea</h2><div class="m-icos"><button id="hp-x">' + ic('x', 19) + '</button></div></div>' + corpo, 'neutro largo');
+  f.id = 'fundo-hp'; if (rolar) $('.modal', f).scrollTop = rolar;
+  $('#hp-x', f).onclick = function(){ f.remove(); };
+  function ao(id, ev, fn){ var e = $('#' + id, f); if (e) e[ev] = fn; }
+  ao('hp-per', 'onchange', function(){ F_HP.per = this.value; F_HP.lim = 200; desenharHistPub(); });
+  ao('hp-st', 'onchange', function(){ F_HP.status = this.value; F_HP.lim = 200; desenharHistPub(); });
+  ao('hp-pes', 'onchange', function(){ F_HP.pessoa = this.value; F_HP.lim = 200; desenharHistPub(); });
+  ao('hp-est', 'onchange', function(){ F_HP.est = this.checked; desenharHistPub(); });
+  ao('hp-busca', 'onchange', function(){ F_HP.busca = this.value; F_HP.lim = 200; desenharHistPub(); });
+  ao('hp-mais', 'onclick', function(){ F_HP.lim += 300; desenharHistPub(); });
+  $$('[data-hp-caso]', f).forEach(function(x){ x.onclick = function(){ f.remove(); abrirCaso(x.getAttribute('data-hp-caso'), 'linha'); }; });
+  $$('[data-hp-ver]', f).forEach(function(x){ x.onclick = function(){ var id = x.getAttribute('data-hp-ver'), alvo = $('[data-hp-txt="' + id + '"]', f); alvo.textContent = 'Carregando…';
+    db.collection(COL_PUBT).doc(id).get().then(function(d){ alvo.style.whiteSpace = 'pre-wrap'; alvo.textContent = d.exists ? d.data().texto : '(texto não encontrado)'; }).catch(function(e){ alvo.textContent = 'Erro: ' + e.message; }); }; });
+}
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso" style="margin-bottom:8px;"><b>Novo:</b> o backup completo do Astrea (.zip) traz tudo de uma vez — processos, contatos, prazos, tarefas, audiências, comentários, documentos, linha do tempo e publicações. <button class="btn mini" id="im-bkp" style="margin-left:6px;">Importar backup (.zip)</button></p>' +
     '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. Pode importar de novo sempre que quiser: só entra o que é novo e só muda o que está diferente no Astrea (concluídas, datas, responsáveis, textos).</p>' +
     '<div class="form" style="margin-top:12px;"><div class="full"><label>Planilha da agenda (atividades)</label><input type="file" id="im-ag" accept=".xlsx,.xls"></div>' +
     '<div class="full"><label>Planilha de contatos</label><input type="file" id="im-ct" accept=".xlsx,.xls"></div></div>' +
     '<div id="im-res"></div><div class="aviso" id="im-st" style="margin-top:8px;"></div>' +
     '<div class="form-acoes"><button class="btn sec" id="im-c">Fechar</button><button class="btn" id="im-ler">Ler planilhas</button><button class="btn" id="im-ok" style="display:none;">Importar</button></div>', 'neutro');
   var P = null, st = $('#im-st', f), gravando = false;
+  $('#im-bkp', f).onclick = function(){ f.remove(); importarBackup(); };
   $('#im-x', f).onclick = $('#im-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; rode de novo depois para completar)')) return; f.remove(); };
   $('#im-ler', f).onclick = function(){
     var ag = $('#im-ag', f).files[0], ct = $('#im-ct', f).files[0], bt = this;
