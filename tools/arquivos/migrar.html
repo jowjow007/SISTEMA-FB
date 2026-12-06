@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trazer arquivos do Drive — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<script>
+(function(){ try{ if(localStorage.getItem('fb-portal-theme') === 'light') document.documentElement.setAttribute('data-theme','light'); }catch(e){} })();
+</script>
+<style>
+  :root{
+    --ink:#161010; --panel:#211918; --panel-2:#2a1f1e; --paper:#ece6e1; --muted:#9c908b;
+    --red:#b8362e; --red-bright:#c9463c; --red-deep:#5c1a16; --gold:#d8b25a; --green:#4caf6e;
+    --line:rgba(236,230,225,0.10); --line-strong:rgba(236,230,225,0.18);
+    --font-display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --font-body:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  }
+  :root[data-theme="light"]{
+    --ink:#f3efe9; --panel:#ffffff; --panel-2:#f1ece6; --paper:#241c1b; --muted:#7d716b; --gold:#9a7424; --green:#2e8a4f;
+    --line:rgba(36,28,27,0.10); --line-strong:rgba(36,28,27,0.16);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;min-height:100%;background:var(--panel);color:var(--paper);font-family:var(--font-body);}
+  header{border-bottom:1px solid var(--line-strong);padding:14px 20px 10px;}
+  header h1{font-family:var(--font-display);font-weight:600;font-size:1.45rem;margin:0 0 3px;}
+  header p{font-size:.8rem;color:var(--muted);margin:0;line-height:1.5;}
+  #gate{padding:80px 20px;text-align:center;color:var(--muted);line-height:1.6;}
+  #app{display:none;padding:16px 20px 60px;max-width:1200px;}
+  .passo{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;}
+  .passo h2{font-size:.95rem;margin:0 0 8px;}
+  .passo .linha{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.85rem;}
+  .btn{background:var(--red);color:#fff;border:none;border-radius:8px;font:inherit;font-size:.85rem;font-weight:600;padding:9px 16px;cursor:pointer;white-space:nowrap;}
+  .btn:hover{background:var(--red-bright);}
+  .btn:disabled{opacity:.5;cursor:default;}
+  .btn.sec{background:transparent;border:1px solid var(--line-strong);color:var(--paper);}
+  .dica{font-size:.78rem;color:var(--muted);line-height:1.5;}
+  .aviso{background:rgba(216,178,90,.12);border:1px solid rgba(216,178,90,.45);border-radius:10px;padding:10px 14px;font-size:.82rem;margin:0 0 12px;line-height:1.5;}
+  .aviso.erro{background:rgba(184,54,46,.14);border-color:rgba(184,54,46,.5);}
+  .aviso.ok{background:rgba(76,175,110,.12);border-color:rgba(76,175,110,.45);}
+  table{width:100%;border-collapse:collapse;font-size:.8rem;}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;}
+  th{color:var(--muted);font-weight:600;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;}
+  td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .st-ok{color:var(--green);font-weight:600;}
+  .st-erro{color:var(--red-bright);font-weight:600;}
+  .st-and{color:var(--gold);font-weight:600;}
+  .barra{height:8px;border-radius:4px;background:var(--line-strong);overflow:hidden;margin:8px 0 4px;}
+  .barra i{display:block;height:100%;width:0;background:var(--green);transition:width .3s;}
+  #log{max-height:220px;overflow:auto;font-size:.75rem;color:var(--muted);line-height:1.5;margin-top:8px;}
+  #log .e{color:var(--red-bright);}
+  input[type=file]{font-size:.8rem;color:var(--muted);}
+</style>
+</head>
+<body>
+<header>
+  <h1>Trazer arquivos do Drive</h1>
+  <p>Copia as pastas dos clientes do Google Drive para a aba "Arquivos dos clientes", já no cliente, no processo e na categoria certos.
+     Nada é apagado nem alterado no Drive. Pode parar e continuar depois: o que já foi enviado é pulado.</p>
+</header>
+<div id="gate">Carregando…</div>
+<div id="app">
+  <div id="avisos"></div>
+  <div class="passo">
+    <h2>1. Plano de migração</h2>
+    <div class="linha"><input type="file" id="i-plano" accept=".json,application/json"><span class="dica" id="d-plano">Arquivo .json gerado pelo script plano-migracao-drive.py.</span></div>
+  </div>
+  <div class="passo">
+    <h2>2. Pasta do Drive</h2>
+    <div class="linha">
+      <button class="btn sec" id="b-pasta" disabled>Escolher a pasta "1. FONSECA &amp; BRAGA"</button>
+      <span class="dica" id="d-pasta">No Drive do computador (G:), dentro de "01. FONSECA E BRAGA".</span>
+    </div>
+    <div class="linha" style="margin-top:8px;"><span class="dica">Se o botão não funcionar neste navegador, escolha a pasta por aqui:</span>
+      <input type="file" id="i-pasta" webkitdirectory multiple disabled></div>
+  </div>
+  <div class="passo">
+    <h2>3. Conferir e enviar</h2>
+    <div id="resumo" class="dica">Carregue o plano e escolha a pasta.</div>
+    <div class="barra"><i id="barra"></i></div>
+    <div class="linha" id="numeros" style="min-height:20px;"></div>
+    <div class="linha" style="margin-top:10px;">
+      <button class="btn" id="b-ir" disabled>Começar</button>
+      <button class="btn sec" id="b-pausar" disabled>Pausar</button>
+      <button class="btn sec" id="b-relat" disabled>Baixar relatório (.csv)</button>
+    </div>
+    <div id="log"></div>
+  </div>
+  <div class="passo"><table><thead><tr><th>Pasta no Drive</th><th>Cliente no portal</th><th class="n">Arquivos</th><th class="n">Tamanho</th><th class="n">Já no portal</th><th class="n">Processos</th><th>Situação</th></tr></thead><tbody id="tab"></tbody></table></div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
+<script>
+(function(){
+  "use strict";
+  const ARQ_WORKER_URL = 'https://portal-fb-arquivos.jowjow07.workers.dev';
+  const LIMITE_SIMPLES = 90 * 1024 * 1024, TAM_PARTE = 25 * 1024 * 1024;
+  const SIMULTANEOS = 3;
+  const PREFIXO_OBS = 'Do Drive: ';
+
+  const $ = function(id){ return document.getElementById(id); };
+  const gate = $('gate');
+  if (typeof firebaseConfig === 'undefined') { gate.textContent = 'Configuração do Firebase ausente.'; return; }
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth(), db = firebase.firestore();
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function soDig(s){ return String(s || '').replace(/\D/g, ''); }
+  function fmtTam(b){ b = Number(b) || 0; if (b < 1048576) return Math.round(b / 1024) + ' KB'; if (b < 1073741824) return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; return (b / 1073741824).toFixed(2).replace('.', ',') + ' GB'; }
+  function fmtCnj(n){ const d = soDig(n); return d.length === 20 ? d.replace(/^(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})$/, '$1-$2.$3.$4.$5.$6') : (n || ''); }
+  function fmtDur(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; }
+  function dataBr(seg){ const d = new Date(seg * 1000); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR'); }
+  function idOk(s){ return /^[A-Za-z0-9_-]{1,80}$/.test(s || ''); }
+  function log(t, erro){ const d = document.createElement('div'); if (erro) d.className = 'e'; d.textContent = new Date().toLocaleTimeString('pt-BR') + '  ' + t; $('log').prepend(d); while ($('log').childNodes.length > 400) $('log').lastChild.remove(); }
+
+  // ---------- Worker (o mesmo da aba) ----------
+  async function token(){ const u = auth.currentUser; if (!u) throw new Error('Sessão encerrada. Recarregue a página.'); return u.getIdToken(); }
+  async function api(metodo, caminho, corpo){
+    const opts = { method: metodo, headers: { Authorization: 'Bearer ' + await token() } };
+    if (corpo !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(corpo); }
+    let r; try { r = await fetch(ARQ_WORKER_URL + caminho, opts); } catch (e) { throw new Error('Sem conexão com o armazenamento.'); }
+    let d = null; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((d && d.error) || ('Erro ' + r.status + ' no armazenamento.'));
+    return d;
+  }
+  function xhrEnviar(metodo, caminho, corpo, tipo, extras, onProg){
+    return token().then(function(tok){
+      return new Promise(function(resolve, reject){
+        const x = new XMLHttpRequest();
+        x.open(metodo, ARQ_WORKER_URL + caminho);
+        x.setRequestHeader('Authorization', 'Bearer ' + tok);
+        x.setRequestHeader('Content-Type', tipo || 'application/octet-stream');
+        Object.keys(extras || {}).forEach(function(k){ x.setRequestHeader(k, extras[k]); });
+        x.upload.onprogress = function(e){ if (e.lengthComputable && onProg) onProg(e.loaded); };
+        x.onload = function(){ let d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
+          if (x.status >= 200 && x.status < 300) resolve(d || {}); else reject(new Error((d && d.error) || ('Erro ' + x.status + ' no armazenamento.'))); };
+        x.onerror = function(){ reject(new Error('A conexão caiu durante o envio.')); };
+        x.send(corpo);
+      });
+    });
+  }
+  async function comRetentativa(fn, vezes){
+    let ultimo;
+    for (let i = 0; i < vezes; i++) {
+      try { return await fn(); }
+      catch (e) { ultimo = e; if (/inválid|acesso|login|Sessão|5 GB|Já existe/i.test(e.message)) break; await new Promise(function(r){ setTimeout(r, 2000 * (i + 1)); }); }
+    }
+    throw ultimo;
+  }
+  function nomeParaChave(nome){
+    let n = String(nome || 'arquivo').normalize('NFC').replace(/[\/\\\u0000-\u001f\u007f]/g, '_').trim() || 'arquivo';
+    if (n.length > 150) { const ext = (n.match(/\.[^.]{1,8}$/) || [''])[0]; n = n.slice(0, 150 - ext.length) + ext; }
+    return n;
+  }
+  function gerarChave(cliId, casoId, cat, nome){
+    const d = new Date(), p = function(x){ return String(x).padStart(2, '0'); };
+    const ts = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    const al = 'abcdefghijklmnopqrstuvwxyz0123456789', r = crypto.getRandomValues(new Uint8Array(6));
+    let rnd = ''; for (let i = 0; i < 6; i++) rnd += al[r[i] % al.length];
+    return 'c/' + cliId + '/' + (casoId || 'geral') + '/' + cat + '/' + ts + '-' + rnd + '-' + nomeParaChave(nome);
+  }
+  async function enviarArquivo(file, nome, k, onProg){
+    const tipo = file.type || 'application/octet-stream';
+    if (file.size <= LIMITE_SIMPLES) {
+      const r = await comRetentativa(function(){ return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(nome) }, onProg); }, 4);
+      return r.tamanho || file.size;
+    }
+    const ini = await comRetentativa(function(){ return api('POST', '/mpu/iniciar', { k: k, tipo: tipo, nome: nome, tamanho: file.size }); }, 3);
+    const partes = [];
+    try {
+      for (let n = 1, pos = 0; pos < file.size; n++, pos += TAM_PARTE) {
+        const pedaco = file.slice(pos, Math.min(pos + TAM_PARTE, file.size)), base = pos;
+        const r = await comRetentativa(function(){
+          return xhrEnviar('PUT', '/mpu/parte?k=' + encodeURIComponent(k) + '&u=' + encodeURIComponent(ini.uploadId) + '&n=' + n, pedaco, 'application/octet-stream', null, function(l){ onProg(base + l); });
+        }, 5);
+        partes.push({ n: n, etag: r.etag });
+      }
+      const fim = await comRetentativa(function(){ return api('POST', '/mpu/concluir', { k: k, u: ini.uploadId, partes: partes }); }, 3);
+      return fim.tamanho || file.size;
+    } catch (e) { api('POST', '/mpu/cancelar', { k: k, u: ini.uploadId }).catch(function(){}); throw e; }
+  }
+
+  // ---------- estado ----------
+  const eu = { uid: '', nome: '' };
+  const CLI = {}, CASOS = {}, CASOS_POR_CNJ = {}, CLI_POR_DOC = {}, CLI_POR_NOME = {};
+  let PLANO = null, RAIZ_DIR = null, ARQS_INPUT = null;   // RAIZ_DIR: FileSystemDirectoryHandle; ARQS_INPUT: Map caminho -> File
+  let rodando = false, pausar = false;
+  const R = { feitos: 0, falhas: 0, pulados: 0, bytes: 0, inicio: 0, bytesSessao: 0, total: 0, totalBytes: 0, linhas: [] };
+
+  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
+  function codCli(c){ return c && c.seq ? 'Cli-' + c.seq : ''; }
+  function rotuloCaso(id){
+    const k = CASOS[id]; if (!k) return '';
+    return [k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : '', fmtCnj(k.numero), k.titulo, k.contraria ? 'x ' + k.contraria : ''].filter(Boolean).join(' · ') || 'Caso sem título';
+  }
+  async function carregarCadastros(){
+    const [c, k] = await Promise.all([db.collection('agTeste_clientes').get(), db.collection('agTeste_casos').get()]);
+    c.docs.forEach(function(d){
+      const x = d.data(); CLI[d.id] = x;
+      const doc = soDig(x.doc || x.cpfCnpj || x.cpf || x.cnpj); if (doc.length >= 11) (CLI_POR_DOC[doc] = CLI_POR_DOC[doc] || []).push(d.id);
+      const n = norm(x.nome || x.razaoSocial); if (n) (CLI_POR_NOME[n] = CLI_POR_NOME[n] || []).push(d.id);
+    });
+    k.docs.forEach(function(d){ const x = d.data(); CASOS[d.id] = x; const n = soDig(x.numero); if (n.length === 20) (CASOS_POR_CNJ[n] = CASOS_POR_CNJ[n] || []).push(d.id); });
+  }
+  // cliente do portal para o cadastro do Astrea: mesmo código (astc_), senão mesmo CPF/CNPJ, senão mesmo nome (único)
+  function resolverCliente(a){
+    const id = 'astc_' + soDig(a.codigo);
+    if (CLI[id]) return { id: id, como: 'código do Astrea' };
+    const d = soDig(a.doc);
+    if (d.length >= 11 && CLI_POR_DOC[d] && CLI_POR_DOC[d].length === 1) return { id: CLI_POR_DOC[d][0], como: 'CPF/CNPJ' };
+    const n = CLI_POR_NOME[norm(a.nome)];
+    if (n && n.length === 1) return { id: n[0], como: 'nome' };
+    return null;
+  }
+  function resolverCaso(p, cliId){
+    if (!p || !p.cnj) return '';
+    const ids = (CASOS_POR_CNJ[p.cnj] || []).filter(idOk);
+    if (!ids.length) return '';
+    return ids.find(function(id){ return (CASOS[id].clientes || []).indexOf(cliId) >= 0; }) || ids[0];
+  }
+
+  // ---------- leitura da pasta ----------
+  const cacheDir = new Map();
+  async function abrirArquivo(caminho){
+    if (ARQS_INPUT) { const f = ARQS_INPUT.get(caminho.normalize('NFC')); if (!f) throw new Error('não encontrado na pasta escolhida'); return f; }
+    const partes = caminho.split('/'), nome = partes.pop();
+    let dir = RAIZ_DIR, acum = '';
+    for (const p of partes) {
+      acum += '/' + p;
+      let h = cacheDir.get(acum);
+      if (!h) { h = await dir.getDirectoryHandle(p); cacheDir.set(acum, h); }
+      dir = h;
+    }
+    const fh = await dir.getFileHandle(nome);
+    return fh.getFile();
+  }
+
+  // ---------- tela ----------
+  function pintarTabela(){
+    if (!PLANO) return;
+    $('tab').innerHTML = PLANO.pastas.map(function(p, i){
+      const st = p._st || '';
+      const cls = /^Pronto|^Concluída/.test(st) ? 'st-ok' : /erro|não|falh/i.test(st) ? 'st-erro' : st ? 'st-and' : '';
+      return '<tr><td>' + esc(p.pasta) + '</td><td>' + (p._cli ? esc(nomeCli(p._cli.id)) + '<br><span class="dica">' + esc([codCli(CLI[p._cli.id]), 'achado pelo ' + p._cli.como].filter(Boolean).join(' · ')) + '</span>'
+        : '<span class="st-erro">não está no portal</span><br><span class="dica">' + esc(p.astrea.nome) + '</span>') + '</td>' +
+        '<td class="n">' + p.arquivos.length + (p.google.length ? '<br><span class="dica">+' + p.google.length + ' do Google</span>' : '') + '</td><td class="n">' + fmtTam(p._bytes) + '</td>' +
+        '<td class="n">' + (p._ja == null ? '…' : p._ja) + '</td><td class="n">' + (p._casos || 0) + '</td><td class="' + cls + '">' + esc(st) + '</td></tr>';
+    }).join('');
+  }
+  function pintarNumeros(){
+    const pct = R.totalBytes ? Math.min(100, (R.bytes / R.totalBytes) * 100) : 0;
+    $('barra').style.width = pct.toFixed(1) + '%';
+    const seg = (Date.now() - R.inicio) / 1000, vel = rodando && seg > 5 ? R.bytesSessao / seg : 0;
+    const resta = vel ? (R.totalBytes - R.bytes) / vel : 0;
+    $('numeros').innerHTML = '<span><b>' + R.feitos + '</b> enviados</span><span>' + R.pulados + ' já estavam no portal</span>' +
+      (R.falhas ? '<span class="st-erro">' + R.falhas + ' com erro</span>' : '') + '<span>' + fmtTam(R.bytes) + ' de ' + fmtTam(R.totalBytes) + ' (' + pct.toFixed(1).replace('.', ',') + '%)</span>' +
+      (vel ? '<span>' + fmtTam(vel) + '/s · faltam ~' + fmtDur(resta) + '</span>' : '');
+  }
+  function prontoParaComecar(){
+    const ok = PLANO && (RAIZ_DIR || ARQS_INPUT) && !rodando;
+    $('b-ir').disabled = !ok;
+  }
+
+  $('i-plano').onchange = async function(){
+    const f = this.files[0]; if (!f) return;
+    try {
+      const p = JSON.parse(await f.text());
+      if (!p || p.versao !== 1 || !Array.isArray(p.pastas)) throw new Error('não é um plano de migração');
+      PLANO = p;
+    } catch (e) { $('d-plano').innerHTML = '<span class="st-erro">Arquivo inválido: ' + esc(e.message) + '</span>'; return; }
+    R.total = 0; R.totalBytes = 0;
+    PLANO.pastas.forEach(function(p){
+      p._cli = resolverCliente(p.astrea);
+      p._bytes = p.arquivos.reduce(function(s, a){ return s + a.t; }, 0);
+      p._casos = 0;
+      const vistos = {};
+      if (p._cli) p.arquivos.forEach(function(a){ const c = resolverCaso(a.p, p._cli.id); a._caso = c; if (c && !vistos[c]) { vistos[c] = 1; p._casos++; } });
+      p._st = p._cli ? 'Aguardando' : 'Fica de fora (cliente não está no portal)';
+      if (p._cli) { R.total += p.arquivos.length; R.totalBytes += p._bytes; }
+    });
+    const google = PLANO.pastas.reduce(function(s, p){ return s + p.google.length; }, 0);
+    $('d-plano').textContent = PLANO.pastas.length + ' pasta(s), ' + R.total + ' arquivo(s), ' + fmtTam(R.totalBytes) + ' · gerado em ' + new Date(PLANO.gerado).toLocaleString('pt-BR');
+    $('resumo').innerHTML = 'Os documentos e planilhas do Google (' + google + ') ficam para a segunda etapa (precisam ser convertidos para Word/Excel). ' +
+      'Atalhos, arquivos vazios e temporários ficam de fora.';
+    $('b-pasta').disabled = !window.showDirectoryPicker; $('i-pasta').disabled = false;
+    pintarTabela(); pintarNumeros(); prontoParaComecar();
+    // quantos já estão no portal
+    for (const p of PLANO.pastas) { if (p._cli) { try { await carregarJa(p); } catch (e) { p._st = 'Erro ao consultar: ' + e.message; } pintarTabela(); } }
+  };
+  async function carregarJa(p){
+    const s = await db.collection('arquivos').where('clienteId', '==', p._cli.id).get();
+    const ja = new Set();
+    s.docs.forEach(function(d){ const o = d.data().obs || ''; if (o.indexOf(PREFIXO_OBS) === 0) ja.add(o.slice(PREFIXO_OBS.length).split(' · alterado em ')[0]); });
+    p._jaSet = ja;
+    p._ja = p.arquivos.filter(function(a){ return ja.has(obsCaminho(a.c)); }).length;
+  }
+  function obsCaminho(c){ return c.length > 440 ? c.slice(0, 440) : c; }
+
+  function conferirRaiz(nome){
+    if (PLANO && nome !== PLANO.raiz) {
+      $('d-pasta').innerHTML = '<span class="st-erro">A pasta escolhida é "' + esc(nome) + '", mas o plano é de "' + esc(PLANO.raiz) + '".</span>';
+      return false;
+    }
+    $('d-pasta').innerHTML = '<span class="st-ok">Pasta "' + esc(nome) + '" escolhida.</span>';
+    return true;
+  }
+  $('b-pasta').onclick = async function(){
+    try {
+      const h = await window.showDirectoryPicker({ id: 'drive-fb', mode: 'read' });
+      if (!conferirRaiz(h.name)) return;
+      RAIZ_DIR = h; ARQS_INPUT = null; cacheDir.clear();
+    } catch (e) { if (e.name !== 'AbortError') $('d-pasta').innerHTML = '<span class="st-erro">' + esc(e.message) + '</span>'; }
+    prontoParaComecar();
+  };
+  $('i-pasta').onchange = function(){
+    const fs = this.files; if (!fs.length) return;
+    const raiz = fs[0].webkitRelativePath.split('/')[0];
+    if (!conferirRaiz(raiz)) return;
+    ARQS_INPUT = new Map(); RAIZ_DIR = null;
+    Array.prototype.forEach.call(fs, function(f){ ARQS_INPUT.set(f.webkitRelativePath.slice(raiz.length + 1).normalize('NFC'), f); });
+    prontoParaComecar();
+  };
+
+  // ---------- envio ----------
+  async function enviarUm(p, a){
+    const cli = p._cli.id, casoId = a._caso || '', nome = a.c.split('/').pop();
+    const linha = { pasta: p.pasta, caminho: a.c, tamanho: a.t, cliente: nomeCli(cli), caso: casoId ? rotuloCaso(casoId) : '', categoria: a.cat, situacao: '' };
+    R.linhas.push(linha);
+    if (p._jaSet && p._jaSet.has(obsCaminho(a.c))) { R.pulados++; R.bytes += a.t; linha.situacao = 'já estava no portal'; return; }
+    let file;
+    try { file = await abrirArquivo(a.c); }
+    catch (e) { R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + a.c + ': ' + e.message, true); R.bytes += a.t; return; }
+    const k = gerarChave(cli, casoId, a.cat, nome);
+    let enviado = 0;
+    try {
+      const tam = await enviarArquivo(file, nome, k, function(l){ R.bytes += l - enviado; R.bytesSessao += l - enviado; enviado = l; });
+      R.bytes += file.size - enviado; R.bytesSessao += file.size - enviado; enviado = file.size;
+      const alterado = dataBr(a.m);
+      await comRetentativa(function(){
+        return db.collection('arquivos').add({
+          chave: k, nome: nome.slice(0, 200), tamanho: Math.round(Number(tam) || file.size), tipo: (file.type || '').slice(0, 120),
+          clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: casoId, casoTitulo: casoId ? rotuloCaso(casoId).slice(0, 300) : '',
+          categoria: a.cat, obs: (PREFIXO_OBS + obsCaminho(a.c) + (alterado ? ' · alterado em ' + alterado : '')).slice(0, 500),
+          enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp(), excluido: false, origem: 'drive'
+        });
+      }, 4);
+      p._jaSet.add(obsCaminho(a.c)); p._ja++;
+      R.feitos++; linha.situacao = 'enviado'; linha.chave = k;
+    } catch (e) {
+      R.bytes += a.t - enviado; R.falhas++;
+      linha.situacao = 'erro: ' + e.message + (enviado >= file.size ? ' (arquivo guardado, ficha não gravada; chave ' + k + ')' : '');
+      log('Erro em ' + a.c + ': ' + e.message, true);
+    }
+  }
+  $('b-ir').onclick = async function(){
+    if (rodando) return;
+    rodando = true; pausar = false; prontoParaComecar();
+    $('b-pausar').disabled = false; $('b-relat').disabled = false;
+    R.feitos = 0; R.falhas = 0; R.pulados = 0; R.bytes = 0; R.bytesSessao = 0; R.inicio = Date.now(); R.linhas = [];
+    let trava = null; try { trava = await navigator.wakeLock.request('screen'); } catch (e) {}
+    const tick = setInterval(pintarNumeros, 1000);
+    log('Começou.');
+    for (const p of PLANO.pastas) {
+      if (pausar) break;
+      if (!p._cli) { p.arquivos.forEach(function(a){ R.linhas.push({ pasta: p.pasta, caminho: a.c, tamanho: a.t, situacao: 'fora: cliente não está no portal' }); }); continue; }
+      try { await carregarJa(p); } catch (e) { p._st = 'Erro ao consultar o portal: ' + e.message; pintarTabela(); continue; }
+      p._st = 'Enviando…'; pintarTabela();
+      const fila = p.arquivos.slice(); let ativos = 0, idx = 0;
+      await new Promise(function(fim){
+        const prox = function(){
+          if ((pausar || idx >= fila.length) && !ativos) return fim();
+          while (!pausar && ativos < SIMULTANEOS && idx < fila.length) {
+            const a = fila[idx++]; ativos++;
+            enviarUm(p, a).catch(function(e){ log('Erro inesperado: ' + e.message, true); }).then(function(){ ativos--; if (idx % 25 === 0) pintarTabela(); prox(); });
+          }
+        };
+        prox();
+      });
+      const falhasPasta = R.linhas.filter(function(l){ return l.pasta === p.pasta && /^erro/.test(l.situacao); }).length;
+      p._st = pausar ? 'Pausada' : falhasPasta ? 'Concluída com ' + falhasPasta + ' erro(s)' : 'Pronto';
+      p.google.forEach(function(c){ R.linhas.push({ pasta: p.pasta, caminho: c, situacao: 'documento do Google: segunda etapa' }); });
+      (p.grandes || []).forEach(function(g){ R.linhas.push({ pasta: p.pasta, caminho: g[0], tamanho: g[1], situacao: 'fora: passa de 5 GB' }); });
+      pintarTabela(); log(p.pasta + ': ' + p._st + '.');
+    }
+    clearInterval(tick); if (trava) trava.release().catch(function(){});
+    rodando = false; $('b-pausar').disabled = true; prontoParaComecar(); pintarNumeros(); pintarTabela();
+    const msg = pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro.';
+    log(msg); $('avisos').innerHTML = '<div class="aviso ' + (R.falhas ? 'erro' : 'ok') + '">' + esc(msg) + (R.falhas ? ' Clique em Começar de novo para tentar só os que deram erro.' : '') + '</div>';
+  };
+  $('b-pausar').onclick = function(){ pausar = true; this.disabled = true; log('Pausando: termina os arquivos em andamento…'); };
+  $('b-relat').onclick = function(){
+    const cab = ['Pasta', 'Caminho no Drive', 'Tamanho (bytes)', 'Cliente no portal', 'Processo/caso', 'Categoria', 'Situação'];
+    const q = function(v){ v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const txt = '﻿' + [cab].concat(R.linhas.map(function(l){ return [l.pasta, l.caminho, l.tamanho, l.cliente, l.caso, l.categoria, l.situacao]; }))
+      .map(function(r){ return r.map(q).join(';'); }).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' }));
+    a.download = 'migracao-drive-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv'; a.click();
+  };
+  window.addEventListener('beforeunload', function(e){ if (rodando) { e.preventDefault(); e.returnValue = ''; } });
+
+  auth.onAuthStateChanged(async function(u){
+    if (!u) { gate.textContent = 'Faça login no portal (nesta mesma janela do navegador) e recarregue esta página.'; return; }
+    try {
+      const p = (await db.collection('users').doc(u.uid).get()).data() || {};
+      if (!(p.role === 'admin' && p.acesso === 'ativo')) { gate.textContent = 'Só o administrador pode trazer arquivos do Drive.'; return; }
+      eu.uid = u.uid; eu.nome = String(p.displayName || p.nome || u.displayName || u.email || '').slice(0, 120);
+      gate.textContent = 'Carregando clientes e processos…';
+      await carregarCadastros();
+      gate.style.display = 'none'; $('app').style.display = 'block';
+      fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ if (!s.ok) throw 0; })
+        .catch(function(){ $('avisos').innerHTML = '<div class="aviso erro">O armazenamento (Cloudflare R2) não respondeu. Confira a internet antes de começar.</div>'; });
+    } catch (e) { gate.textContent = 'Não foi possível conferir seu acesso: ' + e.message; }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1308,3 +1308,13 @@ Aba da equipe para guardar os arquivos de cada cliente já no caso/processo cert
 7. **Aba:** abra `tools/arquivos/index.html` como admin e clique **Registrar aba no menu**; depois libere a aba "Arquivos dos clientes" para quem vai usar em Administração › Usuários.
 
 Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTeste_casos`). Endereço no R2: `c/{cliente}/{caso ou geral}/{categoria}/{data-hora}-{6 letras}-{nome}`; nunca sobrescreve. Até 90 MB vai de uma vez; acima disso, em partes de 25 MB (até 5 GB por arquivo). Abrir na tela: PDF, imagens, vídeo, áudio e texto; o resto (inclusive HTML/SVG) só baixa. Lixeira: qualquer um com a aba manda para a lixeira; só o admin restaura ou **apaga de vez** (tira do R2). Teste: `tests/funcional/arquivos.py` (wrangler dev com R2 simulado + emuladores).
+
+### Trazer as pastas do Google Drive (`tools/arquivos/migrar.html`, só o admin)
+
+1. Gerar o plano no computador que tem o Drive (G:), só leitura:
+   `python -I scripts/plano-migracao-drive.py "G:\Drives compartilhados. FONSECA E BRAGA. FONSECA & BRAGA" <BACKUP_TOTAL do Astrea.zip> <mapa conferido.xlsx> plano.json --pastas "COPPA" ...`
+   (ou `--prontas` = todas as "Casou" sem nome repetido + "Parecido" com ok na coluna CORREÇÃO). O mapa vem de `scripts/mapa-drive-clientes.py`.
+2. Na aba, botão **Trazer do Drive** → carregar o `plano.json` → escolher a pasta "1. FONSECA & BRAGA" → Começar.
+   O envio usa o login do admin e as mesmas regras da aba (origem `drive`; a observação guarda o caminho no Drive e a data).
+   Rodar de novo pula o que já foi enviado. Nada é apagado no Drive. Documentos do Google (.gdoc/.gsheet) ficam para uma segunda etapa.
+3. Teste: `tests/funcional/migrar_drive.py` (mesmo comando do `arquivos.py`).
