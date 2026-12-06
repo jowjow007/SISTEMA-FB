@@ -5,7 +5,8 @@ com o R2 simulado pelo wrangler dev. Drive, backup do Astrea, mapa, pessoas, cli
 Cobre: o gerador de plano (categorias, nº CNJ em qualquer nível, lixo/Google de fora, só pastas confirmadas no mapa),
 a página (só admin; cliente achado pelo código do Astrea, pelo CNPJ ou "não está no portal"; processo ligado pelo CNJ;
 arquivo de 92 MB em partes; conteúdo igual no R2; ficha com origem "drive" e caminho do Drive), rodar de novo não duplica,
-e o botão "Trazer do Drive" só para o admin.
+e o botão "Trazer do Drive" só para o admin; caminho longo / nome com "." (cópia curta + plano à parte, ficha com o
+caminho original) e resposta perdida no envio (retentativa com "Já existe" conta como enviado).
 
 Uso (de dentro de tests/):
   firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/migrar_drive.py"
@@ -179,14 +180,63 @@ def main():
             ok(len(F.listar('arquivos')) == 9, 'continua com 9 fichas')
             # um arquivo novo no Drive depois do plano -> plano novo traz só ele
             open(os.path.join(raiz, 'MARIA FICTÍCIA', 'FINANCEIRO', 'Boleto novo.pdf'), 'wb').write(F.PDF_FALSO)
-            r = gerar_plano(raiz, zp, xp, plano_p, 'MARIA FICTÍCIA')
+            # caminho longo (>= 260 no Windows) e nome começando com ".": o navegador não lê -> cópia curta + plano à parte
+            fundo = os.path.join(raiz, 'MARIA FICTÍCIA', 'PROCESSOS (JUDICIAIS E ADM.)', ('PASTA COM NOME MUITO COMPRIDO ' * 3).strip(), ('SUBPASTA TAMBÉM BEM COMPRIDA ' * 3) + '- fim ')  # a 2ª termina em espaço
+            longo_p = os.path.join(fundo, 'Petição com nome extenso para passar do limite do Windows - ' + 'X' * 40 + '.pdf')
+            os.makedirs('\\\\?\\' + fundo, exist_ok=True)
+            open('\\\\?\\' + longo_p, 'wb').write(F.PDF_FALSO)
+            open(os.path.join(raiz, 'MARIA FICTÍCIA', '. Procuração com ponto.pdf'), 'wb').write(F.PDF_FALSO)
+            curtos = os.path.join(tmp, 'CURTOS')
+            r = gerar_plano(raiz, zp, xp, plano_p, 'MARIA FICTÍCIA', '--curtos', curtos)
+            plano_l = plano_p[:-5] + ' - CAMINHOS LONGOS.json'
+            ok(r.returncode == 0 and os.path.exists(plano_l), 'caminho longo e nome com "." vão para o plano à parte', r.stdout + r.stderr)
+            PL = json.load(open(plano_l, encoding='utf-8'))
+            la = PL['pastas'][0]['arquivos'] if PL['pastas'] else []
+            ok(PL['raiz'] == 'CURTOS' and len(la) == 2 and all(a['o'].startswith('MARIA FICTÍCIA/') and len(a['c']) < 90 for a in la)
+               and all(os.path.getsize(os.path.join(curtos, *a['c'].split('/'))) == len(F.PDF_FALSO) for a in la),
+               'cópias com nome curto, caminho original guardado', la)
+            ok(not any(a['c'].startswith('MARIA FICTÍCIA/. ') or len(a['c']) > 150 for a in json.load(open(plano_p, encoding='utf-8'))['pastas'][0]['arquivos']),
+               'plano principal sem os de caminho longo')
+            pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
+            pg.set_input_files('#i-plano', plano_p)
+            F.esperar(pg, "document.querySelectorAll('#tab tr').length === 1", 10000)
+            pg.set_input_files('#i-pasta', os.path.join(tmp, 'drive', '1. FONSECA & BRAGA'))
+            F.esperar(pg, "!document.getElementById('b-ir').disabled", 15000)
+            # a 1ª tentativa chega ao R2 mas a resposta se perde: a retentativa recebe "Já existe" e deve contar como enviado
+            cortes = []
+            def cortar(route):
+                if not cortes:
+                    cortes.append(route.request.url); route.fetch(); route.abort('connectionreset')
+                else: route.continue_()
+            pg.route('**/enviar?*', cortar)
+            pg.click('#b-ir')
+            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 1 enviados, 8 já estavam')", 60000), 'plano novo envia só o arquivo novo', pg.inner_text('#avisos'))
+            pg.unroute('**/enviar?*')
+            bol = [d for _, d in F.listar('arquivos') if d['nome'] == 'Boleto novo.pdf']
+            r = A.w('POST', '/link', tok_chefe, json={'k': bol[0]['chave'], 'baixar': True}) if bol else None
+            ok(cortes and len(bol) == 1 and r is not None and r.ok and requests.get(r.json()['url'], headers={'Origin': F.BASE}).content == F.PDF_FALSO,
+               'resposta perdida no envio: retentativa não vira erro e a ficha aponta para o arquivo guardado', (cortes, bol))
+            # plano dos caminhos longos, com a pasta das cópias
+            pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
+            pg.set_input_files('#i-plano', plano_l)
+            F.esperar(pg, "document.querySelectorAll('#tab tr').length === 1", 10000)
+            pg.set_input_files('#i-pasta', curtos)
+            F.esperar(pg, "!document.getElementById('b-ir').disabled", 15000)
+            pg.click('#b-ir')
+            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 2 enviados, 0 já estavam')", 60000), 'plano dos caminhos longos envia os 2', pg.inner_text('#avisos'))
+            lg = {d['nome']: d for _, d in F.listar('arquivos') if d['obs'].startswith('Do Drive: MARIA FICTÍCIA/PROCESSOS (JUDICIAIS E ADM.)/PASTA COM') or d['nome'].startswith('. Proc')}
+            ok(len(lg) == 2 and '. Procuração com ponto.pdf' in lg and any(n.startswith('Petição com nome extenso') for n in lg),
+               'ficha com o nome e o caminho originais do Drive (não o da cópia)', list(lg))
+            pg.click('#b-ir')
+            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 0 enviados, 2 já estavam')", 60000), 'caminhos longos: rodar de novo não duplica', pg.inner_text('#avisos'))
+            os.remove('\\\\?\\' + longo_p); os.remove(os.path.join(raiz, 'MARIA FICTÍCIA', '. Procuração com ponto.pdf'))
             pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
             pg.set_input_files('#i-plano', plano_p)
             F.esperar(pg, "document.querySelectorAll('#tab tr').length === 1", 10000)
             pg.set_input_files('#i-pasta', os.path.join(tmp, 'drive', '1. FONSECA & BRAGA'))
             F.esperar(pg, "!document.getElementById('b-ir').disabled", 15000)
             pg.click('#b-ir')
-            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 1 enviados, 8 já estavam')", 60000), 'plano novo envia só o arquivo novo', pg.inner_text('#avisos'))
+            F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou')", 60000)
             with pg.expect_download() as dl:
                 pg.click('#b-relat')
             rel = open(dl.value.path(), encoding='utf-8-sig').read()
@@ -197,7 +247,7 @@ def main():
             pg.fill('#busca-cli', 'maria')
             F.esperar(pg, "document.querySelector('[data-c=\"astc_111\"]') !== null", 15000)
             pg.click('[data-c="astc_111"]')
-            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 9", 15000), 'aba mostra os 9 arquivos da cliente')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 11", 15000), 'aba mostra os 11 arquivos da cliente (9 + 2 de caminho longo)')
             ok('Do Drive: MARIA FICTÍCIA' in pg.inner_text('#principal'), 'aba mostra de onde veio cada arquivo')
             if A.FOTOS: pg.screenshot(path=os.path.join(A.FOTOS, 'mig-2-aba.png'), full_page=True)
             cc.close(); b.close()
@@ -205,7 +255,7 @@ def main():
         A.parar(proc); srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(estado, ignore_errors=True)
 
-    erros = [c for c in F.console if '| ERRO |' in c or ('| error |' in c and 'arquivos' in c)]
+    erros = [c for c in F.console if ('| ERRO |' in c or ('| error |' in c and 'arquivos' in c)) and 'ERR_CONNECTION_RESET' not in c]  # o corte é proposital
     ok(not erros, 'sem erros de script nas páginas', ' || '.join(erros[:4]))
     ok(not F.pedidos_producao, 'nenhum pedido a servidores de produção', F.pedidos_producao[:5])
     print('\nResultado: %d falha(s)' % len(falhas))

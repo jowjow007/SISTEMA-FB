@@ -166,7 +166,12 @@
   async function enviarArquivo(file, nome, k, onProg){
     const tipo = file.type || 'application/octet-stream';
     if (file.size <= LIMITE_SIMPLES) {
-      const r = await comRetentativa(function(){ return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(nome) }, onProg); }, 4);
+      let tentou = false;   // a chave é única por arquivo: "Já existe" numa retentativa = a tentativa anterior chegou, só a resposta se perdeu
+      const r = await comRetentativa(function(){
+        const repetida = tentou; tentou = true;
+        return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(nome) }, onProg)
+          .catch(function(e){ if (repetida && /Já existe/.test(e.message)) return { tamanho: file.size }; throw e; });
+      }, 4);
       return r.tamanho || file.size;
     }
     const ini = await comRetentativa(function(){ return api('POST', '/mpu/iniciar', { k: k, tipo: tipo, nome: nome, tamanho: file.size }); }, 3);
@@ -296,8 +301,10 @@
     const ja = new Set();
     s.docs.forEach(function(d){ const o = d.data().obs || ''; if (o.indexOf(PREFIXO_OBS) === 0) ja.add(o.slice(PREFIXO_OBS.length).split(' · alterado em ')[0]); });
     p._jaSet = ja;
-    p._ja = p.arquivos.filter(function(a){ return ja.has(obsCaminho(a.c)); }).length;
+    p._ja = p.arquivos.filter(function(a){ return ja.has(obsCaminho(orig(a))); }).length;
   }
+  // a.c = onde ler (na pasta escolhida); a.o = caminho original no Drive (plano de caminhos longos, cópia com nome curto)
+  function orig(a){ return a.o || a.c; }
   function obsCaminho(c){ return c.length > 440 ? c.slice(0, 440) : c; }
 
   function conferirRaiz(nome){
@@ -327,13 +334,13 @@
 
   // ---------- envio ----------
   async function enviarUm(p, a){
-    const cli = p._cli.id, casoId = a._caso || '', nome = a.c.split('/').pop();
-    const linha = { pasta: p.pasta, caminho: a.c, tamanho: a.t, cliente: nomeCli(cli), caso: casoId ? rotuloCaso(casoId) : '', categoria: a.cat, situacao: '' };
+    const cli = p._cli.id, casoId = a._caso || '', nome = orig(a).split('/').pop();
+    const linha = { pasta: p.pasta, caminho: orig(a), tamanho: a.t, cliente: nomeCli(cli), caso: casoId ? rotuloCaso(casoId) : '', categoria: a.cat, situacao: '' };
     R.linhas.push(linha);
-    if (p._jaSet && p._jaSet.has(obsCaminho(a.c))) { R.pulados++; R.bytes += a.t; linha.situacao = 'já estava no portal'; return; }
+    if (p._jaSet && p._jaSet.has(obsCaminho(orig(a)))) { R.pulados++; R.bytes += a.t; linha.situacao = 'já estava no portal'; return; }
     let file;
     try { file = await abrirArquivo(a.c); }
-    catch (e) { R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + a.c + ': ' + e.message, true); R.bytes += a.t; return; }
+    catch (e) { R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + orig(a) + ': ' + e.message, true); R.bytes += a.t; return; }
     const k = gerarChave(cli, casoId, a.cat, nome);
     let enviado = 0;
     try {
@@ -344,16 +351,16 @@
         return db.collection('arquivos').add({
           chave: k, nome: nome.slice(0, 200), tamanho: Math.round(Number(tam) || file.size), tipo: (file.type || '').slice(0, 120),
           clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: casoId, casoTitulo: casoId ? rotuloCaso(casoId).slice(0, 300) : '',
-          categoria: a.cat, obs: (PREFIXO_OBS + obsCaminho(a.c) + (alterado ? ' · alterado em ' + alterado : '')).slice(0, 500),
+          categoria: a.cat, obs: (PREFIXO_OBS + obsCaminho(orig(a)) + (alterado ? ' · alterado em ' + alterado : '')).slice(0, 500),
           enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp(), excluido: false, origem: 'drive'
         });
       }, 4);
-      p._jaSet.add(obsCaminho(a.c)); p._ja++;
+      p._jaSet.add(obsCaminho(orig(a))); p._ja++;
       R.feitos++; linha.situacao = 'enviado'; linha.chave = k;
     } catch (e) {
       R.bytes += a.t - enviado; R.falhas++;
       linha.situacao = 'erro: ' + e.message + (enviado >= file.size ? ' (arquivo guardado, ficha não gravada; chave ' + k + ')' : '');
-      log('Erro em ' + a.c + ': ' + e.message, true);
+      log('Erro em ' + orig(a) + ': ' + e.message, true);
     }
   }
   $('b-ir').onclick = async function(){
@@ -366,7 +373,7 @@
     log('Começou.');
     for (const p of PLANO.pastas) {
       if (pausar) break;
-      if (!p._cli) { p.arquivos.forEach(function(a){ R.linhas.push({ pasta: p.pasta, caminho: a.c, tamanho: a.t, situacao: 'fora: cliente não está no portal' }); }); continue; }
+      if (!p._cli) { p.arquivos.forEach(function(a){ R.linhas.push({ pasta: p.pasta, caminho: orig(a), tamanho: a.t, situacao: 'fora: cliente não está no portal' }); }); continue; }
       try { await carregarJa(p); } catch (e) { p._st = 'Erro ao consultar o portal: ' + e.message; pintarTabela(); continue; }
       p._st = 'Enviando…'; pintarTabela();
       const fila = p.arquivos.slice(); let ativos = 0, idx = 0;

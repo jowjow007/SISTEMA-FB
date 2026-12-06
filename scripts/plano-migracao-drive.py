@@ -10,11 +10,18 @@ uso:
   python -I plano-migracao-drive.py <raiz_drive> <backup_astrea.zip> <mapa_conferido.xlsx> <saida.json> --prontas
 
 --prontas = todas as pastas "Casou" (sem nome repetido) + "Parecido" marcadas "ok" na coluna CORREÇÃO.
+--curtos <pasta> (opcional, depois das pastas) = o navegador não lê caminhos com 260+ caracteres nem nomes que
+  começam com "." ou terminam em "." ou espaço. Esses arquivos são COPIADOS para <pasta> com nome curto e vão para
+  um segundo plano (<saida>-CAMINHOS LONGOS.json), que guarda o caminho original (campo "o") para a observação e
+  para não enviar duas vezes. O Drive não é alterado.
 """
-import csv, io, json, os, re, sys, time, zipfile, unicodedata, collections
+import csv, io, json, os, re, sys, time, zipfile, unicodedata, collections, shutil, hashlib
 import openpyxl
 
 args = sys.argv[1:]
+CURTOS = None
+if '--curtos' in args:
+    i = args.index('--curtos'); CURTOS = os.path.abspath(args[i + 1]); del args[i:i + 2]
 if len(args) < 5:
     sys.exit(__doc__)
 RAIZ, ZIP, MAPA, SAIDA = args[:4]
@@ -33,6 +40,10 @@ LIXO = re.compile(r'^(~\$|desktop\.ini$|thumbs\.db$|\.ds_store$|\.~lock)|\.(lnk|
 GOOGLE = re.compile(r'\.(gdoc|gsheet|gslides|gform|gdraw|gmap|gsite|gjam)$', re.I)
 MODELO_PROC = re.compile(r'(AREA|MODALIDADE).*(AUTOR X R|PARTE 1 X PARTE 2)', re.I)
 LIMITE = 5 * 1024 ** 3
+MAX_CAMINHO = 254   # o Chrome no Windows falha a partir de 260 (06/12/2026: 368 erros, todos >= 260)
+def nome_proibido(parte): return parte.startswith('.') or parte.endswith(('.', ' '))
+def longo(abs_path, partes): return len(abs_path) > MAX_CAMINHO or any(nome_proibido(x) for x in partes)
+def longo_win(p): return '\\\\?\\' + os.path.abspath(p) if os.name == 'nt' and not p.startswith('\\\\') else p
 
 # ---------- Astrea
 z = zipfile.ZipFile(ZIP)
@@ -129,7 +140,8 @@ if nao: sys.exit('Pastas ainda não confirmadas no mapa: ' + ', '.join(nao))
 # ---------- Drive
 t0 = time.time()
 plano = {'versao': 1, 'gerado': time.strftime('%Y-%m-%dT%H:%M:%S'), 'raiz': os.path.basename(os.path.normpath(RAIZ)), 'pastas': []}
-tot_arq = tot_b = 0
+plano_l = {'versao': 1, 'gerado': plano['gerado'], 'raiz': os.path.basename(CURTOS) if CURTOS else '', 'pastas': []}
+tot_arq = tot_b = n_longos = b_longos = 0
 for nome in escolhidas:
     r = linhas[nome]
     cod = str(r[I['Código Astrea']] or '').strip()
@@ -138,10 +150,13 @@ for nome in escolhidas:
     procs = proc_do_cli.get(cod, [])
     cache_proc = {}
     pasta = {'pasta': nome, 'astrea': {'codigo': cod, 'nome': ct['Nome'], 'doc': dig(ct['CPF'])}, 'arquivos': [], 'google': [], 'grandes': [], 'lixo': 0}
+    pasta_l = dict(pasta, arquivos=[], google=[], grandes=[], lixo=0)
+    sub_l = 'P%03d' % (len(plano['pastas']) + 1)
     base = os.path.join(RAIZ, nome)
-    for raiz, dirs, files in os.walk(base):
+    base_abs = os.path.abspath(base)
+    for raiz, dirs, files in os.walk(longo_win(base_abs)):   # \?\ = entra também em caminho longo e em pasta terminada em espaço
         dirs.sort(); files.sort()
-        rel = os.path.relpath(raiz, base)
+        rel = os.path.relpath(raiz, longo_win(base_abs))
         partes = [] if rel == '.' else rel.split(os.sep)
         chave = tuple(partes)
         if chave not in cache_proc: cache_proc[chave] = processo_do_caminho(partes, cod, procs)
@@ -156,12 +171,30 @@ for nome in escolhidas:
             if st.st_size > LIMITE: pasta['grandes'].append([caminho, st.st_size]); continue
             item = {'c': caminho, 't': st.st_size, 'm': int(st.st_mtime), 'cat': categoria(partes, f)}
             if proc: item['p'] = proc
+            if CURTOS and longo(os.path.join(base_abs, *partes, f), [nome] + partes + [f]):
+                # cópia com nome curto: <curtos>/P001/<hash8>-<nome até 60>
+                ext = os.path.splitext(f)[1][:10]
+                base_n = re.sub(r'[^\w .()-]+', '_', os.path.splitext(f)[0]).strip(' .')[:60] or 'arquivo'
+                curto = '%s/%s-%s%s' % (sub_l, hashlib.sha1(caminho.encode('utf-8')).hexdigest()[:8], base_n, ext)
+                destino = os.path.join(CURTOS, *curto.split('/'))
+                os.makedirs(os.path.dirname(destino), exist_ok=True)
+                if not (os.path.exists(destino) and os.path.getsize(destino) == st.st_size):
+                    shutil.copy2(longo_win(os.path.join(raiz, f)), destino)
+                item['o'] = caminho; item['c'] = curto
+                pasta_l['arquivos'].append(item); n_longos += 1; b_longos += st.st_size
+                continue
             pasta['arquivos'].append(item)
             tot_arq += 1; tot_b += st.st_size
     plano['pastas'].append(pasta)
+    if pasta_l['arquivos']: plano_l['pastas'].append(pasta_l)
     print('%-45s %6d arquivos %8.2f GB  google %d  processos ligados %d' % (nome[:45], len(pasta['arquivos']), sum(a['t'] for a in pasta['arquivos']) / 1e9,
           len(pasta['google']), sum(1 for v in cache_proc.values() if v)), flush=True)
 
 with open(SAIDA, 'w', encoding='utf-8') as fp:
     json.dump(plano, fp, ensure_ascii=False, separators=(',', ':'))
+if plano_l['pastas']:
+    saida_l = re.sub(r'(\.json)?$', ' - CAMINHOS LONGOS.json', SAIDA, count=1)
+    with open(saida_l, 'w', encoding='utf-8') as fp:
+        json.dump(plano_l, fp, ensure_ascii=False, separators=(',', ':'))
+    print('caminhos longos: %d arquivos, %.2f GB copiados para %s -> %s' % (n_longos, b_longos / 1e9, CURTOS, saida_l))
 print('ok: %d pastas, %d arquivos, %.2f GB, %ds -> %s' % (len(plano['pastas']), tot_arq, tot_b / 1e9, time.time() - t0, SAIDA))

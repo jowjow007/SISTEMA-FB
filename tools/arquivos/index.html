@@ -284,8 +284,11 @@
   async function enviarArquivo(file, k, onProg){
     const tipo = file.type || 'application/octet-stream';
     if (file.size <= LIMITE_SIMPLES) {
+      let tentou = false;   // chave única por envio: "Já existe" numa retentativa = a tentativa anterior chegou, só a resposta se perdeu
       const r = await comRetentativa(function(){
-        return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(file.name) }, onProg);
+        const repetida = tentou; tentou = true;
+        return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(file.name) }, onProg)
+          .catch(function(e){ if (repetida && /Já existe/.test(e.message)) return { tamanho: file.size }; throw e; });
       }, 3);
       return r.tamanho || file.size;
     }
