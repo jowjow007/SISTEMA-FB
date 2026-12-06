@@ -194,7 +194,7 @@
   const CLI = {}, CASOS = {}, CASOS_POR_CNJ = {}, CLI_POR_DOC = {}, CLI_POR_NOME = {};
   let PLANO = null, RAIZ_DIR = null, ARQS_INPUT = null;   // RAIZ_DIR: FileSystemDirectoryHandle; ARQS_INPUT: Map caminho -> File
   let rodando = false, pausar = false;
-  const R = { feitos: 0, falhas: 0, pulados: 0, bytes: 0, inicio: 0, bytesSessao: 0, total: 0, totalBytes: 0, linhas: [] };
+  const R = { feitos: 0, falhas: 0, pulados: 0, corrigidos: 0, bytes: 0, inicio: 0, bytesSessao: 0, total: 0, totalBytes: 0, linhas: [] };
 
   function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
   function codCli(c){ return c && c.seq ? 'Cli-' + c.seq : ''; }
@@ -261,7 +261,7 @@
     $('barra').style.width = pct.toFixed(1) + '%';
     const seg = (Date.now() - R.inicio) / 1000, vel = rodando && seg > 5 ? R.bytesSessao / seg : 0;
     const resta = vel ? (R.totalBytes - R.bytes) / vel : 0;
-    $('numeros').innerHTML = '<span><b>' + R.feitos + '</b> enviados</span><span>' + R.pulados + ' já estavam no portal</span>' +
+    $('numeros').innerHTML = '<span><b>' + R.feitos + '</b> enviados</span><span>' + R.pulados + ' já estavam no portal</span>' + (R.corrigidos ? '<span>' + R.corrigidos + ' com processo corrigido</span>' : '') +
       (R.falhas ? '<span class="st-erro">' + R.falhas + ' com erro</span>' : '') + '<span>' + fmtTam(R.bytes) + ' de ' + fmtTam(R.totalBytes) + ' (' + pct.toFixed(1).replace('.', ',') + '%)</span>' +
       (vel ? '<span>' + fmtTam(vel) + '/s · faltam ~' + fmtDur(resta) + '</span>' : '');
   }
@@ -298,9 +298,13 @@
   };
   async function carregarJa(p){
     const s = await db.collection('arquivos').where('clienteId', '==', p._cli.id).get();
-    const ja = new Set();
-    s.docs.forEach(function(d){ const o = d.data().obs || ''; if (o.indexOf(PREFIXO_OBS) === 0) ja.add(o.slice(PREFIXO_OBS.length).split(' · alterado em ')[0]); });
-    p._jaSet = ja;
+    const ja = new Set(), doc = new Map();
+    s.docs.forEach(function(d){
+      const x = d.data(), o = x.obs || ''; if (o.indexOf(PREFIXO_OBS) !== 0) return;
+      const c = o.slice(PREFIXO_OBS.length).split(' · alterado em ')[0];
+      ja.add(c); doc.set(c, { id: d.id, casoId: x.casoId || '', origem: x.origem, mexido: !!x.alteradoEm, excluido: !!x.excluido });
+    });
+    p._jaSet = ja; p._jaDoc = doc;
     p._ja = p.arquivos.filter(function(a){ return ja.has(obsCaminho(orig(a))); }).length;
   }
   // a.c = onde ler (na pasta escolhida); a.o = caminho original no Drive (plano de caminhos longos, cópia com nome curto)
@@ -337,7 +341,18 @@
     const cli = p._cli.id, casoId = a._caso || '', nome = orig(a).split('/').pop();
     const linha = { pasta: p.pasta, caminho: orig(a), tamanho: a.t, cliente: nomeCli(cli), caso: casoId ? rotuloCaso(casoId) : '', categoria: a.cat, situacao: '' };
     R.linhas.push(linha);
-    if (p._jaSet && p._jaSet.has(obsCaminho(orig(a)))) { R.pulados++; R.bytes += a.t; linha.situacao = 'já estava no portal'; return; }
+    if (p._jaSet && p._jaSet.has(obsCaminho(orig(a)))) {
+      R.pulados++; R.bytes += a.t; linha.situacao = 'já estava no portal';
+      // plano novo ligou a outro processo (ou a nenhum): corrige a ficha que veio do Drive, se ninguém a mexeu à mão
+      const fx = p._jaDoc && p._jaDoc.get(obsCaminho(orig(a)));
+      if (fx && fx.origem === 'drive' && !fx.mexido && !fx.excluido && fx.casoId !== casoId) {
+        try {
+          await comRetentativa(function(){ return db.collection('arquivos').doc(fx.id).update({ casoId: casoId, casoTitulo: casoId ? rotuloCaso(casoId).slice(0, 300) : '' }); }, 3);
+          fx.casoId = casoId; R.corrigidos++; linha.situacao = 'já estava no portal; processo corrigido';
+        } catch (e) { linha.situacao = 'já estava no portal; não consegui corrigir o processo: ' + e.message; log('Não consegui corrigir o processo de ' + orig(a) + ': ' + e.message, true); }
+      }
+      return;
+    }
     let file;
     try { file = await abrirArquivo(a.c); }
     catch (e) { R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + orig(a) + ': ' + e.message, true); R.bytes += a.t; return; }
@@ -367,7 +382,7 @@
     if (rodando) return;
     rodando = true; pausar = false; prontoParaComecar();
     $('b-pausar').disabled = false; $('b-relat').disabled = false;
-    R.feitos = 0; R.falhas = 0; R.pulados = 0; R.bytes = 0; R.bytesSessao = 0; R.inicio = Date.now(); R.linhas = [];
+    R.feitos = 0; R.falhas = 0; R.pulados = 0; R.corrigidos = 0; R.bytes = 0; R.bytesSessao = 0; R.inicio = Date.now(); R.linhas = [];
     let trava = null; try { trava = await navigator.wakeLock.request('screen'); } catch (e) {}
     const tick = setInterval(pintarNumeros, 1000);
     log('Começou.');
@@ -395,7 +410,7 @@
     }
     clearInterval(tick); if (trava) trava.release().catch(function(){});
     rodando = false; $('b-pausar').disabled = true; prontoParaComecar(); pintarNumeros(); pintarTabela();
-    const msg = pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro.';
+    const msg = pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro' + (R.corrigidos ? ', ' + R.corrigidos + ' com processo corrigido' : '') + '.';
     log(msg); $('avisos').innerHTML = '<div class="aviso ' + (R.falhas ? 'erro' : 'ok') + '">' + esc(msg) + (R.falhas ? ' Clique em Começar de novo para tentar só os que deram erro.' : '') + '</div>';
   };
   $('b-pausar').onclick = function(){ pausar = true; this.disabled = true; log('Pausando: termina os arquivos em andamento…'); };

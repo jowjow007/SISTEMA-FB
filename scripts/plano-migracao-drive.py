@@ -37,7 +37,7 @@ def norm(s):
 def dig(s): return re.sub(r'\D', '', str(s or ''))
 CNJ_RE = re.compile(r'\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}')
 LIXO = re.compile(r'^(~\$|desktop\.ini$|thumbs\.db$|\.ds_store$|\.~lock)|\.(lnk|tmp|url)$', re.I)
-GOOGLE = re.compile(r'\.(gdoc|gsheet|gslides|gform|gdraw|gmap|gsite|gjam)$', re.I)
+GOOGLE = re.compile(r'\.(gdoc|gsheet|gslides|gform|gdraw|gmap|gsite|gjam|gdrive|glink|gnote)$', re.I)   # .gdrive = atalho do Drive (texto "AVISO: NÃO EDITE..."), não é o arquivo
 MODELO_PROC = re.compile(r'(AREA|MODALIDADE).*(AUTOR X R|PARTE 1 X PARTE 2)', re.I)
 LIMITE = 5 * 1024 ** 3
 MAX_CAMINHO = 254   # o Chrome no Windows falha a partir de 260 (06/12/2026: 368 erros, todos >= 260)
@@ -101,8 +101,11 @@ def processo_do_caminho(partes, cod, procs, nome_cli=''):
             if proc_por_cnj.get(d): return info(proc_por_cnj[d][0], cod)
     for i, parte in enumerate(partes[:-1]):
         if eh_pasta_processos(parte) and not eh_pasta_processos(partes[i + 1]) and not MODELO_PROC.search(partes[i + 1]):
-            p = casar_titulo(partes[i + 1], procs, nome_cli)
-            if p: return info(p, cod)
+            # 2 níveis abaixo primeiro (PROCS/PERFIL DISTRIBUICAO/TRABALHISTA - VANDERLAN X PERFIL), depois 1 nível (PROCS/(COND. X x DMAE) ...)
+            for sub in partes[i + 1:i + 3][::-1]:
+                if MODELO_PROC.search(sub): continue
+                p = casar_titulo(sub, procs, nome_cli)
+                if p: return info(p, cod)
     return None
 
 # ---------- categorias

@@ -130,12 +130,13 @@ def main():
 
     # processo sem nº CNJ, pelo título da pasta (o que está entre parênteses conta; nome do cliente e empate não)
     raiz2 = os.path.join(tmp, 'drive2', '1. FONSECA & BRAGA')
-    for sub in ('(CÍVEL) - (EMPRESA EXEMPLO X FORNECEDOR ALFA) AÇÃO COBRANÇA INDEVIDA', '(CIVEL) - (EMPRESA EXEMPLO X T 3 APTO 407) - AÇÃO DE COBRANÇA'):
-        d = os.path.join(raiz2, 'EMPRESA EXEMPLO', 'PROCESSOS (JUDICIAIS E ADM.)', sub); os.makedirs(d)
+    for sub in ('(CÍVEL) - (EMPRESA EXEMPLO X FORNECEDOR ALFA) AÇÃO COBRANÇA INDEVIDA', '(CIVEL) - (EMPRESA EXEMPLO X T 3 APTO 407) - AÇÃO DE COBRANÇA',
+                'OUTRAS EMPRESAS DO GRUPO/TRABALHISTA - FORNECEDOR ALFA'):   # a última: processo 2 níveis abaixo de PROCESSOS
+        d = os.path.join(raiz2, 'EMPRESA EXEMPLO', 'PROCESSOS (JUDICIAIS E ADM.)', *sub.split('/')); os.makedirs(d)
         open(os.path.join(d, 'doc.pdf'), 'wb').write(F.PDF_FALSO)
     r = gerar_plano(raiz2, zp, xp, os.path.join(tmp, 'p2.json'), 'EMPRESA EXEMPLO')
     t = {a['c'].split('/')[2][:12]: a.get('p', {}).get('codigo') for a in json.load(open(os.path.join(tmp, 'p2.json'), encoding='utf-8'))['pastas'][0]['arquivos']} if r.returncode == 0 else r.stderr
-    ok(t == {'(CÍVEL) - (E': '901', '(CIVEL) - (E': None}, 'processo pelo título entre parênteses; empate fica sem processo', t)
+    ok(t == {'(CÍVEL) - (E': '901', '(CIVEL) - (E': None, 'OUTRAS EMPRE': '901'}, 'processo pelo título entre parênteses, também 2 níveis abaixo; empate fica sem processo', t)
 
     srv = F.subir_site()
     proc = A.subir_worker(estado)
@@ -212,6 +213,13 @@ def main():
                'cópias com nome curto, caminho original guardado', la)
             ok(not any(a['c'].startswith('MARIA FICTÍCIA/. ') or len(a['c']) > 150 for a in json.load(open(plano_p, encoding='utf-8'))['pastas'][0]['arquivos']),
                'plano principal sem os de caminho longo')
+            # fichas ligadas ao processo errado por um plano antigo: a migração corrige; a que alguém moveu à mão fica como está
+            ids = {d['nome']: i for i, d in F.listar('arquivos')}
+            def mexer(nome, campos):
+                q = '&'.join('updateMask.fieldPaths=' + k for k in campos)
+                requests.patch(f'{F.DOCS}/arquivos/{ids[nome]}?{q}', headers=F.DONO, json={'fields': {k: F.fs_valor(v) for k, v in campos.items()}}).raise_for_status()
+            mexer('RG frente.jpg', {'casoId': 'k1', 'casoTitulo': 'errado'})
+            mexer('Recibo honorários.pdf', {'casoId': 'k1', 'casoTitulo': 'movido à mão', 'alteradoEm': 'x'})
             pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
             pg.set_input_files('#i-plano', plano_p)
             F.esperar(pg, "document.querySelectorAll('#tab tr').length === 1", 10000)
@@ -231,6 +239,10 @@ def main():
             pg.click('#b-ir')
             ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 1 enviados, 8 já estavam')", 60000), 'plano novo envia só o arquivo novo', pg.inner_text('#avisos'))
             pg.unroute('**/enviar?*')
+            fx = {d['nome']: d for _, d in F.listar('arquivos')}
+            ok(fx['RG frente.jpg']['casoId'] == '' and fx['RG frente.jpg']['casoTitulo'] == '' and fx['Recibo honorários.pdf']['casoId'] == 'k1'
+               and '1 com processo corrigido' in pg.inner_text('#avisos'),
+               'rodar o plano novo corrige o processo de ficha vinda do Drive (e não mexe na que foi movida à mão)', (fx['RG frente.jpg'], pg.inner_text('#avisos')))
             bol = [d for _, d in F.listar('arquivos') if d['nome'] == 'Boleto novo.pdf']
             r = A.w('POST', '/link', tok_chefe, json={'k': bol[0]['chave'], 'baixar': True}) if bol else None
             ok(cortes and len(bol) == 1 and r is not None and r.ok and requests.get(r.json()['url'], headers={'Origin': F.BASE}).content == F.PDF_FALSO,
