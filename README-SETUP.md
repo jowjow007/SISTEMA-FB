@@ -1312,7 +1312,7 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
 ### Trazer as pastas do Google Drive (`tools/arquivos/migrar.html`, só o admin)
 
 1. Gerar o plano no computador que tem o Drive (G:), só leitura:
-   `python -I scripts/plano-migracao-drive.py "G:\Drives compartilhados. FONSECA E BRAGA. FONSECA & BRAGA" <BACKUP_TOTAL do Astrea.zip> <mapa conferido.xlsx> plano.json --pastas "COPPA" ...`
+   `python -I scripts/plano-migracao-drive.py "G:\Drives compartilhados\01. FONSECA E BRAGA\1. FONSECA & BRAGA" <BACKUP_TOTAL do Astrea.zip> <mapa conferido.xlsx> plano.json --pastas "COPPA" ...`
    (ou `--prontas` = todas as "Casou" sem nome repetido + "Parecido" com ok na coluna CORREÇÃO). O mapa vem de `scripts/mapa-drive-clientes.py`.
 2. Na aba, botão **Trazer do Drive** → carregar o `plano.json` → escolher a pasta "1. FONSECA & BRAGA" → Começar.
    O envio usa o login do admin e as mesmas regras da aba (origem `drive`; a observação guarda o caminho no Drive e a data).
