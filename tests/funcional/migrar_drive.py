@@ -73,6 +73,8 @@ def montar(tmp):
         s = io.StringIO(); c = csv.writer(s)
         c.writerow(['Código', 'Titulo', 'Clientes', 'Número do processo'])
         c.writerow(['900', 'Maria Fictícia x Banco Fictício', '111', CNJ])
+        c.writerows([['901', '(EMPRESA EXEMPLO X FORNECEDOR ALFA) - AÇÃO COBRANÇA INDEVIDA', '222', ''],
+                     ['902', '(EMPRESA EXEMPLO X T 3 APTO 407) #1 - BARULHO', '222', ''], ['903', '(EMPRESA EXEMPLO X T 3 APTO 407) #2 - VAGA', '222', '']])
         z.writestr('Processos.csv', '﻿' + s.getvalue())
     # mapa conferido
     xp = os.path.join(tmp, 'mapa.xlsx')
@@ -125,6 +127,15 @@ def main():
     ok(all(cat[k]['cat'] == v for k, v in esperado.items()), 'categorias pelas subpastas e pelos nomes', {k: cat[k]['cat'] for k in cat})
     ok(all(cat[k].get('p', {}).get('cnj') == CNJ_D for k in ('Petição inicial.pdf', 'Sentença.pdf', 'print conversa.png')) and 'p' not in cat['RG frente.jpg'],
        'processo achado pelo nº CNJ em pasta funda (PROCESSOS/PROCS/...)', {k: cat[k].get('p') for k in cat})
+
+    # processo sem nº CNJ, pelo título da pasta (o que está entre parênteses conta; nome do cliente e empate não)
+    raiz2 = os.path.join(tmp, 'drive2', '1. FONSECA & BRAGA')
+    for sub in ('(CÍVEL) - (EMPRESA EXEMPLO X FORNECEDOR ALFA) AÇÃO COBRANÇA INDEVIDA', '(CIVEL) - (EMPRESA EXEMPLO X T 3 APTO 407) - AÇÃO DE COBRANÇA'):
+        d = os.path.join(raiz2, 'EMPRESA EXEMPLO', 'PROCESSOS (JUDICIAIS E ADM.)', sub); os.makedirs(d)
+        open(os.path.join(d, 'doc.pdf'), 'wb').write(F.PDF_FALSO)
+    r = gerar_plano(raiz2, zp, xp, os.path.join(tmp, 'p2.json'), 'EMPRESA EXEMPLO')
+    t = {a['c'].split('/')[2][:12]: a.get('p', {}).get('codigo') for a in json.load(open(os.path.join(tmp, 'p2.json'), encoding='utf-8'))['pastas'][0]['arquivos']} if r.returncode == 0 else r.stderr
+    ok(t == {'(CÍVEL) - (E': '901', '(CIVEL) - (E': None}, 'processo pelo título entre parênteses; empate fica sem processo', t)
 
     srv = F.subir_site()
     proc = A.subir_worker(estado)

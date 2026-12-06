@@ -67,16 +67,19 @@ def info(p, cod):
 def eh_pasta_processos(parte):
     n = norm(parte)
     return n in ('processos', 'procs', 'proc') or n.startswith('processos ')
-def casar_titulo(sub, procs):
-    pal = [w for w in norm(sub).split() if len(w) >= 4 and w not in ('direito', 'civil', 'acao', 'dir', 'processo', 'trabalhista', 'notificacao',
-                                                                   'extrajudicial', 'cobranca', 'execucao', 'modalidade', 'contrato', 'parte', 'natureza', 'autor')]
-    melhor, nota = None, 0
-    for p in procs:
-        tp = norm(p['Titulo'])
-        s = sum(1 for w in pal if w in tp)
-        if s > nota: melhor, nota = p, s
-    return melhor if melhor and nota >= 2 else None
-def processo_do_caminho(partes, cod, procs):
+def norm_tudo(s):   # como norm, mas sem jogar fora o que está entre parênteses ("(COND. X x DMAE)" é o que identifica)
+    s = unicodedata.normalize('NFD', str(s or '')).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9 ]+', ' ', s)).strip()
+PARADAS = set('direito civil civel acao dir processo trabalhista notificacao extrajudicial cobranca execucao modalidade contrato parte '
+              'natureza autor cond condominio criminal apto bloco torre ltda arquivado'.split())
+def casar_titulo(sub, procs, nome_cli=''):
+    """palavras da pasta (fora as genéricas e as do nome do cliente) no título do processo; só vale com 2+ palavras e um único melhor"""
+    do_cli = set(norm_tudo(nome_cli).split())
+    pal = [w for w in norm_tudo(sub).split() if len(w) >= 4 and w not in PARADAS and w not in do_cli]
+    notas = sorted(((sum(1 for w in pal if re.search(r'\b' + w + r'\b', norm_tudo(p['Titulo']))), i) for i, p in enumerate(procs)), reverse=True)
+    if not notas or notas[0][0] < 2 or (len(notas) > 1 and notas[1][0] == notas[0][0]): return None
+    return procs[notas[0][1]]
+def processo_do_caminho(partes, cod, procs, nome_cli=''):
     """1) nº CNJ em qualquer nível (do mais fundo para o mais raso): processo do cliente, senão de qualquer cliente;
        2) pasta logo abaixo de PROCESSOS/PROCS: pelo título."""
     meus = {dig(p['Número do processo']): p for p in procs}
@@ -87,7 +90,7 @@ def processo_do_caminho(partes, cod, procs):
             if proc_por_cnj.get(d): return info(proc_por_cnj[d][0], cod)
     for i, parte in enumerate(partes[:-1]):
         if eh_pasta_processos(parte) and not eh_pasta_processos(partes[i + 1]) and not MODELO_PROC.search(partes[i + 1]):
-            p = casar_titulo(partes[i + 1], procs)
+            p = casar_titulo(partes[i + 1], procs, nome_cli)
             if p: return info(p, cod)
     return None
 
@@ -159,7 +162,7 @@ for nome in escolhidas:
         rel = os.path.relpath(raiz, longo_win(base_abs))
         partes = [] if rel == '.' else rel.split(os.sep)
         chave = tuple(partes)
-        if chave not in cache_proc: cache_proc[chave] = processo_do_caminho(partes, cod, procs)
+        if chave not in cache_proc: cache_proc[chave] = processo_do_caminho(partes, cod, procs, ct['Nome'] + ' ' + nome)
         proc = cache_proc[chave]
         for f in files:
             caminho = '/'.join([nome] + partes + [f])
