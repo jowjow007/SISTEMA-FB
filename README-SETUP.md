@@ -1294,3 +1294,17 @@ Aba só do administrador para testar a API do ZapSign: consultar o plano, enviar
 Regras: nenhuma regra nova do Firestore (a página só lê o próprio `users/{uid}`). O Worker também exige admin com acesso ativo.
 
 Cuidados: cada documento criado gasta 1 da franquia do ZapSign, mesmo se excluído. Tudo o que o portal cria vai para a pasta **"Portal FB - teste"** do ZapSign, e o botão Excluir só funciona para documentos dessa pasta. A opção "Mostrar todos" lista os documentos da conta só para consulta.
+
+## 14. Arquivos dos clientes (Cloudflare R2) — `tools/arquivos/`
+
+Aba da equipe para guardar os arquivos de cada cliente já no caso/processo certo (categorias da PASTA PADRÃO), com quem enviou, quando e observação. Os arquivos ficam num bucket **privado** do Cloudflare R2; o site nunca fala com o R2 direto, só com o Worker `portal-fb-arquivos`, que confere login, acesso ativo e a aba `arquivos` (mesmas condições das regras). A ficha de cada arquivo fica no Firestore (`arquivos/{id}`).
+
+1. **R2:** dash.cloudflare.com › R2 Object Storage › (ativar o R2, pede cartão; 10 GB/mês grátis) › **Create bucket** › nome **`portal-fb-arquivos`**, localização automática. Não ligue "Public access".
+2. **Worker:** Workers & Pages › Create › Worker, nome **`portal-fb-arquivos`** (endereço `https://portal-fb-arquivos.jowjow07.workers.dev`, o que a página usa). Deploy › **Edit code** › apague tudo, cole `tools/arquivos/worker.js` › **Deploy**.
+3. **Ligar o bucket:** no Worker › Settings › **Bindings** › Add › R2 bucket › Variable name **`ARQ`** › bucket `portal-fb-arquivos` › Deploy.
+4. **Chave dos links:** Settings › Variables and Secrets › Add › tipo **Secret**, nome **`CHAVE_LINKS`**, valor = um texto aleatório com 40+ caracteres (assina os links de abrir/baixar, que valem 15 min). Trocar a chave invalida só os links já abertos.
+5. **Conferir:** abra `https://portal-fb-arquivos.jowjow07.workers.dev/saude` — deve mostrar `"ok":true`.
+6. **Regras do Firestore:** publique `firestore.rules` inteiro (bloco novo `arquivos` + função `temArquivos`).
+7. **Aba:** abra `tools/arquivos/index.html` como admin e clique **Registrar aba no menu**; depois libere a aba "Arquivos dos clientes" para quem vai usar em Administração › Usuários.
+
+Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTeste_casos`). Endereço no R2: `c/{cliente}/{caso ou geral}/{categoria}/{data-hora}-{6 letras}-{nome}`; nunca sobrescreve. Até 90 MB vai de uma vez; acima disso, em partes de 25 MB (até 5 GB por arquivo). Abrir na tela: PDF, imagens, vídeo, áudio e texto; o resto (inclusive HTML/SVG) só baixa. Lixeira: qualquer um com a aba manda para a lixeira; só o admin restaura ou **apaga de vez** (tira do R2). Teste: `tests/funcional/arquivos.py` (wrangler dev com R2 simulado + emuladores).

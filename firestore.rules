@@ -347,6 +347,36 @@ service cloud.firestore {
         allow write: if isAdmin();
       }
     }
+    // Arquivos dos clientes (06/12/2026, tools/arquivos): os arquivos ficam no Cloudflare R2 (bucket privado, só pelo Worker
+    // portal-fb-arquivos, que confere as mesmas condições); aqui fica a ficha de cada um (cliente, caso, categoria, quem enviou).
+    // Equipe com a aba 'arquivos' (o admin sempre). Quem envia grava a ficha em nome próprio; editar só muda caso/categoria/
+    // observação ou manda para a lixeira; arquivo na lixeira só o admin restaura; apagar a ficha só o admin.
+    function temArquivos() {
+      return isAdmin() || (isEquipe() && meuCadastro().get('tabs', []).hasAny(['arquivos']));
+    }
+    match /arquivos/{id} {
+      allow read: if temArquivos();
+      allow create: if temArquivos()
+                    && request.resource.data.enviadoPor == request.auth.uid
+                    && request.resource.data.enviadoEm == request.time
+                    && request.resource.data.excluido == false
+                    && request.resource.data.clienteId is string
+                    && request.resource.data.clienteId.matches('[A-Za-z0-9_-]{1,80}')
+                    && request.resource.data.chave is string
+                    && request.resource.data.chave.matches('c/' + request.resource.data.clienteId + '/[A-Za-z0-9_-]{1,80}/[a-z]{3,20}/.+')
+                    && request.resource.data.nome is string && request.resource.data.nome.size() <= 200
+                    && request.resource.data.tamanho is int
+                    && request.resource.data.keys().hasOnly(['chave', 'nome', 'tamanho', 'tipo', 'clienteId', 'clienteNome', 'casoId',
+                         'casoTitulo', 'categoria', 'obs', 'enviadoPor', 'enviadoPorNome', 'enviadoEm', 'excluido', 'origem']);
+      allow update: if temArquivos()
+                    && (resource.data.excluido == false || isAdmin())
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['casoId', 'casoTitulo', 'categoria', 'obs',
+                         'excluido', 'excluidoPor', 'excluidoPorNome', 'excluidoEm', 'alteradoPor', 'alteradoEm'])
+                    && request.resource.data.excluido is bool
+                    && (!('excluidoPor' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);
+      allow delete: if isAdmin();
+    }
     match /tabs/{tabId} {
       allow read: if isSignedIn();   // catálogo de abas (rótulos/URLs), necessário para montar o menu
       allow write: if isAdmin();

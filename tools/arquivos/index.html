@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arquivos dos clientes — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<script>
+(function(){
+  try{
+    var t = localStorage.getItem('fb-portal-theme');
+    if(t === 'light') document.documentElement.setAttribute('data-theme','light');
+  }catch(e){}
+  window.addEventListener('storage', function(e){
+    if(e.key === 'fb-portal-theme'){
+      if(e.newValue === 'light') document.documentElement.setAttribute('data-theme','light');
+      else document.documentElement.removeAttribute('data-theme');
+    }
+  });
+})();
+</script>
+<style>
+  body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background:url('../../assets/bg-texture.jpg') repeat;background-size:280px auto;opacity:.05;}
+  :root{
+    --ink:#161010; --panel:#211918; --panel-2:#2a1f1e; --paper:#ece6e1; --muted:#9c908b;
+    --red:#b8362e; --red-bright:#c9463c; --red-deep:#5c1a16; --gold:#d8b25a; --green:#4caf6e; --blue:#6ea8e0;
+    --line:rgba(236,230,225,0.10); --line-strong:rgba(236,230,225,0.18);
+    --font-display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --font-body:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  }
+  :root[data-theme="light"]{
+    --ink:#f3efe9; --panel:#ffffff; --panel-2:#f1ece6; --paper:#241c1b; --muted:#7d716b;
+    --gold:#9a7424; --green:#2e8a4f; --blue:#2f6aa8;
+    --line:rgba(36,28,27,0.10); --line-strong:rgba(36,28,27,0.16);
+  }
+  *{box-sizing:border-box;}
+  *{scrollbar-width:thin;scrollbar-color:var(--red-deep) var(--panel-2);}
+  html,body{margin:0;min-height:100%;background:var(--panel);color:var(--paper);font-family:var(--font-body);}
+  header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line-strong);padding:14px 20px 10px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;}
+  header .tit{flex:1 1 260px;}
+  header h1{font-family:var(--font-display);font-weight:600;font-size:1.45rem;margin:0 0 3px;}
+  header .sub{font-size:.8rem;color:var(--muted);margin:0;}
+  header .acoes{display:flex;gap:8px;flex-wrap:wrap;}
+  #gate{padding:80px 20px;text-align:center;color:var(--muted);line-height:1.6;position:relative;z-index:1;}
+  #app{display:none;position:relative;z-index:1;}
+  .grade{display:grid;grid-template-columns:300px 1fr;min-height:calc(100vh - 80px);}
+  aside{border-right:1px solid var(--line-strong);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0;}
+  main{padding:16px 20px 60px;min-width:0;}
+  input,select,textarea{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;font-size:.88rem;padding:8px 10px;min-width:0;width:100%;}
+  textarea{resize:vertical;min-height:54px;}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red);}
+  label.campo{display:flex;flex-direction:column;gap:5px;font-size:.75rem;color:var(--muted);font-weight:600;margin-bottom:10px;}
+  .btn{background:var(--red);color:#fff;border:none;border-radius:8px;font:inherit;font-size:.85rem;font-weight:600;padding:9px 16px;cursor:pointer;white-space:nowrap;}
+  .btn:hover{background:var(--red-bright);}
+  .btn:disabled{opacity:.5;cursor:default;}
+  .btn.sec{background:transparent;border:1px solid var(--line-strong);color:var(--paper);}
+  .btn.sec:hover{border-color:var(--paper);}
+  .btn.peq{font-size:.75rem;padding:5px 10px;}
+  .btn.perigo{background:transparent;border:1px solid rgba(184,54,46,.6);color:var(--red-bright);}
+  .lista-cli{display:flex;flex-direction:column;gap:2px;overflow:auto;max-height:calc(100vh - 210px);}
+  .item-cli{display:flex;flex-direction:column;gap:1px;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--paper);font:inherit;font-size:.85rem;padding:7px 9px;cursor:pointer;}
+  .item-cli small{color:var(--muted);font-size:.72rem;}
+  .item-cli:hover{background:var(--panel-2);}
+  .item-cli.ativo{background:var(--panel-2);border-color:var(--red);}
+  .item-cli.especial{font-weight:600;}
+  .dica{font-size:.75rem;color:var(--muted);line-height:1.45;padding:2px 4px;}
+  .aviso{background:rgba(216,178,90,.12);border:1px solid rgba(216,178,90,.45);color:var(--paper);border-radius:10px;padding:10px 14px;font-size:.82rem;margin:0 0 14px;line-height:1.5;}
+  .aviso.erro{background:rgba(184,54,46,.14);border-color:rgba(184,54,46,.5);}
+  .aviso.ok{background:rgba(76,175,110,.12);border-color:rgba(76,175,110,.45);}
+  .cab-cli{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px;}
+  .cab-cli .nome{flex:1 1 240px;}
+  .cab-cli h2{font-family:var(--font-display);font-size:1.25rem;font-weight:600;margin:0;}
+  .cab-cli small{color:var(--muted);font-size:.78rem;}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;}
+  .chip{background:transparent;border:1px solid var(--line-strong);border-radius:999px;color:var(--paper);font:inherit;font-size:.75rem;padding:5px 11px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .chip b{font-weight:600;color:var(--muted);margin-left:4px;}
+  .chip.vazio{opacity:.55;}
+  .chip.ativo{background:var(--red);border-color:var(--red);color:#fff;opacity:1;}
+  .chip.ativo b{color:#fff;}
+  .filtros{display:flex;gap:8px;align-items:center;margin:4px 0 12px;flex-wrap:wrap;}
+  .filtros input{max-width:300px;}
+  .filtros select{max-width:240px;}
+  h3.grupo{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 6px;font-weight:700;}
+  .arq{display:grid;grid-template-columns:46px 1fr auto;gap:10px;align-items:center;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;}
+  .arq:hover{border-color:var(--line-strong);}
+  .ico{width:42px;height:42px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.62rem;font-weight:800;letter-spacing:.04em;background:var(--panel);border:1px solid var(--line-strong);color:var(--muted);}
+  .ico.pdf{color:#e2675d;border-color:rgba(226,103,93,.5);}
+  .ico.img{color:var(--blue);border-color:rgba(110,168,224,.5);}
+  .ico.vid,.ico.aud{color:var(--gold);border-color:rgba(216,178,90,.5);}
+  .ico.doc{color:#7aa7ff;}
+  .ico.xls{color:var(--green);}
+  .arq .info{min-width:0;}
+  .arq .nm{background:none;border:none;color:var(--paper);font:inherit;font-size:.9rem;font-weight:600;padding:0;cursor:pointer;text-align:left;word-break:break-word;}
+  .arq .nm:hover{text-decoration:underline;}
+  .arq .meta{font-size:.74rem;color:var(--muted);margin-top:2px;line-height:1.45;}
+  .arq .obs{font-size:.78rem;margin-top:3px;color:var(--paper);opacity:.85;}
+  .arq .bts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+  .vazio-msg{color:var(--muted);font-size:.85rem;padding:30px 4px;text-align:center;line-height:1.6;}
+  /* janelas */
+  .fundo{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;}
+  .janela{background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;padding:18px 20px;width:min(620px,100%);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4);}
+  .janela h2{font-family:var(--font-display);font-size:1.15rem;font-weight:600;margin:0 0 12px;}
+  .janela .rodape{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;}
+  .duas{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .zona{border:2px dashed var(--line-strong);border-radius:12px;padding:22px 14px;text-align:center;color:var(--muted);font-size:.85rem;cursor:pointer;margin-bottom:10px;}
+  .zona.sobre{border-color:var(--red);color:var(--paper);background:rgba(184,54,46,.08);}
+  .fila{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;}
+  .fila .f{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;font-size:.8rem;background:var(--panel-2);border-radius:8px;padding:6px 9px;}
+  .fila .f .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .fila .f .t{color:var(--muted);font-size:.72rem;}
+  .fila .f .x{background:none;border:none;color:var(--muted);cursor:pointer;font-size:1rem;padding:0 2px;}
+  .barra{grid-column:1 / -1;height:5px;border-radius:3px;background:var(--line-strong);overflow:hidden;}
+  .barra i{display:block;height:100%;width:0;background:var(--red);transition:width .2s;}
+  .f.ok .barra i{background:var(--green);}
+  .f.falhou .t{color:var(--red-bright);}
+  .visor .janela{width:min(1100px,100%);height:calc(100vh - 32px);display:flex;flex-direction:column;padding:12px 14px;}
+  .visor .topo{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
+  .visor .topo b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem;}
+  .visor .corpo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--ink);border-radius:10px;overflow:auto;}
+  .visor iframe{width:100%;height:100%;border:0;background:#fff;border-radius:10px;}
+  .visor img{max-width:100%;max-height:100%;object-fit:contain;}
+  .visor video{max-width:100%;max-height:100%;}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--line-strong);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:.85rem;z-index:40;box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:90vw;}
+  #arrastar{position:fixed;inset:0;z-index:15;background:rgba(184,54,46,.12);border:3px dashed var(--red);display:none;align-items:center;justify-content:center;font-size:1.1rem;font-weight:600;color:var(--paper);pointer-events:none;}
+  @media (max-width:820px){
+    .grade{grid-template-columns:1fr;}
+    aside{border-right:none;border-bottom:1px solid var(--line-strong);}
+    .lista-cli{max-height:220px;}
+    .arq{grid-template-columns:40px 1fr;}
+    .arq .bts{grid-column:1 / -1;justify-content:flex-start;}
+    .duas{grid-template-columns:1fr;}
+    .btn{padding:10px 14px;}
+  }
+</style>
+</head>
+<body>
+<div id="gate">Carregando…</div>
+<div id="app">
+  <header>
+    <div class="tit">
+      <h1>Arquivos dos clientes</h1>
+      <p class="sub">Cada arquivo fica guardado no cliente e no caso certos, com quem enviou e quando.</p>
+    </div>
+    <div class="acoes">
+      <button class="btn sec peq" id="b-lixeira" style="display:none;">Lixeira</button>
+      <button class="btn sec peq" id="b-aba" style="display:none;">Registrar aba no menu</button>
+    </div>
+  </header>
+  <div class="grade">
+    <aside>
+      <input id="busca-cli" type="search" placeholder="Buscar cliente (nome ou Cli-)" autocomplete="off">
+      <div class="lista-cli" id="lista-cli"></div>
+    </aside>
+    <main><div id="aviso-arm"></div><div id="principal"></div></main>
+  </div>
+</div>
+<div id="arrastar">Solte para enviar para este cliente</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // Endereço do Worker do Cloudflare ligado ao bucket R2 (ver worker.js nesta pasta).
+  const ARQ_WORKER_URL = 'https://portal-fb-arquivos.jowjow07.workers.dev';
+  const TAB_ID = 'arquivos';
+  const LIMITE_SIMPLES = 90 * 1024 * 1024;     // acima disso, envio em partes
+  const TAM_PARTE = 25 * 1024 * 1024;
+  const LIMITE_ARQUIVO = 5 * 1024 * 1024 * 1024;
+  const CATEGORIAS = [
+    ['pessoais', 'Documentos pessoais'],
+    ['representacao', 'Procurações e declarações'],
+    ['provas', 'Provas e documentos do caso'],
+    ['decisoes', 'Decisões e intimações'],
+    ['peticoes', 'Petições'],
+    ['protocolados', 'Protocolados'],
+    ['financeiro', 'Financeiro'],
+    ['outros', 'Outros']
+  ];
+  const NOME_CAT = {}; CATEGORIAS.forEach(function(c){ NOME_CAT[c[0]] = c[1]; });
+
+  const $ = function(id){ return document.getElementById(id); };
+  const gate = $('gate');
+  if (typeof firebaseConfig === 'undefined') { gate.textContent = 'Configuração do Firebase ausente.'; return; }
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  // ---------- utilidades ----------
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function soDig(s){ return String(s || '').replace(/\D/g, ''); }
+  function fmtCnj(n){ const d = soDig(n); return d.length === 20 ? d.replace(/^(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})$/, '$1-$2.$3.$4.$5.$6') : (n || ''); }
+  function fmtTam(b){ b = Number(b) || 0; if (b < 1024) return b + ' B'; if (b < 1048576) return (b / 1024).toFixed(0) + ' KB'; if (b < 1073741824) return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; return (b / 1073741824).toFixed(2).replace('.', ',') + ' GB'; }
+  function ms(t){ return t && t.toMillis ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : 0); }
+  function quando(t){ const m = ms(t); if (!m) return 'agora'; const d = new Date(m); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 3600); }
+  function codCli(c){ return c && c.seq ? 'Cli-' + c.seq : ''; }
+  function codCaso(k){ return k && k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : ''; }
+  function idOk(s){ return /^[A-Za-z0-9_-]{1,80}$/.test(s || ''); }
+  function tipoIcone(a){
+    const t = (a.tipo || '').toLowerCase(), n = (a.nome || '').toLowerCase();
+    if (t === 'application/pdf' || /\.pdf$/.test(n)) return ['pdf', 'PDF'];
+    if (t.indexOf('image/') === 0) return ['img', 'IMG'];
+    if (t.indexOf('video/') === 0) return ['vid', 'VÍDEO'];
+    if (t.indexOf('audio/') === 0 || /\.(opus|ogg|m4a|mp3)$/.test(n)) return ['aud', 'ÁUDIO'];
+    if (/\.(docx?|odt|rtf)$/.test(n)) return ['doc', 'DOC'];
+    if (/\.(xlsx?|ods|csv)$/.test(n)) return ['xls', 'XLS'];
+    if (/\.(zip|rar|7z)$/.test(n)) return ['', 'ZIP'];
+    const ext = (n.match(/\.([a-z0-9]{1,4})$/) || [])[1];
+    return ['', ext ? ext.toUpperCase() : 'ARQ'];
+  }
+  function abrivelNaTela(a){
+    const t = (a.tipo || '').toLowerCase();
+    if (/^(application\/pdf|image\/(png|jpe?g|gif|webp|bmp)|text\/plain)$/.test(t)) return 'iframe-img';
+    if (/^video\/(mp4|webm|ogg|quicktime)$/.test(t)) return 'video';
+    if (/^audio\//.test(t)) return 'audio';
+    return '';
+  }
+
+  // ---------- conversa com o Worker ----------
+  async function token(){
+    const u = auth.currentUser;
+    if (!u) throw new Error('Sessão encerrada. Recarregue o portal.');
+    return u.getIdToken();
+  }
+  async function api(metodo, caminho, corpo){
+    const opts = { method: metodo, headers: { Authorization: 'Bearer ' + await token() } };
+    if (corpo !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(corpo); }
+    let r;
+    try { r = await fetch(ARQ_WORKER_URL + caminho, opts); }
+    catch (e) { throw new Error('Não foi possível falar com o armazenamento. Verifique a internet e tente de novo.'); }
+    let data = null;
+    try { data = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((data && data.error) || ('Erro ' + r.status + ' no armazenamento.'));
+    return data;
+  }
+  // envio com barra de progresso (XHR mostra o progresso do envio; fetch não)
+  function xhrEnviar(metodo, caminho, corpo, tipo, extras, onProg){
+    return token().then(function(tok){
+      return new Promise(function(resolve, reject){
+        const x = new XMLHttpRequest();
+        x.open(metodo, ARQ_WORKER_URL + caminho);
+        x.setRequestHeader('Authorization', 'Bearer ' + tok);
+        x.setRequestHeader('Content-Type', tipo || 'application/octet-stream');
+        Object.keys(extras || {}).forEach(function(k){ x.setRequestHeader(k, extras[k]); });
+        x.upload.onprogress = function(e){ if (e.lengthComputable && onProg) onProg(e.loaded); };
+        x.onload = function(){
+          let d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
+          if (x.status >= 200 && x.status < 300) resolve(d || {});
+          else reject(new Error((d && d.error) || ('Erro ' + x.status + ' no armazenamento.')));
+        };
+        x.onerror = function(){ reject(new Error('A conexão caiu durante o envio.')); };
+        x.send(corpo);
+      });
+    });
+  }
+  async function comRetentativa(fn, vezes){
+    let ultimo;
+    for (let i = 0; i < vezes; i++) {
+      try { return await fn(); }
+      catch (e) { ultimo = e; if (/inválid|acesso|login|Sessão|5 GB|Já existe/i.test(e.message)) break; await new Promise(function(r){ setTimeout(r, 1500 * (i + 1)); }); }
+    }
+    throw ultimo;
+  }
+
+  function nomeParaChave(nome){
+    let n = String(nome || 'arquivo').normalize('NFC').replace(/[\/\\\u0000-\u001f\u007f]/g, '_').trim() || 'arquivo';
+    if (n.length > 150) { const ext = (n.match(/\.[^.]{1,8}$/) || [''])[0]; n = n.slice(0, 150 - ext.length) + ext; }
+    return n;
+  }
+  function gerarChave(cliId, casoId, cat, nome){
+    const d = new Date(), p = function(x){ return String(x).padStart(2, '0'); };
+    const ts = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    const al = 'abcdefghijklmnopqrstuvwxyz0123456789', r = crypto.getRandomValues(new Uint8Array(6));
+    let rnd = ''; for (let i = 0; i < 6; i++) rnd += al[r[i] % al.length];
+    return 'c/' + cliId + '/' + (casoId || 'geral') + '/' + cat + '/' + ts + '-' + rnd + '-' + nomeParaChave(nome);
+  }
+
+  async function enviarArquivo(file, k, onProg){
+    const tipo = file.type || 'application/octet-stream';
+    if (file.size <= LIMITE_SIMPLES) {
+      const r = await comRetentativa(function(){
+        return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(file.name) }, onProg);
+      }, 3);
+      return r.tamanho || file.size;
+    }
+    const ini = await api('POST', '/mpu/iniciar', { k: k, tipo: tipo, nome: file.name, tamanho: file.size });
+    const partes = [];
+    try {
+      for (let n = 1, pos = 0; pos < file.size; n++, pos += TAM_PARTE) {
+        const pedaco = file.slice(pos, Math.min(pos + TAM_PARTE, file.size)), base = pos;
+        const r = await comRetentativa(function(){
+          return xhrEnviar('PUT', '/mpu/parte?k=' + encodeURIComponent(k) + '&u=' + encodeURIComponent(ini.uploadId) + '&n=' + n, pedaco, 'application/octet-stream', null,
+            function(l){ onProg(base + l); });
+        }, 4);
+        partes.push({ n: n, etag: r.etag });
+      }
+      const fim = await api('POST', '/mpu/concluir', { k: k, u: ini.uploadId, partes: partes });
+      return fim.tamanho || file.size;
+    } catch (e) {
+      api('POST', '/mpu/cancelar', { k: k, u: ini.uploadId }).catch(function(){});
+      throw e;
+    }
+  }
+
+  // ---------- dados ----------
+  const eu = { uid: '', nome: '', admin: false };
+  const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
+  let LISTA_CLI = [];
+  const estado = { vista: 'recentes', cli: '', pasta: 'todos', cat: '', busca: '' };
+  let ARQS = [], cancelarEscuta = null, dadosProntos = false;
+
+  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
+  function rotuloCaso(id){
+    const k = CASOS[id]; if (!k) return '';
+    const partes = [codCaso(k), fmtCnj(k.numero), k.titulo, k.contraria ? 'x ' + k.contraria : ''].filter(Boolean);
+    return partes.join(' · ') || 'Caso sem título';
+  }
+  function carregarCadastros(){
+    const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
+    return Promise.all([ler('agTeste_clientes'), ler('agTeste_casos')]).then(function(r){
+      r[0].forEach(function(d){ CLI[d.id] = d.data(); });
+      r[1].forEach(function(d){
+        const k = d.data(); CASOS[d.id] = k;
+        (k.clientes || []).forEach(function(c){ (CASOS_DO_CLI[c] = CASOS_DO_CLI[c] || []).push(d.id); });
+      });
+      LISTA_CLI = Object.keys(CLI).filter(idOk).map(function(id){
+        const c = CLI[id];
+        return { id: id, nome: nomeCli(id), cod: codCli(c), chave: norm(nomeCli(id) + ' ' + codCli(c) + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || '')) };
+      }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); });
+      Object.keys(CASOS_DO_CLI).forEach(function(c){
+        CASOS_DO_CLI[c].sort(function(a, b){ return (Number(CASOS[b].seq) || 0) - (Number(CASOS[a].seq) || 0); });
+      });
+      dadosProntos = true;
+    });
+  }
+
+  // ---------- lista de clientes (esquerda) ----------
+  function pintarClientes(){
+    const q = norm($('busca-cli').value.trim()), dig = soDig(q);
+    let html = '<button class="item-cli especial' + (estado.vista === 'recentes' ? ' ativo' : '') + '" data-v="recentes">Enviados recentemente<small>últimos arquivos de todos os clientes</small></button>';
+    if (eu.admin) html += '<button class="item-cli especial' + (estado.vista === 'lixeira' ? ' ativo' : '') + '" data-v="lixeira">Lixeira<small>arquivos excluídos (só o administrador)</small></button>';
+    if (!dadosProntos) html += '<div class="dica">Carregando clientes…</div>';
+    else if (q.replace(/[^a-z0-9]/g, '').length < 2) html += '<div class="dica">Digite ao menos 2 letras do nome do cliente (ou o número Cli-).</div>';
+    else {
+      const palavras = q.split(/\s+/).filter(Boolean);
+      const achados = LISTA_CLI.filter(function(c){ return palavras.every(function(w){ return c.chave.indexOf(w) >= 0; }) || (dig.length >= 3 && soDig(c.chave).indexOf(dig) >= 0); }).slice(0, 60);
+      html += achados.length ? achados.map(function(c){
+        return '<button class="item-cli' + (estado.vista === 'cliente' && estado.cli === c.id ? ' ativo' : '') + '" data-c="' + esc(c.id) + '">' + esc(c.nome) +
+          '<small>' + esc([c.cod, (CASOS_DO_CLI[c.id] || []).length + ' caso(s)'].filter(Boolean).join(' · ')) + '</small></button>';
+      }).join('') : '<div class="dica">Nenhum cliente encontrado. O cadastro de clientes é o mesmo da Agenda e dos Contratos.</div>';
+    }
+    $('lista-cli').innerHTML = html;
+    $('lista-cli').querySelectorAll('[data-c]').forEach(function(b){ b.onclick = function(){ abrirCliente(b.dataset.c); }; });
+    $('lista-cli').querySelectorAll('[data-v]').forEach(function(b){ b.onclick = function(){ abrirVista(b.dataset.v); }; });
+  }
+  $('busca-cli').addEventListener('input', pintarClientes);
+
+  // ---------- vistas ----------
+  function escutar(consulta, filtro){
+    if (cancelarEscuta) cancelarEscuta();
+    ARQS = []; pintar();
+    cancelarEscuta = consulta.onSnapshot(function(s){
+      ARQS = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }).filter(filtro || function(){ return true; });
+      pintar();
+    }, function(e){
+      $('principal').innerHTML = '<div class="aviso erro">Não foi possível ler os arquivos: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras do Firestore já foram publicadas?)' : e.message) + '</div>';
+    });
+  }
+  function abrirVista(v){
+    estado.vista = v; estado.cli = ''; estado.pasta = 'todos'; estado.cat = ''; estado.busca = '';
+    pintarClientes();
+    if (v === 'lixeira') escutar(db.collection('arquivos').where('excluido', '==', true).limit(300));
+    else escutar(db.collection('arquivos').orderBy('enviadoEm', 'desc').limit(80), function(a){ return !a.excluido; });
+  }
+  function abrirCliente(id){
+    estado.vista = 'cliente'; estado.cli = id; estado.pasta = 'todos'; estado.cat = ''; estado.busca = '';
+    pintarClientes();
+    escutar(db.collection('arquivos').where('clienteId', '==', id), function(a){ return !a.excluido; });
+  }
+
+  function linhaArquivo(a, mostrarCliente){
+    const ic = tipoIcone(a);
+    const onde = [];
+    if (mostrarCliente) onde.push(a.clienteNome || nomeCli(a.clienteId) || 'Cliente');
+    if (estado.vista !== 'cliente' || estado.pasta === 'todos') onde.push(a.casoId ? (rotuloCaso(a.casoId) || a.casoTitulo || 'Caso') : 'Geral do cliente');
+    if (estado.vista !== 'cliente') onde.push(NOME_CAT[a.categoria] || 'Outros');
+    let meta = esc(fmtTam(a.tamanho)) + ' · enviado por ' + esc(a.enviadoPorNome || '—') + ' em ' + esc(quando(a.enviadoEm));
+    if (a.excluido) meta += '<br>excluído por ' + esc(a.excluidoPorNome || '—') + ' em ' + esc(quando(a.excluidoEm));
+    let bts = '<button class="btn sec peq" data-acao="abrir">Abrir</button><button class="btn sec peq" data-acao="baixar">Baixar</button>';
+    if (a.excluido) bts = (eu.admin ? '<button class="btn sec peq" data-acao="restaurar">Restaurar</button><button class="btn perigo peq" data-acao="apagar">Apagar de vez</button>' : '');
+    else bts += '<button class="btn sec peq" data-acao="editar">Mover / editar</button><button class="btn sec peq" data-acao="lixeira" title="Mandar para a lixeira">Excluir</button>';
+    return '<div class="arq" data-id="' + esc(a.id) + '"><div class="ico ' + ic[0] + '">' + esc(ic[1]) + '</div>' +
+      '<div class="info"><button class="nm" data-acao="abrir">' + esc(a.nome) + '</button>' +
+      (onde.length ? '<div class="meta">' + esc(onde.join(' › ')) + '</div>' : '') +
+      '<div class="meta">' + meta + '</div>' + (a.obs ? '<div class="obs">' + esc(a.obs) + '</div>' : '') + '</div>' +
+      '<div class="bts">' + bts + '</div></div>';
+  }
+
+  function pintar(){
+    const el = $('principal');
+    if (estado.vista === 'recentes' || estado.vista === 'lixeira') {
+      const lix = estado.vista === 'lixeira';
+      let lista = ARQS.slice();
+      if (lix) lista.sort(function(a, b){ return ms(b.excluidoEm) - ms(a.excluidoEm); });
+      el.innerHTML = '<div class="cab-cli"><div class="nome"><h2>' + (lix ? 'Lixeira' : 'Enviados recentemente') + '</h2><small>' +
+        (lix ? 'Restaurar devolve o arquivo ao cliente. "Apagar de vez" tira do armazenamento e não tem volta.' : 'Escolha um cliente à esquerda para ver as pastas dele e enviar arquivos.') + '</small></div></div>' +
+        (lista.length ? lista.map(function(a){ return linhaArquivo(a, true); }).join('') : '<div class="vazio-msg">' + (lix ? 'A lixeira está vazia.' : 'Nenhum arquivo enviado ainda.') + '</div>');
+      ligarBotoes(el); return;
+    }
+    const cli = estado.cli, casos = CASOS_DO_CLI[cli] || [];
+    const cont = { todos: ARQS.length, geral: 0 };
+    ARQS.forEach(function(a){ const p = a.casoId || 'geral'; cont[p] = (cont[p] || 0) + 1; });
+    // casos que não estão mais ligados ao cliente, mas têm arquivos dele
+    const extras = Object.keys(cont).filter(function(p){ return p !== 'todos' && p !== 'geral' && casos.indexOf(p) < 0; });
+    const pastas = ['todos', 'geral'].concat(casos, extras);
+    const rotPasta = function(p){
+      if (p === 'todos') return 'Todos';
+      if (p === 'geral') return 'Geral do cliente';
+      if (CASOS[p]) return rotuloCaso(p);
+      const a = ARQS.find(function(x){ return x.casoId === p; }); return (a && a.casoTitulo) || 'Caso';
+    };
+    let lista = ARQS.filter(function(a){
+      if (estado.pasta !== 'todos' && (a.casoId || 'geral') !== estado.pasta) return false;
+      if (estado.cat && (a.categoria || 'outros') !== estado.cat) return false;
+      if (estado.busca && norm(a.nome + ' ' + (a.obs || '') + ' ' + (a.enviadoPorNome || '')).indexOf(norm(estado.busca)) < 0) return false;
+      return true;
+    }).sort(function(a, b){ return ms(b.enviadoEm) - ms(a.enviadoEm); });
+    const total = ARQS.reduce(function(s, a){ return s + (Number(a.tamanho) || 0); }, 0);
+    let html = '<div class="cab-cli"><div class="nome"><h2>' + esc(nomeCli(cli)) + '</h2><small>' + esc([codCli(CLI[cli]), ARQS.length + ' arquivo(s)', fmtTam(total)].filter(Boolean).join(' · ')) + '</small></div>' +
+      '<button class="btn" id="b-enviar">+ Enviar arquivos</button></div>';
+    html += '<div class="chips">' + pastas.map(function(p){
+      const n = cont[p] || 0;
+      return '<button class="chip' + (estado.pasta === p ? ' ativo' : '') + (n ? '' : ' vazio') + '" data-p="' + esc(p) + '" title="' + esc(rotPasta(p)) + '">' + esc(rotPasta(p)) + '<b>' + n + '</b></button>';
+    }).join('') + '</div>';
+    html += '<div class="filtros"><input id="f-busca" type="search" placeholder="Buscar arquivo, observação ou quem enviou" value="' + esc(estado.busca) + '">' +
+      '<select id="f-cat"><option value="">Todas as categorias</option>' + CATEGORIAS.map(function(c){ return '<option value="' + c[0] + '"' + (estado.cat === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></div>';
+    if (!lista.length) {
+      html += '<div class="vazio-msg">' + (ARQS.length ? 'Nenhum arquivo neste filtro.' : 'Este cliente ainda não tem arquivos no portal.<br>Clique em <b>+ Enviar arquivos</b> ou arraste os arquivos para esta tela.') + '</div>';
+    } else {
+      CATEGORIAS.forEach(function(c){
+        const doGrupo = lista.filter(function(a){ return (a.categoria || 'outros') === c[0]; });
+        if (!doGrupo.length) return;
+        html += '<h3 class="grupo">' + esc(c[1]) + ' (' + doGrupo.length + ')</h3>' + doGrupo.map(function(a){ return linhaArquivo(a, false); }).join('');
+      });
+    }
+    el.innerHTML = html;
+    $('b-enviar').onclick = function(){ janelaEnviar([]); };
+    el.querySelectorAll('[data-p]').forEach(function(b){ b.onclick = function(){ estado.pasta = b.dataset.p; pintar(); }; });
+    $('f-cat').onchange = function(){ estado.cat = this.value; pintar(); };
+    $('f-busca').oninput = function(){ estado.busca = this.value; const pos = this.selectionStart; pintar(); const n = $('f-busca'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} };
+    ligarBotoes(el);
+  }
+
+  function ligarBotoes(el){
+    el.querySelectorAll('.arq [data-acao]').forEach(function(b){
+      b.onclick = function(){
+        const id = b.closest('.arq').dataset.id, a = ARQS.find(function(x){ return x.id === id; });
+        if (!a) return;
+        ({ abrir: abrir, baixar: baixar, editar: janelaEditar, lixeira: paraLixeira, restaurar: restaurar, apagar: apagarDeVez })[b.dataset.acao](a, b);
+      };
+    });
+  }
+
+  // ---------- abrir / baixar ----------
+  async function abrir(a){
+    const modo = abrivelNaTela(a);
+    if (!modo) return baixar(a);
+    const f = document.createElement('div');
+    f.className = 'fundo visor';
+    f.innerHTML = '<div class="janela"><div class="topo"><b>' + esc(a.nome) + '</b><button class="btn sec peq" data-b="baixar">Baixar</button><button class="btn sec peq" data-b="fechar">Fechar</button></div><div class="corpo"><div class="dica">Carregando…</div></div></div>';
+    document.body.appendChild(f);
+    const fechar = function(){ f.remove(); document.removeEventListener('keydown', esc_); };
+    const esc_ = function(e){ if (e.key === 'Escape') fechar(); };
+    document.addEventListener('keydown', esc_);
+    f.addEventListener('click', function(e){ if (e.target === f) fechar(); });
+    f.querySelector('[data-b=fechar]').onclick = fechar;
+    f.querySelector('[data-b=baixar]').onclick = function(){ baixar(a); };
+    try {
+      const r = await api('POST', '/link', { k: a.chave });
+      const corpo = f.querySelector('.corpo');
+      if (modo === 'video') corpo.innerHTML = '<video controls autoplay src="' + esc(r.url) + '"></video>';
+      else if (modo === 'audio') corpo.innerHTML = '<audio controls autoplay src="' + esc(r.url) + '"></audio>';
+      else if ((a.tipo || '').indexOf('image/') === 0) corpo.innerHTML = '<img alt="" src="' + esc(r.url) + '">';
+      else corpo.innerHTML = '<iframe title="Arquivo" src="' + esc(r.url) + '"></iframe>';
+    } catch (e) {
+      f.querySelector('.corpo').innerHTML = '<div class="aviso erro">' + esc(e.message) + '</div>';
+    }
+  }
+  async function baixar(a, botao){
+    if (botao) botao.disabled = true;
+    try {
+      const r = await api('POST', '/link', { k: a.chave, baixar: true });
+      const l = document.createElement('a'); l.href = r.url; l.rel = 'noopener'; l.download = a.nome;
+      document.body.appendChild(l); l.click(); l.remove();
+    } catch (e) { toast(e.message); }
+    if (botao) botao.disabled = false;
+  }
+
+  // ---------- janelas ----------
+  function janela(html){
+    const f = document.createElement('div'); f.className = 'fundo';
+    f.innerHTML = '<div class="janela">' + html + '</div>';
+    document.body.appendChild(f);
+    return f;
+  }
+  function opcoesCaso(cli, atual){
+    const ids = (CASOS_DO_CLI[cli] || []).slice();
+    if (atual && ids.indexOf(atual) < 0 && CASOS[atual]) ids.unshift(atual);
+    return '<option value="">Geral do cliente (sem caso)</option>' + ids.map(function(id){ return '<option value="' + esc(id) + '"' + (id === atual ? ' selected' : '') + '>' + esc(rotuloCaso(id)) + '</option>'; }).join('');
+  }
+  function opcoesCat(atual){
+    return CATEGORIAS.map(function(c){ return '<option value="' + c[0] + '"' + (c[0] === atual ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('');
+  }
+
+  let enviando = false;
+  function janelaEnviar(iniciais){
+    if (estado.vista !== 'cliente' || !estado.cli) { toast('Escolha primeiro o cliente na lista à esquerda.'); return; }
+    if (enviando) { toast('Aguarde o envio em andamento terminar.'); return; }
+    const cli = estado.cli;
+    const casoPadrao = (estado.pasta !== 'todos' && estado.pasta !== 'geral') ? estado.pasta : '';
+    const f = janela('<h2>Enviar arquivos — ' + esc(nomeCli(cli)) + '</h2>' +
+      '<div class="duas"><label class="campo">Caso ou processo<select id="e-caso">' + opcoesCaso(cli, casoPadrao) + '</select></label>' +
+      '<label class="campo">Categoria<select id="e-cat">' + opcoesCat(estado.cat || (casoPadrao ? 'provas' : 'pessoais')) + '</select></label></div>' +
+      '<label class="campo">Observação (opcional)<textarea id="e-obs" maxlength="500" placeholder="Ex.: enviados pelo cliente no WhatsApp em 05/12; prints da conversa com o síndico"></textarea></label>' +
+      '<div class="zona" id="e-zona">Arraste os arquivos aqui ou <b>clique para escolher</b><br><small>Vários de uma vez · até 5 GB cada</small></div>' +
+      '<input type="file" id="e-arq" multiple hidden>' +
+      '<div class="fila" id="e-fila"></div>' +
+      '<div class="rodape"><button class="btn sec" id="e-fechar">Fechar</button><button class="btn" id="e-ok" disabled>Enviar</button></div>');
+    const fila = [];
+    const pintarFila = function(){
+      $('e-fila').innerHTML = fila.map(function(x, i){
+        return '<div class="f ' + (x.estado || '') + '" data-i="' + i + '"><span class="n" title="' + esc(x.file.name) + '">' + esc(x.file.name) + '</span><span class="t">' + esc(x.msg || fmtTam(x.file.size)) + '</span>' +
+          (x.estado ? '<span></span>' : '<button class="x" title="Tirar da lista" data-tirar="' + i + '">×</button>') + '<div class="barra"><i style="width:' + (x.pct || 0) + '%"></i></div></div>';
+      }).join('');
+      $('e-fila').querySelectorAll('[data-tirar]').forEach(function(b){ b.onclick = function(){ fila.splice(+b.dataset.tirar, 1); pintarFila(); }; });
+      $('e-ok').disabled = enviando || !fila.some(function(x){ return !x.estado || x.estado === 'falhou'; });
+    };
+    const incluir = function(files){
+      Array.prototype.forEach.call(files, function(file){
+        if (!file.size) { toast('"' + file.name + '" está vazio e ficou de fora.'); return; }
+        if (file.size > LIMITE_ARQUIVO) { toast('"' + file.name + '" passa de 5 GB e ficou de fora.'); return; }
+        if (fila.some(function(x){ return x.file.name === file.name && x.file.size === file.size && !x.estado; })) return;
+        fila.push({ file: file });
+      });
+      pintarFila();
+    };
+    incluir(iniciais);
+    const zona = $('e-zona');
+    zona.onclick = function(){ if (!enviando) $('e-arq').click(); };
+    $('e-arq').onchange = function(){ incluir(this.files); this.value = ''; };
+    zona.ondragover = function(e){ e.preventDefault(); e.stopPropagation(); zona.classList.add('sobre'); };
+    zona.ondragleave = function(){ zona.classList.remove('sobre'); };
+    zona.ondrop = function(e){ e.preventDefault(); e.stopPropagation(); zona.classList.remove('sobre'); if (!enviando) incluir(e.dataTransfer.files); };
+    const fechar = function(){
+      if (enviando && !confirm('O envio ainda está em andamento. Fechar a janela interrompe os arquivos que faltam. Fechar mesmo assim?')) return;
+      f.remove(); janelaAberta = null;
+    };
+    $('e-fechar').onclick = fechar;
+    janelaAberta = { incluir: incluir };
+    $('e-ok').onclick = async function(){
+      const casoId = $('e-caso').value, cat = $('e-cat').value, obs = $('e-obs').value.trim().slice(0, 500);
+      if (casoId && !idOk(casoId)) { toast('Este caso tem um código que o armazenamento não aceita.'); return; }
+      enviando = true; pintarFila();
+      ['e-caso', 'e-cat', 'e-obs'].forEach(function(i){ $(i).disabled = true; });
+      let ok = 0, falhas = 0;
+      for (const x of fila) {
+        if (x.estado === 'ok' || !document.body.contains(f)) continue;
+        x.estado = 'enviando'; x.msg = 'enviando…'; x.pct = 0; pintarFila();
+        const k = x.chave || (x.chave = gerarChave(cli, casoId, cat, x.file.name));
+        try {
+          if (!x.guardado) {
+            x.tamanho = await enviarArquivo(x.file, k, function(l){
+              x.pct = Math.min(99, Math.round(l / x.file.size * 100)); x.msg = x.pct + '%';
+              const linha = $('e-fila') && $('e-fila').querySelector('[data-i="' + fila.indexOf(x) + '"]');
+              if (linha) { linha.querySelector('i').style.width = x.pct + '%'; linha.querySelector('.t').textContent = x.msg; }
+            });
+            x.guardado = true;
+          }
+          await comRetentativa(function(){
+            return db.collection('arquivos').add({
+              chave: k, nome: x.file.name.slice(0, 200), tamanho: Math.round(Number(x.tamanho) || x.file.size), tipo: (x.file.type || '').slice(0, 120),
+              clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: casoId, casoTitulo: casoId ? rotuloCaso(casoId).slice(0, 300) : '',
+              categoria: cat, obs: obs, enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp(),
+              excluido: false, origem: 'portal'
+            });
+          }, 3);
+          x.estado = 'ok'; x.pct = 100; x.msg = 'enviado'; ok++;
+        } catch (e) {
+          x.estado = 'falhou'; x.msg = x.guardado ? 'guardado, mas a ficha não foi gravada: tente de novo' : e.message; falhas++;
+        }
+        pintarFila();
+      }
+      enviando = false;
+      ['e-caso', 'e-cat', 'e-obs'].forEach(function(i){ if ($(i)) $(i).disabled = false; });
+      if (document.body.contains(f)) pintarFila();
+      toast(falhas ? ok + ' enviado(s), ' + falhas + ' com problema. Clique em Enviar para tentar de novo.' : ok + ' arquivo(s) enviado(s).');
+      if (!falhas && document.body.contains(f)) setTimeout(function(){ if (!enviando) { f.remove(); janelaAberta = null; } }, 900);
+    };
+  }
+  let janelaAberta = null;
+
+  function janelaEditar(a){
+    const f = janela('<h2>Mover / editar</h2><p class="dica" style="margin:0 0 10px;">' + esc(a.nome) + '</p>' +
+      '<label class="campo">Caso ou processo<select id="m-caso">' + opcoesCaso(a.clienteId, a.casoId) + '</select></label>' +
+      '<label class="campo">Categoria<select id="m-cat">' + opcoesCat(a.categoria) + '</select></label>' +
+      '<label class="campo">Observação<textarea id="m-obs" maxlength="500">' + esc(a.obs || '') + '</textarea></label>' +
+      '<div class="rodape"><button class="btn sec" id="m-fechar">Cancelar</button><button class="btn" id="m-ok">Salvar</button></div>');
+    $('m-fechar').onclick = function(){ f.remove(); };
+    $('m-ok').onclick = function(){
+      const casoId = $('m-caso').value;
+      this.disabled = true;
+      db.collection('arquivos').doc(a.id).update({
+        casoId: casoId, casoTitulo: casoId ? rotuloCaso(casoId).slice(0, 300) : '', categoria: $('m-cat').value,
+        obs: $('m-obs').value.trim().slice(0, 500), alteradoPor: eu.uid, alteradoEm: firebase.firestore.FieldValue.serverTimestamp()
+      }).then(function(){ f.remove(); toast('Arquivo atualizado.'); })
+        .catch(function(e){ $('m-ok').disabled = false; toast('Não foi possível salvar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
+    };
+  }
+  function paraLixeira(a){
+    if (!confirm('Mandar "' + a.nome + '" para a lixeira?\n\nO arquivo some da pasta do cliente. Só o administrador consegue restaurar.')) return;
+    db.collection('arquivos').doc(a.id).update({
+      excluido: true, excluidoPor: eu.uid, excluidoPorNome: eu.nome, excluidoEm: firebase.firestore.FieldValue.serverTimestamp()
+    }).then(function(){ toast('Enviado para a lixeira.'); })
+      .catch(function(e){ toast('Não foi possível excluir: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
+  }
+  function restaurar(a){
+    db.collection('arquivos').doc(a.id).update({ excluido: false, excluidoPor: null, excluidoPorNome: '', excluidoEm: null })
+      .then(function(){ toast('Arquivo restaurado.'); })
+      .catch(function(e){ toast('Não foi possível restaurar: ' + e.message); });
+  }
+  async function apagarDeVez(a, botao){
+    if (!confirm('Apagar "' + a.nome + '" DE VEZ?\n\nO arquivo sai do armazenamento e não tem como recuperar.')) return;
+    botao.disabled = true;
+    try {
+      await api('POST', '/apagar', { k: a.chave });
+      await db.collection('arquivos').doc(a.id).delete();
+      toast('Arquivo apagado de vez.');
+    } catch (e) { botao.disabled = false; toast('Não foi possível apagar: ' + e.message); }
+  }
+
+  // ---------- arrastar arquivos para a tela do cliente ----------
+  let profundidade = 0;
+  const temArquivos = function(e){ return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; };
+  document.addEventListener('dragenter', function(e){
+    if (!temArquivos(e) || estado.vista !== 'cliente') return;
+    profundidade++; if (!janelaAberta) $('arrastar').style.display = 'flex';
+  });
+  document.addEventListener('dragleave', function(){ profundidade = Math.max(0, profundidade - 1); if (!profundidade) $('arrastar').style.display = 'none'; });
+  document.addEventListener('dragover', function(e){ if (temArquivos(e)) e.preventDefault(); });
+  document.addEventListener('drop', function(e){
+    if (!temArquivos(e)) return;
+    e.preventDefault(); profundidade = 0; $('arrastar').style.display = 'none';
+    if (estado.vista !== 'cliente') { toast('Escolha primeiro o cliente na lista à esquerda.'); return; }
+    if (janelaAberta) janelaAberta.incluir(e.dataTransfer.files);
+    else janelaEnviar(e.dataTransfer.files);
+  });
+
+  // ---------- admin ----------
+  function registrarAba(){
+    db.collection('tabs').doc(TAB_ID).set({ label: 'Arquivos dos clientes', url: 'tools/arquivos/index.html', order: 58 }, { merge: true })
+      .then(function(){ $('b-aba').style.display = 'none'; toast('Aba registrada. Libere-a para a equipe em Administração › Usuários.'); })
+      .catch(function(e){ toast('Não foi possível registrar: ' + e.message); });
+  }
+
+  // ---------- entrada ----------
+  auth.onAuthStateChanged(async function(u){
+    if (!u) { gate.textContent = 'Faça login no portal para usar esta aba.'; return; }
+    try {
+      const snap = await db.collection('users').doc(u.uid).get();
+      const p = snap.exists ? snap.data() : {};
+      const equipe = ['admin', 'gestor', 'membro'].indexOf(p.role) >= 0 && p.acesso === 'ativo';
+      eu.uid = u.uid; eu.admin = p.role === 'admin' && p.acesso === 'ativo';
+      eu.nome = String(p.displayName || p.nome || p.name || u.displayName || u.email || '').slice(0, 120);
+      if (!equipe || !(eu.admin || (p.tabs || []).indexOf(TAB_ID) >= 0)) { gate.textContent = 'Esta aba não está liberada para você. Peça ao administrador.'; return; }
+      gate.style.display = 'none';
+      $('app').style.display = 'block';
+      if (eu.admin) {
+        db.collection('tabs').doc(TAB_ID).get().then(function(s){ if (!s.exists) { $('b-aba').style.display = ''; $('b-aba').onclick = registrarAba; } }).catch(function(){});
+      }
+      pintarClientes();
+      abrirVista('recentes');
+      fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){
+        if (!s.ok) throw new Error();
+      }).catch(function(){
+        const d = document.createElement('div'); d.className = 'aviso erro';
+        d.textContent = 'O armazenamento (Cloudflare R2) ainda não está configurado ou não respondeu. Dá para consultar as fichas, mas enviar e abrir arquivos não vai funcionar.';
+        $('aviso-arm').appendChild(d);
+      });
+      carregarCadastros().then(pintarClientes).catch(function(e){
+        $('lista-cli').innerHTML = '<div class="aviso erro">Não foi possível ler os clientes: ' + esc(e.message) + '</div>';
+      });
+    } catch (e) {
+      gate.textContent = 'Não foi possível conferir seu acesso: ' + e.message;
+    }
+  });
+})();
+</script>
+</body>
+</html>
