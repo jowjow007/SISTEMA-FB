@@ -6,7 +6,7 @@ Cobre: o gerador de plano (categorias, nº CNJ em qualquer nível, lixo/Google d
 a página (só admin; cliente achado pelo código do Astrea, pelo CNPJ ou "não está no portal"; processo ligado pelo CNJ;
 arquivo de 92 MB em partes; conteúdo igual no R2; ficha com origem "drive" e caminho do Drive), rodar de novo não duplica,
 e o botão "Trazer do Drive" só para o admin; caminho longo / nome com "." (cópia curta + plano à parte, ficha com o
-caminho original) e resposta perdida no envio (retentativa com "Já existe" conta como enviado).
+caminho original) e resposta perdida no envio ("Já existe" num envio com chave nova conta como enviado); gravação sem extensão com ponto no nome.
 
 Uso (de dentro de tests/):
   firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/migrar_drive.py"
@@ -197,14 +197,18 @@ def main():
             os.makedirs('\\\\?\\' + fundo, exist_ok=True)
             open('\\\\?\\' + longo_p, 'wb').write(F.PDF_FALSO)
             open(os.path.join(raiz, 'MARIA FICTÍCIA', '. Procuração com ponto.pdf'), 'wb').write(F.PDF_FALSO)
+            # gravação do Meet sem extensão e com ponto no meio do nome (o Chrome recusa "Name is not allowed")
+            GRAV = b'\x00\x00\x00\x18ftypmp42' + os.urandom(2000)
+            open(os.path.join(raiz, 'MARIA FICTÍCIA', '(COND. FICTÍCIO) JULGAMENTO #1 - 2025 12 03 17 37 GMT-03 00 - Recording'), 'wb').write(GRAV)
             curtos = os.path.join(tmp, 'CURTOS')
             r = gerar_plano(raiz, zp, xp, plano_p, 'MARIA FICTÍCIA', '--curtos', curtos)
             plano_l = plano_p[:-5] + ' - CAMINHOS LONGOS.json'
             ok(r.returncode == 0 and os.path.exists(plano_l), 'caminho longo e nome com "." vão para o plano à parte', r.stdout + r.stderr)
             PL = json.load(open(plano_l, encoding='utf-8'))
             la = PL['pastas'][0]['arquivos'] if PL['pastas'] else []
-            ok(PL['raiz'] == 'CURTOS' and len(la) == 2 and all(a['o'].startswith('MARIA FICTÍCIA/') and len(a['c']) < 90 for a in la)
-               and all(os.path.getsize(os.path.join(curtos, *a['c'].split('/'))) == len(F.PDF_FALSO) for a in la),
+            ok(PL['raiz'] == 'CURTOS' and len(la) == 3 and all(a['o'].startswith('MARIA FICTÍCIA/') and len(a['c']) < 90 for a in la)
+               and all(os.path.getsize(os.path.join(curtos, *a['c'].split('/'))) == a['t'] for a in la)
+               and any(a['o'].endswith('Recording') and a['c'].endswith('.mp4') and '.' not in a['c'][:-4] for a in la),
                'cópias com nome curto, caminho original guardado', la)
             ok(not any(a['c'].startswith('MARIA FICTÍCIA/. ') or len(a['c']) > 150 for a in json.load(open(plano_p, encoding='utf-8'))['pastas'][0]['arquivos']),
                'plano principal sem os de caminho longo')
@@ -217,7 +221,11 @@ def main():
             cortes = []
             def cortar(route):
                 if not cortes:
-                    cortes.append(route.request.url); route.fetch(); route.abort('connectionreset')
+                    # o arquivo chega, mas a página já recebe "Já existe" (o Chrome repetiu o pedido sozinho depois de a conexão cair)
+                    cortes.append(route.request.url)
+                    hd = {k: v for k, v in route.request.headers.items() if k.lower() in ('authorization', 'content-type', 'x-nome')}
+                    requests.post(route.request.url, data=F.PDF_FALSO, headers=hd).raise_for_status()   # o arquivo (Boleto novo.pdf) chega de verdade
+                    route.fulfill(status=409, headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'error': 'Já existe um arquivo com esse endereço.'}), content_type='application/json')
                 else: route.continue_()
             pg.route('**/enviar?*', cortar)
             pg.click('#b-ir')
@@ -226,7 +234,7 @@ def main():
             bol = [d for _, d in F.listar('arquivos') if d['nome'] == 'Boleto novo.pdf']
             r = A.w('POST', '/link', tok_chefe, json={'k': bol[0]['chave'], 'baixar': True}) if bol else None
             ok(cortes and len(bol) == 1 and r is not None and r.ok and requests.get(r.json()['url'], headers={'Origin': F.BASE}).content == F.PDF_FALSO,
-               'resposta perdida no envio: retentativa não vira erro e a ficha aponta para o arquivo guardado', (cortes, bol))
+               'resposta perdida no envio ("Já existe" já na 1ª resposta): conta como enviado e a ficha aponta para o arquivo guardado', (cortes, r is not None and (r.status_code, r.text[:200]), bol and len(requests.get(r.json()['url'], headers={'Origin': F.BASE}).content) if r is not None and r.ok else ''))
             # plano dos caminhos longos, com a pasta das cópias
             pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
             pg.set_input_files('#i-plano', plano_l)
@@ -234,12 +242,14 @@ def main():
             pg.set_input_files('#i-pasta', curtos)
             F.esperar(pg, "!document.getElementById('b-ir').disabled", 15000)
             pg.click('#b-ir')
-            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 2 enviados, 0 já estavam')", 60000), 'plano dos caminhos longos envia os 2', pg.inner_text('#avisos'))
+            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 3 enviados, 0 já estavam')", 60000), 'plano dos caminhos longos envia os 3', pg.inner_text('#avisos'))
             lg = {d['nome']: d for _, d in F.listar('arquivos') if d['obs'].startswith('Do Drive: MARIA FICTÍCIA/PROCESSOS (JUDICIAIS E ADM.)/PASTA COM') or d['nome'].startswith('. Proc')}
+            gr = [d for _, d in F.listar('arquivos') if d['nome'].endswith('Recording')]
+            ok(len(gr) == 1 and gr[0]['tipo'] == 'video/mp4', 'gravação sem extensão entra com o nome original e como vídeo', gr)
             ok(len(lg) == 2 and '. Procuração com ponto.pdf' in lg and any(n.startswith('Petição com nome extenso') for n in lg),
                'ficha com o nome e o caminho originais do Drive (não o da cópia)', list(lg))
             pg.click('#b-ir')
-            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 0 enviados, 2 já estavam')", 60000), 'caminhos longos: rodar de novo não duplica', pg.inner_text('#avisos'))
+            ok(F.esperar(pg, "document.getElementById('avisos').innerText.includes('Terminou: 0 enviados, 3 já estavam')", 60000), 'caminhos longos: rodar de novo não duplica', pg.inner_text('#avisos'))
             os.remove('\\\\?\\' + longo_p); os.remove(os.path.join(raiz, 'MARIA FICTÍCIA', '. Procuração com ponto.pdf'))
             pg.reload(); F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000)
             pg.set_input_files('#i-plano', plano_p)
@@ -258,7 +268,7 @@ def main():
             pg.fill('#busca-cli', 'maria')
             F.esperar(pg, "document.querySelector('[data-c=\"astc_111\"]') !== null", 15000)
             pg.click('[data-c="astc_111"]')
-            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 11", 15000), 'aba mostra os 11 arquivos da cliente (9 + 2 de caminho longo)')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 12", 15000), 'aba mostra os 12 arquivos da cliente (9 + 3 da cópia curta)')
             ok('Do Drive: MARIA FICTÍCIA' in pg.inner_text('#principal'), 'aba mostra de onde veio cada arquivo')
             if A.FOTOS: pg.screenshot(path=os.path.join(A.FOTOS, 'mig-2-aba.png'), full_page=True)
             cc.close(); b.close()
@@ -266,7 +276,7 @@ def main():
         A.parar(proc); srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(estado, ignore_errors=True)
 
-    erros = [c for c in F.console if ('| ERRO |' in c or ('| error |' in c and 'arquivos' in c)) and 'ERR_CONNECTION_RESET' not in c]  # o corte é proposital
+    erros = [c for c in F.console if ('| ERRO |' in c or ('| error |' in c and 'arquivos' in c)) and 'ERR_CONNECTION_RESET' not in c and '409 (Conflict)' not in c]  # o corte é proposital
     ok(not erros, 'sem erros de script nas páginas', ' || '.join(erros[:4]))
     ok(not F.pedidos_producao, 'nenhum pedido a servidores de produção', F.pedidos_producao[:5])
     print('\nResultado: %d falha(s)' % len(falhas))

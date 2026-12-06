@@ -42,7 +42,18 @@ MODELO_PROC = re.compile(r'(AREA|MODALIDADE).*(AUTOR X R|PARTE 1 X PARTE 2)', re
 LIMITE = 5 * 1024 ** 3
 MAX_CAMINHO = 254   # o Chrome no Windows falha a partir de 260 (06/12/2026: 368 erros, todos >= 260)
 def nome_proibido(parte): return parte.startswith('.') or parte.endswith(('.', ' '))
-def longo(abs_path, partes): return len(abs_path) > MAX_CAMINHO or any(nome_proibido(x) for x in partes)
+def ext_estranha(nome):   # arquivo sem extensão mas com ponto no meio: "(COND. X) JULGAMENTO ... - Recording" -> o Chrome recusa (06/12/2026)
+    e = os.path.splitext(nome)[1]
+    return bool(e) and (' ' in e or len(e) > 11)
+def longo(abs_path, partes): return len(abs_path) > MAX_CAMINHO or any(nome_proibido(x) for x in partes) or ext_estranha(partes[-1])
+def ext_pelo_conteudo(caminho):   # para a cópia de um arquivo sem extensão abrir no portal (vídeo/áudio/pdf/imagem)
+    try:
+        with open(longo_win(caminho), 'rb') as fp: c = fp.read(16)
+    except OSError: return ''
+    if c[4:8] == b'ftyp': return '.m4a' if c[8:11] == b'M4A' else '.mp4'
+    for assin, e in ((b'%PDF', '.pdf'), (b'\xff\xd8\xff', '.jpg'), (b'\x89PNG', '.png'), (b'\x1aE\xdf\xa3', '.webm'), (b'OggS', '.ogg'), (b'ID3', '.mp3')):
+        if c.startswith(assin): return e
+    return ''
 def longo_win(p): return '\\\\?\\' + os.path.abspath(p) if os.name == 'nt' and not p.startswith('\\\\') else p
 
 # ---------- Astrea
@@ -176,8 +187,9 @@ for nome in escolhidas:
             if proc: item['p'] = proc
             if CURTOS and longo(os.path.join(base_abs, *partes, f), [nome] + partes + [f]):
                 # cópia com nome curto: <curtos>/P001/<hash8>-<nome até 60>
-                ext = os.path.splitext(f)[1][:10]
-                base_n = re.sub(r'[^\w .()-]+', '_', os.path.splitext(f)[0]).strip(' .')[:60] or 'arquivo'
+                base_f, ext = os.path.splitext(f)
+                if ext_estranha(f): base_f, ext = f, ext_pelo_conteudo(os.path.join(raiz, f))
+                base_n = re.sub(r'[^\w ()-]+', '_', base_f).strip(' ._')[:60] or 'arquivo'   # sem pontos no nome da cópia
                 curto = '%s/%s-%s%s' % (sub_l, hashlib.sha1(caminho.encode('utf-8')).hexdigest()[:8], base_n, ext)
                 destino = os.path.join(CURTOS, *curto.split('/'))
                 os.makedirs(os.path.dirname(destino), exist_ok=True)

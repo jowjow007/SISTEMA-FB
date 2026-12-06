@@ -284,11 +284,11 @@
   async function enviarArquivo(file, k, onProg){
     const tipo = file.type || 'application/octet-stream';
     if (file.size <= LIMITE_SIMPLES) {
-      let tentou = false;   // chave única por envio: "Já existe" numa retentativa = a tentativa anterior chegou, só a resposta se perdeu
+      // a chave é nova e única para este envio (data + 6 letras aleatórias): "Já existe" só acontece quando um envio anterior
+      // DESTE arquivo chegou e a resposta se perdeu (a página ou o próprio Chrome repetiram o pedido) -> conta como enviado
       const r = await comRetentativa(function(){
-        const repetida = tentou; tentou = true;
         return xhrEnviar('POST', '/enviar?k=' + encodeURIComponent(k), file, tipo, { 'X-Nome': encodeURIComponent(file.name) }, onProg)
-          .catch(function(e){ if (repetida && /Já existe/.test(e.message)) return { tamanho: file.size }; throw e; });
+          .catch(function(e){ if (/Já existe/.test(e.message)) return { tamanho: file.size }; throw e; });
       }, 3);
       return r.tamanho || file.size;
     }
