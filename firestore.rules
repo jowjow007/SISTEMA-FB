@@ -377,6 +377,69 @@ service cloud.firestore {
                         || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);
       allow delete: if isAdmin();
     }
+    // Petições (aba "Petições", tools/redacao, v340): editor com várias pessoas ao mesmo tempo.
+    // O texto fica em mudancas/estado (atualizações Yjs em bytes); cursores em presenca; comentários e versões à parte.
+    function temRedacao() {
+      return isAdmin() || (isEquipe() && meuCadastro().get('tabs', []).hasAny(['redacao']));
+    }
+    match /peticoes/{id} {
+      allow read: if temRedacao();
+      allow create: if temRedacao()
+                    && request.resource.data.criadoPor == request.auth.uid
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.excluido == false
+                    && request.resource.data.titulo is string && request.resource.data.titulo.size() > 0 && request.resource.data.titulo.size() <= 200
+                    && request.resource.data.clienteId is string && request.resource.data.clienteId.size() <= 80
+                    && request.resource.data.casoId is string && request.resource.data.casoId.size() <= 80
+                    && request.resource.data.keys().hasOnly(['titulo', 'clienteId', 'clienteNome', 'casoId', 'casoTitulo', 'status', 'criadoPor',
+                         'criadoPorNome', 'criadoEm', 'alteradoEm', 'alteradoPor', 'alteradoPorNome', 'excluido']);
+      allow update: if temRedacao()
+                    && (resource.data.excluido == false || isAdmin())
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['titulo', 'clienteId', 'clienteNome', 'casoId',
+                         'casoTitulo', 'alteradoEm', 'alteradoPor', 'alteradoPorNome', 'excluido', 'excluidoPor', 'excluidoEm'])
+                    && request.resource.data.excluido is bool
+                    && request.resource.data.titulo is string && request.resource.data.titulo.size() > 0 && request.resource.data.titulo.size() <= 200
+                    && (!('excluidoPor' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);
+      allow delete: if isAdmin();
+      match /mudancas/{m} {
+        allow read: if temRedacao();
+        allow create: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.em == request.time
+                      && request.resource.data.u is bytes && request.resource.data.u.size() <= 1000000
+                      && request.resource.data.keys().hasOnly(['u', 'por', 'em']);
+        allow delete: if temRedacao();   // compactação: só depois de a foto (estado) estar gravada
+      }
+      match /estado/{e} {
+        allow read: if temRedacao();
+        allow create: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.b is bytes
+                      && request.resource.data.ver is int && request.resource.data.n is int && request.resource.data.total is int
+                      && request.resource.data.keys().hasOnly(['b', 'ver', 'n', 'total', 'por', 'em']);
+        allow delete: if temRedacao();
+      }
+      match /presenca/{c} {
+        allow read: if temRedacao();
+        allow create, update: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.a is bytes
+                      && request.resource.data.a.size() <= 20000 && request.resource.data.keys().hasOnly(['a', 'por', 'em']);
+        allow delete: if temRedacao();
+      }
+      match /comentarios/{c} {
+        allow read: if temRedacao();
+        allow create: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.em == request.time
+                      && request.resource.data.resolvido == false && request.resource.data.texto is string && request.resource.data.texto.size() <= 4000
+                      && request.resource.data.keys().hasOnly(['texto', 'trecho', 'por', 'porNome', 'em', 'resolvido', 'respostas']);
+        allow update: if temRedacao()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['respostas', 'resolvido', 'resolvidoPor', 'resolvidoPorNome', 'resolvidoEm'])
+                      && request.resource.data.respostas is list && request.resource.data.respostas.size() <= 200;
+        allow delete: if isAdmin() || (temRedacao() && resource.data.por == request.auth.uid);
+      }
+      match /versoes/{v} {
+        allow read: if temRedacao();
+        allow create: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.em == request.time
+                      && request.resource.data.b is bytes && request.resource.data.auto is bool
+                      && request.resource.data.keys().hasOnly(['b', 'rotulo', 'auto', 'por', 'porNome', 'em']);
+        allow delete: if isAdmin();
+      }
+    }
     match /tabs/{tabId} {
       allow read: if isSignedIn();   // catálogo de abas (rótulos/URLs), necessário para montar o menu
       allow write: if isAdmin();

@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Petições — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<script>
+(function(){
+  try{
+    var t = localStorage.getItem('fb-portal-theme');
+    if(t === 'light') document.documentElement.setAttribute('data-theme','light');
+  }catch(e){}
+  window.addEventListener('storage', function(e){
+    if(e.key === 'fb-portal-theme'){
+      if(e.newValue === 'light') document.documentElement.setAttribute('data-theme','light');
+      else document.documentElement.removeAttribute('data-theme');
+    }
+  });
+})();
+</script>
+<style>
+  body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background:url('../../assets/bg-texture.jpg') repeat;background-size:280px auto;opacity:.05;}
+  :root{
+    --ink:#161010; --panel:#211918; --panel-2:#2a1f1e; --paper:#ece6e1; --muted:#9c908b;
+    --red:#b8362e; --red-bright:#c9463c; --red-deep:#5c1a16; --gold:#d8b25a; --green:#4caf6e; --blue:#6ea8e0;
+    --line:rgba(236,230,225,0.10); --line-strong:rgba(236,230,225,0.18);
+    --font-display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --font-body:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  }
+  :root[data-theme="light"]{
+    --ink:#f3efe9; --panel:#ffffff; --panel-2:#f1ece6; --paper:#241c1b; --muted:#7d716b;
+    --gold:#9a7424; --green:#2e8a4f; --blue:#2f6aa8;
+    --line:rgba(36,28,27,0.10); --line-strong:rgba(36,28,27,0.16);
+  }
+  *{box-sizing:border-box;}
+  *{scrollbar-width:thin;scrollbar-color:var(--red-deep) var(--panel-2);}
+  html,body{margin:0;min-height:100%;background:var(--panel);color:var(--paper);font-family:var(--font-body);}
+  #gate{padding:80px 20px;text-align:center;color:var(--muted);line-height:1.6;position:relative;z-index:1;}
+  #app{display:none;position:relative;z-index:1;}
+  input,select,textarea{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;font-size:.88rem;padding:8px 10px;min-width:0;}
+  textarea{resize:vertical;min-height:54px;width:100%;}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red);}
+  label.campo{display:flex;flex-direction:column;gap:5px;font-size:.75rem;color:var(--muted);font-weight:600;margin-bottom:12px;}
+  label.campo input,label.campo select{width:100%;}
+  .btn{background:var(--red);color:#fff;border:none;border-radius:8px;font:inherit;font-size:.85rem;font-weight:600;padding:9px 16px;cursor:pointer;white-space:nowrap;}
+  .btn:hover{background:var(--red-bright);}
+  .btn:disabled{opacity:.5;cursor:default;}
+  .btn.sec{background:transparent;border:1px solid var(--line-strong);color:var(--paper);}
+  .btn.sec:hover{border-color:var(--paper);}
+  .btn.peq{font-size:.75rem;padding:5px 10px;}
+  .btn.perigo{background:transparent;border:1px solid rgba(184,54,46,.6);color:var(--red-bright);}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--line-strong);color:var(--paper);padding:10px 18px;border-radius:10px;z-index:100;font-size:.85rem;box-shadow:0 8px 30px rgba(0,0,0,.4);max-width:90vw;}
+  .aviso{padding:10px 14px;border-radius:8px;font-size:.84rem;margin:8px 0;border:1px solid var(--line-strong);background:var(--panel-2);}
+  .aviso.erro{border-color:rgba(184,54,46,.6);color:var(--red-bright);}
+  .muted{color:var(--muted);}
+
+  /* ---------- lista ---------- */
+  #v-lista header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line-strong);padding:14px 20px 10px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;}
+  #v-lista header .tit{flex:1 1 260px;}
+  #v-lista h1{font-family:var(--font-display);font-weight:600;font-size:1.45rem;margin:0 0 3px;}
+  #v-lista .sub{font-size:.8rem;color:var(--muted);margin:0;}
+  .filtros{display:flex;gap:8px;flex-wrap:wrap;padding:14px 20px 0;}
+  .filtros input{flex:1 1 260px;}
+  .lista{padding:12px 20px 60px;display:flex;flex-direction:column;gap:6px;}
+  .pet{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:11px 14px;cursor:pointer;}
+  .pet:hover{border-color:var(--line-strong);}
+  .pet .t{font-weight:600;font-size:.95rem;}
+  .pet .m{font-size:.76rem;color:var(--muted);grid-column:1;}
+  .pet .acs{grid-row:1 / span 2;grid-column:2;display:flex;gap:6px;}
+  .vazio{padding:40px 10px;text-align:center;color:var(--muted);}
+
+  /* ---------- janela ---------- */
+  .fundo-jan{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:6vh 14px;overflow:auto;}
+  .jan{background:var(--panel);border:1px solid var(--line-strong);border-radius:12px;padding:18px 20px;width:520px;max-width:100%;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+  .jan.larga{width:960px;}
+  .jan h2{font-family:var(--font-display);font-weight:600;font-size:1.2rem;margin:0 0 12px;}
+  .jan .rodape{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;}
+  .sugs{border:1px solid var(--line-strong);border-radius:8px;margin-top:4px;max-height:220px;overflow:auto;display:none;}
+  .sugs div{padding:7px 10px;font-size:.84rem;cursor:pointer;color:var(--paper);font-weight:400;}
+  .sugs div:hover,.sugs div.sel{background:var(--panel-2);}
+  .escolhido{font-size:.84rem;color:var(--paper);font-weight:400;}
+
+  /* ---------- editor ---------- */
+  #v-editor{display:none;}
+  .barra{position:sticky;top:0;z-index:10;background:var(--panel);border-bottom:1px solid var(--line-strong);}
+  .barra .l1{display:flex;align-items:center;gap:10px;padding:9px 14px 6px;flex-wrap:wrap;}
+  .barra .l1 input.titulo{flex:1 1 280px;font-family:var(--font-display);font-size:1.15rem;font-weight:600;border-color:transparent;background:transparent;padding:4px 8px;}
+  .barra .l1 input.titulo:hover,.barra .l1 input.titulo:focus{border-color:var(--line-strong);}
+  .barra .onde{font-size:.76rem;color:var(--muted);}
+  .salvo{font-size:.75rem;color:var(--muted);white-space:nowrap;}
+  .salvo.erro{color:var(--red-bright);}
+  .pessoas{display:flex;gap:4px;}
+  .pessoa{width:28px;height:28px;border-radius:50%;color:#fff;font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid var(--panel);}
+  .barra .l2{display:flex;align-items:center;gap:4px;padding:4px 14px 8px;flex-wrap:wrap;}
+  .fer{background:transparent;border:1px solid transparent;color:var(--paper);border-radius:6px;font:inherit;font-size:.82rem;padding:5px 8px;cursor:pointer;min-width:30px;}
+  .fer:hover{background:var(--panel-2);border-color:var(--line-strong);}
+  .fer.ativo{background:var(--panel-2);border-color:var(--red);}
+  .fer:disabled{opacity:.4;cursor:default;}
+  .sep{width:1px;height:22px;background:var(--line-strong);margin:0 4px;}
+  select#estilo{font-size:.82rem;padding:5px 8px;width:220px;}
+  .area{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 100px);}
+  .area .rolar{overflow:auto;padding:26px 16px 80px;background:var(--ink);}
+  .lado{border-left:1px solid var(--line-strong);background:var(--panel);display:flex;flex-direction:column;min-width:0;}
+  .lado .abas{display:flex;border-bottom:1px solid var(--line-strong);}
+  .lado .abas button{flex:1;background:transparent;border:none;border-bottom:2px solid transparent;color:var(--muted);font:inherit;font-size:.8rem;font-weight:600;padding:10px 6px;cursor:pointer;}
+  .lado .abas button.on{color:var(--paper);border-bottom-color:var(--red);}
+  .lado .corpo{padding:12px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:8px;}
+  .com{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 11px;font-size:.82rem;cursor:pointer;}
+  .com.on{border-color:var(--gold);}
+  .com .quem{font-weight:700;font-size:.78rem;}
+  .com .qd{color:var(--muted);font-size:.7rem;margin-left:4px;font-weight:400;}
+  .com .trecho{color:var(--muted);font-style:italic;border-left:2px solid var(--gold);padding-left:7px;margin:5px 0;max-height:3.6em;overflow:hidden;}
+  .com .txt{white-space:pre-wrap;line-height:1.4;}
+  .com .resp{border-top:1px solid var(--line);margin-top:7px;padding-top:6px;}
+  .com .acs{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;}
+  .com textarea{min-height:40px;font-size:.8rem;margin-top:6px;}
+  .ver{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:.8rem;display:flex;flex-direction:column;gap:5px;}
+  .ver .acs{display:flex;gap:6px;}
+
+  /* ---------- a folha (padrão do escritório) ---------- */
+  .folha{width:210mm;max-width:100%;min-height:297mm;margin:0 auto;background:#fff;color:#1a1a1a;position:relative;box-shadow:0 6px 36px rgba(0,0,0,.45);
+    padding:38mm 25mm 36mm;font-family:'Century Gothic','Futura','Trebuchet MS',sans-serif;font-size:11.5pt;line-height:1.45;}
+  .folha .topo{position:absolute;left:0;right:0;top:0;height:33mm;background:url('../../assets/timbrado-bg.png') no-repeat top center;background-size:210mm 297mm;pointer-events:none;}
+  .folha .pe{position:absolute;left:0;right:0;bottom:0;height:28mm;background:url('../../assets/timbrado-bg.png') no-repeat bottom center;background-size:210mm 297mm;pointer-events:none;}
+  .folha .pe::after{content:'';position:absolute;right:20mm;top:0;width:16mm;height:9mm;background:#fff;}  /* cobre o "1/1" do papel */
+  .ProseMirror{outline:none;counter-reset:par sec sub alinea;min-height:180mm;}
+  .ProseMirror p{margin:0 0 3mm;text-align:justify;}
+  .ProseMirror p[data-estilo="corpo"]{counter-increment:par;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="corpo"]::before{content:counter(par) ".";display:inline-block;min-width:1.25cm;font-weight:bold;}
+  .ProseMirror p[data-estilo="corpo"]:has(> br.ProseMirror-trailingBreak:first-child){counter-increment:none;}
+  .ProseMirror p[data-estilo="corpo"]:has(> br.ProseMirror-trailingBreak:first-child)::before{content:'';min-width:0;}
+  .ProseMirror p[data-estilo="semnum"]{text-indent:1.25cm;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="citacao"]{margin-left:4cm;font-size:10.5pt;line-height:1.3;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="alinea"]{counter-increment:alinea;padding-left:calc(1.25cm + 8mm);text-indent:-8mm;}
+  .ProseMirror p[data-estilo="alinea"]::before{content:counter(alinea, lower-alpha) ")";display:inline-block;width:8mm;text-indent:0;font-weight:bold;}
+  .ProseMirror p[data-estilo="ender"]{text-align:center;font-weight:bold;text-transform:uppercase;font-size:11.5pt;line-height:1.35;margin-bottom:6mm;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="centro"]{text-align:center;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="direita"]{text-align:right;counter-reset:alinea;}
+  .ProseMirror h1{border:1.5pt solid #1a1a1a;text-align:center;font-weight:bold;font-size:13pt;text-transform:uppercase;padding:2.5mm 4mm;margin:5mm 0;letter-spacing:.03em;}
+  .ProseMirror h2{font-weight:bold;text-transform:uppercase;font-size:11.5pt;margin:5mm 0 2.5mm;counter-increment:sec;counter-reset:sub alinea;}
+  .ProseMirror h2::before{content:counter(sec, upper-roman) " – ";}
+  .ProseMirror h3{font-weight:bold;font-size:11.5pt;margin:4mm 0 2mm;counter-increment:sub;counter-reset:alinea;}
+  .ProseMirror h3::before{content:counter(sec, upper-roman) "." counter(sub) " — ";}
+  .ProseMirror .quebra{border-top:2px dashed #b9b9b9;margin:7mm -10mm;height:0;position:relative;}
+  .ProseMirror .quebra::after{content:'quebra de página';position:absolute;left:50%;transform:translate(-50%,-50%);background:#fff;color:#999;font:600 8pt 'Segoe UI',sans-serif;padding:0 8px;letter-spacing:.05em;text-transform:uppercase;}
+  .ProseMirror .quebra[data-reiniciar="true"]{counter-reset:par sec sub alinea;}
+  .ProseMirror .quebra[data-reiniciar="true"]::after{content:'quebra de página · numeração recomeça';}
+  .ProseMirror .quebra.ProseMirror-selectednode{border-top-color:#b8362e;}
+  .ProseMirror table{border-collapse:collapse;margin:2mm auto 4mm;font-size:10.5pt;width:100%;}
+  .ProseMirror td,.ProseMirror th{border:0.75pt solid #1a1a1a;padding:1mm 3mm;vertical-align:top;}
+  .ProseMirror td p,.ProseMirror th p{margin:0;text-align:left;}
+  .ProseMirror td p::before,.ProseMirror th p::before{content:none !important;}
+  .ProseMirror td p,.ProseMirror th p{counter-increment:none !important;padding-left:0 !important;text-indent:0 !important;}
+  .ProseMirror th{background:#f2f2f2;font-weight:bold;}
+  .ProseMirror .selectedCell{background:#e8eefc;}
+  .ProseMirror img{display:block;max-width:100%;height:auto;margin:2mm auto 4mm;}
+  .ProseMirror img.ProseMirror-selectednode{outline:2px solid #b8362e;}
+  .ProseMirror .coment{background:#fff3b0;border-bottom:2px solid #e6b800;}
+  .ProseMirror p.is-editor-empty:first-child::before{content:attr(data-placeholder);float:left;color:#aaa;pointer-events:none;height:0;min-width:0;font-weight:normal;}
+  .collaboration-cursor__caret{border-left:1px solid #0d0d0d;border-right:1px solid #0d0d0d;margin-left:-1px;margin-right:-1px;pointer-events:none;position:relative;word-break:normal;}
+  .collaboration-cursor__label{border-radius:3px 3px 3px 0;color:#fff;font:600 10px 'Segoe UI',sans-serif;left:-1px;line-height:normal;padding:.1rem .3rem;position:absolute;top:-1.4em;user-select:none;white-space:nowrap;text-indent:0;}
+  .prev{background:#fff;color:#1a1a1a;border-radius:6px;padding:18mm 16mm;max-height:70vh;overflow:auto;font-family:'Century Gothic','Futura','Trebuchet MS',sans-serif;font-size:11pt;line-height:1.45;}
+  .prev .ProseMirror{min-height:0;}
+
+  @media (max-width:900px){
+    .area{grid-template-columns:1fr;}
+    .lado{border-left:none;border-top:1px solid var(--line-strong);}
+    .folha{padding:30mm 12mm 30mm;}
+    select#estilo{width:170px;}
+  }
+</style>
+</head>
+<body>
+<div id="gate">Carregando…</div>
+<div id="app">
+  <!-- ===== lista ===== -->
+  <section id="v-lista">
+    <header>
+      <div class="tit">
+        <h1>Petições</h1>
+        <p class="sub">Escreva com a equipe ao mesmo tempo, no padrão do escritório. Tudo é salvo sozinho.</p>
+      </div>
+      <div class="acoes" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn sec peq" id="b-aba" style="display:none;">Registrar aba no menu</button>
+        <button class="btn" id="b-nova">+ Nova petição</button>
+      </div>
+    </header>
+    <div class="filtros">
+      <input id="busca" type="search" placeholder="Buscar por título, cliente ou processo">
+      <select id="filtro">
+        <option value="todas">Todas</option>
+        <option value="minhas">Criadas por mim</option>
+        <option value="lixeira" id="op-lixeira" hidden>Lixeira</option>
+      </select>
+    </div>
+    <div class="lista" id="lista"><div class="vazio">Carregando…</div></div>
+  </section>
+
+  <!-- ===== editor ===== -->
+  <section id="v-editor">
+    <div class="barra">
+      <div class="l1">
+        <button class="btn sec peq" id="b-voltar" title="Voltar à lista">← Petições</button>
+        <input class="titulo" id="titulo" maxlength="200" aria-label="Título da petição">
+        <span class="onde" id="onde"></span>
+        <span class="salvo" id="salvo">Abrindo…</span>
+        <div class="pessoas" id="pessoas"></div>
+      </div>
+      <div class="l2" id="ferramentas">
+        <select id="estilo" title="Tipo do parágrafo">
+          <option value="p:corpo">Parágrafo numerado (1., 2.)</option>
+          <option value="p:semnum">Parágrafo sem número</option>
+          <option value="p:citacao">Citação</option>
+          <option value="p:alinea">Pedido (a, b, c)</option>
+          <option value="p:ender">Endereçamento</option>
+          <option value="p:centro">Centralizado (fecho, assinatura)</option>
+          <option value="p:direita">Alinhado à direita</option>
+          <option value="h:1">Título da peça</option>
+          <option value="h:2">Seção (I –, II –)</option>
+          <option value="h:3">Subseção (I.1 —)</option>
+        </select>
+        <span class="sep"></span>
+        <button class="fer" data-c="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
+        <button class="fer" data-c="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
+        <button class="fer" data-c="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>
+        <button class="fer" data-c="limpar" title="Tirar negrito, itálico e sublinhado">Tx</button>
+        <span class="sep"></span>
+        <button class="fer" data-c="desfazer" title="Desfazer (Ctrl+Z)">↶</button>
+        <button class="fer" data-c="refazer" title="Refazer (Ctrl+Y)">↷</button>
+        <span class="sep"></span>
+        <button class="fer" data-c="tabela" title="Inserir tabela">Tabela</button>
+        <button class="fer" data-c="linha" title="Acrescentar linha abaixo" data-tab>+ linha</button>
+        <button class="fer" data-c="coluna" title="Acrescentar coluna à direita" data-tab>+ coluna</button>
+        <button class="fer" data-c="sem-linha" title="Apagar a linha" data-tab>− linha</button>
+        <button class="fer" data-c="sem-coluna" title="Apagar a coluna" data-tab>− coluna</button>
+        <button class="fer" data-c="sem-tabela" title="Apagar a tabela" data-tab>× tabela</button>
+        <button class="fer" data-c="imagem" title="Inserir imagem (também dá para colar ou arrastar)">Imagem</button>
+        <button class="fer" data-c="quebra" title="Quebra de página">Quebra</button>
+        <button class="fer" data-c="quebra-reinicia" title="Quebra de página e a numeração recomeça (razões, contrarrazões)">Quebra + nova numeração</button>
+        <span class="sep"></span>
+        <button class="fer" data-c="comentar" title="Comentar o trecho selecionado">💬 Comentar</button>
+        <button class="fer" data-c="ajustar" title="Converte números, alíneas, títulos e fecho escritos à mão para o padrão do escritório">Ajustar ao padrão</button>
+        <button class="fer" data-c="versao" title="Guardar uma versão com nome">Salvar versão</button>
+        <input type="file" id="arq-img" accept="image/*" hidden>
+      </div>
+    </div>
+    <div class="area">
+      <div class="rolar" id="rolar">
+        <div class="folha"><div class="topo"></div><div id="conteudo"></div><div class="pe"></div></div>
+      </div>
+      <aside class="lado">
+        <div class="abas">
+          <button class="on" data-aba="coms">Comentários <span id="n-coms"></span></button>
+          <button data-aba="vers">Versões</button>
+        </div>
+        <div class="corpo" id="p-coms">
+          <div id="novo-com"></div>
+          <div id="lista-coms"></div>
+          <label style="font-size:.75rem;color:var(--muted);display:flex;gap:6px;align-items:center;margin-top:4px;"><input type="checkbox" id="ver-resolvidos"> Mostrar os resolvidos</label>
+        </div>
+        <div class="corpo" id="p-vers" style="display:none;">
+          <p class="muted" style="font-size:.78rem;margin:0;">O portal guarda uma versão sozinho a cada 20 minutos de edição e ao sair. Para voltar a um ponto, use “Restaurar”.</p>
+          <div id="lista-vers"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
+<script src="vendor/editor.js"></script>
+<script>
+(function(){
+  "use strict";
+  const TAB_ID = 'redacao';
+  const VERSAO_AUTO_MIN = 20;
+  const $ = function(id){ return document.getElementById(id); };
+  const gate = $('gate');
+  if (typeof firebaseConfig === 'undefined') { gate.textContent = 'Configuração do Firebase ausente.'; return; }
+  if (!window.FBEditor) { gate.textContent = 'Não foi possível carregar o editor. Recarregue a página.'; return; }
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  const FB = window.FBEditor;
+  const FV = firebase.firestore.FieldValue;
+
+  // ---------- utilidades ----------
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function soDig(s){ return String(s || '').replace(/\D/g, ''); }
+  function fmtCnj(n){ const d = soDig(n); return d.length === 20 ? d.replace(/^(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})$/, '$1-$2.$3.$4.$5.$6') : (n || ''); }
+  function ms(t){ return t && t.toMillis ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : (typeof t === 'number' ? t : 0)); }
+  function quando(t){ const m = ms(t); if (!m) return 'agora'; const d = new Date(m); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 3800); }
+  function idOk(s){ return /^[A-Za-z0-9_-]{1,80}$/.test(s || ''); }
+  const CORES = ['#c0392b', '#2471a3', '#1e8449', '#8e44ad', '#d35400', '#117a65', '#b7950b', '#a93226', '#2e4053', '#7d3c98'];
+  function corDe(s){ let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return CORES[h % CORES.length]; }
+  function iniciais(n){ const p = String(n || '?').trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); }
+  function janela(html, larga){
+    const f = document.createElement('div'); f.className = 'fundo-jan';
+    f.innerHTML = '<div class="jan' + (larga ? ' larga' : '') + '">' + html + '</div>';
+    f.addEventListener('mousedown', function(e){ if (e.target === f) f.remove(); });
+    document.body.appendChild(f); return f;
+  }
+
+  // ---------- cadastros (base única da Agenda) ----------
+  const eu = { uid: '', nome: '', admin: false };
+  const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
+  let LISTA_CLI = [];
+  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
+  function codCaso(k){ return k && k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : ''; }
+  function rotuloCaso(id){
+    const k = CASOS[id]; if (!k) return '';
+    return [codCaso(k), fmtCnj(k.numero), k.titulo, k.contraria ? 'x ' + k.contraria : ''].filter(Boolean).join(' · ') || 'Caso sem título';
+  }
+  function carregarCadastros(){
+    const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
+    return Promise.all([ler('agTeste_clientes'), ler('agTeste_casos')]).then(function(r){
+      r[0].forEach(function(d){ CLI[d.id] = d.data(); });
+      r[1].forEach(function(d){ const k = d.data(); CASOS[d.id] = k; (k.clientes || []).forEach(function(c){ (CASOS_DO_CLI[c] = CASOS_DO_CLI[c] || []).push(d.id); }); });
+      LISTA_CLI = Object.keys(CLI).filter(idOk).map(function(id){
+        const c = CLI[id]; return { id: id, nome: nomeCli(id), chave: norm(nomeCli(id) + ' ' + (c.seq ? 'cli-' + c.seq : '') + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || c.doc || '')) };
+      }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); });
+    });
+  }
+
+  // ---------- lista de petições ----------
+  let PETS = [];
+  function pintarLista(){
+    const q = norm($('busca').value), f = $('filtro').value;
+    const itens = PETS.filter(function(p){
+      if (f === 'lixeira' ? !p.excluido : p.excluido) return false;
+      if (f === 'minhas' && p.criadoPor !== eu.uid) return false;
+      return !q || norm([p.titulo, p.clienteNome, p.casoTitulo, p.criadoPorNome].join(' ')).indexOf(q) >= 0;
+    }).sort(function(a, b){ return ms(b.alteradoEm || b.criadoEm) - ms(a.alteradoEm || a.criadoEm); });
+    if (!itens.length) { $('lista').innerHTML = '<div class="vazio">' + (PETS.length ? 'Nada encontrado.' : 'Nenhuma petição ainda. Clique em “+ Nova petição”.') + '</div>'; return; }
+    $('lista').innerHTML = itens.map(function(p){
+      const onde = [p.clienteNome, p.casoTitulo].filter(Boolean).join(' · ') || 'Sem cliente';
+      const acs = f === 'lixeira'
+        ? '<button class="btn sec peq" data-rest="' + esc(p.id) + '">Restaurar</button>'
+        : '<button class="btn sec peq" data-lix="' + esc(p.id) + '" title="Mandar para a lixeira">Excluir</button>';
+      return '<div class="pet" data-id="' + esc(p.id) + '"><div class="t">' + esc(p.titulo || 'Sem título') + '</div><div class="acs">' + acs + '</div>' +
+        '<div class="m">' + esc(onde) + ' — alterada ' + esc(quando(p.alteradoEm || p.criadoEm)) + (p.alteradoPorNome ? ' por ' + esc(p.alteradoPorNome) : '') +
+        ' · criada por ' + esc(p.criadoPorNome || '') + '</div></div>';
+    }).join('');
+  }
+  $('lista').addEventListener('click', function(e){
+    const lix = e.target.closest('[data-lix]'), rest = e.target.closest('[data-rest]');
+    if (lix) {
+      e.stopPropagation();
+      const p = PETS.find(function(x){ return x.id === lix.dataset.lix; });
+      if (!confirm('Mandar "' + (p && p.titulo || 'esta petição') + '" para a lixeira?\n\nSó o administrador consegue restaurar.')) return;
+      db.collection('peticoes').doc(lix.dataset.lix).update({ excluido: true, excluidoPor: eu.uid, excluidoEm: FV.serverTimestamp() })
+        .then(function(){ toast('Petição na lixeira.'); }).catch(function(er){ toast('Não foi possível excluir: ' + er.message); });
+      return;
+    }
+    if (rest) {
+      e.stopPropagation();
+      db.collection('peticoes').doc(rest.dataset.rest).update({ excluido: false, excluidoPor: null, excluidoEm: null })
+        .then(function(){ toast('Petição restaurada.'); }).catch(function(er){ toast('Não foi possível restaurar: ' + er.message); });
+      return;
+    }
+    const it = e.target.closest('.pet'); if (it && $('filtro').value !== 'lixeira') abrir(it.dataset.id, true);
+  });
+  $('busca').oninput = pintarLista; $('filtro').onchange = pintarLista;
+
+  function janelaNova(){
+    const f = janela('<h2>Nova petição</h2>' +
+      '<label class="campo">Título<input id="n-tit" maxlength="200" placeholder="Ex.: Contestação — Maria x Banco"></label>' +
+      '<label class="campo">Cliente<input id="n-cli" placeholder="Digite o nome, Cli- ou CPF/CNPJ" autocomplete="off"><div class="sugs" id="n-sugs"></div><span class="escolhido" id="n-escolhido">Sem cliente (modelo ou uso interno)</span></label>' +
+      '<label class="campo">Processo ou caso<select id="n-caso"><option value="">— nenhum —</option></select></label>' +
+      '<div class="rodape"><button class="btn sec" id="n-cancela">Cancelar</button><button class="btn" id="n-ok">Criar e abrir</button></div>');
+    let cli = '';
+    const sugs = $('n-sugs');
+    $('n-tit').focus();
+    $('n-cli').oninput = function(){
+      const q = norm(this.value).trim();
+      if (!q) { sugs.style.display = 'none'; return; }
+      const r = LISTA_CLI.filter(function(c){ return c.chave.indexOf(q) >= 0; }).slice(0, 12);
+      sugs.innerHTML = r.length ? r.map(function(c){ return '<div data-c="' + esc(c.id) + '">' + esc(c.nome) + '</div>'; }).join('') : '<div class="muted">Nenhum cliente com esse nome.</div>';
+      sugs.style.display = 'block';
+    };
+    sugs.onclick = function(e){
+      const d = e.target.closest('[data-c]'); if (!d) return;
+      cli = d.dataset.c; $('n-cli').value = ''; sugs.style.display = 'none';
+      $('n-escolhido').innerHTML = '<b>' + esc(nomeCli(cli)) + '</b> <a href="#" id="n-tira" style="color:var(--muted)">trocar</a>';
+      $('n-tira').onclick = function(ev){ ev.preventDefault(); cli = ''; $('n-escolhido').textContent = 'Sem cliente (modelo ou uso interno)'; $('n-caso').innerHTML = '<option value="">— nenhum —</option>'; };
+      $('n-caso').innerHTML = '<option value="">— nenhum (geral do cliente) —</option>' + (CASOS_DO_CLI[cli] || []).filter(idOk).map(function(k){ return '<option value="' + esc(k) + '">' + esc(rotuloCaso(k)) + '</option>'; }).join('');
+    };
+    $('n-cancela').onclick = function(){ f.remove(); };
+    $('n-ok').onclick = function(){
+      const tit = $('n-tit').value.trim();
+      if (!tit) { toast('Dê um título à petição.'); $('n-tit').focus(); return; }
+      const caso = $('n-caso').value;
+      this.disabled = true;
+      db.collection('peticoes').add({
+        titulo: tit.slice(0, 200), clienteId: cli, clienteNome: cli ? nomeCli(cli).slice(0, 200) : '', casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '',
+        status: 'rascunho', criadoPor: eu.uid, criadoPorNome: eu.nome, criadoEm: FV.serverTimestamp(), alteradoEm: FV.serverTimestamp(),
+        alteradoPor: eu.uid, alteradoPorNome: eu.nome, excluido: false
+      }).then(function(r){ f.remove(); abrir(r.id, true); })
+        .catch(function(e){ $('n-ok').disabled = false; toast('Não foi possível criar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
+    };
+  }
+  $('b-nova').onclick = janelaNova;
+
+  // ---------- editor ----------
+  let A = null;   // petição aberta: { id, ref, dados, ydoc, prov, ed, cancelar:[], mexi, ultimaVersao, comentarios }
+  const ehAdm = function(){ return eu.admin; };
+
+  function mostrar(v){
+    $('v-lista').style.display = v === 'lista' ? '' : 'none';
+    $('v-editor').style.display = v === 'editor' ? 'block' : 'none';
+  }
+  async function abrir(id, empilhar){
+    if (A) await fechar();
+    if (empilhar) history.pushState({ id: id }, '', '?id=' + encodeURIComponent(id));
+    const ref = db.collection('peticoes').doc(id);
+    let snap;
+    try { snap = await ref.get(); } catch (e) { toast('Não foi possível abrir: ' + e.message); return voltarLista(true); }
+    if (!snap.exists || snap.data().excluido) { toast('Esta petição não existe ou está na lixeira.'); return voltarLista(true); }
+    mostrar('editor');
+    $('salvo').textContent = 'Abrindo…'; $('salvo').className = 'salvo';
+    $('conteudo').innerHTML = '';
+    const ydoc = new FB.Y.Doc();
+    A = { id: id, ref: ref, dados: snap.data(), ydoc: ydoc, cancelar: [], mexi: 0, ultimaVersao: 0, comentarios: [], versoes: [] };
+    pintarCabecalho();
+    const prov = new FB.ProvedorFirestore({
+      firebase: firebase, ref: ref, ydoc: ydoc, uid: eu.uid,
+      aoErro: function(m){ toast(m); $('salvo').textContent = 'Erro ao salvar'; $('salvo').className = 'salvo erro'; },
+      aoMudarEstado: function(s){ if (!navigator.onLine) { $('salvo').textContent = 'Sem internet — salva quando voltar'; $('salvo').className = 'salvo erro'; return; }
+        $('salvo').textContent = s === 'salvando' ? 'Salvando…' : 'Tudo salvo'; $('salvo').className = 'salvo'; }
+    });
+    A.prov = prov;
+    try { await prov.iniciar(); }
+    catch (e) { toast('Não foi possível carregar o texto: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); return voltarLista(true); }
+    if (!A || A.prov !== prov) return;
+    A.ed = FB.criarEditor({
+      elemento: $('conteudo'), ydoc: ydoc, provedor: prov,
+      usuario: { name: eu.nome || 'Alguém', color: corDe(eu.uid) },
+      editorProps: { handlePaste: aoColar, handleDrop: aoSoltar }
+    });
+    A.ed.on('selectionUpdate', pintarFerramentas);
+    A.ed.on('transaction', pintarFerramentas);
+    ydoc.on('update', function(u, origem){ if (origem !== 'firestore') { A && (A.mexi = Date.now()); marcarAlterado(); } });
+    prov.awareness.on('change', pintarPessoas);
+    pintarPessoas(); pintarFerramentas();
+    A.cancelar.push(ref.onSnapshot(function(s){ if (!A || A.ref !== ref) return; if (!s.exists || s.data().excluido) { toast('Esta petição foi para a lixeira.'); voltarLista(true); return; } A.dados = s.data(); pintarCabecalho(); }, function(){}));
+    A.cancelar.push(ref.collection('comentarios').onSnapshot(function(s){ if (!A || A.ref !== ref) return; A.comentarios = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }); pintarComentarios(); }, function(){}));
+    A.cancelar.push(ref.collection('versoes').orderBy('em', 'desc').limit(60).onSnapshot(function(s){
+      if (!A || A.ref !== ref) return;
+      A.versoes = s.docs.map(function(d){ const x = d.data(); return { id: d.id, por: x.por, porNome: x.porNome, em: x.em, rotulo: x.rotulo, auto: x.auto, tam: x.b ? x.b.toUint8Array().length : 0 }; });
+      A.ultimaVersao = A.versoes.length ? ms(A.versoes[0].em) || Date.now() : 0;
+      pintarVersoes();
+    }, function(){}));
+    A.relogio = setInterval(function(){ if (A && A.mexi && A.mexi > A.ultimaVersao && Date.now() - A.ultimaVersao > VERSAO_AUTO_MIN * 60000) salvarVersao('', true); }, 60000);
+    A.ed.commands.focus('start');
+  }
+  function pintarCabecalho(){
+    if (!A) return;
+    const d = A.dados;
+    if (document.activeElement !== $('titulo')) $('titulo').value = d.titulo || '';
+    $('onde').textContent = [d.clienteNome, d.casoTitulo].filter(Boolean).join(' · ') || 'Sem cliente';
+    document.title = (d.titulo || 'Petição') + ' — Petições';
+  }
+  $('titulo').onchange = function(){
+    if (!A) return;
+    const t = this.value.trim().slice(0, 200);
+    if (!t) { this.value = A.dados.titulo || ''; return; }
+    A.ref.update({ titulo: t, alteradoEm: FV.serverTimestamp(), alteradoPor: eu.uid, alteradoPorNome: eu.nome }).catch(function(e){ toast('Não foi possível renomear: ' + e.message); });
+  };
+  let ultimoCarimbo = 0;
+  function marcarAlterado(){
+    if (!A || Date.now() - ultimoCarimbo < 60000) return;
+    ultimoCarimbo = Date.now();
+    A.ref.update({ alteradoEm: FV.serverTimestamp(), alteradoPor: eu.uid, alteradoPorNome: eu.nome }).catch(function(){});
+  }
+  async function fechar(){
+    const a = A; if (!a) return;
+    A = null;
+    clearInterval(a.relogio);
+    a.cancelar.forEach(function(f){ try { f(); } catch (e) {} });
+    if (a.ed && a.mexi && a.mexi > a.ultimaVersao && Date.now() - a.ultimaVersao > 2 * 60000) { try { await gravarVersao(a, '', true); } catch (e) {} }
+    try { await a.prov.parar(); } catch (e) {}
+    if (a.ed) a.ed.destroy();
+    ultimoCarimbo = 0;
+  }
+  async function voltarLista(empilhar){
+    await fechar();
+    if (empilhar !== false && location.search) history.pushState({}, '', location.pathname);
+    document.title = 'Petições — Fonseca e Braga';
+    mostrar('lista'); pintarLista();
+  }
+  $('b-voltar').onclick = function(){ voltarLista(true); };
+  window.addEventListener('popstate', function(){
+    const id = new URLSearchParams(location.search).get('id');
+    if (id) abrir(id, false); else voltarLista(false);
+  });
+  window.addEventListener('beforeunload', function(e){
+    if (A && A.prov && (A.prov.fila.length || A.prov.pendentes)) { A.prov.enviar(); e.preventDefault(); e.returnValue = ''; }
+  });
+
+  function pintarPessoas(){
+    if (!A || !A.prov) return;
+    const vistos = {}, html = [];
+    A.prov.awareness.getStates().forEach(function(st, cid){
+      if (cid === A.ydoc.clientID || !st || !st.user) return;
+      const k = st.user.name + st.user.color; if (vistos[k]) return; vistos[k] = 1;
+      html.push('<div class="pessoa" style="background:' + esc(st.user.color) + '" title="' + esc(st.user.name) + ' está editando">' + esc(iniciais(st.user.name)) + '</div>');
+    });
+    $('pessoas').innerHTML = html.join('');
+  }
+
+  // ---------- ferramentas ----------
+  function pintarFerramentas(){
+    if (!A || !A.ed) return;
+    const ed = A.ed, $f = $('ferramentas');
+    const n = ed.state.selection.$from.parent;
+    let v = 'p:corpo';
+    if (n.type.name === 'heading') v = 'h:' + n.attrs.level;
+    else if (n.type.name === 'paragraph') v = 'p:' + (n.attrs.estilo || 'corpo');
+    $('estilo').value = v;
+    ['bold', 'italic', 'underline'].forEach(function(m){ const b = $f.querySelector('[data-c="' + m + '"]'); b.classList.toggle('ativo', ed.isActive(m)); });
+    const naTabela = ed.isActive('table');
+    $f.querySelectorAll('[data-tab]').forEach(function(b){ b.style.display = naTabela ? '' : 'none'; });
+  }
+  $('estilo').onchange = function(){
+    if (!A || !A.ed) return;
+    const v = this.value.split(':');
+    const c = A.ed.chain().focus();
+    if (v[0] === 'h') c.setNode('heading', { level: Number(v[1]) }).run();
+    else c.setNode('paragraph', { estilo: v[1] }).run();
+  };
+  $('ferramentas').addEventListener('click', function(e){
+    const b = e.target.closest('[data-c]'); if (!b || !A || !A.ed) return;
+    const ed = A.ed, c = ed.chain().focus();
+    switch (b.dataset.c) {
+      case 'bold': c.toggleBold().run(); break;
+      case 'italic': c.toggleItalic().run(); break;
+      case 'underline': c.toggleUnderline().run(); break;
+      case 'limpar': c.unsetBold().unsetItalic().unsetUnderline().run(); break;
+      case 'desfazer': c.undo().run(); break;
+      case 'refazer': c.redo().run(); break;
+      case 'tabela': c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break;
+      case 'linha': c.addRowAfter().run(); break;
+      case 'coluna': c.addColumnAfter().run(); break;
+      case 'sem-linha': c.deleteRow().run(); break;
+      case 'sem-coluna': c.deleteColumn().run(); break;
+      case 'sem-tabela': c.deleteTable().run(); break;
+      case 'imagem': $('arq-img').click(); break;
+      case 'quebra': c.inserirQuebra(false).run(); break;
+      case 'quebra-reinicia': c.inserirQuebra(true).run(); break;
+      case 'comentar': comecarComentario(); break;
+      case 'ajustar': { const n = ajustarPadrao(true); toast(n ? n + ' parágrafo(s) ajustado(s) ao padrão.' : 'Nada a ajustar: o texto já está no padrão.'); break; }
+      case 'versao': pedirVersao(); break;
+    }
+  });
+
+  // ---------- imagens ----------
+  function lerImagem(file){
+    return new Promise(function(ok, falhou){
+      if (!/^image\/(png|jpe?g|gif|webp|bmp)$/.test(file.type)) return falhou(new Error('Formato de imagem não aceito.'));
+      const r = new FileReader();
+      r.onload = function(){
+        const img = new window.Image();
+        img.onload = function(){
+          const MAX = 1600, esc2 = Math.min(1, MAX / Math.max(img.width, img.height));
+          if (esc2 === 1 && file.size < 350000) return ok(r.result);
+          const cv = document.createElement('canvas'); cv.width = Math.round(img.width * esc2); cv.height = Math.round(img.height * esc2);
+          const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+          let q = 0.85, url = cv.toDataURL('image/jpeg', q);
+          while (url.length > 600000 && q > 0.4) { q -= 0.15; url = cv.toDataURL('image/jpeg', q); }
+          ok(url);
+        };
+        img.onerror = function(){ falhou(new Error('Não consegui ler a imagem.')); };
+        img.src = r.result;
+      };
+      r.onerror = function(){ falhou(new Error('Não consegui ler a imagem.')); };
+      r.readAsDataURL(file);
+    });
+  }
+  function inserirImagens(files, pos){
+    const lista = Array.prototype.filter.call(files || [], function(f){ return /^image\//.test(f.type); });
+    if (!lista.length) return false;
+    lista.reduce(function(p, f){
+      return p.then(function(){ return lerImagem(f); }).then(function(url){
+        if (!A || !A.ed) return;
+        const c = A.ed.chain().focus();
+        if (pos != null) c.insertContentAt(pos, { type: 'image', attrs: { src: url } }).run(); else c.setImage({ src: url }).run();
+      }).catch(function(e){ toast(e.message); });
+    }, Promise.resolve());
+    return true;
+  }
+  $('arq-img').onchange = function(){ inserirImagens(this.files); this.value = ''; };
+  function aoSoltar(view, ev){
+    const fs = ev.dataTransfer && ev.dataTransfer.files;
+    if (!fs || !fs.length) return false;
+    const c = view.posAtCoords({ left: ev.clientX, top: ev.clientY });
+    if (inserirImagens(fs, c ? c.pos : null)) { ev.preventDefault(); return true; }
+    return false;
+  }
+
+  // ---------- colar (Word, chat de IA) ----------
+  function mdParaHtml(t){
+    const linhas = t.replace(/\r/g, '').split('\n'), out = [];
+    const inline = function(s){ return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>'); };
+    linhas.forEach(function(l){
+      const s = l.trim(); if (!s || /^(-{3,}|\*{3,})$/.test(s)) return;
+      let m;
+      if ((m = s.match(/^(#{1,3})\s+(.*)$/))) { out.push('<h' + m[1].length + '>' + inline(m[2].replace(/\*\*/g, '')) + '</h' + m[1].length + '>'); return; }   // # título da peça, ## seção, ### subseção
+      if ((m = s.match(/^[-*•]\s+(.*)$/))) { out.push('<p data-estilo="corpo">' + inline(m[1]) + '</p>'); return; }
+      if (/^\|.*\|$/.test(s)) { out.push('<p data-estilo="semnum">' + inline(s.replace(/^\||\|$/g, '').split('|').map(function(x){ return x.trim(); }).join(' — ')) + '</p>'); return; }
+      out.push('<p>' + inline(s) + '</p>');
+    });
+    return out.join('');
+  }
+  function aoColar(view, ev){
+    const dt = ev.clipboardData; if (!dt) return false;
+    if (dt.files && dt.files.length && !dt.getData('text/html')) { if (inserirImagens(dt.files)) { ev.preventDefault(); return true; } }
+    const html = dt.getData('text/html'), txt = dt.getData('text/plain');
+    if (!html && txt && /(^|\n)\s*(#{1,3}\s|\*\*[^*\n]+\*\*|[-*]\s)/.test(txt) && txt.split('\n').length > 1) {
+      ev.preventDefault();
+      A.ed.chain().focus().insertContent(mdParaHtml(txt)).run();
+      setTimeout(function(){ ajustarPadrao(false); }, 0);
+      return true;
+    }
+    if ((html || txt).split(/\n|<\/p>/).length > 2) setTimeout(function(){ ajustarPadrao(false); }, 0);
+    return false;   // o editor cola normalmente (negrito, itálico, tabelas)
+  }
+
+  // Converte numeração e marcas escritas à mão para o padrão (a numeração passa a ser automática).
+  // completo=false (depois de colar): só prefixos explícitos e o fecho. completo=true (botão): também endereçamento e título da peça.
+  function ajustarPadrao(completo){
+    if (!A || !A.ed) return 0;
+    const ed = A.ed, st = ed.state, sc = st.schema, mud = [];
+    let viuTitulo = false, viuSecao = false, temH1 = false, idx = 0;
+    st.doc.forEach(function(n){ if (n.type.name === 'heading' && n.attrs.level === 1) temH1 = true; });
+    st.doc.forEach(function(n, pos){
+      idx++;
+      if (n.type.name === 'heading') { if (n.attrs.level === 1) viuTitulo = true; else viuSecao = true;
+        const t0 = n.textContent, mh = t0.match(/^\s*(?:[IVXLC]+(?:\.\d+)?|\d+(?:\.\d+)?)\s*[-–—.)]\s*/);
+        if (mh && n.attrs.level > 1) mud.push({ pos: pos, tipo: 'heading', attrs: { level: n.attrs.level }, corta: mh[0].length });
+        return; }
+      if (n.type.name !== 'paragraph') return;
+      const t = n.textContent, est = n.attrs.estilo;
+      let m;
+      if ((m = t.match(/^\s*([IVXLC]+)\s*[-–—.)]\s+(?=\S)/)) && t.length < 140 && t === t.toUpperCase()) { mud.push({ pos: pos, tipo: 'heading', attrs: { level: 2 }, corta: m[0].length }); viuSecao = true; return; }
+      if ((m = t.match(/^\s*(?:[IVXLC]+|\d+)\.\d+\s*[-–—.)]?\s+(?=\S)/)) && t.length < 140 && !/[.;:]$/.test(t.trim())) { mud.push({ pos: pos, tipo: 'heading', attrs: { level: 3 }, corta: m[0].length }); return; }
+      if ((m = t.match(/^\s*\d{1,3}\s*[.)–-]\s+(?=\S)/)) && !/^\s*\d{1,3}\.\d/.test(t)) { mud.push({ pos: pos, tipo: 'paragraph', attrs: { estilo: 'corpo' }, corta: m[0].length }); return; }
+      if ((m = t.match(/^\s*[a-z]\s*[).]\s+(?=\S)/)) && !/^\s*[a-z]\.\s*[a-z]\./i.test(t)) { mud.push({ pos: pos, tipo: 'paragraph', attrs: { estilo: 'alinea' }, corta: m[0].length }); return; }
+      if (/^\s*(nestes termos|nesses termos|termos em que|pede(m)? deferimento|n\. termos|p\. deferimento)/i.test(t) || /OAB\s*\/?\s*[A-Z]{2}/.test(t) && t.length < 80
+          || /^\s*[A-ZÀ-Úa-zà-ú ]{3,40},\s*\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4}\.?\s*$/.test(t)) {
+        if (est !== 'centro') mud.push({ pos: pos, tipo: 'paragraph', attrs: { estilo: 'centro' }, corta: 0 }); return; }
+      if (completo && !viuSecao && est === 'corpo') {
+        if (/^\s*(EXCELENT|EXMO|ILUSTR|ILMO|AO |À |AO\(À\)|EGR[ÉE]GIO|COLENDO|DOUTO)/.test(t) && t === t.toUpperCase()) { mud.push({ pos: pos, tipo: 'paragraph', attrs: { estilo: 'ender' }, corta: 0 }); return; }
+        if (!temH1 && !viuTitulo && t.trim().length > 3 && t.trim().length < 90 && t === t.toUpperCase() && /[A-Z]/.test(t) && !/^\s*(PROCESSO|AUTOS)/.test(t)) {
+          mud.push({ pos: pos, tipo: 'heading', attrs: { level: 1 }, corta: 0 }); viuTitulo = true; return; }
+        if (/^\s*(processo|autos)\s*(n[º°o.]|:)/i.test(t)) { mud.push({ pos: pos, tipo: 'paragraph', attrs: { estilo: 'semnum' }, corta: 0 }); return; }
+      }
+    });
+    if (!mud.length) return 0;
+    const tr = st.tr;
+    mud.reverse().forEach(function(x){
+      if (x.corta) tr.delete(x.pos + 1, x.pos + 1 + x.corta);
+      tr.setNodeMarkup(x.pos, sc.nodes[x.tipo], x.attrs);
+    });
+    ed.view.dispatch(tr);
+    return mud.length;
+  }
+
+  // ---------- comentários ----------
+  function rangesDoComentario(id){
+    const r = []; if (!A || !A.ed) return r;
+    A.ed.state.doc.descendants(function(n, pos){
+      if (!n.isText) return;
+      if (n.marks.some(function(m){ return m.type.name === 'comentario' && m.attrs.id === id; })) r.push([pos, pos + n.nodeSize]);
+    });
+    return r;
+  }
+  function tirarMarca(id){
+    if (!A || !A.ed) return;
+    const ed = A.ed, tipo = ed.schema.marks.comentario, tr = ed.state.tr;
+    rangesDoComentario(id).forEach(function(r){ tr.removeMark(r[0], r[1], tipo.create({ id: id })); });
+    if (tr.docChanged) ed.view.dispatch(tr);
+  }
+  function comecarComentario(){
+    const ed = A.ed, s = ed.state.selection;
+    if (s.empty) { toast('Selecione o trecho que quer comentar.'); return; }
+    abaLado('coms');
+    const id = A.ref.collection('comentarios').doc().id;
+    const trecho = ed.state.doc.textBetween(s.from, s.to, ' ').slice(0, 300);
+    ed.chain().focus().setMark('comentario', { id: id }).run();
+    $('novo-com').innerHTML = '<div class="com on"><div class="quem">' + esc(eu.nome) + '</div><div class="trecho">' + esc(trecho) + '</div>' +
+      '<textarea id="c-txt" placeholder="Escreva o comentário"></textarea><div class="acs"><button class="btn peq" id="c-ok">Comentar</button><button class="btn sec peq" id="c-cancela">Cancelar</button></div></div>';
+    $('c-txt').focus();
+    $('c-cancela').onclick = function(){ tirarMarca(id); $('novo-com').innerHTML = ''; };
+    $('c-ok').onclick = function(){
+      const t = $('c-txt').value.trim(); if (!t) { $('c-txt').focus(); return; }
+      this.disabled = true;
+      A.ref.collection('comentarios').doc(id).set({ texto: t.slice(0, 4000), trecho: trecho, por: eu.uid, porNome: eu.nome, em: FV.serverTimestamp(), resolvido: false, respostas: [] })
+        .then(function(){ $('novo-com').innerHTML = ''; })
+        .catch(function(e){ $('c-ok').disabled = false; toast('Não foi possível comentar: ' + e.message); });
+    };
+  }
+  let comAtivo = '';
+  function pintarComentarios(){
+    if (!A) return;
+    const verRes = $('ver-resolvidos').checked;
+    const ordem = {}; let i = 0;
+    if (A.ed) A.ed.state.doc.descendants(function(n){ if (n.isText) n.marks.forEach(function(m){ if (m.type.name === 'comentario' && !(m.attrs.id in ordem)) ordem[m.attrs.id] = i++; }); });
+    const lista = A.comentarios.filter(function(c){ return verRes || !c.resolvido; })
+      .sort(function(a, b){ const oa = a.id in ordem ? ordem[a.id] : 1e9, ob = b.id in ordem ? ordem[b.id] : 1e9; return oa - ob || ms(a.em) - ms(b.em); });
+    $('n-coms').textContent = A.comentarios.filter(function(c){ return !c.resolvido; }).length || '';
+    $('lista-coms').innerHTML = lista.length ? lista.map(function(c){
+      const resps = (c.respostas || []).map(function(r){ return '<div class="resp"><span class="quem">' + esc(r.porNome) + '</span><span class="qd">' + esc(quando(r.em)) + '</span><div class="txt">' + esc(r.texto) + '</div></div>'; }).join('');
+      return '<div class="com' + (c.id === comAtivo ? ' on' : '') + '" data-com="' + esc(c.id) + '"><span class="quem">' + esc(c.porNome) + '</span><span class="qd">' + esc(quando(c.em)) + '</span>' +
+        '<div class="trecho">' + esc(c.trecho || '') + (c.id in ordem || c.resolvido ? '' : ' <b>(trecho apagado)</b>') + '</div><div class="txt">' + esc(c.texto) + '</div>' + resps +
+        (c.resolvido ? '<div class="qd" style="margin:6px 0 0">Resolvido por ' + esc(c.resolvidoPorNome || '') + '</div>' :
+          '<textarea data-resp="' + esc(c.id) + '" placeholder="Responder"></textarea><div class="acs"><button class="btn sec peq" data-responder="' + esc(c.id) + '">Responder</button><button class="btn peq" data-resolver="' + esc(c.id) + '">Resolver</button></div>') + '</div>';
+    }).join('') : '<p class="muted" style="font-size:.8rem;margin:0;">Nenhum comentário. Selecione um trecho e clique em “💬 Comentar”.</p>';
+  }
+  $('ver-resolvidos').onchange = pintarComentarios;
+  $('lista-coms').addEventListener('click', function(e){
+    const rsp = e.target.closest('[data-responder]'), rsv = e.target.closest('[data-resolver]');
+    if (rsp) {
+      const id = rsp.dataset.responder, ta = $('lista-coms').querySelector('[data-resp="' + id + '"]'), t = ta.value.trim();
+      if (!t) { ta.focus(); return; }
+      rsp.disabled = true;
+      A.ref.collection('comentarios').doc(id).update({ respostas: FV.arrayUnion({ texto: t.slice(0, 4000), por: eu.uid, porNome: eu.nome, em: Date.now() }) })
+        .catch(function(er){ rsp.disabled = false; toast('Não foi possível responder: ' + er.message); });
+      return;
+    }
+    if (rsv) {
+      const id = rsv.dataset.resolver;
+      tirarMarca(id);
+      A.ref.collection('comentarios').doc(id).update({ resolvido: true, resolvidoPor: eu.uid, resolvidoPorNome: eu.nome, resolvidoEm: FV.serverTimestamp() })
+        .catch(function(er){ toast('Não foi possível resolver: ' + er.message); });
+      return;
+    }
+    if (e.target.closest('textarea')) return;
+    const c = e.target.closest('[data-com]'); if (!c) return;
+    comAtivo = c.dataset.com; pintarComentarios();
+    const r = rangesDoComentario(comAtivo);
+    if (r.length && A.ed) {
+      A.ed.chain().focus().setTextSelection({ from: r[0][0], to: r[r.length - 1][1] }).scrollIntoView().run();
+    }
+  });
+  $('conteudo').addEventListener('click', function(e){
+    const s = e.target.closest('.coment'); if (!s) return;
+    comAtivo = s.getAttribute('data-comentario'); abaLado('coms'); pintarComentarios();
+    const el = $('lista-coms').querySelector('[data-com="' + comAtivo + '"]'); if (el) el.scrollIntoView({ block: 'nearest' });
+  });
+
+  // ---------- versões ----------
+  function gravarVersao(a, rotulo, auto){
+    const b = FB.fotoDoDoc(a.ydoc);
+    if (b.length > 950000) return Promise.reject(new Error('o texto está grande demais para guardar uma versão (imagens pesadas?).'));
+    a.ultimaVersao = Date.now();
+    return a.ref.collection('versoes').add({ b: firebase.firestore.Blob.fromUint8Array(b), rotulo: String(rotulo || '').slice(0, 120), auto: !!auto, por: eu.uid, porNome: eu.nome, em: FV.serverTimestamp() });
+  }
+  function salvarVersao(rotulo, auto){
+    if (!A) return Promise.resolve();
+    return gravarVersao(A, rotulo, auto).then(function(){ if (!auto) toast('Versão guardada.'); }).catch(function(e){ toast('Não foi possível guardar a versão: ' + e.message); });
+  }
+  function pedirVersao(){
+    const f = janela('<h2>Salvar versão</h2><label class="campo">Nome (opcional)<input id="v-nome" maxlength="120" placeholder="Ex.: enviada para revisão"></label>' +
+      '<div class="rodape"><button class="btn sec" id="v-cancela">Cancelar</button><button class="btn" id="v-ok">Salvar</button></div>');
+    $('v-nome').focus();
+    $('v-cancela').onclick = function(){ f.remove(); };
+    $('v-ok').onclick = function(){ salvarVersao($('v-nome').value.trim(), false); f.remove(); abaLado('vers'); };
+    $('v-nome').onkeydown = function(e){ if (e.key === 'Enter') $('v-ok').click(); };
+  }
+  function pintarVersoes(){
+    if (!A) return;
+    $('lista-vers').innerHTML = A.versoes.length ? A.versoes.map(function(v){
+      return '<div class="ver"><div><b>' + esc(v.rotulo || (v.auto ? 'Versão automática' : 'Versão')) + '</b></div><div class="muted">' + esc(quando(v.em)) + ' · ' + esc(v.porNome || '') + '</div>' +
+        '<div class="acs"><button class="btn sec peq" data-ver="' + esc(v.id) + '">Ver</button><button class="btn sec peq" data-restaurar="' + esc(v.id) + '">Restaurar</button></div></div>';
+    }).join('') : '<p class="muted" style="font-size:.8rem;margin:0;">Nenhuma versão guardada ainda.</p>';
+  }
+  async function lerVersao(id){
+    const s = await A.ref.collection('versoes').doc(id).get();
+    if (!s.exists) throw new Error('versão não encontrada.');
+    return s.data().b.toUint8Array();
+  }
+  $('lista-vers').addEventListener('click', async function(e){
+    const ver = e.target.closest('[data-ver]'), rest = e.target.closest('[data-restaurar]');
+    if (!A || (!ver && !rest)) return;
+    const id = (ver || rest).dataset.ver || (ver || rest).dataset.restaurar;
+    const v = A.versoes.find(function(x){ return x.id === id; }) || {};
+    try {
+      const b = await lerVersao(id);
+      if (ver) {
+        const f = janela('<h2>' + esc(v.rotulo || 'Versão') + ' — ' + esc(quando(v.em)) + '</h2><div class="prev"><div class="ProseMirror">' + FB.htmlDaFoto(b) + '</div></div>' +
+          '<div class="rodape"><button class="btn sec" id="pv-fecha">Fechar</button><button class="btn" id="pv-rest">Restaurar esta versão</button></div>', true);
+        $('pv-fecha').onclick = function(){ f.remove(); };
+        $('pv-rest').onclick = function(){ f.remove(); restaurar(b, v); };
+      } else restaurar(b, v);
+    } catch (er) { toast('Não foi possível abrir a versão: ' + er.message); }
+  });
+  async function restaurar(b, v){
+    if (!A || !A.ed) return;
+    if (!confirm('Voltar o texto para a versão de ' + quando(v.em) + '?\n\nO texto atual fica guardado como versão, então dá para desfazer.')) return;
+    try { await gravarVersao(A, 'Antes de restaurar a versão de ' + quando(v.em), true); }
+    catch (e) { if (!confirm('Não consegui guardar o texto atual (' + e.message + '). Restaurar mesmo assim?')) return; }
+    A.ed.commands.setContent(FB.jsonDaFoto(b));
+    toast('Versão restaurada.');
+  }
+
+  function abaLado(qual){
+    document.querySelectorAll('.lado .abas button').forEach(function(b){ b.classList.toggle('on', b.dataset.aba === qual); });
+    $('p-coms').style.display = qual === 'coms' ? '' : 'none';
+    $('p-vers').style.display = qual === 'vers' ? '' : 'none';
+  }
+  document.querySelectorAll('.lado .abas button').forEach(function(b){ b.onclick = function(){ abaLado(b.dataset.aba); }; });
+
+  // só no teste local (emulador): acesso ao estado para forçar a compactação
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) window.__redacao = { atual: function(){ return A; } };
+
+  // ---------- admin ----------
+  function registrarAba(){
+    db.collection('tabs').doc(TAB_ID).set({ label: 'Petições', url: 'tools/redacao/index.html', order: 57 }, { merge: true })
+      .then(function(){ $('b-aba').style.display = 'none'; toast('Aba registrada. Libere-a para a equipe em Administração › Usuários.'); })
+      .catch(function(e){ toast('Não foi possível registrar: ' + e.message); });
+  }
+
+  // ---------- entrada ----------
+  auth.onAuthStateChanged(async function(u){
+    if (!u) { gate.textContent = 'Faça login no portal para usar esta aba.'; return; }
+    try {
+      const snap = await db.collection('users').doc(u.uid).get();
+      const p = snap.exists ? snap.data() : {};
+      const equipe = ['admin', 'gestor', 'membro'].indexOf(p.role) >= 0 && p.acesso === 'ativo';
+      eu.uid = u.uid; eu.admin = p.role === 'admin' && p.acesso === 'ativo';
+      eu.nome = String(p.displayName || p.nome || p.name || u.displayName || u.email || '').slice(0, 120);
+      if (!equipe || !(eu.admin || (p.tabs || []).indexOf(TAB_ID) >= 0)) { gate.textContent = 'Esta aba não está liberada para você. Peça ao administrador.'; return; }
+      gate.style.display = 'none';
+      $('app').style.display = 'block';
+      if (eu.admin) {
+        $('op-lixeira').hidden = false;
+        db.collection('tabs').doc(TAB_ID).get().then(function(s){ if (!s.exists) { $('b-aba').style.display = ''; $('b-aba').onclick = registrarAba; } }).catch(function(){});
+      }
+      db.collection('peticoes').onSnapshot(function(s){
+        PETS = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+        if (!A) pintarLista();
+      }, function(e){ $('lista').innerHTML = '<div class="aviso erro">Não foi possível ler as petições: ' + esc(e.code === 'permission-denied' ? 'as regras do Firestore ainda não foram publicadas.' : e.message) + '</div>'; });
+      carregarCadastros().catch(function(){ toast('Não consegui ler a lista de clientes; dá para criar petições sem cliente.'); });
+      const id = new URLSearchParams(location.search).get('id');
+      if (id) abrir(id, false); else mostrar('lista');
+    } catch (e) {
+      gate.textContent = 'Não foi possível conferir seu acesso: ' + e.message;
+    }
+  });
+})();
+</script>
+</body>
+</html>

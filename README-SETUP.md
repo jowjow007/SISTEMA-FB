@@ -1318,3 +1318,16 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
    O envio usa o login do admin e as mesmas regras da aba (origem `drive`; a observação guarda o caminho no Drive e a data).
    Rodar de novo pula o que já foi enviado. Nada é apagado no Drive. Documentos do Google (.gdoc/.gsheet) ficam para uma segunda etapa.
 3. Teste: `tests/funcional/migrar_drive.py` (mesmo comando do `arquivos.py`).
+
+## 15. Petições — editor com várias pessoas ao mesmo tempo (`tools/redacao/`, desde v340)
+
+Fase 1 do editor de petições no estilo Google Docs (as fases 2 e 3 trazem modo sugestão/aprovação e PDF + salvar no processo).
+
+- **O que faz:** cada petição é ligada a um cliente e a um processo (base única da Agenda: `agTeste_clientes` / `agTeste_casos`). Várias pessoas editam ao mesmo tempo, vendo o cursor e o nome das outras; tudo é salvo sozinho. Estilos do escritório: parágrafo numerado (1., 2.), sem número, citação, pedido (a, b), endereçamento, centralizado, título da peça (em caixa), seção (I –) e subseção (I.1 —). A numeração é automática (CSS), nunca texto. Quebra de página (e quebra que recomeça a numeração, para razões). Tabelas, imagens (coladas, arrastadas ou escolhidas; reduzidas no navegador), comentários com respostas, versões (automática a cada 20 min de edição e ao sair; com nome pelo botão; ver e restaurar). Colar do Word ou do chat de IA (Markdown) converte números, alíneas, seções romanas e fecho escritos à mão; o botão "Ajustar ao padrão" faz o mesmo no texto todo e também reconhece endereçamento e título da peça.
+- **Como funciona por dentro:** editor TipTap/ProseMirror + Yjs (MIT), num arquivo só, `tools/redacao/vendor/editor.js`, gerado de `editor-src/` (`cd editor-src && npm.cmd install && node construir.mjs`). A sincronização usa o próprio Firestore: `peticoes/{id}/mudancas` (atualizações Yjs em bytes), `estado` (foto compactada; o editor junta as mudanças a cada ~5 min e apaga as já incluídas, só depois de gravar a foto), `presenca` (cursores), `comentarios`, `versoes`.
+- **Para ligar:**
+  1. publicar as regras (bloco `temRedacao()` + `match /peticoes/{id}` com as subcoleções) — publique o arquivo `firestore.rules` inteiro;
+  2. entrar na aba como admin (`tools/redacao/index.html`) e clicar em "Registrar aba no menu";
+  3. testar; depois liberar a aba `redacao` para a equipe em Administração › Usuários. Cliente/síndico/conselheiro nunca acessam, mesmo com a aba marcada.
+- **Lixeira:** qualquer um com a aba manda para a lixeira; só o admin vê a Lixeira e restaura.
+- **Teste:** `firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/redacao.py"` (dentro de `tests/`) — 44 verificações com duas pessoas editando ao mesmo tempo.
