@@ -307,7 +307,7 @@ service cloud.firestore {
       allow create: if temRedacao()
                     && request.resource.data.keys().hasOnly(['para', 'de', 'deNome', 'peticaoId', 'tipo', 'titulo', 'trecho', 'em', 'lida'])
                     && request.resource.data.de == request.auth.uid && request.resource.data.para is string && request.resource.data.para != request.auth.uid
-                    && request.resource.data.tipo in ['revisao', 'aprovada', 'ajustes', 'cancelada', 'reaberta']
+                    && request.resource.data.tipo in ['revisao', 'aprovada', 'ajustes', 'cancelada', 'reaberta', 'protocolada']
                     && request.resource.data.peticaoId is string
                     && request.resource.data.para in [getAfter(/databases/$(database)/documents/peticoes/$(request.resource.data.peticaoId)).data.get('aprovadorUid', ''),
                                                       getAfter(/databases/$(database)/documents/peticoes/$(request.resource.data.peticaoId)).data.get('enviadoPor', ''),
@@ -406,6 +406,7 @@ service cloud.firestore {
     }
     // rascunho/ajustes → revisao (quem envia escolhe o aprovador); revisao → aprovada/ajustes (só o aprovador ou o admin);
     // revisao → rascunho (quem enviou ou o admin cancela); aprovada → rascunho (reabrir, qualquer um da aba)
+    // fase 3: rascunho/ajustes/aprovada → protocolada (quem gerou o PDF marca; em aprovação não); protocolada → rascunho (reabrir)
     function transicaoPeticao() {
       let antes = resource.data.get('status', 'rascunho');
       let depois = request.resource.data.get('status', 'rascunho');
@@ -419,7 +420,10 @@ service cloud.firestore {
                 && novo.decididoPor == request.auth.uid && novo.decididoEm == request.time
                 && novo.get('decisaoObs', '') is string && novo.get('decisaoObs', '').size() <= 500)
         || (antes == 'revisao' && depois == 'rascunho' && (resource.data.get('enviadoPor', '') == request.auth.uid || isAdmin()))
-        || (antes == 'aprovada' && depois == 'rascunho');
+        || (antes == 'aprovada' && depois == 'rascunho')
+        || (antes in ['rascunho', 'ajustes', 'aprovada'] && depois == 'protocolada'
+                && novo.protocoladaPor == request.auth.uid && novo.protocoladaEm == request.time)
+        || (antes == 'protocolada' && depois == 'rascunho');
     }
     function peticaoAberta(id) {
       return get(/databases/$(database)/documents/peticoes/$(id)).data.get('status', 'rascunho') in ['rascunho', 'revisao', 'ajustes'];
@@ -442,13 +446,19 @@ service cloud.firestore {
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['titulo', 'clienteId', 'clienteNome', 'casoId',
                          'casoTitulo', 'alteradoEm', 'alteradoPor', 'alteradoPorNome', 'excluido', 'excluidoPor', 'excluidoEm', 'modelo',
                          'status', 'aprovadorUid', 'aprovadorNome', 'enviadoPor', 'enviadoPorNome', 'enviadoEm', 'mensagem',
-                         'decididoPor', 'decididoPorNome', 'decididoEm', 'decisaoObs'])
+                         'decididoPor', 'decididoPorNome', 'decididoEm', 'decisaoObs',
+                         'protocoladaPor', 'protocoladaPorNome', 'protocoladaEm', 'pdfArquivoId', 'pdfNome', 'pdfEm', 'pdfPor', 'pdfPorNome'])
                     && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'aprovadorUid', 'aprovadorNome', 'enviadoPor',
-                         'enviadoPorNome', 'enviadoEm', 'mensagem', 'decididoPor', 'decididoPorNome', 'decididoEm', 'decisaoObs'])
+                         'enviadoPorNome', 'enviadoEm', 'mensagem', 'decididoPor', 'decididoPorNome', 'decididoEm', 'decisaoObs',
+                         'protocoladaPor', 'protocoladaPorNome', 'protocoladaEm'])
                         || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) && transicaoPeticao()))
                     && (!('modelo' in request.resource.data) || request.resource.data.modelo in ['livre', 'peticao', 'parecer', 'notificacao', 'termo'])
                     && request.resource.data.excluido is bool
                     && request.resource.data.titulo is string && request.resource.data.titulo.size() > 0 && request.resource.data.titulo.size() <= 200
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pdfArquivoId', 'pdfNome', 'pdfEm', 'pdfPor', 'pdfPorNome'])
+                        || (request.resource.data.pdfPor == request.auth.uid && request.resource.data.pdfEm == request.time
+                            && request.resource.data.pdfArquivoId is string && request.resource.data.pdfArquivoId.size() <= 80
+                            && request.resource.data.pdfNome is string && request.resource.data.pdfNome.size() <= 200))
                     && (!('excluidoPor' in request.resource.data.diff(resource.data).affectedKeys())
                         || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);
       allow delete: if isAdmin();
@@ -487,7 +497,7 @@ service cloud.firestore {
       match /eventos/{e} {
         allow read: if temRedacao();
         allow create: if temRedacao() && request.resource.data.por == request.auth.uid && request.resource.data.em == request.time
-                      && request.resource.data.tipo in ['enviada', 'aprovada', 'devolvida', 'cancelada', 'reaberta']
+                      && request.resource.data.tipo in ['enviada', 'aprovada', 'devolvida', 'cancelada', 'reaberta', 'protocolada']
                       && request.resource.data.get('obs', '') is string && request.resource.data.get('obs', '').size() <= 500
                       && request.resource.data.keys().hasOnly(['tipo', 'obs', 'para', 'paraNome', 'por', 'porNome', 'em']);
       }

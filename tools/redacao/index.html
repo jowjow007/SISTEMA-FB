@@ -100,6 +100,16 @@
   .sep{width:1px;height:22px;background:var(--line-strong);margin:0 4px;}
   select#estilo{font-size:.82rem;padding:5px 8px;width:220px;}
   select#modelo{font-size:.82rem;padding:5px 8px;width:150px;font-weight:600;border-color:rgba(184,54,46,.55);}
+  .gpdf{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start;}
+  @media (max-width:820px){ .gpdf{grid-template-columns:1fr;} }
+  .pdf-prev{height:64vh;min-height:320px;background:#525659;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+  .pdf-prev iframe{width:100%;height:100%;border:0;background:#525659;}
+  .pdf-prev .muted{color:#ddd;font-size:.9rem;}
+  .pdf-prev .erro{color:#ffb4ab;font-size:.88rem;padding:16px;text-align:center;}
+  .aviso-pdf{font-size:.8rem;line-height:1.4;border-left:3px solid #e6b800;background:rgba(230,184,0,.09);padding:6px 9px;border-radius:4px;margin:0 0 8px;}
+  .aviso-pdf.ok{border-left-color:#3aa35b;background:rgba(58,163,91,.1);}
+  label.chk{display:flex;gap:8px;align-items:flex-start;font-size:.82rem;line-height:1.35;margin:0 0 12px;cursor:pointer;}
+  label.chk input{width:auto;margin:2px 0 0;}
   .btn.pdf::before{content:'PDF';font-size:.6rem;font-weight:800;letter-spacing:.04em;background:#fff;color:var(--red);border-radius:3px;padding:1px 4px;margin-right:6px;vertical-align:1px;}
   .assins{display:flex;flex-direction:column;gap:5px;margin-top:6px;max-height:170px;overflow:auto;font-weight:400;color:var(--paper);font-size:.85rem;}
   .assins label{display:flex;gap:8px;align-items:center;cursor:pointer;}
@@ -242,7 +252,8 @@
     <div class="barra">
       <div class="l1">
         <button class="btn sec peq" id="b-voltar" title="Voltar à lista">← Petições</button>
-        <button class="btn peq pdf" id="b-pdf" title="Guardar um PDF pronto (por exemplo, o que saiu do Formatador) no processo desta petição, na aba Arquivos dos clientes">Subir PDF</button>
+        <button class="btn peq pdf" id="b-gerar" title="Gerar o PDF desta petição no papel timbrado, para protocolar: baixar ou guardar direto no processo">Gerar PDF</button>
+        <button class="btn sec peq" id="b-pdf" title="Guardar um PDF pronto (por exemplo, o que saiu do Formatador) no processo desta petição, na aba Arquivos dos clientes">Subir PDF</button>
         <input class="titulo" id="titulo" maxlength="200" aria-label="Título da petição">
         <span class="onde" id="onde"></span>
         <span class="salvo" id="salvo">Abrindo…</span>
@@ -333,6 +344,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
 <script src="vendor/editor.js"></script>
+<script src="pdf.js?v=1" charset="utf-8"></script>
 <script>
 (function(){
   "use strict";
@@ -1127,6 +1139,7 @@
     if (s === 'revisao') return 'Em aprovação' + (d.aprovadorNome ? ' · ' + primeiroNome(d.aprovadorNome) : '');
     if (s === 'ajustes') return 'Ajustes pedidos' + (d.decididoPorNome ? ' · ' + primeiroNome(d.decididoPorNome) : '');
     if (s === 'aprovada') return 'Aprovada' + (d.decididoPorNome ? ' · ' + primeiroNome(d.decididoPorNome) : '');
+    if (s === 'protocolada') return 'Protocolada' + (d.protocoladaPorNome ? ' · ' + primeiroNome(d.protocoladaPorNome) : '');
     return NOME_STATUS[s];
   }
   let EQUIPE = null;
@@ -1145,7 +1158,7 @@
     if (s === 'rascunho' || s === 'ajustes') bts.push('<button class="btn peq" data-fluxo="enviar">Enviar para aprovação</button>');
     if (s === 'revisao' && (souAprov || eu.admin)) bts.push('<button class="btn peq ok-btn" data-fluxo="aprovar">✓ Aprovar</button><button class="btn sec peq" data-fluxo="devolver">Devolver para ajustes</button>');
     if (s === 'revisao' && (souEnv || eu.admin) && !souAprov) bts.push('<button class="btn sec peq" data-fluxo="cancelar">Cancelar envio</button>');
-    if (s === 'aprovada') bts.push('<button class="btn sec peq" data-fluxo="reabrir">Reabrir para edição</button>');
+    if (s === 'aprovada' || s === 'protocolada') bts.push('<button class="btn sec peq" data-fluxo="reabrir">Reabrir para edição</button>');
     $('fluxo').innerHTML = '<span class="st ' + s + '" id="st-atual">' + esc(rotuloStatus(d)) + '</span>' + bts.join('');
     let fx = '';
     if (s === 'revisao') fx = '<b>' + esc(d.enviadoPorNome || 'Alguém') + '</b> enviou para aprovação de <b>' + esc(d.aprovadorNome || '') + '</b> em ' + esc(quando(d.enviadoEm)) +
@@ -1154,6 +1167,9 @@
       ' Veja as sugestões e os comentários ao lado e envie de novo.';
     else if (s === 'aprovada') fx = 'Aprovada por <b>' + esc(d.decididoPorNome || '') + '</b> em ' + esc(quando(d.decididoEm)) + (d.decisaoObs ? ': “' + esc(d.decisaoObs) + '”.' : '.') +
       ' O texto está travado. Para mudar, use “Reabrir para edição” (a aprovação deixa de valer).';
+    else if (s === 'protocolada') fx = 'Marcada como <b>protocolada</b> por <b>' + esc(d.protocoladaPorNome || '') + '</b> em ' + esc(quando(d.protocoladaEm)) + '.' +
+      (d.pdfNome ? ' O PDF “' + esc(d.pdfNome) + '” está em Arquivos dos clientes, na pasta Petições do processo.' : '') +
+      ' O texto está travado. Para mudar, use “Reabrir para edição”.';
     $('faixa').innerHTML = fx; $('faixa').className = 'faixa' + (fx ? ' on' : '');
     const trava = travada(d);
     if (A.ed && A.ed.isEditable === trava) A.ed.setEditable(!trava);
@@ -1165,7 +1181,7 @@
   }
   function pintarHistorico(){
     if (!A) return;
-    const NOME_EV = { enviada: 'enviou para aprovação de', aprovada: 'aprovou', devolvida: 'devolveu para ajustes', cancelada: 'cancelou o envio', reaberta: 'reabriu para edição' };
+    const NOME_EV = { enviada: 'enviou para aprovação de', aprovada: 'aprovou', devolvida: 'devolveu para ajustes', cancelada: 'cancelou o envio', reaberta: 'reabriu para edição', protocolada: 'marcou como protocolada' };
     const l = A.eventos || [];
     $('historico').innerHTML = l.length ? '<div class="muted" style="font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:2px 0 4px;">Histórico da aprovação</div>' +
       l.map(function(e){ return '<div class="ver"><div><b>' + esc(e.porNome || '') + '</b> ' + esc(NOME_EV[e.tipo] || e.tipo) + (e.tipo === 'enviada' ? ' <b>' + esc(e.paraNome || '') + '</b>' : '') + '</div>' +
@@ -1273,14 +1289,109 @@
     } catch (er) { toast('Não foi possível cancelar: ' + erroFluxo(er)); }
   }
   async function reabrir(){
-    if (!confirm('Reabrir para edição? A aprovação de ' + (A.dados.decididoPorNome || '') + ' deixa de valer e será preciso aprovar de novo.')) return;
+    const prot = statusDe(A.dados) === 'protocolada';
+    if (!confirm(prot ? 'Reabrir para edição? A petição deixa de constar como protocolada (o PDF guardado continua em Arquivos dos clientes).'
+      : 'Reabrir para edição? A aprovação de ' + (A.dados.decididoPorNome || '') + ' deixa de valer e será preciso aprovar de novo.')) return;
     try {
       const lote = db.batch();
       lote.update(A.ref, Object.assign({ status: 'rascunho' }, carimbo()));
-      registrar(lote, 'reaberta', '', A.dados.decididoPor, A.dados.decididoPorNome); avisar(lote, A.dados.decididoPor, 'reaberta', '');
+      registrar(lote, 'reaberta', '', A.dados.decididoPor, A.dados.decididoPorNome); if (!prot) avisar(lote, A.dados.decididoPor, 'reaberta', '');
       await lote.commit(); toast('Reaberta para edição.');
     } catch (er) { toast('Não foi possível reabrir: ' + erroFluxo(er)); }
   }
+
+  // ---------- Gerar PDF (fase 3): papel timbrado no padrão do escritório; baixar ou guardar no processo ----------
+  function tamanhoTxt(b){ return b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+  // POP 008: (AUTOR X RÉU) – PEÇA – CRIADOR – DD.MM.AA  (o título da petição já costuma trazer partes e peça)
+  function nomeArquivoPadrao(d){
+    const h = new Date(), p = function(x){ return String(x).padStart(2, '0'); };
+    const data = p(h.getDate()) + '.' + p(h.getMonth() + 1) + '.' + String(h.getFullYear()).slice(2);
+    const quem = primeiroNome(d.criadoPorNome || eu.nome).toLocaleUpperCase('pt-BR');
+    const tit = String(d.titulo || 'Petição').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim();
+    return (tit + (quem ? ' – ' + quem : '') + ' – ' + data).slice(0, 190) + '.pdf';
+  }
+  async function janelaGerar(){
+    if (!A || !A.ed) return;
+    if (!window.FBPdf) { toast('O gerador de PDF não carregou. Recarregue a página.'); return; }
+    FBPdf.prepararFontes().catch(function(){});   // já no clique: o navegador só pede a licença das fontes do computador assim
+    const d = A.dados || {}, s = statusDe(d), nSug = FB.listarSugestoes(A.ed.state.doc).length;
+    const podeArq = eu.admin || eu.tabs.indexOf('arquivos') >= 0;
+    const f = janela('<h2>PDF para protocolo</h2><div class="gpdf"><div>' +
+      '<div class="pdf-prev" id="g-prev"><div class="muted">Montando o PDF no papel timbrado…</div></div>' +
+      '<div id="g-info" class="muted" style="font-size:.78rem;margin-top:6px;"></div></div><div>' +
+      '<div id="g-avisos"></div>' +
+      '<label class="campo">Nome do arquivo<input id="g-nome" maxlength="200"></label>' +
+      (podeArq ? camposCliente('g', 'Escolha o cliente: o PDF fica na pasta dele') +
+        '<label class="chk"><input type="checkbox" id="g-prot"' + (s === 'revisao' || s === 'protocolada' ? ' disabled' : '') + '><span>Já protocolei: marcar a petição como <b>protocolada</b> (o texto fica travado)' +
+        (s === 'revisao' ? '<br><span class="muted">Em aprovação: aprove ou cancele o envio antes.</span>' : '') + '</span></label>'
+        : '<p class="muted" style="font-size:.8rem;margin:0 0 12px;">Para guardar no processo, a aba “Arquivos dos clientes” precisa estar liberada para você. Peça ao administrador.</p>') +
+      '<div class="rodape" style="flex-wrap:wrap;"><button class="btn sec" id="g-fecha">Fechar</button><button class="btn sec" id="g-baixa" disabled>Baixar</button>' +
+      (podeArq ? '<button class="btn pdf" id="g-ok" disabled>Guardar no processo</button>' : '') + '</div></div></div>', true);
+    $('g-nome').value = nomeArquivoPadrao(d);
+    const esc_ = podeArq ? escolhaCliente('g', d.clienteId || '', d.casoId || '') : null;
+    let blob = null, url = '';
+    const fechar = function(){ if (url) URL.revokeObjectURL(url); f.remove(); };
+    $('g-fecha').onclick = fechar;
+    const nome = function(){ let n = $('g-nome').value.replace(/[\\/:*?"<>|]+/g, '-').trim() || nomeArquivoPadrao(d); return /\.pdf$/i.test(n) ? n : n + '.pdf'; };
+    let r;
+    try { r = await FBPdf.gerar(A.ed.getJSON(), { titulo: d.titulo || 'Petição' }); }
+    catch (e) { console.error(e); if (document.body.contains(f)) $('g-prev').innerHTML = '<div class="erro">Não foi possível montar o PDF: ' + esc(e.message || String(e)) + '</div>'; return; }
+    if (!document.body.contains(f)) return;
+    blob = r.blob; url = URL.createObjectURL(blob);
+    $('g-prev').innerHTML = '<iframe src="' + url + '#view=FitH" title="Prévia do PDF"></iframe>';
+    $('g-info').innerHTML = r.paginas + ' página' + (r.paginas === 1 ? '' : 's') + ' · ' + tamanhoTxt(blob.size) + ' · fonte ' + (r.fonteLocal ? 'Century Gothic' : 'Poppins') +
+      ' · <a href="' + url + '" target="_blank" rel="noopener" style="color:inherit;">abrir em outra aba</a>';
+    const av = [];
+    if (nSug) av.push('Há <b>' + nSug + ' sugest' + (nSug === 1 ? 'ão' : 'ões') + '</b> ainda sem resposta: o PDF sai sem elas (o texto sugerido não entra; o riscado continua). Aceite ou rejeite na aba Sugestões antes de protocolar.');
+    if (r.avisos && r.avisos.colchetes) av.push('Há trecho' + (r.avisos.colchetes === 1 ? '' : 's') + ' entre <b>[colchetes]</b> para preencher.');
+    if (s === 'revisao') av.push('A petição está <b>em aprovação</b> com ' + esc(d.aprovadorNome || '') + '.');
+    else if (s === 'rascunho' || s === 'ajustes') av.push('Esta petição ainda não foi aprovada.');
+    if (!r.fonteLocal) av.push('A fonte Century Gothic não está disponível neste aparelho (ou o navegador não liberou): o PDF saiu com a Poppins. No computador do escritório, clique em <b>Permitir</b> quando o navegador pedir as fontes.');
+    $('g-avisos').innerHTML = av.length ? av.map(function(t){ return '<div class="aviso-pdf">' + t + '</div>'; }).join('')
+      : '<div class="aviso-pdf ok">' + (s === 'aprovada' ? 'Aprovada por ' + esc(d.decididoPorNome || '') + '. ' : '') + 'Pronto para protocolar.</div>';
+    $('g-baixa').disabled = false;
+    $('g-baixa').onclick = function(){
+      const a = document.createElement('a'); a.href = url; a.download = nome(); document.body.appendChild(a); a.click(); a.remove();
+    };
+    if (!podeArq) return;
+    $('g-ok').disabled = false;
+    $('g-ok').onclick = async function(){
+      const bt = this, cli = esc_.cli(), caso = esc_.caso(), prot = $('g-prot').checked, n = nome();
+      if (!cli || !idOk(cli)) { toast('Escolha o cliente: o PDF fica guardado na pasta dele.'); $('g-cli').focus(); return; }
+      if (caso && !idOk(caso)) { toast('Este processo tem um código que o armazenamento não aceita.'); return; }
+      if (prot && nSug && !confirm('Ainda há sugestões sem resposta, e elas não estão no PDF. Marcar como protocolada mesmo assim?')) return;
+      const k = gerarChave(cli, caso, 'peticoes', n);
+      bt.disabled = true; bt.textContent = 'Enviando…';
+      try {
+        const file = new File([blob], n, { type: 'application/pdf' });
+        const tam = await guardarPdf(file, k);
+        const arq = await db.collection('arquivos').add({
+          chave: k, nome: n.slice(0, 200), tamanho: Math.round(Number(tam) || file.size), tipo: 'application/pdf',
+          clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '',
+          categoria: 'peticoes', obs: ('Gerado na aba Petições (' + (d.titulo || '') + ')' + (prot ? ' · protocolada' : '')).slice(0, 500),
+          enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: FV.serverTimestamp(), excluido: false, origem: 'peticoes'
+        });
+        if (prot) await descarregar();
+        const lote = db.batch(), mud = Object.assign({ pdfArquivoId: arq.id, pdfNome: n.slice(0, 200), pdfEm: FV.serverTimestamp(), pdfPor: eu.uid, pdfPorNome: eu.nome }, carimbo());
+        if (!d.clienteId) Object.assign(mud, { clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '' });
+        if (prot) {
+          Object.assign(mud, { status: 'protocolada', protocoladaPor: eu.uid, protocoladaPorNome: eu.nome, protocoladaEm: FV.serverTimestamp() });
+          registrar(lote, 'protocolada', n, '', '');
+          const avisados = {};
+          [d.enviadoPor, d.decididoPor].forEach(function(u){ if (u && !avisados[u]) { avisados[u] = 1; avisar(lote, u, 'protocolada', n); } });
+        }
+        lote.update(A.ref, mud);
+        await lote.commit();
+        if (prot) gravarVersao(A, 'Protocolada (' + n.slice(0, 80) + ')', false).catch(function(){});
+        fechar();
+        toast('PDF guardado em Arquivos dos clientes › ' + nomeCli(cli) + (caso ? ' › ' + (CASOS[caso] && fmtCnj(CASOS[caso].numero) || 'processo') : '') + ' › Petições.' + (prot ? ' Petição marcada como protocolada.' : ''));
+      } catch (e) {
+        bt.disabled = false; bt.textContent = 'Guardar no processo';
+        toast('Não foi possível guardar: ' + (e.code === 'permission-denied' ? 'sem permissão (aba Arquivos dos clientes, ou a petição mudou de situação).' : e.message));
+      }
+    };
+  }
+  $('b-gerar').onclick = janelaGerar;
 
   // ---------- versões ----------
   function gravarVersao(a, rotulo, auto){
