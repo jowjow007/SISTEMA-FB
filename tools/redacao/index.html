@@ -105,6 +105,35 @@
   .assins label{display:flex;gap:8px;align-items:center;cursor:pointer;}
   .assins input{width:auto;margin:0;}
   .pet .tipo{display:inline-block;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line-strong);border-radius:4px;padding:0 5px;margin-left:8px;vertical-align:2px;}
+  /* fase 2: modo sugestão e aprovação */
+  .ProseMirror .sug-ins{color:#1d7a3c;text-decoration:underline;text-decoration-color:#1d7a3c;text-underline-offset:2px;background:#e9f7ee;}
+  .ProseMirror .sug-del{color:#b3261e;text-decoration:line-through;text-decoration-color:#b3261e;background:#fdecea;}
+  .ProseMirror .sug-ins.sug-on,.ProseMirror .sug-del.sug-on{outline:2px solid #e6b800;}
+  .fer.modo{font-weight:600;border-color:var(--line-strong);}
+  .fer.modo.sugerindo{background:#1d7a3c;border-color:#1d7a3c;color:#fff;}
+  .st{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:3px 9px;border:1px solid var(--line-strong);color:var(--muted);white-space:nowrap;}
+  .st.revisao{color:#e6b800;border-color:rgba(230,184,0,.55);}
+  .st.ajustes{color:#ff9b7a;border-color:rgba(255,155,122,.55);}
+  .st.aprovada{color:#5fd38a;border-color:rgba(95,211,138,.55);}
+  .st.protocolada{color:#7aa7ff;border-color:rgba(122,167,255,.55);}
+  .fluxo{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+  .faixa{display:none;padding:8px 14px;font-size:.84rem;border-top:1px solid var(--line-strong);background:var(--panel-2);}
+  .faixa.on{display:block;}
+  .faixa b{color:var(--paper);}
+  .sug{background:var(--panel-2);border:1px solid var(--line);border-left:3px solid #1d7a3c;border-radius:8px;padding:8px 10px;font-size:.82rem;cursor:pointer;}
+  .sug.del{border-left-color:#b3261e;}
+  .sug.on{border-color:#e6b800;}
+  .sug .quem{font-weight:700;}
+  .sug .qd{color:var(--muted);font-size:.72rem;margin-left:6px;}
+  .sug .o{margin-top:4px;word-break:break-word;}
+  .sug .o ins{color:#5fd38a;text-decoration:none;}
+  .sug .o del{color:#ff8a80;}
+  .sug .acs{display:flex;gap:6px;margin-top:6px;}
+  .ok-btn{background:#1d7a3c !important;}
+  .pessoas-lista{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;margin-top:6px;}
+  .pessoas-lista label{display:flex;gap:8px;align-items:center;font-size:.86rem;color:var(--paper);font-weight:400;cursor:pointer;padding:4px 6px;border-radius:6px;}
+  .pessoas-lista label:hover{background:var(--panel-2);}
+  .pessoas-lista input{width:auto;margin:0;}
   .area{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 100px);}
   .area .rolar{overflow:auto;padding:26px 16px 80px;background:var(--ink);}
   .lado{border-left:1px solid var(--line-strong);background:var(--panel);display:flex;flex-direction:column;min-width:0;}
@@ -200,6 +229,8 @@
       <select id="filtro">
         <option value="todas">Todas</option>
         <option value="minhas">Criadas por mim</option>
+        <option value="aprovar" id="op-aprovar">Aguardando minha aprovação</option>
+        <option value="enviadas">Que enviei para aprovação</option>
         <option value="lixeira" id="op-lixeira" hidden>Lixeira</option>
       </select>
     </div>
@@ -216,6 +247,7 @@
         <span class="onde" id="onde"></span>
         <span class="salvo" id="salvo">Abrindo…</span>
         <div class="pessoas" id="pessoas"></div>
+        <div class="fluxo" id="fluxo"></div>
       </div>
       <div class="l2" id="ferramentas">
         <select id="modelo" title="Tipo de documento: o modelo vem com a formatação do Formatador">
@@ -225,6 +257,8 @@
           <option value="notificacao">Notificação</option>
           <option value="termo">Termo / contrato</option>
         </select>
+        <span class="sep"></span>
+        <button class="fer modo" data-c="modo" id="b-modo" title="Editando: as mudanças entram direto. Sugerindo: o que você digita fica marcado e o que apaga fica riscado, para alguém aceitar ou rejeitar (como no Google Docs).">✎ Editando</button>
         <span class="sep"></span>
         <select id="estilo" title="Tipo do parágrafo">
           <option value="p:corpo">Parágrafo numerado (1., 2.)</option>
@@ -263,6 +297,7 @@
         <button class="fer" data-c="versao" title="Guardar uma versão com nome">Salvar versão</button>
         <input type="file" id="arq-img" accept="image/*" hidden>
       </div>
+      <div class="faixa" id="faixa"></div>
     </div>
     <div class="area">
       <div class="rolar" id="rolar">
@@ -271,6 +306,7 @@
       <aside class="lado">
         <div class="abas">
           <button class="on" data-aba="coms">Comentários <span id="n-coms"></span></button>
+          <button data-aba="sugs">Sugestões <span id="cont-sugs"></span></button>
           <button data-aba="vers">Versões</button>
         </div>
         <div class="corpo" id="p-coms">
@@ -278,8 +314,13 @@
           <div id="lista-coms"></div>
           <label style="font-size:.75rem;color:var(--muted);display:flex;gap:6px;align-items:center;margin-top:4px;"><input type="checkbox" id="ver-resolvidos"> Mostrar os resolvidos</label>
         </div>
+        <div class="corpo" id="p-sugs" style="display:none;">
+          <div class="acs" id="sugs-todas" style="display:none;gap:6px;"><button class="btn peq ok-btn" data-todas="1">Aceitar todas</button><button class="btn sec peq" data-todas="0">Rejeitar todas</button></div>
+          <div id="lista-sugs"></div>
+        </div>
         <div class="corpo" id="p-vers" style="display:none;">
           <p class="muted" style="font-size:.78rem;margin:0;">O portal guarda uma versão sozinho a cada 20 minutos de edição e ao sair. Para voltar a um ponto, use “Restaurar”.</p>
+          <div id="historico"></div>
           <div id="lista-vers"></div>
         </div>
       </aside>
@@ -354,15 +395,20 @@
     const itens = PETS.filter(function(p){
       if (f === 'lixeira' ? !p.excluido : p.excluido) return false;
       if (f === 'minhas' && p.criadoPor !== eu.uid) return false;
+      if (f === 'aprovar' && !(p.status === 'revisao' && p.aprovadorUid === eu.uid)) return false;
+      if (f === 'enviadas' && !(p.enviadoPor === eu.uid && ['revisao', 'ajustes', 'aprovada'].indexOf(p.status) >= 0)) return false;
       return !q || norm([p.titulo, p.clienteNome, p.casoTitulo, p.criadoPorNome].join(' ')).indexOf(q) >= 0;
     }).sort(function(a, b){ return ms(b.alteradoEm || b.criadoEm) - ms(a.alteradoEm || a.criadoEm); });
+    const nAprovar = PETS.filter(function(p){ return !p.excluido && p.status === 'revisao' && p.aprovadorUid === eu.uid; }).length;
+    $('op-aprovar').textContent = 'Aguardando minha aprovação' + (nAprovar ? ' (' + nAprovar + ')' : '');
     if (!itens.length) { $('lista').innerHTML = '<div class="vazio">' + (PETS.length ? 'Nada encontrado.' : 'Nenhuma petição ainda. Clique em “+ Nova petição”.') + '</div>'; return; }
     $('lista').innerHTML = itens.map(function(p){
       const onde = [p.clienteNome, p.casoTitulo].filter(Boolean).join(' · ') || 'Sem cliente';
       const acs = f === 'lixeira'
         ? '<button class="btn sec peq" data-rest="' + esc(p.id) + '">Restaurar</button>'
         : '<button class="btn sec peq" data-lix="' + esc(p.id) + '" title="Mandar para a lixeira">Excluir</button>';
-      return '<div class="pet" data-id="' + esc(p.id) + '"><div class="t">' + esc(p.titulo || 'Sem título') + (p.modelo && p.modelo !== 'livre' && NOME_MODELO[p.modelo] ? '<span class="tipo">' + esc(NOME_MODELO[p.modelo]) + '</span>' : '') + '</div><div class="acs">' + acs + '</div>' +
+      return '<div class="pet" data-id="' + esc(p.id) + '"><div class="t">' + esc(p.titulo || 'Sem título') + (p.modelo && p.modelo !== 'livre' && NOME_MODELO[p.modelo] ? '<span class="tipo">' + esc(NOME_MODELO[p.modelo]) + '</span>' : '') +
+        (statusDe(p) !== 'rascunho' ? ' <span class="st ' + statusDe(p) + '">' + esc(rotuloStatus(p)) + '</span>' : '') + '</div><div class="acs">' + acs + '</div>' +
         '<div class="m">' + esc(onde) + ' — alterada ' + esc(quando(p.alteradoEm || p.criadoEm)) + (p.alteradoPorNome ? ' por ' + esc(p.alteradoPorNome) : '') +
         ' · criada por ' + esc(p.criadoPorNome || '') + '</div></div>';
     }).join('');
@@ -516,8 +562,10 @@
   function aplicarModelo(modelo, assinantes){
     if (!A || !A.ed || modelo === 'livre') return;
     const html = esqueleto(modelo, { titulo: A.dados.titulo, clienteNome: A.dados.clienteNome, casoId: A.dados.casoId, assinantes: assinantes });
-    if (A.ed.isEmpty) A.ed.commands.setContent(html);
-    else A.ed.chain().insertContentAt(0, html).run();
+    semSugestao(function(){
+      if (A.ed.isEmpty) A.ed.commands.setContent(html);
+      else A.ed.chain().insertContentAt(0, html).run();
+    });
     A.ed.commands.focus('start');
   }
   function salvarModelo(m){
@@ -694,10 +742,12 @@
     });
     A.ed.on('selectionUpdate', pintarFerramentas);
     A.ed.on('transaction', pintarFerramentas);
+    A.ed.on('update', agendarSugestoes);
     ydoc.on('update', function(u, origem){ if (origem !== 'firestore') { A && (A.mexi = Date.now()); marcarAlterado(); } });
     prov.awareness.on('change', pintarPessoas);
-    pintarPessoas(); pintarFerramentas();
-    A.cancelar.push(ref.onSnapshot(function(s){ if (!A || A.ref !== ref) return; if (!s.exists || s.data().excluido) { toast('Esta petição foi para a lixeira.'); voltarLista(true); return; } A.dados = s.data(); pintarCabecalho(); }, function(){}));
+    pintarPessoas(); pintarFerramentas(); pintarFluxo(); pintarSugestoes();
+    A.cancelar.push(ref.collection('eventos').orderBy('em', 'desc').limit(40).onSnapshot(function(s){ if (!A || A.ref !== ref) return; A.eventos = s.docs.map(function(d){ return d.data(); }); pintarHistorico(); }, function(){}));
+    A.cancelar.push(ref.onSnapshot(function(s){ if (!A || A.ref !== ref) return; if (!s.exists || s.data().excluido) { toast('Esta petição foi para a lixeira.'); voltarLista(true); return; } A.dados = s.data(); pintarCabecalho(); pintarFluxo(); }, function(){}));
     A.cancelar.push(ref.collection('comentarios').onSnapshot(function(s){ if (!A || A.ref !== ref) return; A.comentarios = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }); pintarComentarios(); }, function(){}));
     A.cancelar.push(ref.collection('versoes').orderBy('em', 'desc').limit(60).onSnapshot(function(s){
       if (!A || A.ref !== ref) return;
@@ -807,8 +857,9 @@
       case 'quebra': c.inserirQuebra(false).run(); break;
       case 'quebra-reinicia': c.inserirQuebra(true).run(); break;
       case 'comentar': comecarComentario(); break;
-      case 'ajustar': { const n = ajustarPadrao(true); toast(n ? n + ' parágrafo(s) ajustado(s) ao padrão.' : 'Nada a ajustar: o texto já está no padrão.'); break; }
+      case 'ajustar': { const n = semSugestao(function(){ return ajustarPadrao(true); }); toast(n ? n + ' parágrafo(s) ajustado(s) ao padrão.' : 'Nada a ajustar: o texto já está no padrão.'); break; }
       case 'versao': pedirVersao(); break;
+      case 'modo': definirModo(!A.sugerindo); break;
     }
   });
 
@@ -877,10 +928,10 @@
     if (!html && txt && /(^|\n)\s*(#{1,3}\s|\*\*[^*\n]+\*\*|[-*]\s)/.test(txt) && txt.split('\n').length > 1) {
       ev.preventDefault();
       A.ed.chain().focus().insertContent(mdParaHtml(txt)).run();
-      setTimeout(function(){ ajustarPadrao(false); }, 0);
+      if (!A.sugerindo) setTimeout(function(){ ajustarPadrao(false); }, 0);
       return true;
     }
-    if ((html || txt).split(/\n|<\/p>/).length > 2) setTimeout(function(){ ajustarPadrao(false); }, 0);
+    if (!A.sugerindo && (html || txt).split(/\n|<\/p>/).length > 2) setTimeout(function(){ ajustarPadrao(false); }, 0);
     return false;   // o editor cola normalmente (negrito, itálico, tabelas)
   }
 
@@ -1007,6 +1058,230 @@
     const el = $('lista-coms').querySelector('[data-com="' + comAtivo + '"]'); if (el) el.scrollIntoView({ block: 'nearest' });
   });
 
+
+  // ---------- fase 2: modo sugestão ----------
+  // comandos do sistema (modelo, ajustar ao padrão, restaurar versão) entram direto mesmo no modo sugestão
+  function semSugestao(fn){
+    if (!A || !A.ed || !A.sugerindo) return fn();
+    FB.modoSugestao(A.ed, false, { uid: eu.uid, nome: eu.nome });
+    try { return fn(); } finally { if (A && A.ed) FB.modoSugestao(A.ed, true, { uid: eu.uid, nome: eu.nome }); }
+  }
+  function definirModo(ativo, silencioso){
+    if (!A || !A.ed) return;
+    A.sugerindo = !!ativo;
+    FB.modoSugestao(A.ed, A.sugerindo, { uid: eu.uid, nome: eu.nome });
+    const b = $('b-modo'); b.textContent = A.sugerindo ? '💬 Sugerindo' : '✎ Editando'; b.classList.toggle('sugerindo', A.sugerindo);
+    if (!silencioso) toast(A.sugerindo ? 'Modo sugestão: o que você digitar fica marcado e o que apagar fica riscado, para aceitar ou rejeitar.' : 'Modo edição: as mudanças entram direto no texto.');
+  }
+  let sugAtiva = null, sugTimer = null;
+  function agendarSugestoes(){ clearTimeout(sugTimer); sugTimer = setTimeout(pintarSugestoes, 200); }
+  function pintarSugestoes(){
+    if (!A || !A.ed) return;
+    const l = FB.listarSugestoes(A.ed.state.doc), trava = travada(A.dados);
+    A.sugs = l;
+    $('cont-sugs').textContent = l.length || '';
+    $('sugs-todas').style.display = l.length && !trava ? 'flex' : 'none';
+    const corta = function(t){ t = String(t || ''); return t.length > 160 ? t.slice(0, 160) + '…' : t; };
+    $('lista-sugs').innerHTML = l.length ? l.map(function(x){
+      const tipo = x.ins && x.del ? 'Substituiu' : (x.ins ? 'Inseriu' : 'Apagou');
+      return '<div class="sug' + (x.ins ? '' : ' del') + (x.id === sugAtiva ? ' on' : '') + '" data-sug="' + esc(x.id) + '"><span class="quem">' + esc(x.nome || 'Alguém') + '</span>' +
+        '<span class="qd">' + esc(x.em ? quando({ toMillis: function(){ return x.em; } }) : '') + '</span>' +
+        '<div class="o">' + tipo + ': ' + (x.del ? '<del>' + esc(corta(x.del)) + '</del>' : '') + (x.del && x.ins ? ' → ' : '') + (x.ins ? '<ins>' + esc(corta(x.ins)) + '</ins>' : '') + '</div>' +
+        (trava ? '' : '<div class="acs"><button class="btn peq ok-btn" data-aceitar="' + esc(x.id) + '">✓ Aceitar</button><button class="btn sec peq" data-rejeitar="' + esc(x.id) + '">✕ Rejeitar</button></div>') + '</div>';
+    }).join('') : '<p class="muted" style="font-size:.8rem;margin:0;">Nenhuma sugestão. Para sugerir mudanças sem mexer no texto, troque “✎ Editando” por “💬 Sugerindo” na barra.</p>';
+    $('conteudo').querySelectorAll('.sug-on').forEach(function(e){ e.classList.remove('sug-on'); });
+    if (sugAtiva) $('conteudo').querySelectorAll('[data-sug-ins="' + CSS.escape(sugAtiva) + '"],[data-sug-del="' + CSS.escape(sugAtiva) + '"]').forEach(function(e){ e.classList.add('sug-on'); });
+  }
+  $('lista-sugs').addEventListener('click', function(e){
+    if (!A || !A.ed) return;
+    const ac = e.target.closest('[data-aceitar]'), rj = e.target.closest('[data-rejeitar]'), c = e.target.closest('[data-sug]');
+    if (ac) { FB.resolverSugestoes(A.ed, [ac.dataset.aceitar], true); return; }
+    if (rj) { FB.resolverSugestoes(A.ed, [rj.dataset.rejeitar], false); return; }
+    if (!c) return;
+    sugAtiva = c.dataset.sug;
+    const x = (A.sugs || []).find(function(y){ return y.id === sugAtiva; });
+    if (x) A.ed.chain().focus().setTextSelection({ from: x.de, to: x.ate }).scrollIntoView().run();
+    pintarSugestoes();
+  });
+  $('sugs-todas').addEventListener('click', function(e){
+    const b = e.target.closest('[data-todas]'); if (!b || !A || !A.ed) return;
+    const aceitar = b.dataset.todas === '1', n = (A.sugs || []).length;
+    if (!confirm((aceitar ? 'Aceitar' : 'Rejeitar') + ' as ' + n + ' sugestão(ões)?')) return;
+    FB.resolverSugestoes(A.ed, null, aceitar);
+    toast(n + ' sugestão(ões) ' + (aceitar ? 'aceita(s).' : 'rejeitada(s).'));
+  });
+  $('conteudo').addEventListener('click', function(e){
+    const s = e.target.closest('[data-sug-ins],[data-sug-del]'); if (!s || e.target.closest('.coment')) return;
+    sugAtiva = s.getAttribute('data-sug-ins') || s.getAttribute('data-sug-del'); abaLado('sugs'); pintarSugestoes();
+    const el = $('lista-sugs').querySelector('[data-sug="' + CSS.escape(sugAtiva) + '"]'); if (el) el.scrollIntoView({ block: 'nearest' });
+  });
+
+  // ---------- fase 2: aprovação ----------
+  // rascunho → (enviar) revisao → (aprovar) aprovada | (devolver) ajustes → (enviar) revisao …; aprovada trava o texto.
+  const NOME_STATUS = { rascunho: 'Rascunho', revisao: 'Em aprovação', ajustes: 'Ajustes pedidos', aprovada: 'Aprovada', protocolada: 'Protocolada' };
+  function statusDe(d){ return d && NOME_STATUS[d.status] ? d.status : 'rascunho'; }
+  function travada(d){ const s = statusDe(d); return s === 'aprovada' || s === 'protocolada'; }
+  function primeiroNome(n){ return String(n || '').trim().split(/\s+/)[0] || ''; }
+  function rotuloStatus(d){
+    const s = statusDe(d);
+    if (s === 'revisao') return 'Em aprovação' + (d.aprovadorNome ? ' · ' + primeiroNome(d.aprovadorNome) : '');
+    if (s === 'ajustes') return 'Ajustes pedidos' + (d.decididoPorNome ? ' · ' + primeiroNome(d.decididoPorNome) : '');
+    if (s === 'aprovada') return 'Aprovada' + (d.decididoPorNome ? ' · ' + primeiroNome(d.decididoPorNome) : '');
+    return NOME_STATUS[s];
+  }
+  let EQUIPE = null;
+  function carregarEquipe(){
+    if (EQUIPE) return Promise.resolve(EQUIPE);
+    return db.collection('organograma').get().then(function(s){
+      EQUIPE = s.docs.map(function(d){ const x = d.data(); return { uid: d.id, nome: String(x.displayName || x.nome || '').trim() }; })
+        .filter(function(p){ return p.nome && p.uid !== eu.uid; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); });
+      return EQUIPE;
+    }).catch(function(){ EQUIPE = []; return EQUIPE; });
+  }
+  function pintarFluxo(){
+    if (!A) return;
+    const d = A.dados || {}, s = statusDe(d), souAprov = d.aprovadorUid === eu.uid, souEnv = d.enviadoPor === eu.uid;
+    const bts = [];
+    if (s === 'rascunho' || s === 'ajustes') bts.push('<button class="btn peq" data-fluxo="enviar">Enviar para aprovação</button>');
+    if (s === 'revisao' && (souAprov || eu.admin)) bts.push('<button class="btn peq ok-btn" data-fluxo="aprovar">✓ Aprovar</button><button class="btn sec peq" data-fluxo="devolver">Devolver para ajustes</button>');
+    if (s === 'revisao' && (souEnv || eu.admin) && !souAprov) bts.push('<button class="btn sec peq" data-fluxo="cancelar">Cancelar envio</button>');
+    if (s === 'aprovada') bts.push('<button class="btn sec peq" data-fluxo="reabrir">Reabrir para edição</button>');
+    $('fluxo').innerHTML = '<span class="st ' + s + '" id="st-atual">' + esc(rotuloStatus(d)) + '</span>' + bts.join('');
+    let fx = '';
+    if (s === 'revisao') fx = '<b>' + esc(d.enviadoPorNome || 'Alguém') + '</b> enviou para aprovação de <b>' + esc(d.aprovadorNome || '') + '</b> em ' + esc(quando(d.enviadoEm)) +
+      (d.mensagem ? ': “' + esc(d.mensagem) + '”.' : '.') + (souAprov ? ' Suas mudanças entram como sugestão. Depois, aprove ou devolva para ajustes.' : '');
+    else if (s === 'ajustes') fx = '<b>' + esc(d.decididoPorNome || 'Alguém') + '</b> devolveu para ajustes em ' + esc(quando(d.decididoEm)) + (d.decisaoObs ? ': “' + esc(d.decisaoObs) + '”.' : '.') +
+      ' Veja as sugestões e os comentários ao lado e envie de novo.';
+    else if (s === 'aprovada') fx = 'Aprovada por <b>' + esc(d.decididoPorNome || '') + '</b> em ' + esc(quando(d.decididoEm)) + (d.decisaoObs ? ': “' + esc(d.decisaoObs) + '”.' : '.') +
+      ' O texto está travado. Para mudar, use “Reabrir para edição” (a aprovação deixa de valer).';
+    $('faixa').innerHTML = fx; $('faixa').className = 'faixa' + (fx ? ' on' : '');
+    const trava = travada(d);
+    if (A.ed && A.ed.isEditable === trava) A.ed.setEditable(!trava);
+    $('ferramentas').querySelectorAll('button, select').forEach(function(b){ if (b.dataset.c !== 'versao') b.disabled = trava; });
+    if (A.ed && !A.modoDefinido) { A.modoDefinido = true; definirModo(s === 'revisao' && souAprov, true); }
+    if (A.statusVisto && A.statusVisto !== s && s === 'revisao' && souAprov && !A.sugerindo) definirModo(true, true);
+    A.statusVisto = s;
+    if (A.sugs) pintarSugestoes();
+  }
+  function pintarHistorico(){
+    if (!A) return;
+    const NOME_EV = { enviada: 'enviou para aprovação de', aprovada: 'aprovou', devolvida: 'devolveu para ajustes', cancelada: 'cancelou o envio', reaberta: 'reabriu para edição' };
+    const l = A.eventos || [];
+    $('historico').innerHTML = l.length ? '<div class="muted" style="font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:2px 0 4px;">Histórico da aprovação</div>' +
+      l.map(function(e){ return '<div class="ver"><div><b>' + esc(e.porNome || '') + '</b> ' + esc(NOME_EV[e.tipo] || e.tipo) + (e.tipo === 'enviada' ? ' <b>' + esc(e.paraNome || '') + '</b>' : '') + '</div>' +
+        '<div class="muted">' + esc(quando(e.em)) + '</div>' + (e.obs ? '<div style="font-size:.8rem;margin-top:3px;">“' + esc(e.obs) + '”</div>' : '') + '</div>'; }).join('') : '';
+  }
+  function carimbo(){ return { alteradoEm: FV.serverTimestamp(), alteradoPor: eu.uid, alteradoPorNome: eu.nome }; }
+  function avisar(lote, para, tipo, trecho){
+    if (!para || para === eu.uid) return;
+    lote.set(db.collection('petAvisos').doc(), { para: para, de: eu.uid, deNome: eu.nome, peticaoId: A.id, tipo: tipo,
+      titulo: String(A.dados.titulo || '').slice(0, 200), trecho: String(trecho || '').slice(0, 300), em: FV.serverTimestamp(), lida: false });
+  }
+  function registrar(lote, tipo, obs, para, paraNome){
+    lote.set(A.ref.collection('eventos').doc(), { tipo: tipo, obs: String(obs || '').slice(0, 500), para: para || '', paraNome: String(paraNome || '').slice(0, 120), por: eu.uid, porNome: eu.nome, em: FV.serverTimestamp() });
+  }
+  // grava o que ainda está na fila antes de mudar o status (depois de aprovada, o texto não aceita mais mudanças)
+  async function descarregar(){ await new Promise(function(r){ setTimeout(r, 120); }); if (A && A.prov) await A.prov.enviar(); }
+  function erroFluxo(e){ return e && e.code === 'permission-denied' ? 'sem permissão (a pessoa escolhida precisa ter a aba Petições liberada; ou a petição mudou de situação).' : (e && e.message) || 'erro desconhecido.'; }
+  $('fluxo').addEventListener('click', function(e){
+    const b = e.target.closest('[data-fluxo]'); if (!b || !A) return;
+    ({ enviar: janelaEnviar, aprovar: janelaAprovar, devolver: janelaDevolver, cancelar: cancelarEnvio, reabrir: reabrir })[b.dataset.fluxo]();
+  });
+  async function janelaEnviar(){
+    await carregarEquipe();
+    if (!A) return;
+    let sel = A.dados.aprovadorUid || '';
+    const f = janela('<h2>Enviar para aprovação</h2>' +
+      '<p style="font-size:.84rem;margin:0 0 10px;">A pessoa recebe um aviso no sino do portal, revisa sugerindo mudanças (como no Google Docs) e depois aprova ou devolve para ajustes.</p>' +
+      '<label class="campo">Quem aprova<input id="ap-busca" placeholder="Digite o nome" autocomplete="off"></label><div class="pessoas-lista" id="ap-lista"></div>' +
+      '<label class="campo" style="margin-top:12px;">Mensagem (opcional)<textarea id="ap-msg" rows="2" maxlength="500" placeholder="Ex.: prazo amanhã; olhar os pedidos"></textarea></label>' +
+      '<div class="rodape"><button class="btn sec" id="ap-cancela">Cancelar</button><button class="btn" id="ap-ok">Enviar</button></div>');
+    const pint = function(){
+      const q = norm($('ap-busca').value).trim();
+      const l = EQUIPE.filter(function(p){ return !q || norm(p.nome).indexOf(q) >= 0; });
+      $('ap-lista').innerHTML = l.length ? l.map(function(p){ return '<label><input type="radio" name="ap" value="' + esc(p.uid) + '"' + (p.uid === sel ? ' checked' : '') + '> ' + esc(p.nome) + '</label>'; }).join('')
+        : '<span class="muted" style="font-size:.82rem;">Ninguém com esse nome.</span>';
+    };
+    pint(); $('ap-busca').focus();
+    $('ap-busca').oninput = pint;
+    $('ap-lista').onchange = function(e){ if (e.target.name === 'ap') sel = e.target.value; };
+    $('ap-cancela').onclick = function(){ f.remove(); };
+    $('ap-ok').onclick = async function(){
+      const p = EQUIPE.find(function(x){ return x.uid === sel; });
+      if (!p) { toast('Escolha quem vai aprovar.'); return; }
+      const msg = $('ap-msg').value.trim().slice(0, 500), bt = this;
+      bt.disabled = true;
+      try {
+        await descarregar();
+        const lote = db.batch();
+        lote.update(A.ref, Object.assign({ status: 'revisao', aprovadorUid: p.uid, aprovadorNome: p.nome.slice(0, 120), enviadoPor: eu.uid, enviadoPorNome: eu.nome,
+          enviadoEm: FV.serverTimestamp(), mensagem: msg, decisaoObs: '' }, carimbo()));
+        registrar(lote, 'enviada', msg, p.uid, p.nome); avisar(lote, p.uid, 'revisao', msg);
+        await lote.commit();
+        f.remove(); toast('Enviada para aprovação de ' + p.nome + '.');
+        if (A) gravarVersao(A, 'Enviada para aprovação de ' + p.nome, true).catch(function(){});
+      } catch (er) { bt.disabled = false; toast('Não foi possível enviar: ' + erroFluxo(er)); }
+    };
+  }
+  async function decidir(status, obs){
+    await descarregar();
+    const lote = db.batch();
+    lote.update(A.ref, Object.assign({ status: status, decididoPor: eu.uid, decididoPorNome: eu.nome, decididoEm: FV.serverTimestamp(), decisaoObs: obs }, carimbo()));
+    registrar(lote, status === 'aprovada' ? 'aprovada' : 'devolvida', obs, A.dados.enviadoPor, A.dados.enviadoPorNome);
+    avisar(lote, A.dados.enviadoPor, status, obs);
+    await lote.commit();
+  }
+  function janelaAprovar(){
+    const pend = FB.listarSugestoes(A.ed.state.doc).length;
+    const f = janela('<h2>Aprovar</h2>' + (pend
+      ? '<p class="aviso">Ainda há <b>' + pend + '</b> sugestão(ões) sem resposta. O texto aprovado precisa estar limpo: aceite ou rejeite cada uma ao lado, ou aceite todas aqui.</p>'
+      : '<p style="font-size:.85rem;margin:0 0 10px;">O texto fica travado como está agora e quem enviou recebe o aviso.</p>') +
+      '<label class="campo">Observação (opcional)<textarea id="dc-obs" rows="2" maxlength="500"></textarea></label>' +
+      '<div class="rodape"><button class="btn sec" id="dc-cancela">Cancelar</button>' + (pend ? '<button class="btn ok-btn" id="dc-ok">Aceitar todas e aprovar</button>' : '<button class="btn ok-btn" id="dc-ok">Aprovar</button>') + '</div>');
+    $('dc-cancela').onclick = function(){ f.remove(); };
+    $('dc-ok').onclick = async function(){
+      const bt = this; bt.disabled = true;
+      try {
+        if (pend) FB.resolverSugestoes(A.ed, null, true);
+        await decidir('aprovada', $('dc-obs').value.trim().slice(0, 500));
+        f.remove(); toast('Petição aprovada.');
+        if (A) gravarVersao(A, 'Aprovada por ' + eu.nome, false).catch(function(){});
+      } catch (er) { bt.disabled = false; toast('Não foi possível aprovar: ' + erroFluxo(er)); }
+    };
+  }
+  function janelaDevolver(){
+    const f = janela('<h2>Devolver para ajustes</h2><p style="font-size:.85rem;margin:0 0 10px;">As sugestões e os comentários ficam no texto para quem enviou ver. Quem enviou recebe o aviso.</p>' +
+      '<label class="campo">O que precisa ajustar?<textarea id="dv-obs" rows="3" maxlength="500" placeholder="Ex.: rever o pedido b) e o valor da causa"></textarea></label>' +
+      '<div class="rodape"><button class="btn sec" id="dv-cancela">Cancelar</button><button class="btn" id="dv-ok">Devolver</button></div>');
+    $('dv-obs').focus();
+    $('dv-cancela').onclick = function(){ f.remove(); };
+    $('dv-ok').onclick = async function(){
+      const obs = $('dv-obs').value.trim().slice(0, 500);
+      if (!obs) { toast('Escreva o que precisa ajustar.'); $('dv-obs').focus(); return; }
+      const bt = this; bt.disabled = true;
+      try { await decidir('ajustes', obs); f.remove(); toast('Devolvida para ajustes.'); }
+      catch (er) { bt.disabled = false; toast('Não foi possível devolver: ' + erroFluxo(er)); }
+    };
+  }
+  async function cancelarEnvio(){
+    if (!confirm('Cancelar o envio para aprovação de ' + (A.dados.aprovadorNome || '') + '? A petição volta a rascunho.')) return;
+    try {
+      const lote = db.batch();
+      lote.update(A.ref, Object.assign({ status: 'rascunho' }, carimbo()));
+      registrar(lote, 'cancelada', '', A.dados.aprovadorUid, A.dados.aprovadorNome); avisar(lote, A.dados.aprovadorUid, 'cancelada', '');
+      await lote.commit(); toast('Envio cancelado.');
+    } catch (er) { toast('Não foi possível cancelar: ' + erroFluxo(er)); }
+  }
+  async function reabrir(){
+    if (!confirm('Reabrir para edição? A aprovação de ' + (A.dados.decididoPorNome || '') + ' deixa de valer e será preciso aprovar de novo.')) return;
+    try {
+      const lote = db.batch();
+      lote.update(A.ref, Object.assign({ status: 'rascunho' }, carimbo()));
+      registrar(lote, 'reaberta', '', A.dados.decididoPor, A.dados.decididoPorNome); avisar(lote, A.dados.decididoPor, 'reaberta', '');
+      await lote.commit(); toast('Reaberta para edição.');
+    } catch (er) { toast('Não foi possível reabrir: ' + erroFluxo(er)); }
+  }
+
   // ---------- versões ----------
   function gravarVersao(a, rotulo, auto){
     const b = FB.fotoDoDoc(a.ydoc);
@@ -1055,10 +1330,11 @@
   });
   async function restaurar(b, v){
     if (!A || !A.ed) return;
+    if (travada(A.dados)) { toast('A petição está aprovada. Para restaurar uma versão, use antes “Reabrir para edição”.'); return; }
     if (!confirm('Voltar o texto para a versão de ' + quando(v.em) + '?\n\nO texto atual fica guardado como versão, então dá para desfazer.')) return;
     try { await gravarVersao(A, 'Antes de restaurar a versão de ' + quando(v.em), true); }
     catch (e) { if (!confirm('Não consegui guardar o texto atual (' + e.message + '). Restaurar mesmo assim?')) return; }
-    A.ed.commands.setContent(FB.jsonDaFoto(b));
+    semSugestao(function(){ A.ed.commands.setContent(FB.jsonDaFoto(b)); });
     toast('Versão restaurada.');
   }
 
@@ -1066,11 +1342,13 @@
     document.querySelectorAll('.lado .abas button').forEach(function(b){ b.classList.toggle('on', b.dataset.aba === qual); });
     $('p-coms').style.display = qual === 'coms' ? '' : 'none';
     $('p-vers').style.display = qual === 'vers' ? '' : 'none';
+    $('p-sugs').style.display = qual === 'sugs' ? '' : 'none';
   }
   document.querySelectorAll('.lado .abas button').forEach(function(b){ b.onclick = function(){ abaLado(b.dataset.aba); }; });
 
   // só no teste local (emulador): acesso ao estado para forçar a compactação
   if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) window.__redacao = { atual: function(){ return A; } };
+  window.__peticoes = { abrir: function(id){ if (id && /^[A-Za-z0-9_-]{1,80}$/.test(id)) abrir(id, true); } };
 
   // ---------- admin ----------
   function registrarAba(){

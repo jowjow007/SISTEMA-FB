@@ -1494,7 +1494,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v342</span>
+      <span class="version-tag">v343</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -3029,6 +3029,31 @@
   let valPendentes = [], valAvisosNovos = [], valAvisosLidos = [], valOuvindo = null, valAvisosOuvindo = null;
   function ehAbaValidacoes(t){ return !!t && (t.id === VAL_TAB_ID || /tools\/validacoes\//.test(t.url || '')); }
   function temValidacoes(){ return !!currentProfile && !ehContaCliente(currentProfile.role) && (currentProfile.tabs || []).indexOf(VAL_TAB_ID) !== -1; }
+  // Petições (fase 2): avisos de aprovação em petAvisos (quem envia, aprova ou devolve cria; só a pessoa avisada lê)
+  const PET_TAB_ID = 'redacao';
+  let petAvisosNovos = [], petAvisosLidos = [], petAvisosOuvindo = null;
+  function temPeticoes(){ return !!currentProfile && !ehContaCliente(currentProfile.role) && (currentProfile.role === 'admin' || (currentProfile.tabs || []).indexOf(PET_TAB_ID) !== -1); }
+  const PET_TIPOS_AVISO = { revisao: 'enviou uma petição para você aprovar', aprovada: 'aprovou sua petição', ajustes: 'devolveu sua petição para ajustes', cancelada: 'cancelou o envio para aprovação', reaberta: 'reabriu a petição que você aprovou' };
+  function petItemAviso(m, nova){
+    return '<button type="button" class="men-item' + (nova ? ' nova' : '') + '" data-petaviso="' + escapeHtml(m.id) + '" data-pet="' + escapeHtml(m.peticaoId) + '">'
+      + '<span class="q"><b>' + escapeHtml(m.deNome || 'Alguém') + '</b> ' + escapeHtml(PET_TIPOS_AVISO[m.tipo] || 'movimentou a petição') + ' · ' + escapeHtml(menQuando(m.em)) + '</span>'
+      + '<span class="t">' + escapeHtml(m.titulo || 'Petição') + '</span>' + (m.trecho ? '<span class="x">' + escapeHtml(m.trecho) + '</span>' : '') + '</button>';
+  }
+  function petMarcar(ids){
+    const lote = db.batch();
+    ids.forEach(function(id){ lote.update(db.collection('petAvisos').doc(id), {lida:true, lidaEm:firebase.firestore.FieldValue.serverTimestamp()}); });
+    lote.commit().catch(function(e){ console.error(e); });
+  }
+  // abre a aba Petições já com a petição aberta (sino)
+  function abrirPeticao(id){
+    if (!id) return;
+    const t = tabsCatalog.find(function(x){ return x.id === PET_TAB_ID && (currentProfile.role === 'admin' || (currentProfile.tabs || []).indexOf(x.id) !== -1); });
+    if (!t) { alert('Você ainda não tem acesso à aba Petições. Peça ao administrador para liberar.'); return; }
+    selectTab(t.id);
+    (function tentar(n){ let w = null; try { w = iframes[t.id] && iframes[t.id].contentWindow; } catch(e) {}
+      if (w && w.__peticoes && typeof w.__peticoes.abrir === 'function') { w.__peticoes.abrir(id); return; }
+      if (n < 80) setTimeout(function(){ tentar(n + 1); }, 250); })(0);
+  }
   function subscribeValidacoes(){
     if (!temValidacoes() || valOuvindo) return;
     valOuvindo = db.collection('validacoes').where('proximaAcaoUid', '==', currentProfile.uid).onSnapshot(function(s){
@@ -3296,7 +3321,7 @@
     const q = document.getElementById('mencoes-qtd'), dd = document.getElementById('mencoes-dropdown');
     if (!q || !dd) return;
     const alertas = temValidacoes() ? valAlertasPrazo() : [];
-    const total = menNovas.length + valAvisosNovos.length + alertas.length;
+    const total = menNovas.length + valAvisosNovos.length + alertas.length + petAvisosNovos.length;
     q.textContent = total > 99 ? '99+' : String(total); q.classList.toggle('show', total > 0);
     document.getElementById('mencoes-btn').title = total ? total + ' aviso(s) novo(s)' : 'Avisos: menções na Agenda e validações processuais';
     let h = '';
@@ -3304,12 +3329,17 @@
       h += '<div class="men-tit"><span>Validações processuais</span>' + (valAvisosNovos.length ? '<button type="button" id="val-todas">marcar como lidas</button>' : '') + '</div>'
         + (alertas.length || valAvisosNovos.length ? alertas.map(valItemAlerta).join('') + valAvisosNovos.map(function(m){ return valItemAviso(m, true); }).join('') : '<div class="men-vazio">Nenhum aviso novo.</div>');
     }
+    if (temPeticoes() && (petAvisosNovos.length || !temValidacoes())) {
+      h += '<div class="men-tit"' + (h ? ' style="margin-top:6px;"' : '') + '><span>Petições</span>' + (petAvisosNovos.length ? '<button type="button" id="pet-todas">marcar como lidas</button>' : '') + '</div>'
+        + (petAvisosNovos.length ? petAvisosNovos.map(function(m){ return petItemAviso(m, true); }).join('') : '<div class="men-vazio">Nenhum aviso novo.</div>');
+    }
     if (temAgenda()) {
       h += '<div class="men-tit"' + (h ? ' style="margin-top:6px;"' : '') + '><span>Chamaram você na Agenda</span>' + (menNovas.length ? '<button type="button" id="men-todas">marcar todas como lidas</button>' : '') + '</div>'
         + (menNovas.length ? menNovas.map(function(m){ return menItem(m, true); }).join('') : '<div class="men-vazio">Nenhuma menção nova.</div>');
     }
-    const lidas = menOrdenar(menLidas.map(function(m){ return Object.assign({ fonte: 'ag' }, m); }).concat(valAvisosLidos.map(function(m){ return Object.assign({ fonte: 'val' }, m); })));
-    if (lidas.length) h += '<div class="men-tit" style="margin-top:6px;"><span>Já lidos</span></div>' + lidas.slice(0, 15).map(function(m){ return m.fonte === 'val' ? valItemAviso(m, false) : menItem(m, false); }).join('');
+    const lidas = menOrdenar(menLidas.map(function(m){ return Object.assign({ fonte: 'ag' }, m); }).concat(valAvisosLidos.map(function(m){ return Object.assign({ fonte: 'val' }, m); }))
+      .concat(petAvisosLidos.map(function(m){ return Object.assign({ fonte: 'pet' }, m); })));
+    if (lidas.length) h += '<div class="men-tit" style="margin-top:6px;"><span>Já lidos</span></div>' + lidas.slice(0, 15).map(function(m){ return m.fonte === 'val' ? valItemAviso(m, false) : (m.fonte === 'pet' ? petItemAviso(m, false) : menItem(m, false)); }).join('');
     dd.innerHTML = h;
     dd.querySelectorAll('[data-men]').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); const id = b.getAttribute('data-men');
       if (menNovas.some(function(m){ return m.id === id; })) menMarcar([id]);
@@ -3317,6 +3347,10 @@
     dd.querySelectorAll('[data-val]').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); const id = b.getAttribute('data-valaviso');
       if (id && valAvisosNovos.some(function(m){ return m.id === id; })) valMarcar([id]);
       menFechar(); abrirValidacao(b.getAttribute('data-val')); }; });
+    dd.querySelectorAll('[data-pet]').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); const id = b.getAttribute('data-petaviso');
+      if (id && petAvisosNovos.some(function(m){ return m.id === id; })) petMarcar([id]);
+      menFechar(); abrirPeticao(b.getAttribute('data-pet')); }; });
+    const tp = document.getElementById('pet-todas'); if (tp) tp.onclick = function(e){ e.stopPropagation(); petMarcar(petAvisosNovos.map(function(m){ return m.id; })); };
     const t = document.getElementById('men-todas'); if (t) t.onclick = function(e){ e.stopPropagation(); menMarcar(menNovas.map(function(m){ return m.id; })); };
     const tv = document.getElementById('val-todas'); if (tv) tv.onclick = function(e){ e.stopPropagation(); valMarcar(valAvisosNovos.map(function(m){ return m.id; })); };
   }
@@ -3334,10 +3368,11 @@
   let menIniciado = false;
   function iniciarMencoes(){
     const b = document.getElementById('mencoes-btn');
-    if ((!temAgenda() && !temValidacoes()) || ehContaCliente(currentProfile.role)) {
+    if ((!temAgenda() && !temValidacoes() && !temPeticoes()) || ehContaCliente(currentProfile.role)) {
       b.style.display = 'none';
       if (menOuvindo) { menOuvindo(); menOuvindo = null; }
       if (valAvisosOuvindo) { valAvisosOuvindo(); valAvisosOuvindo = null; }
+      if (petAvisosOuvindo) { petAvisosOuvindo(); petAvisosOuvindo = null; }
       return;
     }
     b.style.display = '';
@@ -3351,6 +3386,8 @@
       dd.classList.add('open'); b.classList.add('open'); b.setAttribute('aria-expanded', 'true'); menDesenhar();
       if (temAgenda()) db.collection('agTeste_mencoes').where('para', '==', currentProfile.uid).where('lida', '==', true).limit(100).get()
         .then(function(s){ menLidas = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); }).catch(function(){});
+      if (temPeticoes()) db.collection('petAvisos').where('para', '==', currentProfile.uid).where('lida', '==', true).limit(100).get()
+        .then(function(s){ petAvisosLidos = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); }).catch(function(){});
       if (temValidacoes()) db.collection('valAvisos').where('para', '==', currentProfile.uid).where('lida', '==', true).limit(100).get()
         .then(function(s){ valAvisosLidos = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); }).catch(function(){});
     });
@@ -3359,6 +3396,9 @@
     if (temAgenda()) menOuvindo = db.collection('agTeste_mencoes').where('para', '==', currentProfile.uid).where('lida', '==', false)
       .onSnapshot(function(s){ menNovas = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); },
         function(e){ console.warn('menções:', e.code || e); });
+    if (temPeticoes()) petAvisosOuvindo = db.collection('petAvisos').where('para', '==', currentProfile.uid).where('lida', '==', false)
+      .onSnapshot(function(s){ petAvisosNovos = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); },
+        function(e){ console.warn('avisos de petições:', e.code || e); });
     if (temValidacoes()) valAvisosOuvindo = db.collection('valAvisos').where('para', '==', currentProfile.uid).where('lida', '==', false)
       .onSnapshot(function(s){ valAvisosNovos = menOrdenar(s.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })); menDesenhar(); },
         function(e){ console.warn('avisos de validações:', e.code || e); });
