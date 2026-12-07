@@ -37,7 +37,6 @@ const DATA_DE = {
   extrato: r => r.data,
   conciliacoes: r => r.data,
   cobrancas: r => r.vencimento || r.dataCriacao || r.criadoEm,
-  importacoes: r => r.criadoEm,
   repasses: r => r.competencia || r.data,
   aprovacoes: r => r.solicitadoEm,
 };
@@ -45,6 +44,9 @@ const DATA_DE = {
 const NAO_GRAVAR = new Set(['usuarios']);
 
 export function pacoteDe(store, rec) {
+  // cada importação no seu próprio documento: o registro guarda a lista do que ela criou (para desfazer)
+  // e duas migrações grandes no mesmo mês não cabem num pacote só
+  if (store === 'importacoes' && rec?.id) return `${store}__${String(rec.id).replace(/[^\w-]/g, '_')}`;
   const f = DATA_DE[store];
   const d = f ? f(rec || {}) : null;
   const m = typeof d === 'string' && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : 'geral';

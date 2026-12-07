@@ -7,6 +7,7 @@ import { parseDate, addMonths, today, ym, ymAdd, ymStart, ymEnd, addDays } from 
 import { sha256, validaCPF, validaCNPJ, uid } from '../../tools/financeiro/js/lib/util.js';
 import { parseCSV, detectarDelimitador, decodificar, parseOFX, lerArquivo } from '../../tools/financeiro/js/import/parsers.js';
 import { arquivoDasCobrancas } from '../../tools/financeiro/js/views/importacao.js';
+import { pacoteDe } from '../../tools/financeiro/js/lib/db-firestore.js';
 import { detectar, normalizar, faturaNaDescricao, nomeNaDescricao, classificarSituacaoAsaas, valorBancario } from '../../tools/financeiro/js/import/layouts.js';
 import * as P from '../../tools/financeiro/js/import/pipeline.js';
 import * as auth from '../../tools/financeiro/js/domain/auth.js';
@@ -374,6 +375,11 @@ Transferência,Confirmado,26/01/2026,26/01/2026,,"-100,00","-100,00","PARA OUTRA
   const tot = R.totais(R.entradasCaixa({ filtros: { origem: 'meudinheiro' } }));
   eq(tot.receitas, 35000); eq(tot.despesasResultado, 26250, 'retirada fora do resultado'); eq(tot.foraResultadoSaidas, 400000);
   const s2 = mk(); await P.analisar(s2); eq(s2.resumo.criar, 0, 'reimportação não cria'); eq(s2.resumo.jaImportados, 5);
+  ok(Object.values(imp.hashes).every(h => h.length === 16), 'impressões dos registros curtas (cabem no banco do Portal)');
+  const tAlt = db.all('titulos').find(x => x.idExterno === 'md:90000005');
+  await db.commit([{ type: 'put', store: 'titulos', value: { ...tAlt, obs: 'mexido depois' } }], { acao: 'teste' });
+  ok(!P.podeDesfazer(imp.id).ok, 'alteração posterior detectada pela impressão curta');
+  await db.commit([{ type: 'put', store: 'titulos', value: tAlt }], { acao: 'teste' });
   ok(P.podeDesfazer(imp.id).ok, 'pode desfazer');
   await P.desfazer(imp.id, 'teste');
   ok(!db.all('titulos').some(x => x.idExterno?.startsWith('md:')), 'títulos removidos'); ok(!db.all('contas').some(c => c.nome === 'Conta MD Teste (Meu Dinheiro)'), 'conta removida');
@@ -459,6 +465,11 @@ await t('Meu Dinheiro + Asaas: nova exportação baixa pendentes pagos depois; A
 
 // ============ FUMAÇA: todas as telas renderizam ============
 const { gerarDemo } = await import('../../tools/financeiro/js/domain/demo.js');
+await t('Banco do Portal: cada importação no seu próprio pacote', async () => {
+  const a = pacoteDe('importacoes', { id: 'imp_a1', criadoEm: '2026-12-07T01:00:00Z' }), b = pacoteDe('importacoes', { id: 'imp_b2', criadoEm: '2026-12-07T02:00:00Z' });
+  ok(a !== b, 'duas importações do mesmo mês em documentos diferentes'); eq(a, 'importacoes__imp_a1');
+  eq(pacoteDe('titulos', { vencimento: '2026-12-10' }), 'titulos__2026-12');
+});
 await t('Base de demonstração é gerada separada', async () => {
   const d = await gerarDemo();
   db.setContext({ empresaId: d.id, empresasPermitidas: db.all('empresas').map(e => e.id) });

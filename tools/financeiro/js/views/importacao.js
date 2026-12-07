@@ -449,11 +449,15 @@ const ETAPA_RENDER = [
       proximo: 'Confirmar e gravar',
       podeAvancar: criar + atualizar + vincular > 0 || (extrato && regs.some(r => r.chave && r._acao !== 'erro' && r._acao !== 'ignorar')) || c(r => r._plano?.acao === 'ignorar_regra') > 0,
       onNext: async () => {
+        // Gravação grande vai em partes: se uma falhar, parte já entrou. Confirmar o mesmo plano de novo
+        // duplicaria os lançamentos; é preciso analisar o arquivo de novo (o que já entrou é reconhecido).
+        if (s._gravacaoInterrompida) throw new db.ValidationError('A gravação desta importação foi interrompida. Clique em “Cancelar importação” e envie o arquivo de novo: a nova análise reconhece o que já foi gravado e grava só o restante.');
         progressBar(30);
         try {
           if (el.querySelector('#usar-saldo')?.checked) await salvarConta({ ...conta, saldoInicial: s.saldos.inicial, dataSaldoInicial: s.saldos.dataInicial, justificativa: `Saldo inicial informado no arquivo ${s.arquivo.nome}` });
           progressBar(60);
-          st.resultado = await P.confirmar(s);
+          try { st.resultado = await P.confirmar(s); }
+          catch (e) { if (!(e instanceof db.PermissionError) && !(e instanceof db.PeriodoFechadoError)) s._gravacaoInterrompida = true; throw e; }
           progressBar(100);
         } finally { setTimeout(() => progressBar(null), 400); }
       },

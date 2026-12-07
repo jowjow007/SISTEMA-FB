@@ -669,7 +669,7 @@ export async function confirmar(s) {
   // Registro da importação + arquivo original
   const arqId = uid('arq');
   const hashes = {};
-  for (const o of ops) if (o.type === 'put') hashes[`${o.store}:${o.value.id}`] = sha256(JSON.stringify(o.value));
+  for (const o of ops) if (o.type === 'put') hashes[`${o.store}:${o.value.id}`] = sha256(JSON.stringify(o.value)).slice(0, 16); // 64 bits bastam para notar alteração
   const resumo = { ...s.resumo };
   const imp = {
     id: impId, empresaId, tipo: s.tipo, tipoLabel: LAYOUTS[s.tipo]?.label || (s.ofx ? (s.ofx.asaas ? 'Extrato Asaas (OFX)' : 'Extrato bancário (OFX)') : s.tipo),
@@ -700,7 +700,7 @@ export function podeDesfazer(impId) {
     if (store === 'importacoes' || store === 'arquivos' || store === 'regras') continue;
     const atual = db.get(store, id);
     if (!atual) { problemas.push(`${store}: registro removido após a importação`); continue; }
-    if (sha256(JSON.stringify(atual)) !== h) problemas.push(`${store}: “${atual.descricao || atual.nome || id}” foi alterado depois da importação`);
+    if (sha256(JSON.stringify(atual)).slice(0, h.length) !== h) problemas.push(`${store}: “${atual.descricao || atual.nome || id}” foi alterado depois da importação`);
     if (problemas.length > 8) break;
   }
   const criadosIds = new Set(Object.values(imp.criados || {}).flat());
