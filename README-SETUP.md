@@ -1353,3 +1353,31 @@ O Relatório de Cobranças ganha a opção **"Direto do Asaas"** (só o administ
 Regras: nenhuma regra nova do Firestore (a página só lê o próprio `users/{uid}`). O Worker também exige admin com acesso ativo. Testes: `node tests/worker-asaas/worker.test.mjs` (Firebase e Asaas simulados).
 
 Para trocar para a conta real: gere a chave de produção no Asaas e troque o Secret `ASAAS_API_KEY`. Não é preciso mudar o código.
+
+## 17. Financeiro dentro do Portal (`tools/financeiro/`)
+
+O Financeiro (receitas, despesas, honorários, conciliação, DRE, importações do Asaas e dos bancos) abre como uma aba do Portal, com as áreas em abas no topo e as telas de cada área logo abaixo (como em Condomínios). O login é o do Portal; não há senha própria.
+
+**Quem entra.** O dono (`jonathan@fonsecaebraga.com.br`) entra sempre, como sócio administrador. As outras pessoas da equipe só entram depois de liberadas por ele em **Financeiro › Administração › Usuários e permissões** (ou no botão com o nome › "Quem pode abrir o Financeiro"), com um destes perfis: Sócio administrador, Gestor financeiro, Administrativo, Contabilidade externa, Auditor. Contabilidade e Auditor só leem. Cliente do Portal nunca entra. A liberação fica em `financeiroAcesso/{uid}`. Além disso, a pessoa precisa ter a aba "Financeiro" no Portal para vê-la no menu.
+
+**Onde ficam os dados.** No Firestore do Portal (São Paulo, com os backups automáticos já ligados), numa área travada pelas regras:
+- `financeiro/{store}__{AAAA-MM|geral}`: registros compactados em pacotes por mês;
+- `financeiroAuditoria/{a…}`: trilha de auditoria encadeada por hash (um documento por gravação; ninguém altera; apagar só o dono, ao restaurar ou zerar);
+- `financeiroArquivos/{store}__{id}` e `/partes/{n}`: anexos e arquivos originais das importações;
+- `financeiroAcesso/{uid}`: quem pode abrir e com qual perfil.
+
+Duas pessoas usando ao mesmo tempo veem as mudanças uma da outra sem recarregar.
+
+**Instalar (uma vez):**
+1. Publicar as regras do Firestore com o bloco "Financeiro (06/12/2026)" (cole o arquivo `firestore.rules` inteiro; confira antes com `python tests/comparar-regras.py`).
+2. Administração › Abas › nova aba **Financeiro**, caminho `tools/financeiro/index.html`; dê a aba só a quem também for liberado no Financeiro.
+3. Abrir o Financeiro como dono: na primeira vez aparece **Primeiro acesso**. Escolha **Carregar arquivo de dados** (migração do Meu Dinheiro ou backup do Financeiro de teste) ou **Começar do zero**.
+4. Atualizar o Worker `portal-fb-asaas` (seção 16) colando de novo `tools/cobrancas/worker.js`. Isso libera a busca de cobranças dentro do Financeiro.
+
+**Asaas dentro do Financeiro.** Em Importar lançamentos › Importar dados do Asaas › **Buscar direto do Asaas**, escolha o período. O botão traz todas as cobranças com vencimento ou pagamento no período, em qualquer situação, no mesmo formato da planilha "Cobranças › Exportar". Depois segue a conferência normal: nada é gravado antes de confirmar, e buscar de novo não duplica nada, porque o identificador é o número da fatura, o mesmo da planilha. Quem pode buscar: o dono e quem estiver liberado como Sócio ou Gestor. O extrato da conta Asaas continua pelo arquivo (XLSX ou OFX).
+
+**Testes:**
+- `python tests/financeiro/rodar_testes.py`: lógica e telas.
+- `tests/firestore-rules/regras.test.js`: grupo 17.
+- `node tests/worker-asaas/worker.test.mjs`.
+- `tests/funcional/financeiro.py`, no emulador, em portas próprias: Firestore 8181, Auth 9191 e site 8792.

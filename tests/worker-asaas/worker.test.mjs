@@ -21,7 +21,16 @@ async function token(uid, extra) {
   return h + '.' + p + '.' + b64u(sig);
 }
 
-const USERS = { admin1: { role: 'admin', acesso: 'ativo' }, equipe1: { role: 'colaborador', acesso: 'ativo' }, adminInativo: { role: 'admin', acesso: 'bloqueado' } };
+const USERS = { admin1: { role: 'admin', acesso: 'ativo' }, equipe1: { role: 'colaborador', acesso: 'ativo' }, adminInativo: { role: 'admin', acesso: 'bloqueado' },
+  dono: { role: 'admin', acesso: 'ativo' }, donoBloq: { role: 'admin', acesso: 'bloqueado' }, finGestor: { role: 'membro', acesso: 'ativo' }, finAud: { role: 'membro', acesso: 'ativo' },
+  finInativo: { role: 'membro', acesso: 'ativo' }, membroSem: { role: 'membro', acesso: 'ativo' }, clienteFin: { role: 'cliente', acesso: 'ativo' } };
+const ACESSO_FIN = { finGestor: { perfil: 'gestor', ativo: true }, finAud: { perfil: 'auditor', ativo: true }, finInativo: { perfil: 'gestor', ativo: false }, clienteFin: { perfil: 'socio', ativo: true } };
+// período: 2 com vencimento no período (uma também paga nele), 1 vencida antes e paga no período
+const PER_VENC = [
+  { id: 'pay_f1', customer: 'cus_A', value: 1500, originalValue: null, netValue: 1497.01, dueDate: '2026-11-05', originalDueDate: '2026-11-05', paymentDate: '2026-11-04', status: 'RECEIVED', billingType: 'PIX', invoiceNumber: '931563829', dateCreated: '2026-10-01', creditDate: '2026-11-04', subscription: 'sub_1', nossoNumero: '' },
+  { id: 'pay_f2', customer: 'cus_B', value: 800, dueDate: '2026-11-20', status: 'PENDING', billingType: 'BOLETO', invoiceNumber: '931563830', dateCreated: '2026-10-02', installment: 'ins_9', installmentNumber: 2, externalReference: 'contrato-12' },
+];
+const PER_PAG = [PER_VENC[0], { id: 'pay_f3', customer: 'cus_A', value: 300, netValue: 299, dueDate: '2026-10-10', paymentDate: '2026-11-02', status: 'CONFIRMED', billingType: 'CREDIT_CARD', invoiceNumber: '931563700', dateCreated: '2026-09-01' }];
 // 230 vencidas (3 páginas) + 2 a vencer; 3 clientes, um deles excluído no Asaas
 const vencidas = [];
 for (let i = 0; i < 230; i++) vencidas.push({ id: 'pay_v' + i, customer: i % 2 ? 'cus_A' : 'cus_B', value: 1100 + i, originalValue: i === 0 ? null : 1000 + i, dueDate: '2026-11-10', originalDueDate: i === 1 ? '2026-10-05' : null, status: 'OVERDUE', billingType: 'BOLETO', invoiceNumber: '000' + i, invoiceUrl: 'https://www.asaas.com/i/' + i, deleted: false });
@@ -33,6 +42,10 @@ globalThis.fetch = async (url, opts) => {
   url = String(url); opts = opts || {};
   const resp = (obj, st) => new Response(JSON.stringify(obj), { status: st || 200, headers: { 'Content-Type': 'application/json' } });
   if (url.includes('googleapis.com/service_accounts')) return resp({ keys: [jwkPub] });
+  if (url.includes('firestore.googleapis.com') && url.includes('/financeiroAcesso/')) {
+    const a = ACESSO_FIN[decodeURIComponent(url.split('/financeiroAcesso/')[1])];
+    return a ? resp({ fields: { perfil: { stringValue: a.perfil }, ativo: { booleanValue: a.ativo } } }) : resp({}, 404);
+  }
   if (url.includes('firestore.googleapis.com')) {
     const uid = decodeURIComponent(url.split('/users/')[1]);
     const u = USERS[uid]; if (!u) return resp({}, 404);
@@ -45,6 +58,8 @@ globalThis.fetch = async (url, opts) => {
     if (modoAsaas === '429') return resp({}, 429);
     const u = new URL(url);
     if (u.pathname.endsWith('/finance/balance')) return resp({ balance: 1234.56 });
+    if (u.pathname.endsWith('/payments') && u.searchParams.get('dueDate[ge]')) return resp({ hasMore: false, data: PER_VENC });
+    if (u.pathname.endsWith('/payments') && u.searchParams.get('paymentDate[ge]')) return resp({ hasMore: false, data: PER_PAG });
     if (u.pathname.endsWith('/payments')) {
       const lista = u.searchParams.get('status') === 'OVERDUE' ? vencidas : aVencer;
       const off = +u.searchParams.get('offset'), lim = +u.searchParams.get('limit');
@@ -128,6 +143,50 @@ confere('limite do Asaas: 503 com aviso', r.status === 503 && /esperar/.test(r.b
 modoAsaas = 'normal';
 r = await chamar('/nada', ENV_TESTE, { uid: 'admin1' });
 confere('rota desconhecida: 404', r.status === 404);
+
+console.log('Financeiro (cobranças do período, para a importação)');
+const DONO_TOK = { email: 'jonathan@fonsecaebraga.com.br' };
+const PER = '/financeiro/cobrancas?inicio=2026-11-01&fim=2026-11-30';
+r = await chamar(PER, ENV_TESTE, { uid: 'dono', tokenExtra: DONO_TOK });
+confere('dono busca as cobranças do período', r.status === 200 && (r.body.linhas || []).length === 3, { st: r.status, e: r.body.error, n: (r.body.linhas || []).length });
+const F = r.body.linhas || [];
+const f1 = F.find(x => x['Identificador'] === '931563829'), f2 = F.find(x => x['Identificador'] === '931563830'), f3 = F.find(x => x['Identificador'] === '931563700');
+confere('sem repetir a que venceu e foi paga no período', F.filter(x => x['Identificador'] === '931563829').length === 1);
+confere('cobrança paga no período mas vencida antes entra', !!f3 && f3['Situação'] === 'Confirmada' && f3['Data de Pagamento'] === '02/11/2026', f3);
+confere('colunas da planilha (Identificador = número da fatura)', f1 && f1['Número da fatura'] === '931563829' && f1['Nome'] === 'Condomínio Teste A' && f1['CPF ou CNPJ'] === '12345678000190', f1);
+confere('datas no formato da planilha', f1['Vencimento'] === '05/11/2026' && f1['Data de criação'] === '01/10/2026' && f1['Data de crédito'] === '04/11/2026', f1);
+confere('valores numéricos (bruto e líquido)', f1['Valor'] === 1500 && f1['Valor Líquido'] === 1497.01 && f1['Valor original'] === null, f1);
+confere('situação e forma em português', f1['Situação'] === 'Recebida' && f1['Forma de pagamento'] === 'Pix' && f2['Forma de pagamento'] === 'Boleto Bancário');
+confere('tipo de cobrança: recorrente / parcelada / avulsa', f1['Tipo de cobrança'] === 'Recorrente' && f2['Tipo de cobrança'] === 'Parcelada' && f3['Tipo de cobrança'] === 'Avulsa');
+confere('parcela, parcelamento e referência externa', f2['Número da parcela'] === '2' && f2['Identificador do parcelamento'] === 'ins_9' && f2['Identificador externo'] === 'contrato-12', f2);
+confere('filtros de data enviados ao Asaas', chamadasAsaas.some(c => decodeURIComponent(c.url).includes('dueDate[ge]=2026-11-01') && decodeURIComponent(c.url).includes('dueDate[le]=2026-11-30')) && chamadasAsaas.some(c => decodeURIComponent(c.url).includes('paymentDate[ge]=2026-11-01')));
+r = await chamar(PER, ENV_TESTE, { uid: 'finGestor' });
+confere('gestor liberado no Financeiro busca', r.status === 200 && r.body.linhas.length === 3, r.status);
+r = await chamar('/financeiro/status', ENV_TESTE, { uid: 'finGestor' });
+confere('gestor liberado vê o ambiente e o saldo', r.status === 200 && r.body.ambiente === 'teste' && r.body.saldo === 1234.56, r.body);
+r = await chamar(PER, ENV_TESTE, { uid: 'finAud' });
+confere('auditor do Financeiro NÃO busca no Asaas', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'finInativo' });
+confere('liberação desativada: 403', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'membroSem' });
+confere('equipe sem liberação: 403', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'admin1' });
+confere('admin comum sem liberação no Financeiro: 403', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'clienteFin' });
+confere('cliente do portal (mesmo com liberação gravada): 403', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'donoBloq', tokenExtra: DONO_TOK });
+confere('e-mail do dono com cadastro bloqueado: 403', r.status === 403, r);
+r = await chamar(PER, ENV_TESTE, { uid: 'membroSem', tokenExtra: DONO_TOK });
+confere('e-mail do dono no token de outra pessoa ativa vale como dono (o e-mail é do Auth)', r.status === 200, r.status);
+r = await chamar('/financeiro/cobrancas?inicio=2026-11-31&fim=2026-12-01', ENV_TESTE, { uid: 'dono', tokenExtra: DONO_TOK });
+confere('data inexistente recusada', r.status === 400, r);
+r = await chamar('/financeiro/cobrancas?inicio=2025-01-01&fim=2026-11-30', ENV_TESTE, { uid: 'dono', tokenExtra: DONO_TOK });
+confere('período acima de 12 meses recusado', r.status === 400 && /12 meses/.test(r.body.error), r);
+r = await chamar('/financeiro/cobrancas?inicio=2026-11-30&fim=2026-11-01', ENV_TESTE, { uid: 'dono', tokenExtra: DONO_TOK });
+confere('fim antes do início recusado', r.status === 400, r);
+r = await chamar('/cobrancas', ENV_TESTE, { uid: 'finGestor' });
+confere('liberação do Financeiro não abre a rota do admin', r.status === 403, r);
+confere('nunca usou método diferente de GET (Financeiro)', !metodoNaoGet);
 
 console.log('\n' + ok + ' ok, ' + falhas + ' falha(s)');
 process.exit(falhas ? 1 : 0);

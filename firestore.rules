@@ -711,6 +711,86 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- Financeiro (06/12/2026) — tools/financeiro ----------
+    // Área travada: só o dono (sempre sócio administrador) e as pessoas da equipe que ele liberar em
+    // financeiroAcesso/{uid} (perfil + ativo). Leitura: todos os perfis liberados. Gravação: sócio, gestor
+    // e administrativo. Auditoria: só criação (ninguém altera; apagar só o dono, ao restaurar/zerar).
+    // Os registros ficam em pacotes compactados por mês (financeiro/{store}__{AAAA-MM}), não um por documento.
+    function isDonoFinanceiro() {
+      return isEquipe() && request.auth.token.email == 'jonathan@fonsecaebraga.com.br';
+    }
+    function acessoFinanceiro() {
+      return get(/databases/$(database)/documents/financeiroAcesso/$(request.auth.uid)).data;
+    }
+    function liberadoFinanceiro(perfis) {
+      return isEquipe()
+        && exists(/databases/$(database)/documents/financeiroAcesso/$(request.auth.uid))
+        && acessoFinanceiro().get('ativo', false) == true
+        && acessoFinanceiro().get('perfil', '') in perfis;
+    }
+    function leFinanceiro() {
+      return isDonoFinanceiro() || liberadoFinanceiro(['socio', 'gestor', 'administrativo', 'contabilidade', 'auditor']);
+    }
+    function gravaFinanceiro() {
+      return isDonoFinanceiro() || liberadoFinanceiro(['socio', 'gestor', 'administrativo']);
+    }
+    function carimboFinanceiro() {
+      return request.resource.data.por == request.auth.uid && request.resource.data.em == request.time;
+    }
+    // pacotes de registros: {store}__{AAAA-MM|geral}, conteúdo compactado em z
+    match /financeiro/{pacote} {
+      allow read: if leFinanceiro();
+      allow create, update: if gravaFinanceiro() && carimboFinanceiro()
+          && request.resource.data.keys().hasOnly(['store', 'chave', 'z', 'n', 'w', 'por', 'em'])
+          && request.resource.data.store is string && request.resource.data.chave is string
+          && pacote == request.resource.data.store + '__' + request.resource.data.chave
+          && request.resource.data.z is bytes && request.resource.data.z.size() <= 1000000
+          && request.resource.data.n is int && request.resource.data.w is string;
+      allow delete: if gravaFinanceiro();
+    }
+    match /financeiroAuditoria/{id} {
+      allow read: if leFinanceiro();
+      // um documento por gravação, com os eventos dela compactados em z (seq = primeiro evento, ultimo = último)
+      allow create: if gravaFinanceiro() && carimboFinanceiro()
+          && request.resource.data.keys().hasOnly(['seq', 'ultimo', 'n', 'ts', 'entidades', 'usuarioId', 'z', 'por', 'em'])
+          && request.resource.data.seq is int && request.resource.data.ultimo is int
+          && request.resource.data.ultimo >= request.resource.data.seq
+          && request.resource.data.entidades is list && request.resource.data.entidades.size() <= 2000
+          && request.resource.data.z is bytes && request.resource.data.z.size() <= 1000000;
+      allow update: if false;
+      allow delete: if isDonoFinanceiro();
+    }
+    // anexos e arquivos de importação: metadados aqui, conteúdo em /partes/{n}
+    match /financeiroArquivos/{id} {
+      allow read: if leFinanceiro();
+      allow create, update: if gravaFinanceiro() && carimboFinanceiro()
+          && request.resource.data.keys().hasOnly(['store', 'id', 'partes', 'mime', 'importacaoId', 'entidadeId', 'empresaId', 'j', 'por', 'em'])
+          && request.resource.data.store in ['anexos', 'arquivos']
+          && id == request.resource.data.store + '__' + request.resource.data.id
+          && request.resource.data.partes is int && request.resource.data.partes <= 200
+          && request.resource.data.j is string && request.resource.data.j.size() <= 200000;
+      allow delete: if gravaFinanceiro();
+      match /partes/{n} {
+        allow read: if leFinanceiro();
+        allow create, update: if gravaFinanceiro()
+            && request.resource.data.keys().hasOnly(['d'])
+            && request.resource.data.d is bytes && request.resource.data.d.size() <= 1000000;
+        allow delete: if gravaFinanceiro();
+      }
+    }
+    // quem pode abrir o Financeiro (só o dono libera; a pessoa lê o próprio)
+    match /financeiroAcesso/{uid} {
+      allow get: if isDonoFinanceiro() || (isEquipe() && request.auth.uid == uid);
+      allow list, delete: if isDonoFinanceiro();
+      allow create, update: if isDonoFinanceiro()
+          && request.resource.data.keys().hasOnly(['nome', 'email', 'perfil', 'ativo', 'empresas', 'atualizadoEm', 'atualizadoPor'])
+          && request.resource.data.perfil in ['socio', 'gestor', 'administrativo', 'contabilidade', 'auditor']
+          && request.resource.data.ativo is bool
+          && request.resource.data.empresas is list && request.resource.data.empresas.size() <= 20
+          && request.resource.data.atualizadoEm == request.time
+          && request.resource.data.atualizadoPor == request.auth.uid;
+    }
+
     // Remuneração variável (tools/remuneracao): só o dono configura, lança o lucro e libera pessoas.
     // Cada pessoa liberada lê apenas o próprio cadastro e o próprio extrato — nem outros admins veem o resto.
     function isDonoRemuneracao() {

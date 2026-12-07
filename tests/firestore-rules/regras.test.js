@@ -504,6 +504,74 @@ async function main() {
   await caso(G, 'admin NÃO grava campo fora da lista (ex.: e-mail)', () => assertFails(db(P.admin).doc('assinantes/u-x').set({ nome: 'FICTÍCIO', email: 'x@exemplo.test' })));
   await caso(G, 'admin apaga assinante', () => assertSucceeds(db(P.admin).doc('assinantes/u-x').delete()));
 
+  G = '17. Financeiro (só o dono e quem ele liberar; leitura × gravação por perfil; auditoria só cresce)';
+  {
+    const DONO = { uid: 'u-dono-fin', email: 'jonathan@fonsecaebraga.com.br' };
+    const DONO_FALSO = { uid: 'u-dono-falso', email: 'jonathan@fonsecaebraga.com.br' };   // mesmo e-mail, sem cadastro ativo
+    const GEST = { uid: 'u-fin-gestor', email: 'fingestor@exemplo.test' };
+    const AUD = { uid: 'u-fin-aud', email: 'finaud@exemplo.test' };
+    const INAT = { uid: 'u-fin-inativo', email: 'fininat@exemplo.test' };
+    const ts = require('firebase/firestore');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await d.doc('users/u-dono-fin').set({ email: DONO.email, displayName: 'Dono', role: 'admin', tabs: [], acesso: 'ativo' });
+      await d.doc('users/u-dono-falso').set({ email: DONO.email, displayName: 'Falso', role: 'membro', tabs: ['agenda'], acesso: 'pendente' });
+      for (const [u, e] of [['u-fin-gestor', GEST.email], ['u-fin-aud', AUD.email], ['u-fin-inativo', INAT.email]]) await d.doc('users/' + u).set({ email: e, displayName: u, role: 'membro', tabs: ['agenda'], acesso: 'ativo' });
+      await d.doc('financeiroAcesso/u-fin-gestor').set({ nome: 'G', email: GEST.email, perfil: 'gestor', ativo: true, empresas: ['*'] });
+      await d.doc('financeiroAcesso/u-fin-aud').set({ nome: 'A', email: AUD.email, perfil: 'auditor', ativo: true, empresas: ['*'] });
+      await d.doc('financeiroAcesso/u-fin-inativo').set({ nome: 'I', email: INAT.email, perfil: 'gestor', ativo: false, empresas: ['*'] });
+      await d.doc('financeiroAcesso/u-deslig').set({ nome: 'D', email: 'deslig@exemplo.test', perfil: 'socio', ativo: true, empresas: ['*'] });
+      await d.doc('financeiro/titulos__2026-01').set({ store: 'titulos', chave: '2026-01', z: ts.Bytes.fromUint8Array(new Uint8Array([1, 2])), n: 1, w: 'x', por: 'u-dono-fin', em: new Date() });
+      await d.doc('financeiroAuditoria/a0000000001').set({ seq: 1, ultimo: 1, n: 1, ts: '2026-01-01', entidades: ['t1'], usuarioId: 'u-dono-fin', z: ts.Bytes.fromUint8Array(new Uint8Array([1])), por: 'u-dono-fin', em: new Date() });
+    });
+    const pac = (u, extra) => Object.assign({ store: 'titulos', chave: '2026-02', z: ts.Bytes.fromUint8Array(new Uint8Array([3])), n: 1, w: 'w1', por: u.uid, em: ts.serverTimestamp() }, extra || {});
+    const evento = (u, seq, extra) => Object.assign({ seq, ultimo: seq + 2, n: 3, ts: '2026-02-01', entidades: ['t2'], usuarioId: u.uid, z: ts.Bytes.fromUint8Array(new Uint8Array([7])), por: u.uid, em: ts.serverTimestamp() }, extra || {});
+    await caso(G, 'dono lê os pacotes', () => assertSucceeds(db(DONO).collection('financeiro').get()));
+    await caso(G, 'dono grava pacote', () => assertSucceeds(db(DONO).doc('financeiro/titulos__2026-02').set(pac(DONO))));
+    await caso(G, 'mesmo e-mail do dono sem cadastro ativo NÃO lê', () => assertFails(db(DONO_FALSO).collection('financeiro').get()));
+    await caso(G, 'admin comum (não dono, sem liberação) NÃO lê', () => assertFails(db(P.admin).collection('financeiro').get()));
+    await caso(G, 'membro sem liberação NÃO lê', () => assertFails(db(P.membro).doc('financeiro/titulos__2026-01').get()));
+    await caso(G, 'cliente NÃO lê', () => assertFails(db(P.cliente).doc('financeiro/titulos__2026-01').get()));
+    await caso(G, 'anônimo NÃO lê', () => assertFails(anon().doc('financeiro/titulos__2026-01').get()));
+    await caso(G, 'desligado com liberação esquecida NÃO lê', () => assertFails(db(P.desligado).doc('financeiro/titulos__2026-01').get()));
+    await caso(G, 'liberação desativada NÃO lê', () => assertFails(db(INAT).doc('financeiro/titulos__2026-01').get()));
+    await caso(G, 'gestor liberado lê e grava', async () => {
+      await assertSucceeds(db(GEST).doc('financeiro/titulos__2026-01').get());
+      await assertSucceeds(db(GEST).doc('financeiro/titulos__2026-03').set(pac(GEST, { chave: '2026-03' })));
+    });
+    await caso(G, 'gravação com autor de outra pessoa é negada', () => assertFails(db(GEST).doc('financeiro/titulos__2026-04').set(pac(DONO, { chave: '2026-04' }))));
+    await caso(G, 'pacote com nome diferente do conteúdo é negado', () => assertFails(db(GEST).doc('financeiro/titulos__2026-05').set(pac(GEST, { chave: '2026-06' }))));
+    await caso(G, 'pacote com campo fora da lista é negado', () => assertFails(db(GEST).doc('financeiro/titulos__2026-07').set(pac(GEST, { chave: '2026-07', extra: 1 }))));
+    await caso(G, 'auditor lê mas NÃO grava', async () => {
+      await assertSucceeds(db(AUD).collection('financeiroAuditoria').get());
+      await assertFails(db(AUD).doc('financeiro/titulos__2026-08').set(pac(AUD, { chave: '2026-08' })));
+      await assertFails(db(AUD).doc('financeiro/titulos__2026-01').delete());
+    });
+    await caso(G, 'gestor cria evento de auditoria', () => assertSucceeds(db(GEST).doc('financeiroAuditoria/a0000000002').set(evento(GEST, 2))));
+    await caso(G, 'lote de auditoria com campo fora da lista é negado', () => assertFails(db(GEST).doc('financeiroAuditoria/a0000000005').set(evento(GEST, 5, { j: '{}' }))));
+    await caso(G, 'lote de auditoria com fim antes do início é negado', () => assertFails(db(GEST).doc('financeiroAuditoria/a0000000006').set(evento(GEST, 6, { ultimo: 1 }))));
+    await caso(G, 'ninguém altera evento de auditoria (nem o dono)', () => assertFails(db(DONO).doc('financeiroAuditoria/a0000000001').update({ n: 9 })));
+    await caso(G, 'gestor NÃO apaga evento de auditoria', () => assertFails(db(GEST).doc('financeiroAuditoria/a0000000001').delete()));
+    await caso(G, 'dono apaga evento de auditoria (restaurar/zerar)', () => assertSucceeds(db(DONO).doc('financeiroAuditoria/a0000000002').delete()));
+    await caso(G, 'gestor grava anexo e as partes', async () => {
+      await assertSucceeds(db(GEST).doc('financeiroArquivos/anexos__anx1/partes/0000').set({ d: ts.Bytes.fromUint8Array(new Uint8Array([9])) }));
+      await assertSucceeds(db(GEST).doc('financeiroArquivos/anexos__anx1').set({ store: 'anexos', id: 'anx1', partes: 1, mime: 'application/pdf', importacaoId: null, entidadeId: 't1', empresaId: 'e1', j: '{}', por: GEST.uid, em: ts.serverTimestamp() }));
+    });
+    await caso(G, 'membro sem liberação NÃO lê anexo', () => assertFails(db(P.membro).doc('financeiroArquivos/anexos__anx1/partes/0000').get()));
+    await caso(G, 'pessoa lê a própria liberação', () => assertSucceeds(db(GEST).doc('financeiroAcesso/u-fin-gestor').get()));
+    await caso(G, 'pessoa NÃO lê a liberação de outra', () => assertFails(db(GEST).doc('financeiroAcesso/u-fin-aud').get()));
+    await caso(G, 'gestor NÃO se promove a sócio', () => assertFails(db(GEST).doc('financeiroAcesso/u-fin-gestor').set({ nome: 'G', email: GEST.email, perfil: 'socio', ativo: true, empresas: ['*'], atualizadoEm: ts.serverTimestamp(), atualizadoPor: GEST.uid })));
+    await caso(G, 'admin comum NÃO libera ninguém', () => assertFails(db(P.admin).doc('financeiroAcesso/u-membro').set({ nome: 'M', email: 'membro@exemplo.test', perfil: 'gestor', ativo: true, empresas: ['*'], atualizadoEm: ts.serverTimestamp(), atualizadoPor: P.admin.uid })));
+    await caso(G, 'dono libera, lista e remove', async () => {
+      await assertSucceeds(db(DONO).doc('financeiroAcesso/u-membro').set({ nome: 'M', email: 'membro@exemplo.test', perfil: 'contabilidade', ativo: true, empresas: ['*'], atualizadoEm: ts.serverTimestamp(), atualizadoPor: DONO.uid }));
+      await assertSucceeds(db(DONO).collection('financeiroAcesso').get());
+      await assertSucceeds(db(P.membro).doc('financeiro/titulos__2026-01').get());
+      await assertSucceeds(db(DONO).doc('financeiroAcesso/u-membro').delete());
+      await assertFails(db(P.membro).doc('financeiro/titulos__2026-01').get());
+    });
+    await caso(G, 'dono NÃO grava perfil inexistente', () => assertFails(db(DONO).doc('financeiroAcesso/u-outro').set({ nome: 'O', email: 'outro@exemplo.test', perfil: 'dono', ativo: true, empresas: ['*'], atualizadoEm: ts.serverTimestamp(), atualizadoPor: DONO.uid })));
+  }
+
   await env.cleanup();
   let falhas = 0, grupoAtual = '';
   for (const [st, grupo, nome] of resultados) {

@@ -11,8 +11,12 @@
 // Asaas. Ele só consulta cobranças e clientes. Mesmo assim, prefira uma
 // chave do ambiente de testes (sandbox) até a conferência terminar.
 //
-// Quem pode usar: só ADMIN do portal com acesso ativo (confere o ID token do
-// Firebase e lê users/{uid} com o próprio token da pessoa).
+// Quem pode usar (confere o ID token do Firebase e lê o cadastro com o
+// próprio token da pessoa — as regras do Firestore valem também aqui):
+//   /status e /cobrancas            -> só ADMIN do portal com acesso ativo;
+//   /financeiro/status e /cobrancas -> o dono (sócio administrador do
+//                                      Financeiro) e quem ele liberou no
+//                                      Financeiro como sócio ou gestor.
 //
 // Variáveis (Settings > Variables and Secrets):
 //   ASAAS_API_KEY       (Secret, obrigatório) — chave de Integrações > Chaves
@@ -28,6 +32,12 @@
 //   /status     -> ambiente e saldo da conta (confere se a chave funciona)
 //   /cobrancas  -> cobranças vencidas e a vencer, com nome e CPF/CNPJ do
 //                  cliente, no mesmo formato que a planilha exportada
+//   /financeiro/status                         -> ambiente e saldo
+//   /financeiro/cobrancas?inicio=AAAA-MM-DD&fim=AAAA-MM-DD
+//                  -> todas as cobranças com vencimento OU pagamento no
+//                     período (qualquer situação), com as colunas da
+//                     planilha de cobranças do Asaas, para a importação do
+//                     Financeiro (que confere tudo antes de gravar)
 // ============================================================
 
 const ALLOWED_ORIGINS = [
@@ -41,6 +51,9 @@ const POR_PAGINA = 100;          // máximo aceito pelo Asaas
 const MAX_PAGINAS = 30;          // 3.000 cobranças por situação; acima disso avisa
 const SITUACOES = ['OVERDUE', 'PENDING'];
 const CLIENTES_EM_PARALELO = 5;
+const EMAIL_DONO = 'jonathan@fonsecaebraga.com.br';   // o mesmo travado nas regras do Firestore
+const PERFIS_FINANCEIRO_ASAAS = ['socio', 'gestor'];  // quem importa no Financeiro
+const MAX_DIAS_FINANCEIRO = 370;
 
 // Nomes iguais aos da planilha do Asaas, para o relatório tratar do mesmo jeito.
 const NOME_SITUACAO = {
@@ -107,25 +120,51 @@ async function verifyFirebaseIdToken(idToken, projectId) {
   if (!jwk) throw new Error('Chave pública não encontrada.');
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   if (!(await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, key, signature, signedData))) throw new Error('Assinatura inválida.');
-  return payload.sub;
+  return payload;
 }
 
-async function exigirAdmin(request, env) {
+async function lerDoc(projectId, idToken, caminho) {
+  const url = 'https://firestore.googleapis.com/v1/projects/' + projectId + '/databases/(default)/documents/' + caminho;
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
+  if (!r.ok) return null;
+  return (await r.json()).fields || {};
+}
+
+async function identificar(request, env) {
   const projectId = env.FIREBASE_PROJECT_ID || 'sistema-fb-4cce5';
   const auth = request.headers.get('Authorization') || '';
   const idToken = auth.indexOf('Bearer ') === 0 ? auth.slice(7).trim() : '';
   if (!idToken) throw erro('Faça login no portal.', 401);
-  let uid;
-  try { uid = await verifyFirebaseIdToken(idToken, projectId); }
+  let payload;
+  try { payload = await verifyFirebaseIdToken(idToken, projectId); }
   catch (e) { throw erro('Sessão inválida. Recarregue o portal e tente de novo.', 401); }
-  const url = 'https://firestore.googleapis.com/v1/projects/' + projectId + '/databases/(default)/documents/users/' + encodeURIComponent(uid);
-  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
-  if (!r.ok) throw erro('Acesso não liberado.', 403);
-  const f = (await r.json()).fields || {};
-  const role = f.role && f.role.stringValue;
-  const acesso = f.acesso && f.acesso.stringValue;
-  if (role !== 'admin' || acesso !== 'ativo') throw erro('A ligação com o Asaas está liberada só para o administrador.', 403);
-  return uid;
+  const uid = payload.sub;
+  const f = await lerDoc(projectId, idToken, 'users/' + encodeURIComponent(uid));
+  if (!f) throw erro('Acesso não liberado.', 403);
+  return {
+    uid: uid, projectId: projectId, idToken: idToken,
+    email: String(payload.email || '').toLowerCase(),
+    role: f.role && f.role.stringValue,
+    acesso: f.acesso && f.acesso.stringValue
+  };
+}
+
+async function exigirAdmin(request, env) {
+  const q = await identificar(request, env);
+  if (q.role !== 'admin' || q.acesso !== 'ativo') throw erro('A ligação com o Asaas está liberada só para o administrador.', 403);
+  return q.uid;
+}
+
+// Financeiro: o dono sempre; os demais só com a liberação (financeiroAcesso/{uid}) ativa de sócio ou gestor.
+async function exigirFinanceiro(request, env) {
+  const q = await identificar(request, env);
+  if (q.acesso !== 'ativo' || ['admin', 'gestor', 'membro'].indexOf(q.role) === -1) throw erro('Acesso não liberado.', 403);
+  if (q.email === EMAIL_DONO) return q.uid;
+  const a = await lerDoc(q.projectId, q.idToken, 'financeiroAcesso/' + encodeURIComponent(q.uid));
+  const ativo = a && a.ativo && a.ativo.booleanValue === true;
+  const perfil = a && a.perfil && a.perfil.stringValue;
+  if (!ativo || PERFIS_FINANCEIRO_ASAAS.indexOf(perfil) === -1) throw erro('Buscar no Asaas é só para sócios e gestores do Financeiro.', 403);
+  return q.uid;
 }
 
 function ambiente(env) {
@@ -229,6 +268,53 @@ async function cobrancasEmAberto(env) {
   return { cobrancas: lista, clientes: ids.length, truncado: truncado };
 }
 
+function dataValida(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return false;
+  const t = Date.parse(d + 'T00:00:00Z');
+  return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
+}
+function br(d) { return /^\d{4}-\d{2}-\d{2}/.test(d || '') ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }
+function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+
+// Todas as cobranças com vencimento OU pagamento no período, já com as colunas da planilha do Asaas.
+async function cobrancasDoPeriodo(env, inicio, fim) {
+  const porVenc = await listarTudo(env, '/payments', { 'dueDate[ge]': inicio, 'dueDate[le]': fim });
+  const porPag = await listarTudo(env, '/payments', { 'paymentDate[ge]': inicio, 'paymentDate[le]': fim });
+  const unicas = new Map();
+  porVenc.itens.concat(porPag.itens).forEach(function (p) { if (p && p.id && !p.deleted && idValido(p.customer)) unicas.set(p.id, p); });
+  const vivas = Array.from(unicas.values());
+  const ids = Array.from(new Set(vivas.map(function (p) { return p.customer; })));
+  const clientes = await buscarClientes(env, ids);
+  const linhas = vivas.map(function (p) {
+    const c = clientes[p.customer] || { nome: '', doc: '' };
+    return {
+      'Identificador': String(p.invoiceNumber || p.id || ''),
+      'Identificador externo': String(p.externalReference || '').slice(0, 120),
+      'Nome': c.nome || ('Cliente ' + p.customer),
+      'CPF ou CNPJ': c.doc,
+      'Descrição': String(p.description || '').slice(0, 500),
+      'Valor': num(p.value),
+      'Valor original': num(p.originalValue),
+      'Valor Líquido': num(p.netValue),
+      'Forma de pagamento': NOME_TIPO[p.billingType] || String(p.billingType || ''),
+      'Tipo de cobrança': p.subscription ? 'Recorrente' : (p.installment ? 'Parcelada' : 'Avulsa'),
+      'Situação': NOME_SITUACAO[p.status] || String(p.status || ''),
+      'Vencimento': br(p.dueDate),
+      'Vencimento original': br(p.originalDueDate),
+      'Data de Pagamento': br(p.paymentDate || p.clientPaymentDate),
+      'Data de confirmação': br(p.confirmedDate),
+      'Data de crédito': br(p.creditDate),
+      'Data estimada de crédito': br(p.estimatedCreditDate),
+      'Data de criação': br(p.dateCreated),
+      'Número da fatura': String(p.invoiceNumber || ''),
+      'Número da parcela': p.installmentNumber ? String(p.installmentNumber) : '',
+      'Identificador do parcelamento': idValido(p.installment) ? p.installment : '',
+      'Número do Boleto': String(p.nossoNumero || '')
+    };
+  });
+  return { linhas: linhas, clientes: ids.length, truncado: porVenc.truncado || porPag.truncado };
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -238,8 +324,23 @@ export default {
     if (!env.ASAAS_API_KEY) return json({ error: 'Chave do Asaas não configurada no Worker (Secret ASAAS_API_KEY).' }, 500, origin);
 
     try {
+      const url = new URL(request.url);
+      const p = url.pathname.replace(/\/+$/, '') || '/';
+
+      if (p === '/financeiro/status' || p === '/financeiro/cobrancas') {
+        await exigirFinanceiro(request, env);
+        if (p === '/financeiro/status') {
+          const saldo = await asaas(env, '/finance/balance');
+          return json({ ambiente: ambiente(env).nome, saldo: saldo && typeof saldo.balance === 'number' ? saldo.balance : null }, 200, origin);
+        }
+        const inicio = url.searchParams.get('inicio') || '', fim = url.searchParams.get('fim') || '';
+        if (!dataValida(inicio) || !dataValida(fim) || fim < inicio) throw erro('Período inválido (use inicio e fim no formato AAAA-MM-DD).', 400);
+        if ((Date.parse(fim) - Date.parse(inicio)) / 86400000 > MAX_DIAS_FINANCEIRO) throw erro('Período longo demais: busque no máximo 12 meses por vez.', 400);
+        const r = await cobrancasDoPeriodo(env, inicio, fim);
+        return json(Object.assign({ ambiente: ambiente(env).nome, inicio: inicio, fim: fim, geradoEm: new Date().toISOString() }, r), 200, origin);
+      }
+
       await exigirAdmin(request, env);
-      const p = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
 
       if (p === '/status') {
         const saldo = await asaas(env, '/finance/balance');
