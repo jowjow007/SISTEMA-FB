@@ -19,7 +19,7 @@ import { yDocToProsemirrorJSON } from 'y-prosemirror';
 
 // ---------- formatos do escritório ----------
 // Cada parágrafo tem um "estilo"; a numeração (1., 2.; a), b); I –, II –) é feita pelo CSS da página, nunca é texto.
-export const ESTILOS = ['corpo', 'semnum', 'citacao', 'alinea', 'ender', 'centro', 'direita'];
+export const ESTILOS = ['corpo', 'semnum', 'citacao', 'alinea', 'ender', 'centro', 'direita', 'esquerda'];
 const EstiloParagrafo = Extension.create({
   name: 'estiloParagrafo',
   addGlobalAttributes() {

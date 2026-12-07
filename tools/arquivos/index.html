@@ -89,6 +89,13 @@
   .ico.vid,.ico.aud{color:var(--gold);border-color:rgba(216,178,90,.5);}
   .ico.doc{color:#7aa7ff;}
   .ico.xls{color:var(--green);}
+  /* prévia no quadradinho do tipo (PDF: 1ª página; imagem: a própria); passar o mouse mostra maior */
+  .ico[data-k]{position:relative;cursor:pointer;}
+  .ico.mini{background-color:#fff;background-size:cover;background-position:top center;background-repeat:no-repeat;color:transparent;}
+  .ico.mini::after{content:attr(data-t);position:absolute;right:-1px;bottom:-1px;font-size:.48rem;font-weight:800;letter-spacing:.03em;padding:1px 3px;border-radius:5px 0 7px 0;background:var(--panel);border:1px solid var(--line-strong);color:var(--muted);}
+  .ico.mini.pdf::after{color:#e2675d;}
+  .ico.mini.img::after{color:var(--blue);}
+  .ico.mini:hover::before{content:'';position:absolute;left:52px;top:-10px;width:200px;height:270px;background-image:inherit;background-size:contain;background-position:top left;background-repeat:no-repeat;z-index:40;pointer-events:none;filter:drop-shadow(0 8px 22px rgba(0,0,0,.6));}
   .arq .info{min-width:0;}
   .arq .nm{background:none;border:none;color:var(--paper);font:inherit;font-size:.9rem;font-weight:600;padding:0;cursor:pointer;text-align:left;word-break:break-word;}
   .arq .nm:hover{text-decoration:underline;}
@@ -398,7 +405,10 @@
     let bts = '<button class="btn sec peq" data-acao="abrir">Abrir</button><button class="btn sec peq" data-acao="baixar">Baixar</button>';
     if (a.excluido) bts = (eu.admin ? '<button class="btn sec peq" data-acao="restaurar">Restaurar</button><button class="btn perigo peq" data-acao="apagar">Apagar de vez</button>' : '');
     else bts += '<button class="btn sec peq" data-acao="editar">Mover / editar</button><button class="btn sec peq" data-acao="lixeira" title="Mandar para a lixeira">Excluir</button>';
-    return '<div class="arq" data-id="' + esc(a.id) + '"><div class="ico ' + ic[0] + '">' + esc(ic[1]) + '</div>' +
+    const mi = podeMini(a), feita = mi && MINI.mem[a.chave];
+    const icone = mi ? '<div class="ico ' + ic[0] + (feita ? ' mini' : '') + '" data-acao="abrir" title="Abrir" data-k="' + esc(a.chave) + '" data-mini="' + mi + '" data-tam="' + (Number(a.tamanho) || 0) + '" data-t="' + esc(ic[1]) + '"' +
+      (feita ? ' style="background-image:url(&quot;' + feita + '&quot;)"' : '') + '>' + esc(ic[1]) + '</div>' : '<div class="ico ' + ic[0] + '">' + esc(ic[1]) + '</div>';
+    return '<div class="arq" data-id="' + esc(a.id) + '">' + icone +
       '<div class="info"><button class="nm" data-acao="abrir">' + esc(a.nome) + '</button>' +
       (onde.length ? '<div class="meta">' + esc(onde.join(' › ')) + '</div>' : '') +
       '<div class="meta">' + meta + '</div>' + (a.obs ? '<div class="obs">' + esc(a.obs) + '</div>' : '') + '</div>' +
@@ -468,7 +478,144 @@
         ({ abrir: abrir, baixar: baixar, editar: janelaEditar, lixeira: paraLixeira, restaurar: restaurar, apagar: apagarDeVez })[b.dataset.acao](a, b);
       };
     });
+    ligarMiniaturas(el);
   }
+
+  // ---------- miniaturas ----------
+  // Só quando a linha aparece na tela; 3 por vez; guardadas neste navegador (IndexedDB) para não baixar de novo.
+  // PDF grande: o pdf.js pede só os pedaços da 1ª página (Range), sem baixar o arquivo inteiro.
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  const MINI_LARG = 200, MINI_IMG_MAX = 25 * 1024 * 1024, MINI_PDF_INTEIRO = 12 * 1024 * 1024;
+  const MINI = { mem: {}, fila: [], ativos: 0, obs: null, db: null, pdf: null, range: null };
+  const RE_CHAVE_MINI = /^c\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}\/[a-z]{3,20}\/\d{8}-\d{6}-[a-z0-9]{6}-[^\/\\\u0000-\u001f\u007f]{1,180}$/;   // o mesmo do Worker
+  function podeMini(a){
+    if (!a || !a.chave || a.excluido || !RE_CHAVE_MINI.test(a.chave)) return '';
+    const t = (a.tipo || '').toLowerCase(), n = (a.nome || '').toLowerCase();
+    if (t === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
+    if (/^image\/(png|jpe?g|gif|webp|bmp)$/.test(t) && (Number(a.tamanho) || 0) <= MINI_IMG_MAX) return 'img';
+    return '';
+  }
+  function ligarMiniaturas(el){
+    if (!('IntersectionObserver' in window)) return;
+    if (!MINI.obs) MINI.obs = new IntersectionObserver(function(ents){
+      ents.forEach(function(e){ if (!e.isIntersecting) return; MINI.obs.unobserve(e.target); pedirMini(e.target); });
+    }, { rootMargin: '300px' });
+    el.querySelectorAll('.ico[data-k]:not(.mini)').forEach(function(ic){ MINI.obs.observe(ic); });
+  }
+  function porNaTela(k, url){
+    document.querySelectorAll('.ico[data-k]').forEach(function(ic){
+      if (ic.dataset.k !== k) return;
+      ic.style.backgroundImage = 'url("' + url + '")'; ic.classList.add('mini');
+    });
+  }
+  function pedirMini(ic){
+    const k = ic.dataset.k;
+    if (!k || MINI.mem[k] === '') return;                       // já falhou nesta visita
+    if (MINI.mem[k]) return porNaTela(k, MINI.mem[k]);
+    if (MINI.fila.some(function(x){ return x.k === k; })) return;
+    MINI.fila.push({ k: k, tipo: ic.dataset.mini, tam: Number(ic.dataset.tam) || 0 });
+    rodarMinis();
+  }
+  function rodarMinis(){
+    while (MINI.ativos < 3 && MINI.fila.length) {
+      const x = MINI.fila.shift();
+      if (MINI.mem[x.k] != null) continue;
+      MINI.ativos++;
+      gerarMini(x).then(function(url){ MINI.mem[x.k] = url || ''; if (url) porNaTela(x.k, url); })
+        .catch(function(){ MINI.mem[x.k] = ''; })
+        .then(function(){ MINI.ativos--; rodarMinis(); });
+    }
+  }
+  function prazo(p, s){ return Promise.race([p, new Promise(function(_, nao){ setTimeout(function(){ nao(new Error('demorou')); }, s * 1000); })]); }
+  async function gerarMini(x){
+    const guardada = await idbLer(x.k);
+    if (guardada) return guardada;
+    const link = (await api('POST', '/link', { k: x.k })).url;
+    const cv = await prazo(x.tipo === 'pdf' ? miniPdf(link, x.tam) : miniImg(link), 45);
+    if (!cv) return '';
+    const url = cv.toDataURL('image/jpeg', 0.72);
+    idbGravar(x.k, url);
+    return url;
+  }
+  function telaMini(w, h){
+    const e = Math.min(1, MINI_LARG / w), cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w * e)); cv.height = Math.max(1, Math.min(Math.round(h * e), MINI_LARG * 2));
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    return { cv: cv, cx: cx, e: e };
+  }
+  async function miniImg(url){
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('imagem');
+    const bmp = await createImageBitmap(await r.blob());
+    const t = telaMini(bmp.width, bmp.height);
+    t.cx.drawImage(bmp, 0, 0, Math.round(bmp.width * t.e), Math.round(bmp.height * t.e));
+    if (bmp.close) bmp.close();
+    return t.cv;
+  }
+  function carregarPdfjs(){
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return MINI.pdf || (MINI.pdf = new Promise(function(ok, nao){
+      const sc = document.createElement('script');
+      sc.src = PDFJS + 'pdf.min.js';
+      sc.integrity = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
+      sc.crossOrigin = 'anonymous';
+      sc.onload = function(){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+      sc.onerror = function(){ MINI.pdf = null; nao(new Error('pdf.js')); };
+      document.head.appendChild(sc);
+    }));
+  }
+  // o navegador consegue pedir só um pedaço do arquivo? (testa uma vez por visita)
+  async function aceitaRange(url){
+    if (MINI.range != null) return MINI.range;
+    try { const r = await fetch(url, { headers: { Range: 'bytes=0-1023' } }); MINI.range = r.status === 206 && (await r.arrayBuffer()).byteLength === 1024; }
+    catch (e) { MINI.range = false; }
+    return MINI.range;
+  }
+  async function miniPdf(url, tam){
+    const lib = await carregarPdfjs();
+    const opc = { isEvalSupported: false, disableAutoFetch: true, disableStream: true };
+    let tarefa;
+    if (tam > MINI_PDF_INTEIRO || (tam > 2 * 1024 * 1024 && MINI.range !== false)) {
+      if (!(await aceitaRange(url))) { if (tam > MINI_PDF_INTEIRO) return null; }
+      else {
+        const tr = new lib.PDFDataRangeTransport(tam, null);
+        tr.requestDataRange = function(ini, fim){
+          fetch(url, { headers: { Range: 'bytes=' + ini + '-' + (fim - 1) } })
+            .then(function(r){ return r.arrayBuffer().then(function(b){ return r.status === 206 ? b : b.slice(ini, fim); }); })
+            .then(function(b){ tr.onDataRange(ini, new Uint8Array(b)); }).catch(function(){});
+        };
+        tarefa = lib.getDocument(Object.assign({ range: tr, length: tam }, opc));
+      }
+    }
+    if (!tarefa) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('pdf');
+      tarefa = lib.getDocument(Object.assign({ data: new Uint8Array(await r.arrayBuffer()) }, opc));
+    }
+    const doc = await tarefa.promise;
+    try {
+      const pg = await doc.getPage(1);
+      const v0 = pg.getViewport({ scale: 1 }), t = telaMini(v0.width, v0.height);
+      const v = pg.getViewport({ scale: t.e > 0 && v0.width > MINI_LARG ? MINI_LARG / v0.width : 1 });
+      t.cv.height = Math.min(Math.round(v.height), MINI_LARG * 2); t.cx.fillStyle = '#fff'; t.cx.fillRect(0, 0, t.cv.width, t.cv.height);
+      await pg.render({ canvasContext: t.cx, viewport: v }).promise;
+      return t.cv;
+    } finally { try { doc.destroy(); } catch (e) {} }
+  }
+  function idb(){
+    return MINI.db || (MINI.db = new Promise(function(ok){
+      try {
+        const r = indexedDB.open('fb-arquivos-miniaturas', 1);
+        r.onupgradeneeded = function(){ r.result.createObjectStore('m'); };
+        r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ ok(null); };
+      } catch (e) { ok(null); }
+    }));
+  }
+  async function idbLer(k){
+    const d = await idb(); if (!d) return null;
+    return new Promise(function(ok){ try { const q = d.transaction('m').objectStore('m').get(k); q.onsuccess = function(){ ok(q.result || null); }; q.onerror = function(){ ok(null); }; } catch (e) { ok(null); } });
+  }
+  async function idbGravar(k, v){ const d = await idb(); if (!d) return; try { d.transaction('m', 'readwrite').objectStore('m').put(v, k); } catch (e) {} }
 
   // ---------- abrir / baixar ----------
   async function abrir(a){

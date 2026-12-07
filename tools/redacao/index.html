@@ -99,6 +99,12 @@
   .fer:disabled{opacity:.4;cursor:default;}
   .sep{width:1px;height:22px;background:var(--line-strong);margin:0 4px;}
   select#estilo{font-size:.82rem;padding:5px 8px;width:220px;}
+  select#modelo{font-size:.82rem;padding:5px 8px;width:150px;font-weight:600;border-color:rgba(184,54,46,.55);}
+  .btn.pdf::before{content:'PDF';font-size:.6rem;font-weight:800;letter-spacing:.04em;background:#fff;color:var(--red);border-radius:3px;padding:1px 4px;margin-right:6px;vertical-align:1px;}
+  .assins{display:flex;flex-direction:column;gap:5px;margin-top:6px;max-height:170px;overflow:auto;font-weight:400;color:var(--paper);font-size:.85rem;}
+  .assins label{display:flex;gap:8px;align-items:center;cursor:pointer;}
+  .assins input{width:auto;margin:0;}
+  .pet .tipo{display:inline-block;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line-strong);border-radius:4px;padding:0 5px;margin-left:8px;vertical-align:2px;}
   .area{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 100px);}
   .area .rolar{overflow:auto;padding:26px 16px 80px;background:var(--ink);}
   .lado{border-left:1px solid var(--line-strong);background:var(--panel);display:flex;flex-direction:column;min-width:0;}
@@ -137,6 +143,7 @@
   .ProseMirror p[data-estilo="ender"]{text-align:center;font-weight:bold;text-transform:uppercase;font-size:11.5pt;line-height:1.35;margin-bottom:6mm;counter-reset:alinea;}
   .ProseMirror p[data-estilo="centro"]{text-align:center;counter-reset:alinea;}
   .ProseMirror p[data-estilo="direita"]{text-align:right;counter-reset:alinea;}
+  .ProseMirror p[data-estilo="esquerda"]{text-indent:0;counter-reset:alinea;}
   .ProseMirror h1{border:1.5pt solid #1a1a1a;text-align:center;font-weight:bold;font-size:13pt;text-transform:uppercase;padding:2.5mm 4mm;margin:5mm 0;letter-spacing:.03em;}
   .ProseMirror h2{font-weight:bold;text-transform:uppercase;font-size:11.5pt;margin:5mm 0 2.5mm;counter-increment:sec;counter-reset:sub alinea;}
   .ProseMirror h2::before{content:counter(sec, upper-roman) " – ";}
@@ -168,6 +175,7 @@
     .lado{border-left:none;border-top:1px solid var(--line-strong);}
     .folha{padding:30mm 12mm 30mm;}
     select#estilo{width:170px;}
+    select#modelo{width:120px;}
   }
 </style>
 </head>
@@ -183,6 +191,7 @@
       </div>
       <div class="acoes" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn sec peq" id="b-aba" style="display:none;">Registrar aba no menu</button>
+        <button class="btn pdf" id="b-pdf-lista" title="Guardar um PDF pronto (por exemplo, o que saiu do Formatador) direto no processo, na aba Arquivos dos clientes">Subir PDF</button>
         <button class="btn" id="b-nova">+ Nova petição</button>
       </div>
     </header>
@@ -202,12 +211,21 @@
     <div class="barra">
       <div class="l1">
         <button class="btn sec peq" id="b-voltar" title="Voltar à lista">← Petições</button>
+        <button class="btn peq pdf" id="b-pdf" title="Guardar um PDF pronto (por exemplo, o que saiu do Formatador) no processo desta petição, na aba Arquivos dos clientes">Subir PDF</button>
         <input class="titulo" id="titulo" maxlength="200" aria-label="Título da petição">
         <span class="onde" id="onde"></span>
         <span class="salvo" id="salvo">Abrindo…</span>
         <div class="pessoas" id="pessoas"></div>
       </div>
       <div class="l2" id="ferramentas">
+        <select id="modelo" title="Tipo de documento: o modelo vem com a formatação do Formatador">
+          <option value="livre">Texto livre</option>
+          <option value="peticao">Petição</option>
+          <option value="parecer">Parecer</option>
+          <option value="notificacao">Notificação</option>
+          <option value="termo">Termo / contrato</option>
+        </select>
+        <span class="sep"></span>
         <select id="estilo" title="Tipo do parágrafo">
           <option value="p:corpo">Parágrafo numerado (1., 2.)</option>
           <option value="p:semnum">Parágrafo sem número</option>
@@ -216,6 +234,7 @@
           <option value="p:ender">Endereçamento</option>
           <option value="p:centro">Centralizado (fecho, assinatura)</option>
           <option value="p:direita">Alinhado à direita</option>
+          <option value="p:esquerda">Sem recuo (rótulos, cláusulas)</option>
           <option value="h:1">Título da peça</option>
           <option value="h:2">Seção (I –, II –)</option>
           <option value="h:3">Subseção (I.1 —)</option>
@@ -308,7 +327,7 @@
   }
 
   // ---------- cadastros (base única da Agenda) ----------
-  const eu = { uid: '', nome: '', admin: false };
+  const eu = { uid: '', nome: '', admin: false, tabs: [] };
   const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
   let LISTA_CLI = [];
   function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
@@ -343,7 +362,7 @@
       const acs = f === 'lixeira'
         ? '<button class="btn sec peq" data-rest="' + esc(p.id) + '">Restaurar</button>'
         : '<button class="btn sec peq" data-lix="' + esc(p.id) + '" title="Mandar para a lixeira">Excluir</button>';
-      return '<div class="pet" data-id="' + esc(p.id) + '"><div class="t">' + esc(p.titulo || 'Sem título') + '</div><div class="acs">' + acs + '</div>' +
+      return '<div class="pet" data-id="' + esc(p.id) + '"><div class="t">' + esc(p.titulo || 'Sem título') + (p.modelo && p.modelo !== 'livre' && NOME_MODELO[p.modelo] ? '<span class="tipo">' + esc(NOME_MODELO[p.modelo]) + '</span>' : '') + '</div><div class="acs">' + acs + '</div>' +
         '<div class="m">' + esc(onde) + ' — alterada ' + esc(quando(p.alteradoEm || p.criadoEm)) + (p.alteradoPorNome ? ' por ' + esc(p.alteradoPorNome) : '') +
         ' · criada por ' + esc(p.criadoPorNome || '') + '</div></div>';
     }).join('');
@@ -368,16 +387,18 @@
   });
   $('busca').oninput = pintarLista; $('filtro').onchange = pintarLista;
 
-  function janelaNova(){
-    const f = janela('<h2>Nova petição</h2>' +
-      '<label class="campo">Título<input id="n-tit" maxlength="200" placeholder="Ex.: Contestação — Maria x Banco"></label>' +
-      '<label class="campo">Cliente<input id="n-cli" placeholder="Digite o nome, Cli- ou CPF/CNPJ" autocomplete="off"><div class="sugs" id="n-sugs"></div><span class="escolhido" id="n-escolhido">Sem cliente (modelo ou uso interno)</span></label>' +
-      '<label class="campo">Processo ou caso<select id="n-caso"><option value="">— nenhum —</option></select></label>' +
-      '<div class="rodape"><button class="btn sec" id="n-cancela">Cancelar</button><button class="btn" id="n-ok">Criar e abrir</button></div>');
+  // escolha de cliente + processo numa janela (Nova petição e Subir PDF)
+  function escolhaCliente(px, cliIni, casoIni){
     let cli = '';
-    const sugs = $('n-sugs');
-    $('n-tit').focus();
-    $('n-cli').oninput = function(){
+    const sugs = $(px + '-sugs'), esc_ = $(px + '-escolhido'), selCaso = $(px + '-caso');
+    function definir(id, caso){
+      cli = id || '';
+      if (!cli) { esc_.textContent = 'Sem cliente'; selCaso.innerHTML = '<option value="">— nenhum —</option>'; return; }
+      esc_.innerHTML = '<b>' + esc(nomeCli(cli) || 'Cliente') + '</b> <a href="#" style="color:var(--muted)">trocar</a>';
+      esc_.querySelector('a').onclick = function(ev){ ev.preventDefault(); definir(''); };
+      selCaso.innerHTML = '<option value="">— nenhum (geral do cliente) —</option>' + (CASOS_DO_CLI[cli] || []).filter(idOk).map(function(k){ return '<option value="' + esc(k) + '"' + (k === caso ? ' selected' : '') + '>' + esc(rotuloCaso(k)) + '</option>'; }).join('');
+    }
+    $(px + '-cli').oninput = function(){
       const q = norm(this.value).trim();
       if (!q) { sugs.style.display = 'none'; return; }
       const r = LISTA_CLI.filter(function(c){ return c.chave.indexOf(q) >= 0; }).slice(0, 12);
@@ -386,26 +407,254 @@
     };
     sugs.onclick = function(e){
       const d = e.target.closest('[data-c]'); if (!d) return;
-      cli = d.dataset.c; $('n-cli').value = ''; sugs.style.display = 'none';
-      $('n-escolhido').innerHTML = '<b>' + esc(nomeCli(cli)) + '</b> <a href="#" id="n-tira" style="color:var(--muted)">trocar</a>';
-      $('n-tira').onclick = function(ev){ ev.preventDefault(); cli = ''; $('n-escolhido').textContent = 'Sem cliente (modelo ou uso interno)'; $('n-caso').innerHTML = '<option value="">— nenhum —</option>'; };
-      $('n-caso').innerHTML = '<option value="">— nenhum (geral do cliente) —</option>' + (CASOS_DO_CLI[cli] || []).filter(idOk).map(function(k){ return '<option value="' + esc(k) + '">' + esc(rotuloCaso(k)) + '</option>'; }).join('');
+      $(px + '-cli').value = ''; sugs.style.display = 'none'; definir(d.dataset.c, '');
+    };
+    definir(cliIni && CLI[cliIni] ? cliIni : '', casoIni);
+    return { cli: function(){ return cli; }, caso: function(){ return selCaso.value; } };
+  }
+  function camposCliente(px, rotuloSem){
+    return '<label class="campo">Cliente<input id="' + px + '-cli" placeholder="Digite o nome, Cli- ou CPF/CNPJ" autocomplete="off"><div class="sugs" id="' + px + '-sugs"></div><span class="escolhido" id="' + px + '-escolhido">' + esc(rotuloSem) + '</span></label>' +
+      '<label class="campo">Processo ou caso<select id="' + px + '-caso"><option value="">— nenhum —</option></select></label>';
+  }
+
+  // ---------- tipos de documento: modelos no padrão do Formatador (tools/peticoes) ----------
+  const NOME_MODELO = { livre: 'Texto livre', peticao: 'Petição', parecer: 'Parecer', notificacao: 'Notificação', termo: 'Termo / contrato' };
+  let ASSINANTES = null;
+  function carregarAssinantes(){
+    if (ASSINANTES) return Promise.resolve(ASSINANTES);
+    return db.collection('assinantes').get().then(function(s){
+      ASSINANTES = s.docs.map(function(d){ return d.data(); }).filter(function(a){ return a && a.nome; })
+        .sort(function(a, b){ return ((a.ordem == null ? 99 : a.ordem) - (b.ordem == null ? 99 : b.ordem)) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'); });
+      return ASSINANTES;
+    }).catch(function(){ ASSINANTES = []; return ASSINANTES; });
+  }
+  function rotuloDoc(s){ return s.oab ? 'OAB/' + (s.uf || 'MG') + ' nº ' + s.oab : (s.cpf ? 'CPF nº ' + s.cpf : ''); }
+  function souEu(s){
+    const a = norm(s.nome).trim().split(/\s+/), b = norm(eu.nome).trim().split(/\s+/);
+    return !!a[0] && a[0] === b[0] && (a.length < 2 || b.length < 2 || a[a.length - 1] === b[b.length - 1]);
+  }
+  function htmlAssinantes(modelo){
+    const l = ASSINANTES || [];
+    return '<div class="campo" style="font-size:.75rem;color:var(--muted);font-weight:600;margin-bottom:12px;">Quem assina' +
+      (modelo === 'termo' ? ' <span style="font-weight:400">(as linhas das partes já entram; marque se o advogado também assina)</span>' : '') +
+      '<div class="assins" id="m-assins">' + (l.length ? l.map(function(s, i){
+        return '<label><input type="checkbox" value="' + i + '"' + (modelo !== 'termo' && souEu(s) ? ' checked' : '') + '> ' + esc(s.nome) + (rotuloDoc(s) ? ' <span class="muted" style="font-size:.78rem">' + esc(rotuloDoc(s)) + '</span>' : '') + '</label>';
+      }).join('') : '<span class="muted">Nenhum assinante cadastrado no Formatador: a assinatura sai com o nome em branco para preencher.</span>') + '</div></div>';
+  }
+  function lerAssinantes(){
+    return Array.prototype.map.call(document.querySelectorAll('#m-assins input:checked'), function(c){ const s = ASSINANTES[Number(c.value)]; return { nome: s.nome, oab: s.oab || '', uf: s.uf || '', cpf: s.cpf || '', funcao: s.funcao || '' }; });
+  }
+  function hojeExtenso(){
+    const d = new Date(), m = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    return d.getDate() + ' de ' + m[d.getMonth()] + ' de ' + d.getFullYear();
+  }
+  // o esqueleto do documento, com os estilos do editor; o que está entre [colchetes] é para preencher
+  function esqueleto(modelo, o){
+    const k = (o.casoId && CASOS[o.casoId]) || {}, num = fmtCnj(k.numero || '');
+    const cli = String(o.clienteNome || '').toUpperCase(), contr = String(k.contraria || '').toUpperCase();
+    const P = function(est, html){ return '<p data-estilo="' + est + '">' + (html || '') + '</p>'; };
+    const L = function(t){ return '[' + esc(t) + ']'; };
+    const nomePeca = String(o.titulo || '').split(/\s+[—–-]\s+|\s+x\s+/i)[0].trim().toUpperCase();
+    const local = P('centro', esc('Uberlândia/MG, ' + hojeExtenso() + '.'));
+    const assina = function(funcao){
+      const l = o.assinantes && o.assinantes.length ? o.assinantes : [{ nome: '[NOME DO ADVOGADO]', oab: '[número]', uf: 'MG' }];
+      return l.map(function(s){
+        const f = funcao || s.funcao || '';
+        return P('centro', '<strong>' + esc(String(s.nome).toUpperCase()) + '</strong>' + (rotuloDoc(s) ? '<br>' + esc(rotuloDoc(s)) : '') + (f ? '<br>' + esc(f) : ''));
+      }).join('');
+    };
+    const h = [];
+    if (modelo === 'peticao') {
+      const org = String(k.orgao || '').trim();
+      let ender = 'EXCELENTÍSSIMO(A) SENHOR(A) JUIZ(A) DE DIREITO DA ' + (org && /vara|juizado/i.test(org) ? org : '[__ª VARA CÍVEL] DA COMARCA DE UBERLÂNDIA/MG');
+      if (org && /c[âa]mara|turma|tribunal|relator/i.test(org)) ender = 'EXCELENTÍSSIMO(A) SENHOR(A) DESEMBARGADOR(A) RELATOR(A) DA ' + org;
+      h.push(P('ender', esc(ender.toUpperCase())));
+      h.push(P('esquerda', '<strong>Autos nº.</strong> ' + (num ? esc(num) + '.' : L('número do processo'))));
+      h.push(P('semnum', '<strong>' + (cli ? esc(cli) : L('NOME DO CLIENTE')) + '</strong>, ' + L('qualificação, ou "já qualificado(a) nos autos"') + ', por seus procuradores que esta subscrevem, vem, respeitosamente, à presença de Vossa Excelência, apresentar'));
+      h.push('<h1>' + esc(nomePeca || '[NOME DA PEÇA]') + '</h1>');
+      h.push(P('semnum', (contr ? 'em face de <strong>' + esc(contr) + '</strong>, ' : '') + 'pelos fundamentos de fato e de direito a seguir expostos.'));
+      h.push('<h2>DOS FATOS</h2>', P('corpo', L('Narre aqui os fatos.')));
+      h.push('<h2>DO DIREITO</h2>', P('corpo', L('Fundamentos jurídicos.')));
+      h.push('<h2>DOS PEDIDOS</h2>', P('semnum', 'Ante o exposto, requer:'), P('alinea', L('primeiro pedido;')), P('alinea', L('segundo pedido.')));
+      h.push(P('centro'), P('centro', 'Nestes Termos,<br>Pede Deferimento.'), local, P('centro'), assina());
+    } else if (modelo === 'parecer') {
+      h.push('<h1>PARECER JURÍDICO</h1>');
+      h.push(P('esquerda', '<strong>Interessado:</strong> ' + (cli ? esc(cli) : L('NOME'))));
+      h.push(P('esquerda', '<strong>Assunto:</strong> ' + L('assunto')));
+      h.push('<h2>DA CONSULTA</h2>', P('corpo', L('O que foi perguntado.')));
+      h.push('<h2>DA ANÁLISE</h2>', P('corpo', L('Análise jurídica.')));
+      h.push('<h2>DA CONCLUSÃO</h2>', P('corpo', L('Conclusão objetiva.')));
+      h.push(P('centro'), P('centro', 'É o parecer,<br>salvo melhor juízo.'), local, P('centro'), assina());
+    } else if (modelo === 'notificacao') {
+      h.push(P('esquerda', '<strong>' + (contr ? 'À/AO ' + esc(contr) : L('À/AO NOME DO NOTIFICADO')) + '</strong><br>' + L('endereço completo')));
+      h.push('<h1>' + esc(nomePeca && /notifica/i.test(nomePeca) ? nomePeca : 'NOTIFICAÇÃO EXTRAJUDICIAL') + '</h1>');
+      h.push(P('esquerda', '<strong>ASSUNTO:</strong> ' + L('assunto')));
+      h.push(P('esquerda', '<strong>NOTIFICANTE:</strong> ' + (cli ? esc(cli) : L('NOME')) + ', ' + L('qualificação') + '.'));
+      h.push(P('esquerda', '<strong>NOTIFICADO:</strong> ' + (contr ? esc(contr) : L('NOME')) + ', ' + L('qualificação') + '.'));
+      h.push(P('semnum', L('Prezado(a) Senhor(a)') + ','));
+      h.push(P('semnum', 'O(A) NOTIFICANTE, por seu procurador, vem NOTIFICAR Vossa Senhoria ' + L('do quê') + ', nos termos a seguir.'));
+      h.push(P('corpo', L('Fatos e fundamento da notificação.')), P('corpo', L('Prazo e providência que se exige.')));
+      h.push(P('centro'), local, P('centro'), assina(o.assinantes && o.assinantes.length ? 'Procurador(a) do(a) Notificante' : ''));
+      h.push(P('esquerda', '<strong>Anexos:</strong>'), P('alinea', L('documento')));
+      h.push('<table><tbody><tr><td><p data-estilo="centro"><strong>PROTOCOLO DE RECEBIMENTO</strong></p><p data-estilo="esquerda">Recebi a presente notificação em ____/____/________.</p><p data-estilo="esquerda">Nome: __________________________________________</p><p data-estilo="esquerda">Assinatura: ______________________________________</p></td></tr></tbody></table>');
+    } else if (modelo === 'termo') {
+      h.push('<h1>' + esc(nomePeca || '[TERMO / CONTRATO DE ...]') + '</h1>');
+      h.push(P('esquerda', '<strong>' + L('CONTRATANTE') + ':</strong> ' + (cli ? esc(cli) : L('NOME')) + ', ' + L('qualificação completa') + '.'));
+      h.push(P('esquerda', '<strong>' + L('CONTRATADO(A)') + ':</strong> ' + (contr ? esc(contr) : L('NOME')) + ', ' + L('qualificação completa') + '.'));
+      h.push(P('semnum', 'As partes acima identificadas têm entre si justo e acertado o presente instrumento, que se regerá pelas cláusulas e condições seguintes.'));
+      h.push(P('esquerda', '<strong>CLÁUSULA PRIMEIRA – DO OBJETO.</strong> ' + L('objeto')));
+      h.push(P('esquerda', '<strong>CLÁUSULA SEGUNDA – DO PRAZO.</strong> ' + L('prazo')));
+      h.push(P('esquerda', '<strong>CLÁUSULA TERCEIRA – DO FORO.</strong> Fica eleito o foro da Comarca de Uberlândia/MG para dirimir quaisquer controvérsias oriundas deste instrumento.'));
+      h.push(P('semnum', 'E, por estarem assim justas e acordadas, as partes assinam o presente em 2 (duas) vias de igual teor e forma.'));
+      h.push(P('centro'), local, P('centro'));
+      h.push(P('centro', '_______________________________________<br><strong>' + (cli ? esc(cli) : L('CONTRATANTE')) + '</strong>'));
+      h.push(P('centro'), P('centro', '_______________________________________<br><strong>' + (contr ? esc(contr) : L('CONTRATADO(A)')) + '</strong>'));
+      if (o.assinantes && o.assinantes.length) h.push(P('centro'), assina());
+    }
+    return h.join('');
+  }
+  function aplicarModelo(modelo, assinantes){
+    if (!A || !A.ed || modelo === 'livre') return;
+    const html = esqueleto(modelo, { titulo: A.dados.titulo, clienteNome: A.dados.clienteNome, casoId: A.dados.casoId, assinantes: assinantes });
+    if (A.ed.isEmpty) A.ed.commands.setContent(html);
+    else A.ed.chain().insertContentAt(0, html).run();
+    A.ed.commands.focus('start');
+  }
+  function salvarModelo(m){
+    if (!A || (A.dados.modelo || 'livre') === m) return;
+    A.dados.modelo = m;
+    A.ref.update({ modelo: m, alteradoEm: FV.serverTimestamp(), alteradoPor: eu.uid, alteradoPorNome: eu.nome }).catch(function(e){ toast('Não foi possível gravar o tipo: ' + e.message); });
+  }
+  $('modelo').onchange = async function(){
+    if (!A || !A.ed) return;
+    const sel = this, m = sel.value, antes = (A.dados && A.dados.modelo) || 'livre';
+    if (m === antes || document.querySelector('.fundo-jan #m-ok')) return;
+    if (m === 'livre') { salvarModelo(m); toast('Tipo: texto livre. O texto continua como está.'); return; }
+    await carregarAssinantes();
+    if (!A) return;
+    const vazio = A.ed.isEmpty;
+    const f = janela('<h2>' + esc(NOME_MODELO[m]) + '</h2>' +
+      '<p style="font-size:.85rem;margin:0 0 12px;">' + (vazio
+        ? 'A página recebe a estrutura de ' + esc(NOME_MODELO[m].toLowerCase()) + ' do Formatador, com os dados do cliente e do processo. O que estiver entre [colchetes] é para preencher.'
+        : 'Esta petição já tem texto. O modelo entra <b>no começo</b> e o texto atual fica embaixo, para você recortar e colar nos lugares. Para só arrumar o texto atual, use “Só marcar o tipo” e depois “Ajustar ao padrão”.') + '</p>' +
+      htmlAssinantes(m) +
+      '<div class="rodape"><button class="btn sec" id="m-cancela">Cancelar</button>' + (vazio ? '' : '<button class="btn sec" id="m-so">Só marcar o tipo</button>') + '<button class="btn" id="m-ok">Inserir o modelo</button></div>');
+    let feito = false;
+    const fim = function(){ f.remove(); if (!feito) sel.value = antes; };
+    f.addEventListener('mousedown', function(e){ if (e.target === f) sel.value = antes; });
+    $('m-cancela').onclick = fim;
+    if ($('m-so')) $('m-so').onclick = function(){ feito = true; salvarModelo(m); fim(); };
+    $('m-ok').onclick = function(){ const a = lerAssinantes(); feito = true; salvarModelo(m); fim(); aplicarModelo(m, a); };
+  };
+
+  function janelaNova(){
+    const f = janela('<h2>Nova petição</h2>' +
+      '<label class="campo">Título<input id="n-tit" maxlength="200" placeholder="Ex.: Contestação — Maria x Banco"></label>' +
+      '<label class="campo">Tipo<select id="n-tipo">' + Object.keys(NOME_MODELO).map(function(k){ return '<option value="' + k + '">' + esc(NOME_MODELO[k]) + (k === 'livre' ? ' (página em branco)' : ' (com a estrutura do Formatador)') + '</option>'; }).join('') + '</select></label>' +
+      camposCliente('n', 'Sem cliente (modelo ou uso interno)') +
+      '<div id="n-assins"></div>' +
+      '<div class="rodape"><button class="btn sec" id="n-cancela">Cancelar</button><button class="btn" id="n-ok">Criar e abrir</button></div>');
+    const esc_ = escolhaCliente('n', '', '');
+    $('n-tit').focus();
+    $('n-tipo').onchange = function(){
+      const m = this.value;
+      if (m === 'livre') { $('n-assins').innerHTML = ''; return; }
+      carregarAssinantes().then(function(){ if ($('n-tipo') && $('n-tipo').value === m) $('n-assins').innerHTML = htmlAssinantes(m); });
     };
     $('n-cancela').onclick = function(){ f.remove(); };
     $('n-ok').onclick = function(){
       const tit = $('n-tit').value.trim();
       if (!tit) { toast('Dê um título à petição.'); $('n-tit').focus(); return; }
-      const caso = $('n-caso').value;
+      const cli = esc_.cli(), caso = esc_.caso(), modelo = $('n-tipo').value, assins = modelo === 'livre' ? [] : lerAssinantes();
       this.disabled = true;
       db.collection('peticoes').add({
         titulo: tit.slice(0, 200), clienteId: cli, clienteNome: cli ? nomeCli(cli).slice(0, 200) : '', casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '',
-        status: 'rascunho', criadoPor: eu.uid, criadoPorNome: eu.nome, criadoEm: FV.serverTimestamp(), alteradoEm: FV.serverTimestamp(),
+        modelo: modelo, status: 'rascunho', criadoPor: eu.uid, criadoPorNome: eu.nome, criadoEm: FV.serverTimestamp(), alteradoEm: FV.serverTimestamp(),
         alteradoPor: eu.uid, alteradoPorNome: eu.nome, excluido: false
-      }).then(function(r){ f.remove(); abrir(r.id, true); })
-        .catch(function(e){ $('n-ok').disabled = false; toast('Não foi possível criar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
+      }).then(function(r){
+        // só esta aba põe o esqueleto, e só se a página ainda estiver vazia quando abrir
+        if (modelo !== 'livre') try { sessionStorage.setItem('redacao-modelo-' + r.id, JSON.stringify({ m: modelo, a: assins })); } catch (e) {}
+        f.remove(); abrir(r.id, true);
+      }).catch(function(e){ $('n-ok').disabled = false; toast('Não foi possível criar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
     };
   }
   $('b-nova').onclick = janelaNova;
+
+  // ---------- Subir PDF (ex.: o que saiu do Formatador): vai direto para Arquivos dos clientes › processo › Petições ----------
+  const ARQ_WORKER_URL = 'https://portal-fb-arquivos.jowjow07.workers.dev';
+  const LIMITE_PDF = 90 * 1024 * 1024;
+  function nomeParaChave(nome){
+    let n = String(nome || 'arquivo.pdf').normalize('NFC').replace(/[\/\\\u0000-\u001f\u007f]/g, '_').trim() || 'arquivo.pdf';
+    if (n.length > 150) { const ext = (n.match(/\.[^.]{1,8}$/) || [''])[0]; n = n.slice(0, 150 - ext.length) + ext; }
+    return n;
+  }
+  function gerarChave(cliId, casoId, cat, nome){
+    const d = new Date(), p = function(x){ return String(x).padStart(2, '0'); };
+    const ts = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    const al = 'abcdefghijklmnopqrstuvwxyz0123456789', r = crypto.getRandomValues(new Uint8Array(6));
+    let rnd = ''; for (let i = 0; i < 6; i++) rnd += al[r[i] % al.length];
+    return 'c/' + cliId + '/' + (casoId || 'geral') + '/' + cat + '/' + ts + '-' + rnd + '-' + nomeParaChave(nome);
+  }
+  async function guardarPdf(file, k){
+    let ultimo;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const tok = await auth.currentUser.getIdToken();
+        let r;
+        try { r = await fetch(ARQ_WORKER_URL + '/enviar?k=' + encodeURIComponent(k), { method: 'POST', body: file, headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/pdf', 'X-Nome': encodeURIComponent(file.name) } }); }
+        catch (e) { throw new Error('Não foi possível falar com o armazenamento. Verifique a internet e tente de novo.'); }
+        let d = null; try { d = await r.json(); } catch (e) {}
+        // a chave é nova e única: "Já existe" só acontece quando um envio anterior deste arquivo chegou e a resposta se perdeu
+        if (r.status === 409) return file.size;
+        if (!r.ok) { const e = new Error((d && d.error) || ('Erro ' + r.status + ' no armazenamento.')); e.fatal = r.status === 403 || r.status === 400 || r.status === 413; throw e; }
+        return (d && d.tamanho) || file.size;
+      } catch (e) { ultimo = e; if (e.fatal) break; await new Promise(function(ok){ setTimeout(ok, 1500 * (i + 1)); }); }
+    }
+    throw ultimo;
+  }
+  function janelaPdf(pref){
+    pref = pref || {};
+    if (!eu.admin && eu.tabs.indexOf('arquivos') < 0) { toast('Para guardar o PDF no processo, a aba “Arquivos dos clientes” precisa estar liberada para você. Peça ao administrador.'); return; }
+    const f = janela('<h2>Subir PDF para o processo</h2>' +
+      '<p style="font-size:.84rem;margin:0 0 12px;">O PDF pronto (por exemplo, o que saiu do Formatador) fica guardado em <b>Arquivos dos clientes</b>, no processo escolhido, na pasta <b>Petições</b>. Ele não vira texto editável aqui.</p>' +
+      '<label class="campo">Arquivo PDF<input type="file" id="p-arq" accept="application/pdf,.pdf"></label>' +
+      camposCliente('p', 'Escolha o cliente: o PDF fica na pasta dele') +
+      '<label class="campo">Observação (opcional)<input id="p-obs" maxlength="300" placeholder="Ex.: protocolada em 08/12"></label>' +
+      '<div class="rodape"><button class="btn sec" id="p-cancela">Cancelar</button><button class="btn pdf" id="p-ok">Guardar no processo</button></div>');
+    const esc_ = escolhaCliente('p', pref.cli || '', pref.caso || '');
+    if (!esc_.cli()) $('p-escolhido').textContent = 'Escolha o cliente: o PDF fica na pasta dele';
+    $('p-cancela').onclick = function(){ f.remove(); };
+    $('p-ok').onclick = async function(){
+      const bt = this, file = $('p-arq').files[0], cli = esc_.cli(), caso = esc_.caso();
+      if (!file) { toast('Escolha o arquivo PDF.'); return; }
+      let cab = '';
+      try { cab = await file.slice(0, 5).text(); } catch (e) {}
+      if (cab.indexOf('%PDF') !== 0) { toast('Este arquivo não é um PDF. Escolha o PDF da petição.'); return; }
+      if (file.size > LIMITE_PDF) { toast('PDF acima de 90 MB: envie pela aba Arquivos dos clientes.'); return; }
+      if (!cli || !idOk(cli)) { toast('Escolha o cliente: o PDF fica guardado na pasta dele.'); $('p-cli').focus(); return; }
+      if (caso && !idOk(caso)) { toast('Este processo tem um código que o armazenamento não aceita.'); return; }
+      const nome = /\.pdf$/i.test(file.name) ? file.name : file.name + '.pdf';
+      const k = gerarChave(cli, caso, 'peticoes', nome);
+      const obs = [$('p-obs').value.trim(), 'Enviado pela aba Petições' + (pref.titulo ? ' (' + pref.titulo + ')' : '')].filter(Boolean).join(' · ').slice(0, 500);
+      bt.disabled = true; bt.textContent = 'Enviando…';
+      try {
+        const tam = await guardarPdf(file, k);
+        await db.collection('arquivos').add({
+          chave: k, nome: nome.slice(0, 200), tamanho: Math.round(Number(tam) || file.size), tipo: 'application/pdf',
+          clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '',
+          categoria: 'peticoes', obs: obs, enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: FV.serverTimestamp(),
+          excluido: false, origem: 'peticoes'
+        });
+        f.remove();
+        toast('PDF guardado em Arquivos dos clientes › ' + nomeCli(cli) + (caso ? ' › ' + (CASOS[caso] && fmtCnj(CASOS[caso].numero) || 'processo') : '') + ' › Petições.');
+      } catch (e) {
+        bt.disabled = false; bt.textContent = 'Guardar no processo';
+        toast('Não foi possível guardar: ' + (e.code === 'permission-denied' ? 'sem acesso à aba Arquivos dos clientes.' : e.message));
+      }
+    };
+  }
+  $('b-pdf-lista').onclick = function(){ janelaPdf({}); };
+  $('b-pdf').onclick = function(){ if (A) janelaPdf({ cli: A.dados.clienteId, caso: A.dados.casoId, titulo: A.dados.titulo }); };
 
   // ---------- editor ----------
   let A = null;   // petição aberta: { id, ref, dados, ydoc, prov, ed, cancelar:[], mexi, ultimaVersao, comentarios }
@@ -457,12 +706,16 @@
       pintarVersoes();
     }, function(){}));
     A.relogio = setInterval(function(){ if (A && A.mexi && A.mexi > A.ultimaVersao && Date.now() - A.ultimaVersao > VERSAO_AUTO_MIN * 60000) salvarVersao('', true); }, 60000);
+    let pend = null;
+    try { pend = JSON.parse(sessionStorage.getItem('redacao-modelo-' + id) || 'null'); sessionStorage.removeItem('redacao-modelo-' + id); } catch (e) {}
+    if (pend && pend.m && A.ed.isEmpty) aplicarModelo(pend.m, pend.a || []);
     A.ed.commands.focus('start');
   }
   function pintarCabecalho(){
     if (!A) return;
     const d = A.dados;
     if (document.activeElement !== $('titulo')) $('titulo').value = d.titulo || '';
+    $('modelo').value = NOME_MODELO[d.modelo] ? d.modelo : 'livre';
     $('onde').textContent = [d.clienteNome, d.casoTitulo].filter(Boolean).join(' · ') || 'Sem cliente';
     document.title = (d.titulo || 'Petição') + ' — Petições';
   }
@@ -833,7 +1086,7 @@
       const snap = await db.collection('users').doc(u.uid).get();
       const p = snap.exists ? snap.data() : {};
       const equipe = ['admin', 'gestor', 'membro'].indexOf(p.role) >= 0 && p.acesso === 'ativo';
-      eu.uid = u.uid; eu.admin = p.role === 'admin' && p.acesso === 'ativo';
+      eu.uid = u.uid; eu.admin = p.role === 'admin' && p.acesso === 'ativo'; eu.tabs = Array.isArray(p.tabs) ? p.tabs : [];
       eu.nome = String(p.displayName || p.nome || p.name || u.displayName || u.email || '').slice(0, 120);
       if (!equipe || !(eu.admin || (p.tabs || []).indexOf(TAB_ID) >= 0)) { gate.textContent = 'Esta aba não está liberada para você. Peça ao administrador.'; return; }
       gate.style.display = 'none';

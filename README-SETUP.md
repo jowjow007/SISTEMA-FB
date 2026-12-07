@@ -1319,6 +1319,8 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
    Rodar de novo pula o que já foi enviado. Nada é apagado no Drive. Documentos do Google (.gdoc/.gsheet) ficam para uma segunda etapa.
 3. Teste: `tests/funcional/migrar_drive.py` (mesmo comando do `arquivos.py`).
 
+**Prévia no quadradinho do tipo (v341):** PDF mostra a 1ª página e imagem a própria imagem, no lugar do rótulo "PDF"/"IMG"; passar o mouse mostra maior; tocar abre. Só gera quando a linha aparece na tela, 3 por vez, e guarda a prévia neste navegador (IndexedDB `fb-arquivos-miniaturas`) para não baixar de novo. PDF grande: o pdf.js (cdnjs 3.11.174, com SRI) pede só os pedaços da 1ª página por Range (o Worker já aceita); se o navegador não conseguir, PDFs até 12 MB são baixados inteiros e os maiores ficam sem prévia. Imagens acima de 25 MB e outros tipos ficam com o rótulo. Não precisou mudar o Worker nem as regras.
+
 ## 15. Petições — editor com várias pessoas ao mesmo tempo (`tools/redacao/`, desde v340)
 
 Fase 1 do editor de petições no estilo Google Docs (as fases 2 e 3 trazem modo sugestão/aprovação e PDF + salvar no processo).
@@ -1330,4 +1332,6 @@ Fase 1 do editor de petições no estilo Google Docs (as fases 2 e 3 trazem modo
   2. entrar na aba como admin (`tools/redacao/index.html`) e clicar em "Registrar aba no menu";
   3. testar; depois liberar a aba `redacao` para a equipe em Administração › Usuários. Cliente/síndico/conselheiro nunca acessam, mesmo com a aba marcada.
 - **Lixeira:** qualquer um com a aba manda para a lixeira; só o admin vê a Lixeira e restaura.
-- **Teste:** `firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/redacao.py"` (dentro de `tests/`) — 44 verificações com duas pessoas editando ao mesmo tempo.
+- **Tipo de documento (v341):** no topo do editor (e na janela "Nova petição") escolhe-se Texto livre, Petição, Parecer, Notificação ou Termo/contrato. O tipo fica no campo `modelo` da petição (regra aceita só esses 5 valores). Fora o texto livre, a página recebe a estrutura do Formatador (`tools/peticoes`): endereçamento com a vara do processo (`orgao` do caso), nº dos autos, qualificação, título em caixa, seções, pedidos, fecho, local/data e assinatura com nome e OAB vindos de `assinantes`; a notificação traz destinatário, ASSUNTO/NOTIFICANTE/NOTIFICADO, anexos e protocolo de recebimento; o termo traz partes, cláusulas e linhas de assinatura. O que está entre [colchetes] é para preencher. Com texto já escrito, o modelo entra no começo (ou "Só marcar o tipo"). Estilo novo de parágrafo: "Sem recuo" (`esquerda`).
+- **Subir PDF (botão vermelho, v341):** na lista e no editor. Guarda um PDF pronto (ex.: do Formatador) direto em Arquivos dos clientes › processo › Petições (`arquivos/{id}` com `categoria: 'peticoes'`, `origem: 'peticoes'`), pelo Worker `portal-fb-arquivos`. Exige a aba `arquivos` liberada para a pessoa; confere que o arquivo começa com `%PDF`; até 90 MB.
+- **Teste:** `firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/redacao.py"` (dentro de `tests/`) — 44 verificações com duas pessoas editando ao mesmo tempo. Tipos, Subir PDF e miniaturas: `python funcional/peticoes_modelos.py` (sobe o Worker local com o R2 simulado, como `arquivos.py`).
