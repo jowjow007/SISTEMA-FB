@@ -288,7 +288,7 @@ var GOOGLE_CLIENT_ID = "433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googl
     <button type="button" class="active" data-view="formatar">Formatar petição</button>
     <button type="button" data-view="parecer">Formatar parecer</button>
     <button type="button" data-view="notificacao">Formatar notificação</button>
-    <button type="button" data-view="termo">Formatar termo</button>
+    <button type="button" data-view="termo">Formatar termo/contrato</button>
     <button type="button" data-view="nomenclatura">Nomenclatura</button>
   </div>
 </header>
@@ -577,8 +577,9 @@ function tipoDoTitulo(t){
   if(TERMO_TITULO_RE.test(t)) return 'termo';
   return 'peticao';
 }
-// "TERMO DE COMODATO…", "MODELO 01 | TERMO DE…"
-var TERMO_TITULO_RE = /^(?:MODELO\s*\d*\s*[|:\-–—]\s*)?TERMO\b/i;
+// "TERMO DE COMODATO…", "MODELO 01 | TERMO DE…"; contratos e aditivos (07/12/2026) usam o mesmo formato:
+// "CONTRATO DE PRESTAÇÃO…", "INSTRUMENTO PARTICULAR DE…", "PRIMEIRO TERMO ADITIVO…", "ADITIVO…", "DISTRATO…"
+var TERMO_TITULO_RE = /^(?:MODELO\s*\d*\s*[|:\-–—]\s*)?(?:TERMO|CONTRATO|INSTRUMENTO\s+PARTICULAR|(?:PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|\d{1,2}\s*[ºª°]?)\s+(?:TERMO\s+)?ADITIVO|ADITIVO|ADITAMENTO|DISTRATO|CONFISS[ÃA]O\s+DE\s+D[ÍI]VIDA)\b/i;
 function modoAtual(){ var c = document.body.classList; return c.contains('modo-parecer') ? 'parecer' : c.contains('modo-notificacao') ? 'notificacao' : c.contains('modo-termo') ? 'termo' : 'peticao'; }
 var TITULO_PADRAO = { parecer:'PARECER JURÍDICO', notificacao:'NOTIFICAÇÃO EXTRAJUDICIAL', termo:'TERMO' };
 var NOME_DOC = { peticao:'petição', parecer:'parecer', notificacao:'notificação', termo:'termo' };
@@ -591,7 +592,7 @@ function definirModo(modo){
   var atual = sel.value === 'outro' ? tipoDoTitulo(livre.value) : 'peticao';
   if(modo !== 'peticao' && atual !== modo){ sel.value = 'outro'; livre.value = TITULO_PADRAO[modo]; sel.dispatchEvent(new Event('change')); }
   if(modo === 'peticao' && atual !== 'peticao'){ sel.value = 'PETIÇÃO INICIAL'; livre.value = ''; sel.dispatchEvent(new Event('change')); }
-  document.getElementById('import-txt').placeholder = 'Cole aqui (Ctrl+V) o texto completo d' + (modo === 'parecer' ? 'o parecer...' : modo === 'notificacao' ? 'a notificação...' : modo === 'termo' ? 'o termo...' : 'a petição...');
+  document.getElementById('import-txt').placeholder = 'Cole aqui (Ctrl+V) o texto completo d' + (modo === 'parecer' ? 'o parecer...' : modo === 'notificacao' ? 'a notificação...' : modo === 'termo' ? 'o termo, contrato ou aditivo...' : 'a petição...');
   document.getElementById('partes-rotulo').placeholder = modo === 'parecer' ? 'Interessado: NOME\nAssunto: ...'
     : modo === 'termo' ? 'COMODANTE: EMPRESA X, CNPJ nº ..., com sede em ...\nCOMODATÁRIO: Razão social ____, CNPJ nº ____'
     : modo === 'notificacao' ? 'ASSUNTO: ...\nNOTIFICANTE: NOME, qualificação...\nNOTIFICADO: NOME...' : 'Embargante: NOME\nEmbargado: NOME';
@@ -725,6 +726,8 @@ function sincronizarAssinantes(lista){
     if(n) return b.commit();
   }).catch(function(e){ console.warn('assinantes: sincronização não feita (regras publicadas?)', e && e.code); });
 }
+// "Fulano de Tal | Sócio-administrador": cada parte numa linha abaixo do nome
+function linhasFuncao(s){ return String(s.funcao||'').split(/\s+\|\s+/).map(function(x){ return x.trim(); }).filter(Boolean); }
 function rotuloDoc(s){ return s.oab ? 'OAB/'+(s.uf||'MG')+' nº '+s.oab : (s.cpf ? 'CPF nº '+s.cpf : ''); }
 function montarSelectAssinantes(){
   var sel = document.getElementById('sig-add');
@@ -754,7 +757,7 @@ function addSig(s, focar){
     + '<input class="s-nome" placeholder="NOME COMPLETO">'
     + '<div class="sig-doc'+(temCpf?' cpf':'')+'"><select class="s-tipo"><option value="oab">OAB</option><option value="cpf">CPF</option></select>'
     + '<input class="s-uf" maxlength="2" placeholder="UF"><input class="s-num" placeholder="nº"></div>'
-    + '<input class="s-funcao" placeholder="Linha abaixo (opcional) — ex.: Procurador de Fulana"></div>'
+    + '<input class="s-funcao" placeholder="Linha abaixo (opcional) — ex.: Procurador de Fulana; use | para mais linhas"></div>'
     + '<div class="sig-acoes"><button type="button" class="btn-rem s-sobe" title="Subir">▲</button><button type="button" class="btn-rem s-desce" title="Descer">▼</button><button type="button" class="btn-rem s-rem" title="Tirar">✕</button></div>';
   row.querySelector('.s-nome').value = s.nome || '';
   row.querySelector('.s-tipo').value = temCpf ? 'cpf' : 'oab';
@@ -1046,14 +1049,19 @@ function paginar(html){
   document.body.appendChild(med);
 
   var paginas = [], currentH = 0, currentItems = [];
+  function alturaDe(el){
+    var cs = getComputedStyle(el);
+    var h = el.offsetHeight + (parseFloat(cs.marginTop)||0) + (parseFloat(cs.marginBottom)||0);
+    return h < 2 ? 4 : h;
+  }
   Array.from(med.children).forEach(function(child){
-    var cs = getComputedStyle(child);
-    var h = child.offsetHeight
-          + (parseFloat(cs.marginTop)||0)
-          + (parseFloat(cs.marginBottom)||0);
-    if(h < 2) h = 4;
+    var h = alturaDe(child);
     var quebra = child.classList.contains('dc-quebra');
-    if((quebra || currentH + h > maxH) && currentItems.length){
+    // título de seção/cláusula não fica sozinho no pé da página: desce junto com as primeiras linhas do parágrafo seguinte
+    var titulo = child.classList.contains('dc-secao') || child.classList.contains('dc-subsecao');
+    var prox = titulo && child.nextElementSibling;
+    var junto = prox ? Math.min(alturaDe(prox), 60) : 0;
+    if((quebra || currentH + h + junto > maxH) && currentItems.length){
       paginas.push(currentItems.join(''));
       currentItems = [];
       currentH = 0;
@@ -1215,6 +1223,7 @@ var LINHA_DATA_BRANCO = '________________________, _____ de _______________ de _
 var PARTE_RE = /^([A-ZÀ-Ý][A-ZÀ-Ý\s\/()º°.-]{1,48}?)\s*:\s*(.*)$/;
 var CLAUSULA_RE = /^(\d{1,2}(?:\.\d{1,2})*)[.)]\s+(.*)$/;
 var PARAGRAFO_RE = /^(Par[áa]grafo\s+(?:[úu]nico|primeiro|segundo|terceiro|quarto|quinto|sexto|\d{1,2}\s*[º°o]?))\s*[.:\-–—]\s*(.*)$/i;
+var CLAUSULA_TIT_RE = /^((?:CL[ÁA]USULA|Cl[áa]usula)\s+(?:[A-ZÀ-Ýa-zà-ý]+(?:\s+[A-ZÀ-Ýa-zà-ý]+)?|\d{1,2}\s*[ªº°]?)(?:\s*[—–-]\s*[A-ZÀ-Ý][A-ZÀ-Ý\s,\/]{1,80}?)?\s*[:.\-–—]\s*)([A-ZÀ-Ýa-zà-ý“"(].*)$/;
 function partirClausula(resto){
   // nome curto da cláusula até o primeiro ponto: "Entrega. Nos termos…" (no máximo 8 palavras, começa com maiúscula)
   var m = resto.match(/^([A-ZÀ-Ý][^.;:!?]{1,70}?[.:])\s+(\S.*)$/);
@@ -1232,8 +1241,11 @@ function montarTermo(d){
     if((tp.titulo||'').trim()) B.push({t:'secao', texto:tp.titulo.trim().toUpperCase()});
     var ps = paragrafos(tp.texto);
     ps.forEach(function(p){
-      var m = p.match(CLAUSULA_RE), mp = p.match(PARAGRAFO_RE), ma = p.match(/^([a-z])[.)]\s+(.*)$/);
-      if(m){ var c = partirClausula(m[2]); B.push({t:'clausula', n:m[1]+'.', tit:c[0], texto:c[1]}); return; }
+      var m = p.match(CLAUSULA_RE), mp = p.match(PARAGRAFO_RE), ma = p.match(/^([a-z])[.)]\s+(.*)$/), mc = p.match(CLAUSULA_TIT_RE);
+      // subitem "1.1." não tem nome curto: a primeira frase curta ("O valor é fixo.") não vira negrito
+      if(m){ var c = /\./.test(m[1]) ? ['', m[2]] : partirClausula(m[2]); B.push({t:'clausula', n:m[1]+'.', tit:c[0], texto:c[1]}); return; }
+      // "CLÁUSULA PRIMEIRA – DO OBJETO: O presente contrato…" → cabeçalho em negrito e o texto na mesma linha
+      if(mc && !ehMaiusculas(p)){ B.push({t:'clausula', n:'', tit:mc[1].trim(), texto:mc[2]}); return; }
       if(mp){ B.push({t:'clausula', n:'', tit:mp[1].replace(/^./, function(x){ return x.toUpperCase(); })+'.', texto:mp[2]}); return; }
       if(ma){ B.push({t:'alinea', letra:ma[1]+')', texto:ma[2]}); return; }
       if(BULLET_RE.test(p)){ B.push({t:'alinea', letra:'•', texto:p.replace(BULLET_RE, '')}); return; }
@@ -1477,6 +1489,8 @@ function sugerirNomenclatura(d){
     var ps = String(d.rotulos||'').split('\n').map(function(l){ return l.match(PARTE_RE); }).filter(Boolean);
     var nomeParte = function(m){ if(!m) return ''; var n = m[2].replace(/\*\*/g, '').split(',')[0].replace(/_+/g, '').trim(); return (!n || /^raz[ãa]o social$/i.test(n)) ? m[1].trim() : n; };
     autor = nomeParte(ps[0]); reu = nomeParte(ps[1]);
+    // contrato/aditivo com as partes no preâmbulo ("Pelo presente instrumento, de um lado, X…"): nomes de quem assina
+    if(!ps.length){ var as = assinaturas(d); autor = as[0] ? as[0].nome : ''; reu = as[1] ? as[1].nome : ''; }
   }
   if(ehParecer(d)){
     var mi = (d.rotulos||'').match(/^\s*(?:Interessad[oa]s?|Consulente)\s*:\s*(.+)$/im);
@@ -1541,12 +1555,12 @@ function buildBody(d){
       case 'clausula': return '<div class="dc-clausula"'+(/_{4,}/.test(b.texto)?' style="text-align:left"':'')+'>'+(b.n||b.tit ? '<strong>'+esc((b.n ? b.n+' ' : '')+b.tit)+'</strong> ' : '')+rico(b.texto)+'</div>';
       case 'sigTermo': return '<div class="dc-sigs-termo'+(b.lista.length === 1 ? ' um' : '')+'">'+b.lista.map(function(s){
                          return '<div class="ass"><div class="nome">'+esc(s.nome.toUpperCase())+'</div>'
-                           +(rotuloDoc(s)?'<div>'+esc(rotuloDoc(s))+'</div>':'')+(s.funcao?'<div>'+esc(s.funcao)+'</div>':'')+'</div>';
+                           +(rotuloDoc(s)?'<div>'+esc(rotuloDoc(s))+'</div>':'')+linhasFuncao(s).map(function(f){ return '<div>'+esc(f)+'</div>'; }).join('')+'</div>';
                        }).join('')+'</div>';
       case 'sig':      return '<div class="dc-sigs">'+b.lista.map(function(s){
                          return '<div class="dc-assinatura"><div class="nome">'+esc(s.nome.toUpperCase())+'</div>'
                            +(rotuloDoc(s)?'<div class="oab">'+esc(rotuloDoc(s))+'</div>':'')
-                           +(s.funcao?'<div class="funcao">'+esc(s.funcao)+'</div>':'')+'</div>';
+                           +linhasFuncao(s).map(function(f){ return '<div class="funcao">'+esc(f)+'</div>'; }).join('')+'</div>';
                        }).join('')+'</div>';
     }
     return '';
@@ -1744,7 +1758,7 @@ function wSigsTermo(lista){
         if(i) cel += wVazio() + wVazio() + wVazio();
         cel += wP(wRun(s.nome.toUpperCase(),{b:1, sz:22}), {jc:'center', after:0, line:260, topo:1});
         if(rotuloDoc(s)) cel += wP(wRun(rotuloDoc(s),{sz:22}), {jc:'center', after:0, line:260});
-        if(s.funcao) cel += wP(wRun(s.funcao,{sz:22}), {jc:'center', after:0, line:260});
+        linhasFuncao(s).forEach(function(f){ cel += wP(wRun(f,{sz:22}), {jc:'center', after:0, line:260}); });
       } else cel = wP('', {after:0});
       x += '<w:tc><w:tcPr><w:tcW w:w="'+larg+'" w:type="dxa"/></w:tcPr>' + cel + '</w:tc>';
     }
@@ -1810,7 +1824,7 @@ function docxBody(d){
           x += wVazio() + wVazio();
           x += wP(wRun(s.nome.toUpperCase(),{b:1}), {jc:'center', after:0, line:276});
           if(rotuloDoc(s)) x += wP(wRun(rotuloDoc(s),{b:1}), {jc:'center', after:0, line:276});
-          if(s.funcao) x += wP(wRun(s.funcao), {jc:'center', after:0, line:276});
+          linhasFuncao(s).forEach(function(f){ x += wP(wRun(f), {jc:'center', after:0, line:276}); });
         });
         break;
     }
@@ -2185,10 +2199,13 @@ function ehTituloNumerado(l){
   return !!m && ehMaiusculas(m[1]) && l.length <= 180 && !/[.;:,]$/.test(l);
 }
 // termo colado: título, partes, corpo das cláusulas, local/data e as assinaturas (traços + nomes)
+var TRACOS_RE = /^\[\[TRACOS (\d+)(?: \d+)?\]\]$/;
+// marcador de volta para traços: linha em branco de preencher (endereço) mantém a largura que tinha (30 a 70)
+function tracosDeVolta(t){ return t.replace(/\[\[TRACOS \d+(?: (\d+))?\]\]/g, function(_, n){ return new Array(Math.min(70, Math.max(30, +n || 30)) + 1).join('_'); }); }
 function parsearTermo(raw){
   // linha só de traços (assinaturas) sumiria no desmarkdown como "linha horizontal": vira um marcador com o nº de traços
   var cru = String(raw||'').replace(/\r\n?/g,'\n').split('\n').map(function(l){
-    return /^[_\s]+$/.test(l) && /_{5,}/.test(l) ? '[[TRACOS ' + l.split(/[^_]+/).filter(function(x){ return x.length >= 5; }).length + ']]' : l;
+    return /^[_\s]+$/.test(l) && /_{5,}/.test(l) ? '[[TRACOS ' + l.split(/[^_]+/).filter(function(x){ return x.length >= 5; }).length + ' ' + l.replace(/[^_]/g, '').length + ']]' : l;
   }).join('\n');
   var linhas = desmarkdown(cru).replace(/\u00a0/g,' ').split('\n').map(function(l){ return l.replace(/\s+$/, '').replace(/^\s+/, ''); });
   var res = { processo:'', vara:'', enderecamento:'', titulo:'', requerentes:[], requeridos:[], topicos:[], pedidos:[],
@@ -2220,11 +2237,19 @@ function parsearTermo(raw){
   res.rotulos = partes.join('\n');
   // fecho: a última linha de local/data (com linhas em branco ou "Cidade, 26 de novembro de 2026")
   var DATA_RE = /^(.{0,60}?),?\s*(_{2,}|\d{1,2})\s+de\s+(_{2,}|[a-zç]+)\s+de\s+(_{2,}|\d{4})\.?$/i, kData = -1;
-  for(var k = linhas.length - 1; k >= i; k--){ if(linhas[k] && linhas[k].length <= 140 && DATA_RE.test(linhas[k])){ kData = k; break; } }
+  for(var k = linhas.length - 1; k >= i; k--){
+    // data em negrito ("**Uberaba/MG, 07 de dezembro de 2026.**"): o desmarkdown mantém o ** quando termina em ponto
+    var semNeg = linhas[k].replace(/^(\*\*|__)(.+)\1$/, '$2').trim();
+    if(semNeg && semNeg.length <= 140 && DATA_RE.test(semNeg)){ linhas[k] = semNeg; kData = k; break; }
+  }
   var fim = kData >= 0 ? kData : linhas.length;
   // sem data: as assinaturas começam na primeira linha só de traços depois da última cláusula
-  if(kData < 0){ for(var k2 = linhas.length - 1; k2 >= i; k2--){ if(/^\[\[TRACOS \d+\]\]$/.test(linhas[k2])) fim = k2; else if(linhas[k2] && fim !== linhas.length && k2 < fim - 2) break; } }
-  res.topicos = [{titulo:'', texto:linhas.slice(i, fim).join('\n').replace(/\[\[TRACOS \d+\]\]/g, '______________________________').replace(/\n{3,}/g, '\n\n').trim()}];
+  // (nome, representante, cargo e CPF logo abaixo de uma linha de traços fazem parte da assinatura)
+  function abaixoDeTracos(k){ for(var j = k - 1; j >= Math.max(i, k - 5); j--){ if(TRACOS_RE.test(linhas[j])) return true; if(!linhas[j]) return false; } return false; }
+  // bloco de testemunhas no fim ("Testemunhas:", "1. ______", "Nome:", "CPF:") fica depois das assinaturas
+  var TESTEMUNHA_RE = /^(?:testemunhas?\s*:?|\d[.)]?\s*_{3,}.*|(?:nome|cpf|rg)\s*:.*)$/i;
+  if(kData < 0){ for(var k2 = linhas.length - 1; k2 >= i; k2--){ if(TRACOS_RE.test(linhas[k2])) fim = k2; else if(linhas[k2] && !abaixoDeTracos(k2) && !(fim === linhas.length && TESTEMUNHA_RE.test(linhas[k2]))) break; } }
+  res.topicos = [{titulo:'', texto:tracosDeVolta(linhas.slice(i, fim).join('\n')).replace(/\n{3,}/g, '\n\n').trim()}];
   if(kData >= 0){
     var md = linhas[kData].match(DATA_RE);
     if(/_{2,}/.test(md[2] + md[3] + md[4])){ res.dataEmBranco = true; }
@@ -2249,23 +2274,33 @@ function parsearTermo(raw){
   for(var c = 0; c < cauda.length; c++){
     var lc = cauda[c];
     if(!lc) continue;
-    var mT = lc.match(/^\[\[TRACOS (\d+)\]\]$/);
+    var mT = lc.match(TRACOS_RE);
     if(mT){
-      var n = +mT[1], nomes = [], funcoes = [];
+      var n = +mT[1], nomes = [], funcoes = [], cpfs = [];
       var c2 = c + 1; while(c2 < cauda.length && !cauda[c2]) c2++;
       if(c2 < cauda.length && !/^\[\[TRACOS/.test(cauda[c2])){ nomes = dividir(cauda[c2], n); c = c2; }
       var c3 = c + 1;
       if(c3 < cauda.length && cauda[c3] && !/^\[\[TRACOS/.test(cauda[c3]) && !/:$/.test(cauda[c3])){
         var f = dividir(cauda[c3], n);
         if(f.length === nomes.length && nomes.length > 1){ funcoes = f; c = c3; }
+        else if(nomes.length === 1){
+          // assinatura numa coluna só (contratos): representante, cargo e CPF/CNPJ abaixo do nome, uma linha cada
+          var extras = [];
+          while(c3 < cauda.length && cauda[c3] && !/^\[\[TRACOS/.test(cauda[c3]) && !/:$/.test(cauda[c3]) && extras.length < 4){
+            var mc = cauda[c3].match(/^CPF(?:\/MF)?\s*(?:n[º°o.]*)?\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\.?$/i);
+            if(mc && !cpfs[0]) cpfs[0] = fmtCpfSig(mc[1]); else extras.push(cauda[c3]);
+            c3++;
+          }
+          funcoes = [extras.join(' | ')]; c = c3 - 1;
+        }
       }
-      nomes.forEach(function(nm, z){ sigs.push({nome:nm, oab:'', uf:'', cpf:'', funcao:funcoes[z] || ''}); });
+      nomes.forEach(function(nm, z){ sigs.push({nome:nm, oab:'', uf:'', cpf:cpfs[z] || '', funcao:funcoes[z] || ''}); });
       continue;
     }
     resto.push(lc);
   }
-  if(sigs.length){ res.sigNome = sigs[0].nome; res.sigFuncao = sigs[0].funcao; res.sigExtra = sigs.slice(1); }
-  res.aposAssinatura = resto.join('\n').replace(/\[\[TRACOS \d+\]\]/g, '______________________________');
+  if(sigs.length){ res.sigNome = sigs[0].nome; res.sigCpf = sigs[0].cpf; res.sigFuncao = sigs[0].funcao; res.sigExtra = sigs.slice(1); }
+  res.aposAssinatura = tracosDeVolta(resto.join('\n'));
   return res;
 }
 
