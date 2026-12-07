@@ -10,6 +10,9 @@ uso:
   python -I plano-migracao-drive.py <raiz_drive> <backup_astrea.zip> <mapa_conferido.xlsx> <saida.json> --prontas
 
 --prontas = todas as pastas "Casou" (sem nome repetido) + "Parecido" marcadas "ok" na coluna CORREÇÃO.
+--sem "PASTA" ... (opcional) = tira essas pastas (ex.: as do piloto, já enviadas).
+--margem N (opcional) = caracteres a mais no caminho do computador que vai enviar (Drive em outra pasta/idioma):
+  arquivos que passariam do limite lá também vão para a cópia curta.
 --curtos <pasta> (opcional, depois das pastas) = o navegador não lê caminhos com 260+ caracteres nem nomes que
   começam com "." ou terminam em "." ou espaço. Esses arquivos são COPIADOS para <pasta> com nome curto e vão para
   um segundo plano (<saida>-CAMINHOS LONGOS.json), que guarda o caminho original (campo "o") para a observação e
@@ -22,12 +25,21 @@ args = sys.argv[1:]
 CURTOS = None
 if '--curtos' in args:
     i = args.index('--curtos'); CURTOS = os.path.abspath(args[i + 1]); del args[i:i + 2]
+SEM = set()
+if '--sem' in args:
+    i = args.index('--sem'); j = i + 1
+    while j < len(args) and not args[j].startswith('--'): SEM.add(args[j]); j += 1
+    del args[i:j]
+MARGEM = 0
+if '--margem' in args:
+    i = args.index('--margem'); MARGEM = int(args[i + 1]); del args[i:i + 2]
 if len(args) < 5:
     sys.exit(__doc__)
 RAIZ, ZIP, MAPA, SAIDA = args[:4]
 modo = args[4]
 escolhidas = args[5:] if modo == '--pastas' else None
 NAO_LEVAR = {'MARIA EDUARDA ALVES FERNANDES', 'PAULO DIEGO MELO PEREIRA'}  # clientes diferentes do sugerido (06/12/2026)
+TROCAR_CODIGO = {'COND. - SMART TOWER': '6398541135806464'}   # SMART TOWER VIVAMUS JARDIM HOLANDA, e não SMARTTOWER (decidido 06/12/2026)
 
 def norm(s):
     s = unicodedata.normalize('NFD', str(s or '')).encode('ascii', 'ignore').decode().lower()
@@ -45,7 +57,7 @@ def nome_proibido(parte): return parte.startswith('.') or parte.endswith(('.', '
 def ext_estranha(nome):   # arquivo sem extensão mas com ponto no meio: "(COND. X) JULGAMENTO ... - Recording" -> o Chrome recusa (06/12/2026)
     e = os.path.splitext(nome)[1]
     return bool(e) and (' ' in e or len(e) > 11)
-def longo(abs_path, partes): return len(abs_path) > MAX_CAMINHO or any(nome_proibido(x) for x in partes) or ext_estranha(partes[-1])
+def longo(abs_path, partes): return len(abs_path) + MARGEM > MAX_CAMINHO or any(nome_proibido(x) for x in partes) or ext_estranha(partes[-1])
 def ext_pelo_conteudo(caminho):   # para a cópia de um arquivo sem extensão abrir no portal (vídeo/áudio/pdf/imagem)
     try:
         with open(longo_win(caminho), 'rb') as fp: c = fp.read(16)
@@ -149,6 +161,7 @@ def pronta(r):
     return (s.startswith('Casou') and 'repetido' not in s) or (s.startswith('Parecido') and c == 'ok')
 if escolhidas is None:
     escolhidas = sorted(n for n, r in linhas.items() if pronta(r))
+escolhidas = [n for n in escolhidas if n not in SEM]
 faltam = [n for n in escolhidas if n not in linhas]
 if faltam: sys.exit('Pastas que não estão no mapa: ' + ', '.join(faltam))
 nao = [n for n in escolhidas if not pronta(linhas[n])]
@@ -161,7 +174,7 @@ plano_l = {'versao': 1, 'gerado': plano['gerado'], 'raiz': os.path.basename(CURT
 tot_arq = tot_b = n_longos = b_longos = 0
 for nome in escolhidas:
     r = linhas[nome]
-    cod = str(r[I['Código Astrea']] or '').strip()
+    cod = TROCAR_CODIGO.get(nome) or str(r[I['Código Astrea']] or '').strip()
     ct = contatos.get(cod)
     if not ct: sys.exit('Código do Astrea não encontrado no backup: %s (%s)' % (cod, nome))
     procs = proc_do_cli.get(cod, [])
