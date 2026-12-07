@@ -1335,3 +1335,18 @@ Fase 1 do editor de petições no estilo Google Docs (as fases 2 e 3 trazem modo
 - **Tipo de documento (v341):** no topo do editor (e na janela "Nova petição") escolhe-se Texto livre, Petição, Parecer, Notificação ou Termo/contrato. O tipo fica no campo `modelo` da petição (regra aceita só esses 5 valores). Fora o texto livre, a página recebe a estrutura do Formatador (`tools/peticoes`): endereçamento com a vara do processo (`orgao` do caso), nº dos autos, qualificação, título em caixa, seções, pedidos, fecho, local/data e assinatura com nome e OAB vindos de `assinantes`; a notificação traz destinatário, ASSUNTO/NOTIFICANTE/NOTIFICADO, anexos e protocolo de recebimento; o termo traz partes, cláusulas e linhas de assinatura. O que está entre [colchetes] é para preencher. Com texto já escrito, o modelo entra no começo (ou "Só marcar o tipo"). Estilo novo de parágrafo: "Sem recuo" (`esquerda`).
 - **Subir PDF (botão vermelho, v341):** na lista e no editor. Guarda um PDF pronto (ex.: do Formatador) direto em Arquivos dos clientes › processo › Petições (`arquivos/{id}` com `categoria: 'peticoes'`, `origem: 'peticoes'`), pelo Worker `portal-fb-arquivos`. Exige a aba `arquivos` liberada para a pessoa; confere que o arquivo começa com `%PDF`; até 90 MB.
 - **Teste:** `firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/redacao.py"` (dentro de `tests/`) — 44 verificações com duas pessoas editando ao mesmo tempo. Tipos, Subir PDF e miniaturas: `python funcional/peticoes_modelos.py` (sobe o Worker local com o R2 simulado, como `arquivos.py`).
+
+## 16. Asaas — buscar cobranças direto no Relatório de Cobranças (`tools/cobrancas/worker.js`)
+
+O Relatório de Cobranças ganha a opção **"Direto do Asaas"** (só o administrador vê). Ela busca no Asaas, na hora, as cobranças vencidas e a vencer com nome e CPF/CNPJ do cliente, e monta o mesmo relatório da planilha. A chave da API **não** fica no site: mora num Cloudflare Worker, como no ZapSign (seção 13).
+
+**Fase 1 = só leitura.** O Worker só faz consultas (GET). Ele não tem nenhum caminho para criar, alterar ou excluir cobranças.
+
+1. **Chave de teste:** crie uma conta em sandbox.asaas.com e gere a chave em Integrações › Chaves de API. Ela começa com `$aact_hmlg_`. A conta de produção fica para depois da conferência.
+2. **Worker:** em dash.cloudflare.com › Workers & Pages › Create › Worker, nome **`portal-fb-asaas`** (o endereço fica `https://portal-fb-asaas.jowjow07.workers.dev`, que é o que a página usa). Deploy, depois **Edit code**, apague tudo, cole `tools/cobrancas/worker.js` e **Deploy**.
+3. **Chave no Worker:** Settings › Variables and Secrets › Add › tipo **Secret**, nome `ASAAS_API_KEY`, valor = a chave. O Worker descobre pelo começo da chave se é teste (`aact_hmlg_`, vai para api-sandbox.asaas.com) ou produção (`aact_prod_`, vai para api.asaas.com). Uma chave antiga, sem esse começo, vale como produção, a não ser que exista a variável de texto `ASAAS_AMBIENTE` = `teste`.
+4. **Usar:** Relatório de Cobranças › 1. Dados das cobranças › **Direto do Asaas** › Buscar cobranças em aberto. No ambiente de teste aparece uma faixa amarela avisando que os dados são de teste.
+
+Regras: nenhuma regra nova do Firestore (a página só lê o próprio `users/{uid}`). O Worker também exige admin com acesso ativo. Testes: `node tests/worker-asaas/worker.test.mjs` (Firebase e Asaas simulados).
+
+Para trocar para a conta real: gere a chave de produção no Asaas e troque o Secret `ASAAS_API_KEY`. Não é preciso mudar o código.

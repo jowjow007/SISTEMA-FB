@@ -82,6 +82,14 @@
   .card{background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;padding:22px;margin-bottom:20px;}
   .card h2{font-family:var(--font-display);font-weight:600;font-size:1.05rem;margin:0 0 4px;color:var(--paper);}
   .card .desc{font-size:.78rem;color:var(--muted);margin:0 0 16px;line-height:1.5;}
+  .segmented{display:flex;gap:8px;flex-wrap:wrap;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:12px;padding:6px;}
+  .segmented button{flex:1 1 0;min-width:110px;padding:10px 10px;border:none;border-radius:9px;background:transparent;color:var(--muted);font-weight:600;font-size:.78rem;cursor:pointer;transition:background .15s,color .15s;}
+  .segmented button[hidden]{display:none;}
+  .segmented button.active{background:var(--red);color:#fff;}
+  .segmented button:not(.active):hover{background:var(--panel-3);color:var(--paper);}
+  .asaas-amb{display:none;margin:0 0 12px;padding:8px 12px;border-radius:8px;font-size:.78rem;line-height:1.45;}
+  .asaas-amb.teste{display:block;background:rgba(230,170,60,.14);border:1px solid rgba(230,170,60,.45);}
+  .asaas-amb.producao{display:block;background:rgba(76,175,125,.10);border:1px solid rgba(76,175,125,.35);}
 
   .drop{
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;
@@ -188,6 +196,17 @@
         <div class="segmented" id="modo-seg" style="margin-bottom:14px">
           <button class="active" data-modo="planilha">Planilha do Asaas</button>
           <button data-modo="manual">Entrada manual</button>
+          <button data-modo="asaas" id="seg-asaas" hidden>Direto do Asaas</button>
+        </div>
+        <div id="bloco-asaas" style="display:none">
+          <p class="desc">Busca no Asaas, na hora, todas as cobranças <b>vencidas</b> e <b>a vencer</b>, com o nome e o CPF/CNPJ de cada cliente.
+          Só consulta: nada é criado nem alterado no Asaas, e nada é gravado no Portal.</p>
+          <div class="asaas-amb" id="asaas-amb"></div>
+          <div class="btn-row">
+            <button class="btn" id="btn-asaas" type="button">Buscar cobranças em aberto</button>
+          </div>
+          <div class="arquivo-ok" id="asaas-ok"></div>
+          <div class="msg-err" id="asaas-err"></div>
         </div>
         <div id="bloco-planilha">
           <p class="desc">No Asaas, abra <b>Cobranças</b>, filtre o cliente (ou a situação "Vencida") e use <b>Exportar → Excel</b>.
@@ -1046,10 +1065,21 @@
       document.querySelectorAll('#modo-seg [data-modo]').forEach(function(b){ b.classList.toggle('active', b.dataset.modo === modoEntrada); });
       $('bloco-planilha').style.display = modoEntrada === 'planilha' ? '' : 'none';
       $('bloco-manual').style.display = modoEntrada === 'manual' ? '' : 'none';
+      $('bloco-asaas').style.display = modoEntrada === 'asaas' ? '' : 'none';
+      $('asaas-ok').style.display = 'none';
+      mostrarErroAsaas('');
       cobrancas = []; marcados = {}; abatimentos = [];
       ['card-cliente','card-dados','card-abat'].forEach(function(id){ $(id).classList.add('oculto'); });
       htmlAtual = ''; tituloAtual = '';
       if(window.parent !== window) window.parent.postMessage({type:'cobrancas-preview', html:null}, '*');
+      // a prévia do cliente anterior sai junto
+      $('resumo').classList.add('oculto');
+      $('preview-scale').classList.add('oculto');
+      $('preview-vazio').classList.remove('oculto');
+      $('preview-vazio').textContent = modoEntrada === 'asaas' ? 'Busque as cobranças no Asaas para montar o relatório.' :
+        modoEntrada === 'manual' ? 'Adicione os boletos para montar o relatório.' : 'Escolha a planilha do Asaas para montar o relatório.';
+      $('btn-imprimir').disabled = true;
+      $('btn-abrir').disabled = true;
       $('arquivo-ok').style.display = 'none';
       mostrarErro('');
       if(modoEntrada === 'manual'){
@@ -1068,6 +1098,127 @@
   $('manual-nome-cliente').addEventListener('input', function(){
     clearTimeout(timer); timer = setTimeout(processarManual, 250);
   });
+
+  // ---------- direto do Asaas (só administrador) ----------
+  // A chave do Asaas fica no Worker do Cloudflare (tools/cobrancas/worker.js);
+  // aqui só vai o ID token do Firebase de quem está logado.
+  var ASAAS_WORKER_URL = 'https://portal-fb-asaas.jowjow07.workers.dev';
+  var FIREBASE_JS = [
+    ['https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js', 'sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY'],
+    ['https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js', 'sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1'],
+    ['https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js', 'sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0'],
+    ['../../firebase-config.js', '']
+  ];
+  var usuarioAsaas = null;
+
+  function mostrarErroAsaas(msg){
+    var el = $('asaas-err');
+    el.textContent = msg;
+    el.style.display = msg ? 'block' : 'none';
+  }
+
+  function carregarScript(src, integridade){
+    return new Promise(function(ok, falha){
+      var s = document.createElement('script');
+      s.src = src;
+      if (integridade){ s.integrity = integridade; s.crossOrigin = 'anonymous'; }
+      s.onload = ok;
+      s.onerror = function(){ falha(new Error('Não carregou ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+
+  // Carrega o Firebase depois da página, sem atrasar quem usa só a planilha,
+  // e mostra "Direto do Asaas" apenas para o administrador.
+  function prepararAsaas(){
+    var fila = Promise.resolve();
+    FIREBASE_JS.forEach(function(par){ fila = fila.then(function(){ return carregarScript(par[0], par[1]); }); });
+    fila.then(function(){
+      if (!window.firebase || typeof firebaseConfig === 'undefined') return;
+      if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+      firebase.auth().onAuthStateChanged(function(u){
+        usuarioAsaas = null;
+        $('seg-asaas').hidden = true;
+        if (!u) return;
+        firebase.firestore().collection('users').doc(u.uid).get().then(function(d){
+          var x = d.exists ? d.data() : {};
+          if (x.role === 'admin' && x.acesso === 'ativo'){
+            usuarioAsaas = u;
+            $('seg-asaas').hidden = false;
+          }
+        }).catch(function(){});
+      });
+    }).catch(function(){ /* sem internet ou CDN fora: fica só planilha e manual */ });
+  }
+
+  function chamarAsaas(caminho){
+    if (!usuarioAsaas) return Promise.reject(new Error('Faça login no portal como administrador.'));
+    return usuarioAsaas.getIdToken().then(function(tok){
+      return fetch(ASAAS_WORKER_URL + caminho, { headers: { Authorization: 'Bearer ' + tok } })
+        .catch(function(){ throw new Error('Não foi possível falar com a ponte do Asaas (Worker). Ela já foi publicada no Cloudflare?'); });
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if (!r.ok) throw new Error(d.error || ('Erro ' + r.status + ' na ponte do Asaas.'));
+        return d;
+      });
+    });
+  }
+
+  function mostrarAmbiente(amb){
+    var el = $('asaas-amb');
+    el.className = 'asaas-amb ' + (amb === 'teste' ? 'teste' : 'producao');
+    el.innerHTML = amb === 'teste'
+      ? '<b>Ambiente de TESTE do Asaas.</b> Os clientes e valores são de teste, não do escritório.'
+      : '<b>Conta real do Asaas.</b>';
+  }
+
+  // Mesmo formato das linhas lidas da planilha, para o resto do relatório não mudar.
+  function processarAsaas(d){
+    var lista = (d.cobrancas || []).map(function(c){
+      var doc = String(c.doc || '').replace(/\D/g, '');
+      return {
+        chave: 'asaas:' + c.id,
+        cliente: doc || ('asaas:' + c.clienteId),
+        nome: String(c.nome || '').trim() || 'Cliente sem nome',
+        doc: doc,
+        venc: lerData(c.vencimento),
+        valor: Math.round(Number(c.valor) * 100),
+        situacao: String(c.situacao || ''),
+        ident: String(c.identificador || ''),
+        tipo: String(c.tipo || '')
+      };
+    }).filter(function(c){ return c.venc != null && c.valor > 0; });
+    lista.sort(function(a, b){ return a.venc - b.venc; });
+    if (!lista.length) throw new Error('O Asaas não tem cobranças vencidas nem a vencer.');
+    cobrancas = lista;
+    marcados = {};
+    var hora = new Date(d.geradoEm || Date.now());
+    $('asaas-ok').textContent = '✓ ' + lista.length + (lista.length === 1 ? ' cobrança' : ' cobranças') + ' em aberto de ' +
+      d.clientes + (d.clientes === 1 ? ' cliente' : ' clientes') + ' — consultado às ' + pad(hora.getHours()) + ':' + pad(hora.getMinutes()) +
+      (d.truncado ? '. Atenção: o Asaas tinha mais de 3.000 cobranças numa situação e só as primeiras vieram.' : '');
+    $('asaas-ok').style.display = 'block';
+    montarClientes();
+    enviarAlturaParent();
+  }
+
+  $('btn-asaas').addEventListener('click', function(){
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = 'Buscando no Asaas…';
+    mostrarErroAsaas('');
+    $('asaas-ok').style.display = 'none';
+    chamarAsaas('/cobrancas').then(function(d){
+      mostrarAmbiente(d.ambiente);
+      processarAsaas(d);
+    }).catch(function(e){
+      mostrarErroAsaas(e.message || 'Não consegui buscar no Asaas.');
+    }).then(function(){
+      btn.disabled = false;
+      btn.textContent = 'Buscar de novo';
+    });
+  });
+
+  prepararAsaas();
 
   var h = new Date();
   $('ref').value = h.getFullYear() + '-' + pad(h.getMonth() + 1) + '-' + pad(h.getDate());
