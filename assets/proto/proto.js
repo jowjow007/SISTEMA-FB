@@ -215,8 +215,73 @@
     });
   }
 
+  // ---------------------------------------------------------------- Agenda (07/12/2026): botão no topo, ao lado do Assistente
+  // Abre a agenda em calendário (tools/agenda/, mesmos dados da Agenda (teste) / Controle Jurídico) cobrindo a área de conteúdo,
+  // como "Todas as páginas". Só aparece para quem tem a aba Agenda (teste) liberada (mesma permissão; o banco confere de novo).
+  var agAberta = false;
+  function montarBotaoAgenda() {
+    var ok = !!abaDaPasta('agenda-teste'), b = $('pt-agenda-btn');
+    if (!ok) { if (b) b.style.display = 'none'; if (agAberta) fecharAgenda(); return; }
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; b.id = 'pt-agenda-btn'; b.className = 'gl-secundario';
+      b.setAttribute('aria-controls', 'pt-agenda'); b.setAttribute('aria-expanded', 'false'); b.title = 'Agenda: calendário de reuniões, audiências, prazos e tarefas';
+      b.innerHTML = IC('calendar-days') + '<span>Agenda</span>';
+      b.addEventListener('click', function () { if (agAberta) fecharAgenda(true); else abrirAgenda(); });
+    }
+    if (b.style.display === 'none') b.style.display = '';
+    // logo depois do Assistente, onde ele estiver (topo no computador, barra da página no celular); sem Assistente, depois da busca
+    // (celular: a linha do Assistente fica escondida; a Agenda vai para o topo, como ícone, antes do megafone)
+    var as = $('gl-assist-btn'), cel = !desktop(), meg = $('comunicados-btn');
+    if (b.classList.contains('pt-ag-cel') !== cel) b.classList.toggle('pt-ag-cel', cel);
+    if (cel && meg) { if (b.nextElementSibling !== meg) meg.parentNode.insertBefore(b, meg); b.setAttribute('aria-label', 'Agenda'); }
+    else if (as && as.parentNode && as.style.display !== 'none') { if (as.nextElementSibling !== b) as.parentNode.insertBefore(b, as.nextSibling); }
+    else { var sb = document.querySelector('#topbar .search-box'); if (sb && b.previousElementSibling !== sb) sb.parentNode.insertBefore(b, sb.nextSibling); }
+  }
+  function montarPainelAgenda() {
+    var c = $('content'); if (!c) return null;
+    var d = $('pt-agenda'); if (d) return d;
+    d = document.createElement('section'); d.id = 'pt-agenda'; d.className = 'pt-agenda'; d.hidden = true; d.setAttribute('aria-label', 'Agenda');
+    c.appendChild(d); return d;
+  }
+  function abrirAgenda() {
+    if (!abaDaPasta('agenda-teste')) return;
+    fecharMapa(); fecharMenuNovo();
+    var d = montarPainelAgenda(); if (!d) return;
+    if (!d.querySelector('iframe')) {
+      var f = document.createElement('iframe'); f.title = 'Agenda'; f.src = 'tools/agenda/index.html';
+      d.appendChild(f);
+    }
+    d.hidden = false; d.classList.add('on'); agAberta = true;
+    var b = $('pt-agenda-btn'); if (b) { b.setAttribute('aria-expanded', 'true'); b.classList.add('on'); }
+    var ts = $('tabstrip'); if (ts) ts.classList.add('pt-mapa-aberto');
+    if (location.hash !== '#agenda') { try { history.pushState({ ptAgenda: 1 }, '', '#agenda'); } catch (e) {} }
+    document.title = 'Agenda — Portal Fonseca e Braga';
+    var p = P(); if (p && p.fecharMenuMobile) p.fecharMenuMobile();
+    setTimeout(function () { var f = d.querySelector('iframe'); try { if (f) f.focus(); } catch (e) {} }, 60);
+  }
+  function fecharAgenda(voltar) {
+    var d = $('pt-agenda'); if (!d || !agAberta) return;
+    agAberta = false; d.classList.remove('on'); d.hidden = true;
+    var b = $('pt-agenda-btn'); if (b) { b.setAttribute('aria-expanded', 'false'); b.classList.remove('on'); }
+    var ts = $('tabstrip'); if (ts && !mapaAberto) ts.classList.remove('pt-mapa-aberto');
+    if (voltar && location.hash === '#agenda') { try { history.back(); } catch (e) {} }
+    if (window.__fbMenuOnde) window.__fbMenuOnde();
+    if (voltar && b) b.focus();
+  }
+  window.__ptAgenda = { abrir: abrirAgenda, fechar: fecharAgenda };
+  // qualquer navegação pelo menu (ou "Todas as páginas") fecha a agenda
+  document.addEventListener('click', function (ev) {
+    if (!agAberta) return;
+    var b = ev.target.closest && ev.target.closest('#tabstrip .tab-btn, #tabstrip .vg-home, #pt-nav-mapa, #mobile-bottom-nav .mbn-item, #pt-menu-novo button');
+    if (b) fecharAgenda();
+  }, true);
+  window.addEventListener('popstate', function () { if (location.hash === '#agenda') { if (!agAberta) abrirAgenda(); } else if (agAberta) fecharAgenda(); });
+
   function iniciar() {
     montarNovo(); montarKbd(); montarPainelMapa();
+    var nAg = 0; (function esperarAgenda() { montarBotaoAgenda(); if (++nAg < 60) setTimeout(esperarAgenda, 1000); else setInterval(montarBotaoAgenda, 5000); })();
+    window.addEventListener('resize', function () { setTimeout(montarBotaoAgenda, 50); });
+    if (location.hash === '#agenda') { var na = 0; (function esperar() { if ($('vg-menu') && CFG() && P() && P().perfil() && abaDaPasta('agenda-teste')) abrirAgenda(); else if (++na < 60) setTimeout(esperar, 500); })(); }
     var lista = $('tabstrip-list'), tsx = $('tabstrip');
     if (tsx) new MutationObserver(garantirItemMapa).observe(tsx, { childList: true });
     if (lista) new MutationObserver(function () { garantirItemMapa(); if (mapaAberto) { var it = $('pt-nav-mapa'); if (it) it.classList.add('on'); } }).observe(lista, { childList: true, subtree: true });

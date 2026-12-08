@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agenda — Portal Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
+<link rel="stylesheet" href="../../assets/glass/tokens.css?v=8">
+<script>
+/* tema do portal (o mesmo botão sol/lua do topo vale aqui) */
+(function(){ function ap(t){ if (t === 'light') document.documentElement.setAttribute('data-theme', 'light'); else if (t) document.documentElement.removeAttribute('data-theme'); }
+  try { ap(localStorage.getItem('fb-portal-theme')); } catch (e) {}
+  window.addEventListener('storage', function(e){ if (e.key === 'fb-portal-theme') ap(e.newValue); });
+  window.addEventListener('message', function(e){ if (e.data && e.data.type === 'fb-portal-theme') ap(e.data.theme); }); })();
+</script>
+<!--
+  AGENDA (calendário) — versão nova do portal (/novo/), botão "Agenda" no topo, ao lado do Assistente. 07/12/2026.
+  Mesmos dados da Agenda (teste) / Controle Jurídico (coleção agTeste_atividades, mesmas regras): prazos, audiências, tarefas
+  e compromissos aparecem aqui; o que for criado aqui aparece lá. Reunião = compromisso com subtipo 'reuniao' (tipo que a
+  Agenda (teste) já conhece). Google Agenda: conta Google da pessoa, direto do navegador (cliente OAuth do portal, escopo
+  calendar.events); o acesso dura ~1 hora e não é guardado no banco.
+-->
+<style>
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;}
+body{font:400 14px/1.45 var(--gl-font);color:var(--gl-ink);background:var(--gl-bg);-webkit-font-smoothing:antialiased;}
+button,input,select,textarea{font:inherit;color:inherit;}
+button{cursor:pointer;}
+svg.i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+:focus-visible{outline:2px solid var(--gl-indicador);outline-offset:2px;}
+
+/* ---------- cabeçalho ---------- */
+.cab{display:flex;align-items:center;gap:12px;padding:16px 24px 14px;flex-wrap:wrap;}
+.cab h1{display:flex;align-items:center;gap:9px;margin:0;font:700 23px/1.2 var(--gl-font-t);letter-spacing:-.02em;}
+.cab h1 svg{width:22px;height:22px;color:var(--gl-indicador);}
+.busca{display:flex;align-items:center;gap:8px;flex:1 1 260px;max-width:420px;height:40px;padding:0 12px;border:1px solid var(--gl-line);border-radius:10px;background:var(--gl-solid);color:var(--gl-muted-2);margin-left:8px;}
+.busca:focus-within{border-color:var(--gl-indicador);box-shadow:var(--pt-ring);}
+.busca input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--gl-ink);}
+.busca input::placeholder{color:var(--gl-placeholder);}
+.cab .esp{flex:1;}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--gl-line);background:var(--gl-solid);color:var(--gl-ink);font-weight:600;font-size:13.5px;white-space:nowrap;}
+.btn:hover{background:var(--pt-surface-3);}
+.btn.pri{background:var(--gl-accent);border-color:var(--gl-accent);color:var(--gl-on-accent);}
+.btn.pri:hover{background:var(--gl-accent-hover);}
+.btn.lin{border-color:transparent;background:transparent;color:var(--gl-indicador);padding:0 8px;}
+.btn.lin:hover{background:var(--gl-hover);}
+.btn.perigo{color:var(--gl-err);border-color:transparent;background:transparent;}
+.btn.perigo:hover{background:var(--gl-err-bg);}
+.btn:disabled{opacity:.5;cursor:default;}
+.btn .gdot{width:8px;height:8px;border-radius:50%;background:var(--pt-ink-4);}
+.btn.g-on .gdot{background:var(--gl-ok);}
+.sel{height:38px;border:1px solid var(--gl-line);border-radius:10px;background:var(--gl-solid);padding:0 10px;color:var(--gl-ink);}
+.ico{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:0;background:transparent;color:var(--gl-muted);}
+.ico:hover{background:var(--gl-hover);color:var(--gl-ink);}
+
+/* ---------- menu "Criar novo" ---------- */
+.menu{position:fixed;z-index:60;min-width:210px;background:var(--gl-solid);border:1px solid var(--gl-line);border-radius:12px;box-shadow:var(--pt-shadow-3);padding:6px;display:none;}
+.menu.on{display:block;}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:9px 10px;border-radius:8px;font-size:14px;}
+.menu button:hover,.menu button:focus{background:var(--gl-hover);outline:0;}
+.menu .bol{width:10px;height:10px;border-radius:3px;flex:0 0 10px;}
+
+/* ---------- grade ---------- */
+.grade{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:0 24px 24px;align-items:start;}
+.card{background:var(--gl-solid);border:1px solid var(--gl-line);border-radius:16px;box-shadow:var(--pt-shadow-1);}
+.cal{overflow:hidden;}
+.cal-top{display:flex;align-items:center;gap:8px;padding:14px 16px;flex-wrap:wrap;}
+.cal-top h2{margin:0 0 0 4px;font:700 19px var(--gl-font-t);min-width:170px;}
+.chave{display:inline-flex;align-items:center;gap:9px;margin-left:auto;color:var(--gl-muted);font-size:13.5px;cursor:pointer;user-select:none;}
+.chave input{position:absolute;opacity:0;pointer-events:none;}
+.chave .trilho{width:36px;height:20px;border-radius:20px;background:var(--gl-line-2);position:relative;transition:background .15s;}
+.chave .trilho::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s;}
+.chave input:checked + .trilho{background:var(--gl-accent);}
+.chave input:checked + .trilho::after{transform:translateX(16px);}
+.chave input:focus-visible + .trilho{outline:2px solid var(--gl-indicador);outline-offset:2px;}
+.seg{display:inline-flex;border:1px solid var(--gl-line-2);border-radius:10px;overflow:hidden;}
+.seg button{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--gl-solid);padding:0 13px;height:34px;font-weight:600;font-size:13px;color:var(--gl-muted);}
+.seg button + button{border-left:1px solid var(--gl-line-2);}
+.seg button.on{background:var(--gl-selected);color:var(--gl-sel-texto);}
+.dias-cab{display:grid;border-top:1px solid var(--gl-line);}
+.dias-cab div{padding:9px 6px;text-align:center;font-size:13px;font-weight:600;color:var(--gl-muted);}
+.dias-cab div.fds{color:var(--gl-muted-2);font-weight:500;}
+.mes{display:grid;border-top:1px solid var(--gl-line);}
+.dia{min-height:96px;border-right:1px solid var(--gl-line);border-bottom:1px solid var(--gl-line);padding:6px 6px 8px;background:none;border-top:0;border-left:0;text-align:left;display:flex;flex-direction:column;gap:3px;position:relative;cursor:pointer;color:var(--gl-ink);}
+.dia:hover{background:var(--gl-hover);}
+.dia.fds{background:color-mix(in srgb,var(--pt-aud) 6%,transparent);}
+.dia.fora .n{color:var(--pt-ink-4);}
+.dia.sel{background:color-mix(in srgb,var(--pt-comp) 13%,transparent);}
+.dia .n{align-self:center;display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;border-radius:50%;font-weight:600;font-size:14px;margin-bottom:2px;}
+.dia.hoje .n{background:var(--gl-accent);color:var(--gl-on-accent);}
+.dia .cont{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--gl-muted);white-space:nowrap;overflow:hidden;}
+.dia .cont b{color:var(--c);font-weight:700;}
+.dia .cont i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:0 0 7px;}
+.dia .mais{font-size:11px;color:var(--gl-muted-2);}
+/* semana: uma coluna por dia, com os compromissos */
+.sem{display:grid;border-top:1px solid var(--gl-line);}
+.sem .col{min-height:420px;border-right:1px solid var(--gl-line);padding:8px 6px;display:flex;flex-direction:column;gap:6px;cursor:pointer;}
+.sem .col:hover{background:var(--gl-hover);}
+.sem .col.sel{background:color-mix(in srgb,var(--pt-comp) 10%,transparent);}
+.sem .col.fds{background:color-mix(in srgb,var(--pt-aud) 6%,transparent);}
+.sem .col .n{align-self:center;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:50%;font-weight:600;}
+.sem .col.hoje .n{background:var(--gl-accent);color:var(--gl-on-accent);}
+.chip{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border-radius:6px;padding:5px 7px;font-size:12px;line-height:1.3;color:var(--gl-ink);}
+.chip:hover{background:color-mix(in srgb,var(--c) 22%,transparent);}
+.chip small{display:block;color:var(--gl-muted);font-size:11px;font-weight:600;}
+.chip.feita{opacity:.6;text-decoration:line-through;}
+.carregando{padding:6px 16px 0;font-size:12px;color:var(--gl-muted-2);min-height:20px;}
+
+/* ---------- coluna direita ---------- */
+.lado{display:flex;flex-direction:column;gap:16px;}
+.mini{padding:12px 14px 14px;}
+.mini-top{display:flex;align-items:center;gap:4px;margin-bottom:8px;}
+.mini-top b{font:700 17px var(--gl-font-t);margin-left:4px;}
+.mini-top span{margin-left:auto;color:var(--gl-muted);font-size:13px;}
+.mini-d{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:2px;}
+.mini-d small{font-size:12px;font-weight:600;color:var(--gl-muted);padding:4px 0;}
+.mini-d small.fds{color:var(--gl-muted-2);font-weight:500;}
+.mini-d button{border:0;background:none;height:38px;width:38px;justify-self:center;border-radius:50%;font-size:14px;color:var(--gl-ink);position:relative;}
+.mini-d button.fds{color:var(--gl-muted-2);}
+.mini-d button:hover{background:var(--gl-hover);}
+.mini-d button.sel{background:var(--gl-accent);color:var(--gl-on-accent);font-weight:700;}
+.mini-d button.tem::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--gl-indicador);}
+.mini-d button.sel.tem::after{background:var(--gl-on-accent);}
+.ags{padding:14px 6px 8px 14px;}
+.ags h2{margin:0 8px 2px 0;font:700 16px var(--gl-font-t);}
+.ags .sub{margin:0 8px 8px 0;color:var(--gl-muted-2);font-size:12.5px;}
+.lista{max-height:calc(100vh - 330px);min-height:120px;overflow:auto;padding-right:8px;}
+.ag{display:grid;grid-template-columns:54px 1fr;gap:10px;padding:10px 6px;border-bottom:1px solid var(--gl-sep);border-radius:8px;cursor:pointer;position:relative;}
+.ag:hover{background:var(--gl-hover);}
+.ag .h{text-align:center;font-weight:600;font-size:14px;padding-top:1px;}
+.ag .h small{display:block;color:var(--gl-muted-2);font-weight:500;font-size:12px;}
+.ag .c{border-left:2px solid var(--c);padding-left:12px;min-width:0;}
+.ag .tp{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c);}
+.ag .tp svg{width:14px;height:14px;}
+.ag .t{font-weight:700;font-size:14.5px;margin:2px 0;overflow-wrap:anywhere;}
+.ag .t.feita{text-decoration:line-through;opacity:.65;}
+.ag .m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--gl-muted);font-size:13px;}
+.ag .m a{margin-left:auto;color:var(--gl-indicador);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;}
+.ag .m a:hover{text-decoration:underline;}
+.ag .m a svg{width:15px;height:15px;}
+.ag .x{position:absolute;top:8px;right:6px;display:none;}
+.ag:hover .x,.ag:focus-within .x{display:inline-flex;}
+.ag .x .btn{height:28px;font-size:12.5px;padding:0 8px;}
+.vazio{text-align:center;padding:26px 14px 22px;}
+.vazio h3{margin:0 0 8px;font:700 19px/1.3 var(--gl-font-t);color:var(--gl-indicador);}
+.vazio p{margin:0 0 16px;color:var(--gl-muted);font-size:13.5px;}
+.vazio p b{color:var(--gl-ink);}
+
+/* ---------- painel lateral (detalhes e formulário) ---------- */
+.fundo{position:fixed;inset:0;background:rgba(10,8,12,.42);z-index:40;display:none;}
+.fundo.on{display:block;}
+.painel{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--gl-solid);border-left:1px solid var(--gl-line);box-shadow:var(--pt-shadow-3);z-index:41;display:none;flex-direction:column;}
+.painel.on{display:flex;animation:entra .2s ease-out;}
+@keyframes entra{from{transform:translateX(24px);opacity:0;}to{transform:none;opacity:1;}}
+@media (prefers-reduced-motion:reduce){.painel.on{animation:none;}}
+.p-cab{display:flex;align-items:flex-start;gap:12px;padding:20px 20px 6px;}
+.p-cab h2{margin:0;font:700 20px/1.3 var(--gl-font-t);overflow-wrap:anywhere;}
+.p-cab .tp{font-size:13px;font-weight:600;color:var(--c);}
+.p-cab > svg{width:24px;height:24px;color:var(--c);margin-top:2px;}
+.p-cab .ico{margin-left:auto;margin-top:-4px;}
+.p-corpo{flex:1;overflow:auto;padding:8px 20px 20px;}
+.p-pe{display:flex;align-items:center;gap:8px;padding:14px 20px;border-top:1px solid var(--gl-line);flex-wrap:wrap;}
+.campos{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;margin:14px 0 18px;}
+.campos div small{display:block;color:var(--gl-muted-2);font-size:12.5px;margin-bottom:3px;}
+.campos div b{font:700 16px var(--gl-font-t);}
+.campos div span{font-size:14px;}
+.campos .larga{grid-column:1/-1;}
+.campos a{color:var(--gl-indicador);font-weight:600;text-decoration:none;display:inline-flex;gap:4px;align-items:center;}
+.campos a svg{width:15px;height:15px;}
+.desc{white-space:pre-wrap;background:var(--gl-card-2);border:1px solid var(--gl-line);border-radius:10px;padding:10px 12px;font-size:13.5px;}
+.hist{margin-top:16px;font-size:12.5px;color:var(--gl-muted-2);}
+.hist div{padding:3px 0;}
+/* formulário */
+.f{display:flex;flex-direction:column;gap:14px;padding-top:6px;}
+.f label.t{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px;}
+.f label.t em{color:var(--gl-err);font-style:normal;}
+.f input[type=text],.f input[type=date],.f input[type=time],.f input[type=email],.f input[type=url],.f select,.f textarea{width:100%;height:40px;border:1px solid var(--gl-line-2);border-radius:9px;background:var(--gl-field);padding:0 11px;outline:0;}
+.f textarea{height:84px;padding:9px 11px;resize:vertical;}
+.f input:focus,.f select:focus,.f textarea:focus{border-color:var(--gl-indicador);box-shadow:var(--pt-ring);}
+.f .dois{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.f .tres{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;}
+.f .op{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer;}
+.f .op input{width:17px;height:17px;accent-color:var(--gl-accent);}
+.f .ops{display:flex;gap:18px;flex-wrap:wrap;}
+#f-gera{width:auto;min-width:150px;}
+.f .dica{font-size:12.5px;color:var(--gl-muted-2);margin-top:4px;}
+.f .aviso{color:var(--gl-err);font-weight:600;font-size:13px;min-height:18px;}
+.pessoas{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--gl-line-2);border-radius:9px;background:var(--gl-field);padding:5px 6px;min-height:40px;}
+.pessoas:focus-within{border-color:var(--gl-indicador);box-shadow:var(--pt-ring);}
+.pessoas .tag{display:inline-flex;align-items:center;gap:4px;background:var(--gl-tag-fundo);color:var(--gl-tag-texto);border-radius:999px;padding:3px 6px 3px 10px;font-size:12.5px;font-weight:600;}
+.pessoas .tag button{border:0;background:none;color:inherit;padding:0 2px;font-size:14px;line-height:1;}
+.pessoas input{flex:1;min-width:150px;border:0!important;outline:0;background:none;height:28px!important;box-shadow:none!important;padding:0 4px!important;}
+.sugs{border:1px solid var(--gl-line);border-radius:10px;background:var(--gl-solid);box-shadow:var(--pt-shadow-2);max-height:220px;overflow:auto;margin-top:4px;display:none;}
+.sugs.on{display:block;}
+.sugs button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 11px;font-size:13.5px;}
+.sugs button small{display:block;color:var(--gl-muted-2);font-size:12px;}
+.sugs button:hover,.sugs button.ativo{background:var(--gl-hover);}
+.escolhido{display:flex;align-items:center;gap:8px;border:1px solid var(--gl-line-2);border-radius:9px;background:var(--gl-card-2);padding:8px 10px;font-size:13.5px;}
+.escolhido span{flex:1;min-width:0;overflow-wrap:anywhere;}
+.tarefas{display:flex;flex-direction:column;gap:8px;}
+.tarefas .tl{display:grid;grid-template-columns:1fr 140px 150px 32px;gap:6px;align-items:center;}
+.g-box{border:1px dashed var(--gl-line-2);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--gl-muted);}
+
+/* aviso flutuante */
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--gl-ink);color:var(--gl-bg);padding:10px 16px;border-radius:10px;font-weight:600;font-size:13.5px;z-index:80;box-shadow:var(--pt-shadow-3);display:none;max-width:min(560px,92vw);text-align:center;}
+.toast.on{display:block;}
+.erro-geral{margin:40px auto;max-width:560px;text-align:center;color:var(--gl-muted);}
+
+@media (max-width:1080px){ .grade{grid-template-columns:1fr;} .lista{max-height:none;} }
+@media (max-width:700px){
+  .cab{padding:12px 12px 10px;} .grade{padding:0 10px 90px;gap:12px;}
+  .busca{order:5;flex-basis:100%;max-width:none;margin-left:0;}
+  .cab h1{order:0;} #b-fechar{position:absolute;right:8px;top:12px;} .cab{position:relative;padding-right:52px;} .cab .esp{display:none;} #ver{order:2;flex:1 1 140px;} #b-google{order:3;} #b-criar{order:4;}
+  .dia{min-height:62px;padding:4px 2px;} .dia .cont span{display:none;} .dia .cont{justify-content:center;}
+  .dias-cab div{font-size:11.5px;padding:7px 2px;}
+  .chave{margin-left:0;}
+  .campos{grid-template-columns:1fr 1fr;}
+  .f .tres,.f .dois{grid-template-columns:1fr;}
+  .tarefas .tl{grid-template-columns:1fr 1fr;} .tarefas .tl input[type=text]{grid-column:1/-1;}
+  .sem .col{min-height:200px;}
+}
+</style>
+</head>
+<body>
+<header class="cab">
+  <h1><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>Agenda</h1>
+  <label class="busca"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Pesquisar</span>
+    <input id="q" type="search" placeholder="Pesquisar tarefas, prazos, reuniões…" autocomplete="off"></label>
+  <span class="esp"></span>
+  <select class="sel" id="ver" aria-label="De quem é a agenda" hidden></select>
+  <button type="button" class="btn" id="b-google" title="Integração com o Google Agenda"><span class="gdot"></span><span id="b-google-t">Google Agenda</span></button>
+  <button type="button" class="btn pri" id="b-criar" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Criar novo</button>
+  <button type="button" class="ico" id="b-fechar" title="Fechar a agenda" aria-label="Fechar a agenda" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</header>
+<div class="menu" id="m-criar" role="menu" aria-label="Criar novo"></div>
+
+<main class="grade" id="grade">
+  <section class="card cal" aria-label="Calendário">
+    <div class="cal-top">
+      <button type="button" class="ico" id="c-ant" aria-label="Período anterior"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button type="button" class="ico" id="c-prox" aria-label="Próximo período"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+      <h2 id="c-tit" aria-live="polite"></h2>
+      <button type="button" class="btn lin" id="c-hoje">Hoje</button>
+      <label class="chave"><input type="checkbox" id="c-util"><span class="trilho"></span>Apenas dias da semana</label>
+      <div class="seg" role="group" aria-label="Visão">
+        <button type="button" id="v-mes" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Mês</button>
+        <button type="button" id="v-sem" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></svg>Semana</button>
+      </div>
+    </div>
+    <div class="dias-cab" id="c-cab"></div>
+    <div id="c-corpo"></div>
+    <div class="carregando" id="c-status"></div>
+  </section>
+  <aside class="lado">
+    <section class="card mini" aria-label="Semana">
+      <div class="mini-top">
+        <button type="button" class="ico" id="s-ant" aria-label="Semana anterior"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <button type="button" class="ico" id="s-prox" aria-label="Próxima semana"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+        <b>Semana</b><span id="s-mes"></span>
+      </div>
+      <div class="mini-d" id="s-dias"></div>
+    </section>
+    <section class="card ags" aria-labelledby="ag-tit">
+      <h2 id="ag-tit">Agendamentos</h2>
+      <p class="sub" id="ag-sub"></p>
+      <div class="lista" id="ag-lista"></div>
+    </section>
+  </aside>
+</main>
+
+<div class="fundo" id="fundo"></div>
+<aside class="painel" id="painel" role="dialog" aria-modal="true" aria-labelledby="p-tit"></aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+// ================= utilidades =================
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]; }); }
+function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function pad(n){ return String(n).padStart(2, '0'); }
+function iso(d){ return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function deIso(s){ var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function soma(d, n){ var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function agora(){ return new Date().toISOString(); }
+function dataBR(s){ if (!s) return ''; var p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+var DSEM = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+var DCURTO = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+function min(h){ if (!h) return null; var p = h.split(':'); return +p[0] * 60 + +p[1]; }
+function hm(m){ return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); }
+function duracao(a){
+  var i = min(a.hora), f = min(a.horaFim); if (i == null || f == null || f <= i) return '';
+  var d = f - i; return d % 60 ? (d >= 60 ? Math.floor(d / 60) + 'h' + pad(d % 60) : d + 'min') : d / 60 + 'h';
+}
+var tToast = null;
+function toast(m, ms){ var t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(function(){ t.classList.remove('on'); }, ms || 3600); }
+var IC = {
+  cal:'<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+  ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  lixo:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  copiar:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  video:'<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10 6-3.5v11l-6-3.5"/>',
+  pessoas:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  abrir:'<path d="M9 18l6-6-6-6"/>',
+  g:'<path d="M20.5 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.6-3.9 2.6-6.6Z"/><path d="M12 21c2.4 0 4.5-.8 5.9-2.2L15 16.6c-.8.6-1.8.9-3 .9-2.3 0-4.3-1.6-5-3.7H4v2.3A9 9 0 0 0 12 21Z"/><path d="M7 13.8a5.4 5.4 0 0 1 0-3.6V7.9H4a9 9 0 0 0 0 8.2l3-2.3Z"/><path d="M12 6.6c1.3 0 2.5.5 3.4 1.3l2.6-2.6A9 9 0 0 0 4 7.9l3 2.3c.7-2.1 2.7-3.6 5-3.6Z"/>'
+};
+function ic(n, cls){ return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24">' + IC[n] + '</svg>'; }
+
+// ================= tipos =================
+// tipo da Agenda (teste) + subtipo: reunião é um compromisso com subtipo 'reuniao'
+var TIPOS = {
+  reuniao:{rot:'Reunião', plural:'Reuniões', cor:'var(--pt-comp)'},
+  audiencia:{rot:'Audiência', plural:'Audiências', cor:'var(--pt-aud)'},
+  prazo:{rot:'Prazo', plural:'Prazos', cor:'var(--pt-prazo)'},
+  tarefa:{rot:'Tarefa', plural:'Tarefas', cor:'var(--pt-tarefa)'},
+  compromisso:{rot:'Compromisso', plural:'Compromissos', cor:'var(--gl-warn)'},
+  google:{rot:'Evento Google', plural:'Eventos Google', cor:'var(--gl-ok)'}
+};
+var ORDEM = ['prazo', 'audiencia', 'reuniao', 'compromisso', 'tarefa', 'google'];
+function genero(t){ return t === 'prazo' || t === 'compromisso' ? 'o' : 'a'; }
+function tipoDe(a){ if (a.google && a.externo) return 'google'; if (a.tipo === 'compromisso' && a.subtipo === 'reuniao') return 'reuniao'; return TIPOS[a.tipo] ? a.tipo : 'compromisso'; }
+function cancelada(a){ if (a.cancelada) return true; if (!a.concluida || !a.astrea) return false; return (a.historico || []).some(function(h){ return /cancelada no Astrea/i.test(h.txt || ''); }); }
+
+// ================= estado =================
+var hoje = iso(new Date());
+var S = {vis:'mes', ref:deIso(hoje), sel:hoje, util:false, ver:'eu', q:''};
+try { var s0 = JSON.parse(localStorage.getItem('fb-agcal') || '{}'); if (s0.vis) S.vis = s0.vis; S.util = !!s0.util; if (s0.ver) S.ver = s0.ver; } catch (e) {}
+function guardarEstado(){ try { localStorage.setItem('fb-agcal', JSON.stringify({vis:S.vis, util:S.util, ver:S.ver})); } catch (e) {} }
+var EMB = window.top !== window;   // dentro do portal (botão Agenda do topo)
+var EU = null, EU_EMAIL = '', MEU_ROLE = '', NOMES = {}, EMAILS = {}, MEMBROS = {}, EQUIPE = [];
+var AT = new Map();          // atividades do período carregado (id → dados)
+var GEV = [];                // eventos do Google do período
+var CASOS = null, CASO_ROT = {};
+var db = null, desligar = null, faixa = null;
+
+// ================= período visível =================
+function inicioSemana(d){ return soma(d, -d.getDay()); }   // semana começa no domingo (como o LinkLei; segunda quando "apenas dias da semana")
+function diasVisiveis(){
+  var r = [];
+  if (S.vis === 'mes'){
+    var p = new Date(S.ref.getFullYear(), S.ref.getMonth(), 1), ini = soma(p, -((p.getDay() + 6) % 7));   // grade do mês começa na segunda
+    for (var i = 0; i < 42; i++){ var d = soma(ini, i); if (i >= 35 && d.getMonth() !== S.ref.getMonth()) break; r.push(d); }
+  } else {
+    var s = soma(S.ref, -((S.ref.getDay() + 6) % 7)); for (var j = 0; j < 7; j++) r.push(soma(s, j));
+  }
+  return S.util ? r.filter(function(d){ return d.getDay() !== 0 && d.getDay() !== 6; }) : r;
+}
+function faixaVisivel(){
+  var r = diasVisiveis(), ini = iso(r[0]), fim = iso(r[r.length - 1]);
+  // a semana da coluna direita também precisa estar carregada
+  var sw = inicioSemana(deIso(S.sel)), a = iso(sw), b = iso(soma(sw, 6));
+  if (a < ini) ini = a; if (b > fim) fim = b;
+  return {ini:ini, fim:fim};
+}
+
+// ================= quem aparece =================
+function minha(a, uid){
+  if (a.responsavel === uid) return true;
+  if ((a.participantes || []).indexOf(uid) >= 0) return true;
+  if (a.criadoPor === uid && a.tipo === 'compromisso') return true;
+  return false;
+}
+function itens(){
+  var l = [];
+  AT.forEach(function(a){
+    if (cancelada(a)) return;
+    if (S.ver === 'eu' && !minha(a, EU)) return;
+    if (S.ver !== 'eu' && S.ver !== 'todos' && !minha(a, S.ver)) return;
+    l.push(a);
+  });
+  if (S.ver === 'eu' || S.ver === EU) GEV.forEach(function(g){ l.push(g); });
+  if (S.q){ var q = norm(S.q).split(/\s+/).filter(Boolean);
+    l = l.filter(function(a){ var t = norm([a.titulo, a.descricao, CASO_ROT[a.casoId] || '', TIPOS[tipoDe(a)].rot, a.local].join(' ')); return q.every(function(p){ return t.indexOf(p) >= 0; }); }); }
+  return l;
+}
+function porDia(){
+  var m = {}; itens().forEach(function(a){ if (!a.data) return; (m[a.data] = m[a.data] || []).push(a); });
+  Object.keys(m).forEach(function(k){ m[k].sort(ordenar); });
+  return m;
+}
+function ordenar(x, y){ var a = x.hora || (x.diaInteiro ? '00:00' : '99'), b = y.hora || (y.diaInteiro ? '00:00' : '99'); return a.localeCompare(b) || ORDEM.indexOf(tipoDe(x)) - ORDEM.indexOf(tipoDe(y)) || String(x.titulo).localeCompare(String(y.titulo)); }
+
+// ================= desenho =================
+function desenhar(){
+  var dias = diasVisiveis(), m = porDia(), cols = dias.length > 7 ? (S.util ? 5 : 7) : dias.length;
+  $('c-tit').textContent = S.vis === 'mes' ? cap(MESES[S.ref.getMonth()]) + ' ' + S.ref.getFullYear()
+    : (function(){ var a = dias[0], b = dias[dias.length - 1]; return a.getDate() + (a.getMonth() !== b.getMonth() ? ' de ' + MESES[a.getMonth()].slice(0, 3) : '') + ' – ' + b.getDate() + ' de ' + MESES[b.getMonth()] + ' ' + b.getFullYear(); })();
+  $('v-mes').classList.toggle('on', S.vis === 'mes'); $('v-mes').setAttribute('aria-pressed', S.vis === 'mes');
+  $('v-sem').classList.toggle('on', S.vis === 'sem'); $('v-sem').setAttribute('aria-pressed', S.vis === 'sem');
+  $('c-util').checked = S.util;
+  var cab = $('c-cab'); cab.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
+  cab.innerHTML = dias.slice(0, cols).map(function(d){ var f = d.getDay() === 0 || d.getDay() === 6;
+    return '<div class="' + (f ? 'fds' : '') + '">' + (S.vis === 'sem' ? DCURTO[d.getDay()] : (window.innerWidth < 700 ? DCURTO[d.getDay()] : DSEM[d.getDay()])) + '</div>'; }).join('');
+  var corpo = $('c-corpo');
+  if (S.vis === 'mes'){
+    corpo.className = 'mes'; corpo.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
+    corpo.innerHTML = dias.map(function(d){
+      var k = iso(d), l = m[k] || [], f = d.getDay() === 0 || d.getDay() === 6, cont = {};
+      l.forEach(function(a){ var t = tipoDe(a); cont[t] = (cont[t] || 0) + 1; });
+      var linhas = ORDEM.filter(function(t){ return cont[t]; });
+      var rot = DSEM[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()] + (l.length ? ': ' + l.length + (l.length === 1 ? ' agendamento' : ' agendamentos') : '');
+      return '<button type="button" class="dia' + (f ? ' fds' : '') + (d.getMonth() !== S.ref.getMonth() ? ' fora' : '') + (k === hoje ? ' hoje' : '') + (k === S.sel ? ' sel' : '') + '" data-d="' + k + '" aria-label="' + esc(rot) + '"' + (k === S.sel ? ' aria-current="date"' : '') + '>'
+        + '<span class="n">' + d.getDate() + '</span>'
+        + linhas.slice(0, 4).map(function(t){ return '<span class="cont" style="--c:' + TIPOS[t].cor + '"><i></i><b>' + cont[t] + '</b><span>' + (cont[t] === 1 ? TIPOS[t].rot : TIPOS[t].plural) + '</span></span>'; }).join('')
+        + (linhas.length > 4 ? '<span class="mais">+ outros</span>' : '') + '</button>';
+    }).join('');
+  } else {
+    corpo.className = 'sem'; corpo.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
+    corpo.innerHTML = dias.map(function(d){
+      var k = iso(d), l = m[k] || [], f = d.getDay() === 0 || d.getDay() === 6;
+      return '<div class="col' + (f ? ' fds' : '') + (k === hoje ? ' hoje' : '') + (k === S.sel ? ' sel' : '') + '" data-d="' + k + '"><span class="n">' + d.getDate() + '</span>'
+        + l.map(function(a){ var t = tipoDe(a); return '<button type="button" class="chip' + (a.concluida ? ' feita' : '') + '" style="--c:' + TIPOS[t].cor + '" data-id="' + esc(a.id) + '"><small>' + (a.hora ? esc(a.hora) + ' · ' : '') + TIPOS[t].rot + '</small>' + esc(a.titulo || '(sem título)') + '</button>'; }).join('')
+        + '</div>';
+    }).join('');
+  }
+  desenharLado(m);
+}
+function desenharLado(m){
+  m = m || porDia();
+  var sd = deIso(S.sel), sw = inicioSemana(sd);
+  $('s-mes').textContent = cap(MESES[sd.getMonth()]) + ' de ' + sd.getFullYear();
+  var h = DCURTO.map(function(n, i){ return '<small class="' + (i === 0 || i === 6 ? 'fds' : '') + '">' + n + '</small>'; }).join('');
+  for (var i = 0; i < 7; i++){ var d = soma(sw, i), k = iso(d);
+    h += '<button type="button" data-d="' + k + '" class="' + (i === 0 || i === 6 ? 'fds' : '') + (k === S.sel ? ' sel' : '') + ((m[k] || []).length ? ' tem' : '') + '" aria-label="' + esc(DSEM[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()]) + '"' + (k === S.sel ? ' aria-current="date"' : '') + '>' + d.getDate() + '</button>'; }
+  $('s-dias').innerHTML = h;
+  var lista = $('ag-lista');
+  if (S.q){
+    var todos = itens().filter(function(a){ return a.data; }).sort(function(x, y){ return x.data.localeCompare(y.data) || ordenar(x, y); });
+    $('ag-tit').textContent = 'Resultados da busca';
+    $('ag-sub').textContent = todos.length + (todos.length === 1 ? ' encontrado' : ' encontrados') + ' entre ' + dataBR(faixa ? faixa.ini : '') + ' e ' + dataBR(faixa ? faixa.fim : '') + ' (período na tela).';
+    lista.innerHTML = todos.length ? todos.map(function(a){ return linhaAg(a, true); }).join('') : '<p class="vazio" style="color:var(--gl-muted)">Nada encontrado neste período.</p>';
+    return;
+  }
+  var l = m[S.sel] || [];
+  $('ag-tit').textContent = 'Agendamentos';
+  $('ag-sub').textContent = (S.sel === hoje ? 'Hoje, ' : '') + DSEM[sd.getDay()].toLowerCase() + ', ' + sd.getDate() + ' de ' + MESES[sd.getMonth()];
+  lista.innerHTML = l.length ? l.map(function(a){ return linhaAg(a); }).join('')
+    : '<div class="vazio"><h3>Organize seus dias com eficiência</h3><p><b>Marque reuniões, registre audiências e prazos, e crie tarefas,</b> tudo em um sistema que ajuda você a gerenciar sua rotina.</p>'
+      + '<button type="button" class="btn pri" data-criar="1">' + ic('cal') + 'Criar novo</button></div>';
+}
+function linhaAg(a, comData){
+  var t = tipoDe(a), dur = duracao(a), link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
+  var meta = [];
+  if (a.modalidade === 'online') meta.push('Vídeo chamada'); else if (a.modalidade === 'presencial') meta.push(a.local ? 'Presencial · ' + a.local : 'Presencial');
+  if (a.casoId && CASO_ROT[a.casoId]) meta.push(CASO_ROT[a.casoId]);
+  if (S.ver !== 'eu' && a.responsavel && a.responsavel !== EU && !a.externo) meta.push(nome(a.responsavel));
+  if (a.concluida) meta.push('Concluída');
+  var podeX = podeExcluir(a);
+  return '<div class="ag" tabindex="0" role="button" data-id="' + esc(a.id) + '" style="--c:' + TIPOS[t].cor + '" aria-label="' + esc(TIPOS[t].rot + ': ' + (a.titulo || '') + (a.hora ? ', ' + a.hora : '')) + '">'
+    + '<div class="h">' + (comData ? '<small style="color:var(--gl-ink);font-weight:600">' + dataBR(a.data).slice(0, 5) + '</small>' : '') + (a.hora ? esc(a.hora) : (a.diaInteiro ? '<small>Dia inteiro</small>' : '<small>—</small>')) + (dur ? '<small>' + dur + '</small>' : '') + '</div>'
+    + '<div class="c"><div class="tp">' + TIPOS[t].rot + (t === 'google' ? ' ' + ic('g') : t === 'reuniao' ? ' ' + ic('pessoas') : '') + '</div>'
+    + '<div class="t' + (a.concluida ? ' feita' : '') + '">' + esc(a.titulo || '(sem título)') + '</div>'
+    + '<div class="m">' + (meta.length ? '<span>' + esc(meta.join(' · ')) + '</span>' : '') + (link && !a.concluida ? '<a href="' + esc(link) + '" target="_blank" rel="noopener" data-link="1">Entrar agora ' + ic('ext') + '</a>' : '') + '</div></div>'
+    + (podeX ? '<span class="x"><button type="button" class="btn perigo" data-excluir="' + esc(a.id) + '">' + ic('lixo') + 'Excluir</button></span>' : '')
+    + '</div>';
+}
+
+// ================= navegação =================
+function irPara(k, mudarRef){
+  S.sel = k;
+  if (mudarRef !== false){ var d = deIso(k);
+    if (S.vis === 'mes' && (d.getMonth() !== S.ref.getMonth() || d.getFullYear() !== S.ref.getFullYear())) S.ref = new Date(d.getFullYear(), d.getMonth(), 1);
+    if (S.vis === 'sem') S.ref = d; }
+  carregar(); desenhar();
+}
+$('c-ant').onclick = function(){ mover(-1); };
+$('c-prox').onclick = function(){ mover(1); };
+function mover(n){
+  if (S.vis === 'mes'){ S.ref = new Date(S.ref.getFullYear(), S.ref.getMonth() + n, 1); var s = deIso(S.sel); if (s.getMonth() !== S.ref.getMonth()) S.sel = iso(S.ref.getMonth() === new Date().getMonth() && S.ref.getFullYear() === new Date().getFullYear() ? new Date() : S.ref); }
+  else { S.ref = soma(S.ref, 7 * n); S.sel = iso(soma(deIso(S.sel), 7 * n)); }
+  carregar(); desenhar();
+}
+$('c-hoje').onclick = function(){ S.ref = deIso(hoje); irPara(hoje); };
+$('s-ant').onclick = function(){ irPara(iso(soma(deIso(S.sel), -7))); };
+$('s-prox').onclick = function(){ irPara(iso(soma(deIso(S.sel), 7))); };
+$('v-mes').onclick = function(){ S.vis = 'mes'; S.ref = deIso(S.sel); S.ref = new Date(S.ref.getFullYear(), S.ref.getMonth(), 1); guardarEstado(); carregar(); desenhar(); };
+$('v-sem').onclick = function(){ S.vis = 'sem'; S.ref = deIso(S.sel); guardarEstado(); carregar(); desenhar(); };
+$('c-util').onchange = function(){ S.util = this.checked; guardarEstado(); desenhar(); };
+var tq = null;
+$('q').oninput = function(){ clearTimeout(tq); var v = this.value; tq = setTimeout(function(){ S.q = v.trim(); desenhar(); }, 150); };
+$('c-corpo').addEventListener('click', function(ev){
+  var ch = ev.target.closest('.chip'); if (ch){ abrirDetalhe(ch.dataset.id); return; }
+  var d = ev.target.closest('[data-d]'); if (d) irPara(d.dataset.d, false);
+});
+$('c-corpo').addEventListener('dblclick', function(ev){ var d = ev.target.closest('[data-d]'); if (d && !ev.target.closest('.chip')) abrirForm('reuniao', null, {data:d.dataset.d}); });
+$('s-dias').addEventListener('click', function(ev){ var d = ev.target.closest('[data-d]'); if (d) irPara(d.dataset.d); });
+$('ag-lista').addEventListener('click', function(ev){
+  if (ev.target.closest('[data-link]')) return;
+  var x = ev.target.closest('[data-excluir]'); if (x){ ev.stopPropagation(); excluir(x.dataset.excluir); return; }
+  if (ev.target.closest('[data-criar]')){ abrirMenuCriar(ev.target.closest('[data-criar]')); ev.stopPropagation(); return; }
+  var r = ev.target.closest('.ag'); if (r) abrirDetalhe(r.dataset.id);
+});
+$('ag-lista').addEventListener('keydown', function(ev){ var r = ev.target.closest('.ag'); if (r && ev.target === r && (ev.key === 'Enter' || ev.key === ' ')){ ev.preventDefault(); abrirDetalhe(r.dataset.id); } });
+$('ver').onchange = function(){ S.ver = this.value; guardarEstado(); desenhar(); };
+if (EMB){ $('b-fechar').hidden = false; $('b-fechar').onclick = fecharTudo; }
+function fecharTudo(){ try { if (window.parent.__ptAgenda) window.parent.__ptAgenda.fechar(true); } catch (e) {} }
+
+// ================= menu Criar novo =================
+var CRIAR = [
+  {k:'reuniao', rot:'Agendar reunião'}, {k:'agora', rot:'Iniciar reunião', sub:'sala de vídeo agora'},
+  {k:'audiencia', rot:'Audiência'}, {k:'tarefa', rot:'Tarefa'}, {k:'prazo', rot:'Prazo'}
+];
+function abrirMenuCriar(btn){
+  var m = $('m-criar');
+  if (m.classList.contains('on')){ fecharMenu(); return; }
+  m.innerHTML = CRIAR.filter(function(c){ return c.k !== 'prazo' || podeCriarPrazo(); }).map(function(c){
+    var cor = TIPOS[c.k === 'agora' ? 'reuniao' : c.k].cor;
+    return '<button type="button" role="menuitem" data-k="' + c.k + '"><span class="bol" style="background:' + cor + '"></span>' + c.rot + (c.sub ? ' <small style="color:var(--gl-muted-2)">· ' + c.sub + '</small>' : '') + '</button>'; }).join('');
+  var r = btn.getBoundingClientRect();
+  m.classList.add('on');
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+  $('b-criar').setAttribute('aria-expanded', 'true');
+  m.querySelector('button').focus();
+}
+function fecharMenu(){ $('m-criar').classList.remove('on'); $('b-criar').setAttribute('aria-expanded', 'false'); }
+$('b-criar').onclick = function(ev){ ev.stopPropagation(); abrirMenuCriar(this); };
+$('m-criar').addEventListener('click', function(ev){ var b = ev.target.closest('[data-k]'); if (!b) return; ev.stopPropagation(); fecharMenu();
+  if (b.dataset.k === 'agora') iniciarAgora(); else abrirForm(b.dataset.k, null, {data:S.sel}); });
+$('m-criar').addEventListener('keydown', function(ev){
+  var bs = Array.prototype.slice.call(this.querySelectorAll('button')), i = bs.indexOf(document.activeElement);
+  if (ev.key === 'ArrowDown'){ ev.preventDefault(); (bs[i + 1] || bs[0]).focus(); }
+  else if (ev.key === 'ArrowUp'){ ev.preventDefault(); (bs[i - 1] || bs[bs.length - 1]).focus(); }
+  else if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); fecharMenu(); $('b-criar').focus(); }
+  else if (ev.key === 'Tab') fecharMenu();
+});
+document.addEventListener('click', function(){ fecharMenu(); });
+
+// ================= permissões (as mesmas da Agenda (teste), só na tela; o banco confere o acesso à aba) =================
+function perfil(){ return MEU_ROLE === 'admin' ? 'admin' : (MEMBROS[EU] || 'assistente'); }
+function podeCriarPrazo(){ return perfil() === 'admin' || perfil() === 'advogado'; }
+function podeEditar(a){ if (!a || a.externo) return false; return perfil() === 'admin' || a.responsavel === EU || a.criadoPor === EU; }
+function podeExcluir(a){ if (!a) return false; if (a.externo) return !!G.token; return a.tipo === 'compromisso' && !a.astrea && (perfil() === 'admin' || a.criadoPor === EU); }
+function nome(u){ if (String(u || '').indexOf('ex:') === 0) return u.slice(3); return NOMES[u] || 'Colaborador'; }
+
+// ================= Firebase =================
+function iniciarFirebase(){
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+  firebase.auth().onAuthStateChanged(function(u){
+    if (!u){ $('grade').innerHTML = '<p class="erro-geral">Entre no Portal para usar a Agenda.</p>'; return; }
+    EU = u.uid; EU_EMAIL = u.email || '';
+    db.collection('users').doc(EU).get().then(function(d){ MEU_ROLE = (d.data() || {}).role || ''; return db.collection('perfis').get(); })
+      .then(function(snap){ snap.forEach(function(d){ var x = d.data() || {}; NOMES[d.id] = x.displayName || 'Colaborador'; if (x.email) EMAILS[d.id] = x.email; }); NOMES[EU] = NOMES[EU] || u.displayName || 'Eu'; if (EU_EMAIL) EMAILS[EU] = EU_EMAIL;
+        return db.collection('agTeste_config').doc('geral').get(); })
+      .then(function(c){ MEMBROS = (c.data() || {}).membros || {};
+        EQUIPE = Object.keys(MEMBROS).filter(function(k){ return MEMBROS[k] && MEMBROS[k] !== 'fora'; }); if (EQUIPE.indexOf(EU) < 0) EQUIPE.push(EU);
+        EQUIPE.sort(function(a, b){ return nome(a).localeCompare(nome(b)); });
+        montarVer(); carregar(); desenhar(); googleAoEntrar(); })
+      .catch(function(e){ console.error(e);
+        $('grade').innerHTML = '<p class="erro-geral">' + (e && e.code === 'permission-denied' ? 'Você ainda não tem acesso à Agenda. Peça ao administrador para liberar a aba "Agenda (teste)" e incluir você na equipe.' : 'Não foi possível carregar a agenda: ' + esc(e && e.message || e)) + '</p>'; });
+  });
+}
+function montarVer(){
+  var s = $('ver'), ehAdv = perfil() === 'admin' || perfil() === 'advogado';
+  if (!ehAdv){ S.ver = 'eu'; s.hidden = true; return; }
+  s.innerHTML = '<option value="eu">Minha agenda</option><option value="todos">Toda a equipe</option>'
+    + EQUIPE.filter(function(u){ return u !== EU; }).map(function(u){ return '<option value="' + esc(u) + '">' + esc(nome(u)) + '</option>'; }).join('');
+  if (!Array.prototype.some.call(s.options, function(o){ return o.value === S.ver; })) S.ver = 'eu';
+  s.value = S.ver; s.hidden = false;
+}
+// lê do banco só o período na tela (mais a semana escolhida) e acompanha as mudanças
+function carregar(){
+  if (!db || !EU) return;
+  var f = faixaVisivel();
+  if (faixa && faixa.ini === f.ini && faixa.fim === f.fim) return;
+  faixa = f;
+  if (desligar){ desligar(); desligar = null; }
+  $('c-status').textContent = 'Carregando…';
+  var primeira = true;
+  desligar = db.collection('agTeste_atividades').where('data', '>=', f.ini).where('data', '<=', f.fim).onSnapshot(function(snap){
+    if (primeira){ AT = new Map(); primeira = false; }
+    snap.docChanges().forEach(function(ch){ if (ch.type === 'removed') AT.delete(ch.doc.id); else AT.set(ch.doc.id, Object.assign({id:ch.doc.id}, ch.doc.data())); });
+    $('c-status').textContent = '';
+    rotulosCasos(); desenhar(); redesenharPainel();
+  }, function(e){ console.error(e); $('c-status').textContent = e.code === 'permission-denied' ? 'Sem acesso às atividades da Agenda.' : 'Não foi possível carregar: ' + e.message; });
+  googleListar();
+}
+// nome do processo de cada atividade (lido uma vez por processo)
+var pedidosCaso = {};
+function rotulosCasos(){
+  var falta = [];
+  AT.forEach(function(a){ if (a.casoId && !(a.casoId in CASO_ROT) && !pedidosCaso[a.casoId]) falta.push(a.casoId); });
+  falta.slice(0, 200).forEach(function(id){ pedidosCaso[id] = 1;
+    db.collection('agTeste_casos').doc(id).get().then(function(d){ if (d.exists){ CASO_ROT[id] = rotuloCaso(Object.assign({id:id}, d.data())); agendarDesenho(); } }).catch(function(){}); });
+}
+var tDes = null;
+function agendarDesenho(){ clearTimeout(tDes); tDes = setTimeout(function(){ desenharLado(); redesenharPainel(); }, 250); }
+function rotuloCaso(k){ var n = k.numero ? ' · ' + k.numero : ''; return (k.titulo || 'Processo') + n; }
+function carregarCasos(){
+  if (CASOS) return Promise.resolve(CASOS);
+  return db.collection('agTeste_casos').get().then(function(snap){ CASOS = []; snap.forEach(function(d){ var k = Object.assign({id:d.id}, d.data()); CASOS.push(k); CASO_ROT[d.id] = rotuloCaso(k); }); return CASOS; });
+}
+
+// ================= detalhes =================
+var aberto = null;   // {tipo:'det'|'form', id}
+function achar(id){ if (AT.has(id)) return AT.get(id); return GEV.filter(function(g){ return g.id === id; })[0] || null; }
+function abrirPainel(html, foco){
+  var p = $('painel'); p.innerHTML = html; p.classList.add('on'); $('fundo').classList.add('on');
+  var alvo = p.querySelector(foco || '.ico'); if (alvo) setTimeout(function(){ alvo.focus(); }, 30);
+}
+function fecharPainel(){ $('painel').classList.remove('on'); $('fundo').classList.remove('on'); aberto = null; }
+$('fundo').onclick = fecharPainel;
+function redesenharPainel(){ if (aberto && aberto.tipo === 'det'){ if (achar(aberto.id)) desenharDetalhe(aberto.id); } }
+function abrirDetalhe(id){ var a = achar(id); if (!a) return; aberto = {tipo:'det', id:id}; desenharDetalhe(id, true); }
+function desenharDetalhe(id, foco){
+  var a = achar(id); if (!a) return; var t = tipoDe(a), dur = duracao(a), d = a.data ? deIso(a.data) : null;
+  var link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
+  var parts = (a.participantes || []).map(nome).concat(a.convidados || []);
+  var h = '<div class="p-cab" style="--c:' + TIPOS[t].cor + '">' + ic(t === 'google' ? 'g' : 'cal') + '<div><h2 id="p-tit">' + esc(a.titulo || '(sem título)') + '</h2><div class="tp">' + TIPOS[t].rot + (a.concluida ? ' · concluída' : '') + '</div></div>'
+    + '<button type="button" class="ico" data-acao="fechar" aria-label="Fechar">' + ic('x') + '</button></div><div class="p-corpo"><div class="campos">'
+    + '<div><small>Data</small><b>' + (a.data ? dataBR(a.data) : '—') + '</b></div>'
+    + '<div><small>Horário</small><b>' + (a.hora ? esc(a.hora) + (a.horaFim ? '–' + esc(a.horaFim) : '') : (a.diaInteiro ? 'Dia inteiro' : '—')) + '</b></div>'
+    + '<div><small>Duração</small><b>' + (dur || '—') + '</b></div>'
+    + (a.modalidade ? '<div><small>Modalidade</small><span>' + (a.modalidade === 'online' ? 'Vídeo chamada' : 'Presencial') + '</span></div>' : '')
+    + (link ? '<div class="larga"><small>Link</small><a href="' + esc(link) + '" target="_blank" rel="noopener">Entrar na reunião ' + ic('ext') + '</a></div>' : '')
+    + (a.local ? '<div class="larga"><small>Local</small><span>' + esc(a.local) + '</span></div>' : '')
+    + (a.casoId ? '<div class="larga"><small>Processo / caso</small><span>' + esc(CASO_ROT[a.casoId] || 'carregando…') + '</span></div>' : '')
+    + (!a.externo ? '<div><small>Responsável</small><span>' + esc(nome(a.responsavel)) + '</span></div>' : '')
+    + (a.prioridade && (a.tipo === 'tarefa' || a.tipo === 'prazo') ? '<div><small>Prioridade</small><span>' + esc(a.prioridade) + '</span></div>' : '')
+    + (parts.length ? '<div class="larga"><small>Participantes</small><span>' + esc(parts.join(', ')) + '</span></div>' : '')
+    + (a.google && !a.externo ? '<div class="larga"><small>Google Agenda</small><span>' + (a.google.dono === EU ? 'Está no seu Google Agenda' : 'Está no Google Agenda de ' + esc(nome(a.google.dono))) + '</span></div>' : '')
+    + '</div>' + (a.descricao ? '<div class="desc">' + esc(a.descricao) + '</div>' : '')
+    + ((a.historico || []).length ? '<div class="hist"><b>Histórico</b>' + a.historico.slice(0, 6).map(function(x){ return '<div>' + esc(nome(x.uid)) + ' ' + esc(x.txt) + ' — ' + esc(String(x.em || '').slice(0, 10).split('-').reverse().join('/')) + '</div>'; }).join('') + '</div>' : '')
+    + '</div><div class="p-pe">';
+  if (podeEditar(a)) h += '<button type="button" class="btn pri" data-acao="editar">' + ic('edit') + 'Editar ' + (t === 'reuniao' ? 'reunião' : TIPOS[t].rot.toLowerCase()) + '</button>';
+  if (link) h += '<button type="button" class="btn lin" data-acao="copiar">' + ic('copiar') + 'Copiar link</button>';
+  if (a.tipo === 'tarefa' && podeEditar(a)) h += '<button type="button" class="btn" data-acao="concluir">' + ic('check') + (a.concluida ? 'Reabrir' : 'Concluir') + '</button>';
+  if (!a.externo && (a.tipo !== 'compromisso' || a.astrea)) h += '<button type="button" class="btn lin" data-acao="juridico">Abrir no Controle Jurídico ' + ic('abrir') + '</button>';
+  if (a.externo && a.htmlLink) h += '<a class="btn lin" href="' + esc(a.htmlLink) + '" target="_blank" rel="noopener">Abrir no Google ' + ic('ext') + '</a>';
+  if (podeExcluir(a)) h += '<button type="button" class="btn perigo" data-acao="excluir" style="margin-left:auto">' + ic('lixo') + 'Excluir</button>';
+  h += '</div>';
+  var p = $('painel'), jaAberto = p.classList.contains('on') && p.dataset.id === id && !foco;
+  if (jaAberto){ p.innerHTML = h; return; }
+  p.dataset.id = id; abrirPainel(h);
+}
+$('painel').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-acao]'); if (!b) return;
+  var id = aberto && aberto.id, a = id ? achar(id) : null;
+  switch (b.dataset.acao){
+    case 'fechar': fecharPainel(); break;
+    case 'editar': abrirForm(tipoDe(a), a); break;
+    case 'copiar': copiar(a.link); break;
+    case 'concluir': concluir(a); break;
+    case 'excluir': excluir(a.id); break;
+    case 'juridico': try { window.top.postMessage({fbAbrirAgenda:a.id}, location.origin); fecharPainel(); if (EMB) fecharTudo(); } catch (e) { toast('Abra pelo portal para ir ao Controle Jurídico.'); } break;
+  }
+});
+function copiar(t){ if (!t) return; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ toast('Link copiado.'); }, function(){ prompt('Copie o link:', t); }); }
+function historicoCom(a, txt){ return [{uid:EU, em:agora(), txt:txt}].concat(a.historico || []); }
+function concluir(a){
+  var c = !a.concluida;
+  db.collection('agTeste_atividades').doc(a.id).update({concluida:c, concluidaEm:c ? agora() : null, coluna:c ? 'Concluído' : 'A Fazer', historico:historicoCom(a, c ? 'concluiu' : 'reabriu')})
+    .then(function(){ toast(c ? 'Tarefa concluída.' : 'Tarefa reaberta.'); }, falhaGravar);
+}
+function falhaGravar(e){ console.error(e); toast('Não foi possível salvar: ' + (e && e.code === 'permission-denied' ? 'sem permissão.' : (e && e.message || e)), 6000); }
+function excluir(id){
+  var a = achar(id); if (!a || !podeExcluir(a)) return;
+  if (!confirm('Excluir "' + (a.titulo || '') + '"?' + (a.externo ? '\n\nO evento sai do seu Google Agenda.' : a.google && a.google.dono === EU ? '\n\nO evento também sai do seu Google Agenda.' : ''))) return;
+  if (a.externo){ googleApagar(a.gid).then(function(){ GEV = GEV.filter(function(g){ return g.id !== id; }); fecharPainel(); desenhar(); toast('Evento excluído do Google Agenda.'); }, googleErro); return; }
+  var g = a.google && a.google.dono === EU && a.google.id ? googleApagar(a.google.id).catch(function(e){ console.warn(e); }) : Promise.resolve();
+  g.then(function(){ return db.collection('agTeste_atividades').doc(id).delete(); }).then(function(){ fecharPainel(); toast('Excluído.'); }, falhaGravar);
+}
+
+// ================= formulário =================
+var F = null;   // estado do formulário aberto
+function opcoesEquipe(sel){ return EQUIPE.map(function(u){ return '<option value="' + esc(u) + '"' + (u === sel ? ' selected' : '') + '>' + esc(nome(u)) + (u === EU ? ' (eu)' : '') + '</option>'; }).join(''); }
+function novaSala(){ var c = 'abcdefghjkmnpqrstuvwxyz23456789', s = ''; var r = new Uint32Array(12); crypto.getRandomValues(r); for (var i = 0; i < 12; i++) s += c[r[i] % c.length]; return 'https://meet.jit.si/FonsecaBraga-' + s; }
+function abrirForm(t, a, pre){
+  pre = pre || {}; var novo = !a; a = a || {};
+  if (t === 'prazo' && novo && !podeCriarPrazo()){ toast('Só advogados e o administrador criam prazos.'); return; }
+  var ehReu = t === 'reuniao' || t === 'compromisso', ehAud = t === 'audiencia', comHora = ehReu || ehAud;
+  var ini = a.hora || pre.hora || (comHora ? proximaHora() : ''), fim = a.horaFim || pre.horaFim || (comHora && ini ? hm(Math.min(min(ini) + 60, 23 * 60 + 59)) : '');
+  F = {t:t, id:a.id || null, novo:novo, caso:a.casoId || pre.casoId || '', part:(a.participantes || []).slice(), conv:(a.convidados || []).slice(), tarefas:[], orig:a};
+  var gOn = !!G.token || !!G.email;
+  var tit = novo ? ({reuniao:'Agendar reunião', audiencia:'Nova audiência', tarefa:'Nova tarefa', prazo:'Novo prazo', compromisso:'Novo compromisso'})[t] : 'Editar ' + (t === 'reuniao' ? 'reunião' : TIPOS[t].rot.toLowerCase());
+  var h = '<div class="p-cab" style="--c:' + TIPOS[t].cor + '">' + ic('cal') + '<div><h2 id="p-tit">' + tit + '</h2></div><button type="button" class="ico" data-f="fechar" aria-label="Fechar">' + ic('x') + '</button></div>'
+    + '<div class="p-corpo"><form class="f" id="fm" novalidate>'
+    + '<div><label class="t" for="f-tit">Título <em>*</em></label><input type="text" id="f-tit" maxlength="300" value="' + esc(a.titulo || pre.titulo || '') + '"></div>'
+    + '<div class="' + (comHora ? 'tres' : 'dois') + '"><div><label class="t" for="f-data">' + (t === 'prazo' ? 'Data fatal' : 'Data') + ' <em>*</em></label><input type="date" id="f-data" value="' + esc(a.data || pre.data || hoje) + '"></div>'
+    + '<div><label class="t" for="f-ini">' + (comHora ? 'Início' : 'Hora') + (comHora ? ' <em>*</em>' : '') + '</label><input type="time" id="f-ini" value="' + esc(ini) + '"></div>'
+    + (comHora ? '<div><label class="t" for="f-fim">Fim <em>*</em></label><input type="time" id="f-fim" value="' + esc(fim) + '"></div>' : '') + '</div>'
+    + (ehReu ? '<label class="op"><input type="checkbox" id="f-dia"' + (a.diaInteiro ? ' checked' : '') + '>Dia inteiro</label>' : '')
+    + '<div class="' + (t === 'tarefa' || t === 'prazo' ? 'dois' : '') + '"><div><label class="t" for="f-resp">Responsável</label><select id="f-resp">' + opcoesEquipe(a.responsavel || EU) + '</select></div>'
+    + (t === 'tarefa' || t === 'prazo' ? '<div><label class="t" for="f-prio">Prioridade</label><select id="f-prio">' + ['Baixa', 'Média', 'Alta', 'Urgente'].map(function(p){ return '<option' + (p === (a.prioridade || 'Baixa') ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>' : '') + '</div>'
+    + (comHora ? '<div><label class="t" for="f-pes">Participantes</label><div class="pessoas" id="f-pessoas"><input type="text" id="f-pes" placeholder="Equipe por nome, ou e-mail de convidado" autocomplete="off"></div><div class="sugs" id="f-pes-s"></div><div class="dica">Convidados por e-mail recebem o convite pelo Google Agenda (quando a opção abaixo estiver marcada).</div></div>' : '')
+    + '<div><label class="t" for="f-caso">Processo / caso' + (t === 'prazo' ? ' <em>*</em>' : '') + '</label><div id="f-caso-box"></div><div class="sugs" id="f-caso-s"></div></div>'
+    + (comHora ? '<div><span class="t" style="display:block;font-weight:600;font-size:13.5px;margin-bottom:6px">Modalidade <em style="color:var(--gl-err);font-style:normal">*</em></span><div class="ops" role="radiogroup">'
+      + '<label class="op"><input type="radio" name="f-mod" value="online"' + ((a.modalidade || (ehReu ? 'online' : '')) === 'online' ? ' checked' : '') + '>Online (Vídeo chamada)</label>'
+      + '<label class="op"><input type="radio" name="f-mod" value="presencial"' + (a.modalidade === 'presencial' ? ' checked' : '') + '>Presencial</label></div></div>'
+      + '<div id="f-online"><label class="t" for="f-link">Link da videochamada</label><div class="dois" style="grid-template-columns:1fr auto;align-items:center"><input type="url" id="f-link" placeholder="https://… (Meet, Zoom, Teams…)" value="' + esc(a.link || '') + '">'
+      + '<select id="f-gera" aria-label="Gerar link" class="sel"><option value="">Gerar link…</option><option value="meet">Google Meet (pelo Google Agenda)</option><option value="jitsi">Sala Jitsi (sem conta)</option></select></div>'
+      + '<div class="dica" id="f-link-dica"></div></div>'
+      + '<div id="f-pres"><label class="t" for="f-local">Local</label><input type="text" id="f-local" maxlength="300" placeholder="Endereço, sala ou fórum" value="' + esc(a.local || '') + '"></div>' : '')
+    + (t === 'prazo' && novo ? '<div><span class="t" style="display:block;font-weight:600;font-size:13.5px;margin-bottom:6px">Tarefas do prazo <em style="color:var(--gl-err);font-style:normal">*</em></span><div class="tarefas" id="f-tarefas"></div>'
+      + '<button type="button" class="btn lin" data-f="mais-tarefa" style="margin-top:6px">+ Cadastrar tarefa</button><div class="dica">Todo prazo precisa de ao menos uma tarefa, terminando até a data fatal (mesma regra do Controle Jurídico).</div></div>' : '')
+    + '<div><label class="t" for="f-desc">Descrição</label><textarea id="f-desc" maxlength="5000" placeholder="Outras informações pertinentes">' + esc(a.descricao || '') + '</textarea></div>'
+    + '<label class="op"><input type="checkbox" id="f-google"' + ((novo ? (comHora && gOn) : !!(a.google && a.google.dono === EU)) ? ' checked' : '') + ((a.google && a.google.dono && a.google.dono !== EU) ? ' disabled' : '') + '>Também no meu Google Agenda' + (G.email ? ' (' + esc(G.email) + ')' : '') + '</label>'
+    + '<div class="aviso" id="f-av" role="alert"></div>'
+    + '</form></div><div class="p-pe"><button type="button" class="btn" data-f="cancelar">Cancelar</button><button type="button" class="btn pri" data-f="salvar">Salvar</button></div>';
+  aberto = {tipo:'form', id:F.id}; $('painel').dataset.id = ''; abrirPainel(h, '#f-tit');
+  montarCaso(); if (comHora){ montarPessoas(); trocarModalidade(); }
+  if (t === 'prazo' && novo){ F.tarefas.push({titulo:'', data:'', resp:EU}); desenharTarefas(); }
+  var fm = $('fm');
+  fm.addEventListener('change', function(ev){ if (ev.target.name === 'f-mod') trocarModalidade(); if (ev.target.id === 'f-dia') trocarDia(); if (ev.target.id === 'f-gera') gerarLink(ev.target); });
+  fm.addEventListener('submit', function(ev){ ev.preventDefault(); salvarForm(); });
+  if ($('f-ini') && $('f-fim')) $('f-ini').addEventListener('change', function(){ var i = min(this.value), f0 = min($('f-fim').value); if (i != null && (f0 == null || f0 <= i)) $('f-fim').value = hm(Math.min(i + 60, 23 * 60 + 59)); });
+  trocarDia();
+}
+function proximaHora(){ var d = new Date(); return hm(Math.min((d.getHours() + 1) * 60, 23 * 60)); }
+function trocarDia(){ var d = $('f-dia'); if (!d) return; ['f-ini', 'f-fim'].forEach(function(i){ var e = $(i); if (e) e.disabled = d.checked; }); }
+function trocarModalidade(){ var r = document.querySelector('input[name=f-mod]:checked'), v = r ? r.value : ''; if ($('f-online')) $('f-online').hidden = v !== 'online'; if ($('f-pres')) $('f-pres').hidden = v !== 'presencial';
+  var di = $('f-link-dica'); if (di) di.textContent = F.meet ? 'O link do Google Meet é criado ao salvar.' : ''; }
+function gerarLink(sel){
+  var v = sel.value; sel.value = '';
+  if (v === 'jitsi'){ F.meet = false; $('f-link').value = novaSala(); trocarModalidade(); }
+  if (v === 'meet'){ F.meet = true; $('f-link').value = ''; $('f-google').checked = true; trocarModalidade(); if (!G.token) toast('Ao salvar, o Google vai pedir para você entrar (uma vez por hora).'); }
+}
+// processo / caso: busca nos processos da Agenda
+function montarCaso(){
+  var box = $('f-caso-box');
+  if (F.caso){ box.innerHTML = '<div class="escolhido"><span>' + esc(CASO_ROT[F.caso] || 'Processo selecionado') + '</span><button type="button" class="ico" data-f="tira-caso" aria-label="Tirar o processo">' + ic('x') + '</button></div>'; $('f-caso-s').classList.remove('on'); return; }
+  box.innerHTML = '<input type="text" id="f-caso" placeholder="Selecione ou busque por processos (número, título ou cliente)" autocomplete="off">';
+  var inp = $('f-caso'), s = $('f-caso-s');
+  inp.addEventListener('focus', function(){ if (!CASOS){ s.innerHTML = '<button type="button" disabled>Carregando processos…</button>'; s.classList.add('on'); carregarCasos().then(function(){ if (document.activeElement === inp) buscarCaso(); }, function(e){ s.innerHTML = '<button type="button" disabled>Não foi possível carregar: ' + esc(e.message) + '</button>'; }); } });
+  inp.addEventListener('input', buscarCaso);
+  inp.addEventListener('keydown', function(ev){ navegarSugs(ev, s); });
+}
+function buscarCaso(){
+  var inp = $('f-caso'), s = $('f-caso-s'); if (!inp || !CASOS) return;
+  var q = norm(inp.value).split(/\s+/).filter(Boolean), dq = inp.value.replace(/\D/g, '');
+  if (!q.length){ s.classList.remove('on'); return; }
+  var r = CASOS.filter(function(k){ var t = norm((k.titulo || '') + ' ' + (k.numero || '') + ' ' + (k.contraria || '')); return q.every(function(p){ return t.indexOf(p) >= 0; }) || (dq.length >= 5 && String(k.numero || '').replace(/\D/g, '').indexOf(dq) >= 0); }).slice(0, 30);
+  s.innerHTML = r.length ? r.map(function(k){ return '<button type="button" data-caso="' + esc(k.id) + '">' + esc(k.titulo || 'Processo') + (k.numero ? '<small>' + esc(k.numero) + '</small>' : '') + '</button>'; }).join('') : '<button type="button" disabled>Nenhum processo encontrado.</button>';
+  s.classList.add('on');
+}
+function navegarSugs(ev, s){
+  var bs = Array.prototype.slice.call(s.querySelectorAll('button:not([disabled])')); if (!bs.length) return;
+  var i = bs.findIndex(function(b){ return b.classList.contains('ativo'); });
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp'){ ev.preventDefault(); if (i >= 0) bs[i].classList.remove('ativo'); i = ev.key === 'ArrowDown' ? (i + 1) % bs.length : (i <= 0 ? bs.length - 1 : i - 1); bs[i].classList.add('ativo'); bs[i].scrollIntoView({block:'nearest'}); }
+  else if (ev.key === 'Enter' && i >= 0){ ev.preventDefault(); bs[i].click(); }
+  else if (ev.key === 'Escape' && s.classList.contains('on')){ ev.preventDefault(); ev.stopPropagation(); s.classList.remove('on'); }
+}
+// participantes: equipe (pelo nome) e convidados (e-mail)
+function montarPessoas(){
+  var inp = $('f-pes'), s = $('f-pes-s');
+  desenharPessoas();
+  inp.addEventListener('input', function(){
+    var q = norm(inp.value.trim()); if (!q){ s.classList.remove('on'); return; }
+    var r = EQUIPE.filter(function(u){ return F.part.indexOf(u) < 0 && norm(nome(u) + ' ' + (EMAILS[u] || '')).indexOf(q) >= 0; }).slice(0, 8);
+    var h = r.map(function(u){ return '<button type="button" data-pes="' + esc(u) + '">' + esc(nome(u)) + (EMAILS[u] ? '<small>' + esc(EMAILS[u]) + '</small>' : '') + '</button>'; }).join('');
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inp.value.trim())) h += '<button type="button" data-conv="' + esc(inp.value.trim()) + '">Convidar ' + esc(inp.value.trim()) + '<small>convidado de fora da equipe</small></button>';
+    s.innerHTML = h || '<button type="button" disabled>Ninguém da equipe com esse nome. Digite um e-mail para convidar.</button>'; s.classList.add('on');
+  });
+  inp.addEventListener('keydown', function(ev){
+    if ((ev.key === 'Enter' || ev.key === ',') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inp.value.trim()) && !s.querySelector('.ativo')){ ev.preventDefault(); addConv(inp.value.trim()); return; }
+    if (ev.key === 'Backspace' && !inp.value){ if (F.conv.length) F.conv.pop(); else F.part.pop(); desenharPessoas(); return; }
+    navegarSugs(ev, s);
+  });
+}
+function addConv(e){ e = e.toLowerCase(); if (F.conv.indexOf(e) < 0) F.conv.push(e); $('f-pes').value = ''; $('f-pes-s').classList.remove('on'); desenharPessoas(); $('f-pes').focus(); }
+function desenharPessoas(){
+  var box = $('f-pessoas'), inp = $('f-pes');
+  Array.prototype.slice.call(box.querySelectorAll('.tag')).forEach(function(t){ t.remove(); });
+  F.part.forEach(function(u, i){ var t = document.createElement('span'); t.className = 'tag'; t.innerHTML = esc(nome(u)) + '<button type="button" data-tira-p="' + i + '" aria-label="Tirar ' + esc(nome(u)) + '">×</button>'; box.insertBefore(t, inp); });
+  F.conv.forEach(function(e, i){ var t = document.createElement('span'); t.className = 'tag'; t.innerHTML = esc(e) + '<button type="button" data-tira-c="' + i + '" aria-label="Tirar ' + esc(e) + '">×</button>'; box.insertBefore(t, inp); });
+}
+function desenharTarefas(){
+  $('f-tarefas').innerHTML = F.tarefas.map(function(x, i){
+    return '<div class="tl"><input type="text" data-tt="' + i + '" placeholder="Tarefa (ex.: minutar a peça)" value="' + esc(x.titulo) + '" aria-label="Título da tarefa ' + (i + 1) + '">'
+      + '<input type="date" data-td="' + i + '" value="' + esc(x.data) + '" aria-label="Data da tarefa ' + (i + 1) + '"><select data-tr="' + i + '" aria-label="Responsável pela tarefa ' + (i + 1) + '">' + opcoesEquipe(x.resp) + '</select>'
+      + '<button type="button" class="ico" data-tira-t="' + i + '" aria-label="Tirar a tarefa ' + (i + 1) + '">' + ic('x') + '</button></div>'; }).join('');
+}
+$('painel').addEventListener('input', function(ev){ var e = ev.target, i;
+  if (!F) return;
+  if ((i = e.getAttribute('data-tt')) != null) F.tarefas[+i].titulo = e.value;
+  if ((i = e.getAttribute('data-td')) != null) F.tarefas[+i].data = e.value;
+  if ((i = e.getAttribute('data-tr')) != null) F.tarefas[+i].resp = e.value; });
+$('painel').addEventListener('change', function(ev){ var e = ev.target, i; if (F && (i = e.getAttribute('data-tr')) != null) F.tarefas[+i].resp = e.value; });
+$('painel').addEventListener('click', function(ev){
+  if (!F) return; var b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.f === 'fechar' || b.dataset.f === 'cancelar'){ if (F.id && achar(F.id)){ var id = F.id; F = null; abrirDetalhe(id); } else { F = null; fecharPainel(); } return; }
+  if (b.dataset.f === 'salvar'){ salvarForm(); return; }
+  if (b.dataset.f === 'tira-caso'){ F.caso = ''; montarCaso(); $('f-caso').focus(); return; }
+  if (b.dataset.f === 'mais-tarefa'){ F.tarefas.push({titulo:'', data:$('f-data').value || '', resp:EU}); desenharTarefas(); var ts = document.querySelectorAll('[data-tt]'); ts[ts.length - 1].focus(); return; }
+  if (b.dataset.caso){ F.caso = b.dataset.caso; montarCaso(); return; }
+  if (b.dataset.pes){ F.part.push(b.dataset.pes); $('f-pes').value = ''; $('f-pes-s').classList.remove('on'); desenharPessoas(); $('f-pes').focus(); return; }
+  if (b.dataset.conv){ addConv(b.dataset.conv); return; }
+  if (b.hasAttribute('data-tira-p')){ F.part.splice(+b.getAttribute('data-tira-p'), 1); desenharPessoas(); return; }
+  if (b.hasAttribute('data-tira-c')){ F.conv.splice(+b.getAttribute('data-tira-c'), 1); desenharPessoas(); return; }
+  if (b.hasAttribute('data-tira-t')){ F.tarefas.splice(+b.getAttribute('data-tira-t'), 1); desenharTarefas(); return; }
+});
+function salvarForm(){
+  var av = $('f-av'), t = F.t, ehReu = t === 'reuniao' || t === 'compromisso', comHora = ehReu || t === 'audiencia';
+  function erro(m, el){ av.textContent = m; if (el){ el.focus(); } return false; }
+  av.textContent = '';
+  var tit = $('f-tit').value.trim(), data = $('f-data').value, dia = $('f-dia') && $('f-dia').checked;
+  var ini = dia ? '' : ($('f-ini').value || ''), fim = comHora && !dia ? ($('f-fim').value || '') : '';
+  var modR = document.querySelector('input[name=f-mod]:checked'), mod = modR ? modR.value : '';
+  if (!tit) return erro('Informe o título.', $('f-tit'));
+  if (!data) return erro('Informe a data.', $('f-data'));
+  if (comHora && !dia && !ini) return erro('Informe o horário de início.', $('f-ini'));
+  if (comHora && !dia && !fim) return erro('Informe o horário de fim.', $('f-fim'));
+  if (comHora && !dia && min(fim) <= min(ini)) return erro('O fim precisa ser depois do início.', $('f-fim'));
+  if (comHora && !mod) return erro('Escolha a modalidade.', document.querySelector('input[name=f-mod]'));
+  if (t === 'prazo' && !F.caso) return erro('Todo prazo precisa de um processo ou caso.', $('f-caso'));
+  var link = comHora && mod === 'online' ? $('f-link').value.trim() : '';
+  if (link && !/^https:\/\/\S+$/.test(link)) return erro('O link precisa começar com https://', $('f-link'));
+  var tarefas = [];
+  if (t === 'prazo' && F.novo){
+    tarefas = F.tarefas.filter(function(x){ return x.titulo.trim(); });
+    if (!tarefas.length) return erro('Cadastre ao menos uma tarefa para o prazo.', document.querySelector('[data-tt]'));
+    for (var i = 0; i < tarefas.length; i++){ if (!tarefas[i].data) return erro('Informe a data da tarefa "' + tarefas[i].titulo + '".'); if (tarefas[i].data > data) return erro('A tarefa "' + tarefas[i].titulo + '" precisa terminar até ' + dataBR(data) + ' (data fatal).'); }
+  }
+  var querGoogle = $('f-google').checked && !$('f-google').disabled;
+  var dados = {titulo:tit, data:data, hora:ini, responsavel:$('f-resp').value, casoId:F.caso || '', descricao:$('f-desc').value};
+  if (comHora){ dados.horaFim = fim; dados.diaInteiro = !!dia; dados.modalidade = mod; dados.link = link; dados.local = mod === 'presencial' ? $('f-local').value.trim() : ''; dados.participantes = F.part.slice(); dados.convidados = F.conv.slice(); }
+  if (ehReu){ dados.tipo = 'compromisso'; if (t === 'reuniao') dados.subtipo = 'reuniao'; } else dados.tipo = t;
+  if ($('f-prio')) dados.prioridade = $('f-prio').value;
+  var btn = document.querySelector('[data-f="salvar"]'); btn.disabled = true; btn.textContent = 'Salvando…';
+  var ref = F.novo ? db.collection('agTeste_atividades').doc() : db.collection('agTeste_atividades').doc(F.id), id = F.novo ? 'a_' + ref.id : F.id;
+  if (F.novo) ref = db.collection('agTeste_atividades').doc(id);
+  var orig = F.orig, meet = !!F.meet, novo = F.novo;
+  var completo = Object.assign({}, orig, dados, {id:id});
+  // 1) Google (se pedido): cria ou atualiza o evento; o link do Meet volta daqui
+  var passoG = Promise.resolve(null);
+  if (querGoogle) passoG = googleGravar(completo, meet).catch(function(e){ googleErro(e); return 'falhou'; });
+  else if (orig.google && orig.google.dono === EU && orig.google.id) passoG = googleApagar(orig.google.id).then(function(){ return 'tirar'; }, function(){ return 'tirar'; });
+  passoG.then(function(r){
+    if (r && r !== 'falhou' && r !== 'tirar'){ dados.google = {id:r.id, dono:EU, cal:'primary'}; if (meet && r.hangoutLink) dados.link = r.hangoutLink; }
+    if (r === 'tirar') dados.google = null;
+    if (r === 'falhou' && meet && !dados.link) dados.link = novaSala();   // sem Google: sala Jitsi, para a reunião não ficar sem link
+    var lote = db.batch();
+    if (novo){
+      var n = Object.assign({etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:dados.prioridade || 'Baixa', paiId:null, checklist:[], comentarios:[],
+        historico:[{uid:EU, em:agora(), txt:'criou ' + (t === 'reuniao' ? 'a reunião' : genero(t) === 'a' ? 'a ' + TIPOS[t].rot.toLowerCase() : 'o ' + TIPOS[t].rot.toLowerCase()) + ' para ' + nome(dados.responsavel) + ', data ' + dataBR(data) + ' (pela Agenda)'}],
+        criadoPor:EU, criadoEm:agora(), pubId:null}, dados);
+      lote.set(ref, n);
+      tarefas.forEach(function(x){ var tid = 'a_' + db.collection('agTeste_atividades').doc().id;
+        lote.set(db.collection('agTeste_atividades').doc(tid), {tipo:'tarefa', titulo:x.titulo.trim(), data:x.data, hora:'', casoId:'', descricao:'', etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:'Baixa', paiId:id,
+          checklist:[], comentarios:[], historico:[{uid:EU, em:agora(), txt:'criou a tarefa no prazo "' + tit + '" para ' + nome(x.resp) + ', conclusão em ' + dataBR(x.data) + ' (pela Agenda)'}], responsavel:x.resp, criadoPor:EU, criadoEm:agora(), pubId:null}); });
+    } else {
+      var mud = [];
+      if (dados.titulo !== orig.titulo) mud.push('título'); if (dados.data !== (orig.data || '')) mud.push('data ' + (dataBR(orig.data) || 'sem data') + ' → ' + dataBR(dados.data));
+      if (dados.hora !== (orig.hora || '') || (comHora && dados.horaFim !== (orig.horaFim || ''))) mud.push('horário'); if (dados.responsavel !== orig.responsavel) mud.push('responsável → ' + nome(dados.responsavel));
+      if (dados.casoId !== (orig.casoId || '')) mud.push('processo/caso'); if ((dados.descricao || '') !== (orig.descricao || '')) mud.push('descrição');
+      if (comHora && (dados.modalidade !== orig.modalidade || dados.link !== (orig.link || '') || dados.local !== (orig.local || ''))) mud.push('modalidade/link');
+      if (comHora && JSON.stringify([dados.participantes, dados.convidados]) !== JSON.stringify([orig.participantes || [], orig.convidados || []])) mud.push('participantes');
+      if (dados.prioridade && dados.prioridade !== orig.prioridade) mud.push('prioridade → ' + dados.prioridade);
+      dados.historico = historicoCom(orig, 'editou' + (mud.length ? ': ' + mud.join('; ') : '') + ' (pela Agenda)');
+      lote.update(ref, dados);
+    }
+    return lote.commit().then(function(){
+      F = null; toast((novo ? (t === 'reuniao' ? 'Reunião agendada' : TIPOS[t].rot + (genero(t) === 'a' ? ' criada' : ' criado')) : 'Alterações salvas') + (r && r !== 'falhou' && r !== 'tirar' ? ' e enviad' + (genero(t) === 'a' || t === 'reuniao' ? 'a' : 'o') + ' ao Google Agenda.' : r === 'falhou' ? '. O Google Agenda não recebeu (veja o aviso).' : '.'));
+      if (data !== S.sel) irPara(data);
+      abrirDetalhe(id); setTimeout(function(){ if (aberto && aberto.id === id) desenharDetalhe(id); }, 400);
+    });
+  }).catch(function(e){ falhaGravar(e); if (btn){ btn.disabled = false; btn.textContent = 'Salvar'; } });
+}
+
+// ================= iniciar reunião agora =================
+function iniciarAgora(){
+  var d = new Date(), h = pad(d.getHours()) + ':' + pad(d.getMinutes()), fim = hm(Math.min(d.getHours() * 60 + d.getMinutes() + 60, 23 * 60 + 59));
+  var tit = 'Reunião instantânea, ' + DSEM[d.getDay()].toLowerCase() + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()] + ' de ' + d.getFullYear() + ' às ' + h;
+  var janela = window.open('about:blank', '_blank');   // abre já (o navegador só permite janela no clique); o endereço vem depois
+  var id = 'a_' + db.collection('agTeste_atividades').doc().id;
+  var dados = {tipo:'compromisso', subtipo:'reuniao', titulo:tit, data:iso(d), hora:h, horaFim:fim, diaInteiro:false, modalidade:'online', link:'', local:'', participantes:[], convidados:[], responsavel:EU, casoId:'', descricao:''};
+  var g = G.token ? googleGravar(Object.assign({id:id}, dados), true).catch(function(e){ console.warn(e); return null; }) : Promise.resolve(null);
+  g.then(function(r){
+    if (r && r.hangoutLink){ dados.link = r.hangoutLink; dados.google = {id:r.id, dono:EU, cal:'primary'}; } else dados.link = novaSala();
+    if (janela) janela.location.href = dados.link;
+    return db.collection('agTeste_atividades').doc(id).set(Object.assign({etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:'Baixa', paiId:null, checklist:[], comentarios:[],
+      historico:[{uid:EU, em:agora(), txt:'iniciou uma reunião (pela Agenda)'}], criadoPor:EU, criadoEm:agora(), pubId:null}, dados));
+  }).then(function(){ irPara(iso(d)); abrirDetalhe(id); toast('Reunião iniciada. Copie o link para chamar os participantes.'); }, function(e){ if (janela) janela.close(); falhaGravar(e); });
+}
+
+// ================= Google Agenda =================
+// Cliente OAuth do portal (o mesmo de E-mail, Documentos e Formatador; consentimento interno do Workspace). Só o escopo de eventos.
+var GOOGLE_CLIENT_ID = '433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googleusercontent.com';
+var G_ESCOPO = 'https://www.googleapis.com/auth/calendar.events';
+var G = {token:null, exp:0, email:null, cliente:null, pend:null};
+function gChave(){ return 'fb-agcal-google-' + EU; }
+function googleAoEntrar(){
+  try { var x = JSON.parse(sessionStorage.getItem(gChave()) || 'null'); if (x && x.exp > Date.now() + 60000){ G.token = x.token; G.exp = x.exp; } } catch (e) {}
+  try { G.email = localStorage.getItem(gChave()) || null; } catch (e) {}
+  botaoGoogle(); if (G.token) googleListar(true);
+}
+function botaoGoogle(){
+  var b = $('b-google'); b.classList.toggle('g-on', !!G.token);
+  $('b-google-t').textContent = G.token ? 'Google Agenda conectado' : G.email ? 'Reconectar Google Agenda' : 'Conectar Google Agenda';
+  b.title = G.token ? 'Eventos do seu Google Agenda aparecem aqui (' + (G.email || '') + '). Clique para desconectar.' : 'Mostrar aqui os eventos do seu Google Agenda e enviar reuniões e audiências para lá.';
+}
+$('b-google').onclick = function(){
+  if (G.token){ if (!confirm('Desconectar o Google Agenda desta agenda?\n\nOs eventos do Google deixam de aparecer aqui. Nada é apagado.')) return;
+    try { google.accounts.oauth2.revoke(G.token, function(){}); } catch (e) {}
+    G.token = null; G.exp = 0; G.email = null; GEV = []; try { sessionStorage.removeItem(gChave()); localStorage.removeItem(gChave()); } catch (e) {}
+    botaoGoogle(); desenhar(); return; }
+  googleToken().then(function(){ googleListar(true); toast('Google Agenda conectado.'); }, googleErro);
+};
+function carregarGsi(){
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  return new Promise(function(ok, falha){ var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = function(){ ok(); }; s.onerror = function(){ falha(new Error('não foi possível carregar o login do Google')); }; document.head.appendChild(s); });
+}
+// pede o acesso (janela do Google). Precisa vir de um clique.
+function googleToken(){
+  if (G.token && G.exp > Date.now() + 60000) return Promise.resolve(G.token);
+  return carregarGsi().then(function(){ return new Promise(function(ok, falha){
+    G.cliente = google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID, scope:G_ESCOPO,
+      callback:function(r){
+        if (r.error){ falha(new Error(r.error_description || r.error)); return; }
+        if (!google.accounts.oauth2.hasGrantedAllScopes(r, G_ESCOPO)){ falha(new Error('é preciso permitir o acesso ao Google Agenda')); return; }
+        G.token = r.access_token; G.exp = Date.now() + (+r.expires_in || 3600) * 1000;
+        try { sessionStorage.setItem(gChave(), JSON.stringify({token:G.token, exp:G.exp})); } catch (e) {}
+        gApi('GET', 'calendars/primary').then(function(c){ G.email = c.id || G.email; try { localStorage.setItem(gChave(), G.email); } catch (e) {} botaoGoogle(); }).catch(function(){});
+        botaoGoogle(); ok(G.token); },
+      error_callback:function(e){ falha(new Error(e && e.type === 'popup_closed' ? 'a janela do Google foi fechada' : e && e.type === 'popup_failed_to_open' ? 'o navegador bloqueou a janela do Google' : 'falha no login do Google')); }});
+    G.cliente.requestAccessToken({prompt:G.email ? '' : 'consent', hint:G.email || EU_EMAIL || undefined});
+  }); });
+}
+function gApi(met, caminho, corpo, q){
+  var url = 'https://www.googleapis.com/calendar/v3/' + caminho + (q ? '?' + new URLSearchParams(q) : '');
+  return fetch(url, {method:met, headers:Object.assign({Authorization:'Bearer ' + G.token}, corpo ? {'Content-Type':'application/json'} : {}), body:corpo ? JSON.stringify(corpo) : undefined})
+    .then(function(r){
+      if (r.status === 204) return null;
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if (r.ok) return j;
+        if (r.status === 401){ G.token = null; try { sessionStorage.removeItem(gChave()); } catch (e) {} botaoGoogle(); }
+        var e = new Error((j.error && j.error.message) || ('Google respondeu ' + r.status)); e.status = r.status; e.razao = j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason; throw e; });
+    });
+}
+function googleErro(e){
+  console.warn(e);
+  var m = e && e.status === 401 ? 'O acesso ao Google Agenda expirou. Clique em "Reconectar Google Agenda".'
+    : e && (e.razao === 'accessNotConfigured' || /has not been used|is disabled/i.test(e.message || '')) ? 'A API do Google Agenda não está ativada no projeto do Google Cloud do portal (o administrador ativa uma vez).'
+    : 'Google Agenda: ' + (e && e.message || e);
+  toast(m, 7000);
+}
+// eventos do Google no período na tela (só na "Minha agenda")
+var gSeq = 0;
+function googleListar(forcar){
+  if (!G.token || !faixa) { if (!G.token && GEV.length){ GEV = []; desenhar(); } return; }
+  var f = faixa, seq = ++gSeq;
+  var tMin = deIso(f.ini), tMax = soma(deIso(f.fim), 1);
+  gApi('GET', 'calendars/primary/events', null, {timeMin:tMin.toISOString(), timeMax:tMax.toISOString(), singleEvents:'true', orderBy:'startTime', maxResults:'2500'})
+    .then(function(j){
+      if (seq !== gSeq) return;
+      GEV = (j.items || []).filter(function(ev){ return ev.status !== 'cancelled' && !(ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.fbId); }).map(deEvento);
+      desenhar(); redesenharPainel();
+    }, function(e){ if (forcar) googleErro(e); });
+}
+function deEvento(ev){
+  var s = ev.start || {}, e = ev.end || {}, dia = !!s.date, di = dia ? deIso(s.date) : new Date(s.dateTime), df = dia ? null : new Date(e.dateTime);
+  var link = ev.hangoutLink || ((ev.conferenceData && ev.conferenceData.entryPoints || []).filter(function(p){ return p.entryPointType === 'video'; })[0] || {}).uri || '';
+  if (!link && /^https:\/\//.test(ev.location || '')) link = ev.location;
+  return {id:'g:' + ev.id, gid:ev.id, externo:true, google:true, tipo:'google', titulo:ev.summary || '(sem título)', data:iso(di), hora:dia ? '' : pad(di.getHours()) + ':' + pad(di.getMinutes()),
+    horaFim:df && iso(df) === iso(di) ? pad(df.getHours()) + ':' + pad(df.getMinutes()) : '', diaInteiro:dia, modalidade:link ? 'online' : (ev.location ? 'presencial' : ''), link:link,
+    local:link === ev.location ? '' : (ev.location || ''), descricao:String(ev.description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''), convidados:(ev.attendees || []).map(function(x){ return x.email; }), htmlLink:ev.htmlLink};
+}
+function paraEvento(a, meet){
+  var t = tipoDe(a), pref = t === 'prazo' ? 'Prazo: ' : t === 'audiencia' ? 'Audiência: ' : t === 'tarefa' ? 'Tarefa: ' : '';
+  var desc = [a.descricao || '', a.casoId && CASO_ROT[a.casoId] ? 'Processo: ' + CASO_ROT[a.casoId] : '', a.link && !meet ? 'Link: ' + a.link : '', 'Agenda do Portal Fonseca e Braga'].filter(Boolean).join('\n\n');
+  var ev = {summary:pref + a.titulo, description:desc, location:a.modalidade === 'presencial' ? (a.local || '') : (a.link && !meet ? a.link : ''), extendedProperties:{private:{fbId:a.id}}};
+  if (a.diaInteiro || !a.hora){ ev.start = {date:a.data}; ev.end = {date:iso(soma(deIso(a.data), 1))}; }
+  else { var fim = a.horaFim || hm(Math.min(min(a.hora) + (t === 'prazo' || t === 'tarefa' ? 30 : 60), 23 * 60 + 59));
+    ev.start = {dateTime:a.data + 'T' + a.hora + ':00', timeZone:'America/Sao_Paulo'}; ev.end = {dateTime:a.data + 'T' + fim + ':00', timeZone:'America/Sao_Paulo'}; }
+  var emails = (a.participantes || []).map(function(u){ return EMAILS[u]; }).filter(function(e){ return e && e !== G.email; }).concat(a.convidados || []);
+  ev.attendees = emails.filter(function(e, i){ return emails.indexOf(e) === i; }).map(function(e){ return {email:e}; });
+  if (meet) ev.conferenceData = {createRequest:{requestId:'fb-' + a.id + '-' + Date.now(), conferenceSolutionKey:{type:'hangoutsMeet'}}};
+  return ev;
+}
+function googleGravar(a, meet){
+  return googleToken().then(function(){
+    var ev = paraEvento(a, meet), q = {conferenceDataVersion:'1', sendUpdates:ev.attendees.length ? 'all' : 'none'};
+    var gid = a.google && a.google.dono === EU && a.google.id;
+    return gid ? gApi('PATCH', 'calendars/primary/events/' + encodeURIComponent(gid), ev, q).catch(function(e){ if (e.status === 404 || e.status === 410) return gApi('POST', 'calendars/primary/events', ev, q); throw e; })
+      : gApi('POST', 'calendars/primary/events', ev, q);
+  });
+}
+function googleApagar(gid){ return googleToken().then(function(){ return gApi('DELETE', 'calendars/primary/events/' + encodeURIComponent(gid), null, {sendUpdates:'all'}).catch(function(e){ if (e.status === 404 || e.status === 410) return null; throw e; }); }); }
+
+// ================= teclado =================
+document.addEventListener('keydown', function(ev){
+  if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+  if ($('m-criar').classList.contains('on')){ fecharMenu(); return; }
+  if ($('painel').classList.contains('on')){ var s = document.querySelector('.sugs.on'); if (s){ s.classList.remove('on'); return; }
+    if (F && F.id && achar(F.id)){ var id = F.id; F = null; abrirDetalhe(id); return; } F = null; fecharPainel(); return; }
+  if (EMB) fecharTudo();
+});
+// foco preso no painel enquanto ele está aberto
+$('painel').addEventListener('keydown', function(ev){
+  if (ev.key !== 'Tab') return;
+  var fs = Array.prototype.filter.call(this.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea,a[href]'), function(x){ return x.offsetParent !== null; });
+  if (!fs.length) return;
+  if (ev.shiftKey && document.activeElement === fs[0]){ ev.preventDefault(); fs[fs.length - 1].focus(); }
+  else if (!ev.shiftKey && document.activeElement === fs[fs.length - 1]){ ev.preventDefault(); fs[0].focus(); }
+});
+window.addEventListener('resize', function(){ clearTimeout(tDes); tDes = setTimeout(desenhar, 150); });
+// a meia-noite muda o "hoje"
+setInterval(function(){ var h = iso(new Date()); if (h !== hoje){ hoje = h; desenhar(); } }, 60000);
+window.__agendaCal = {focar:function(){ var q = $('q'); if (q) q.focus(); }, irPara:irPara};
+
+desenhar();
+iniciarFirebase();
+</script>
+</body>
+</html>
