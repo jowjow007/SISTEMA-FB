@@ -64,6 +64,16 @@ svg.i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 .menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:9px 10px;border-radius:8px;font-size:14px;}
 .menu button:hover,.menu button:focus{background:var(--gl-hover);outline:0;}
 .menu .bol{width:10px;height:10px;border-radius:3px;flex:0 0 10px;}
+#m-google{min-width:260px;}
+.mg-t{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-ink-4);padding:8px 10px 4px;}
+.mg-cal{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;}
+.mg-cal:hover{background:var(--gl-hover);}
+.mg-cal input{width:16px;height:16px;accent-color:var(--gl-accent);margin:0;}
+.mg-cal .bol{width:12px;height:12px;border-radius:4px;}
+.menu button small{display:block;color:var(--gl-muted-2);font-size:12px;}
+.menu button svg{width:16px;height:16px;}
+.mg-sep{height:1px;background:var(--gl-line);margin:6px 4px;}
+#f-gcal{margin-top:2px;}
 
 /* ---------- grade ---------- */
 .grade{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:0 24px 24px;align-items:start;}
@@ -254,6 +264,7 @@ svg.i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
   <button type="button" class="ico" id="b-fechar" title="Fechar a agenda" aria-label="Fechar a agenda" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </header>
 <div class="menu" id="m-criar" role="menu" aria-label="Criar novo"></div>
+<div class="menu" id="m-google" role="menu" aria-label="Agendas do Google"></div>
 
 <main class="grade" id="grade">
   <section class="card cal" aria-label="Calendário">
@@ -344,6 +355,15 @@ var TIPOS = {
 };
 var ORDEM = ['prazo', 'audiencia', 'reuniao', 'compromisso', 'tarefa', 'google'];
 function genero(t){ return t === 'prazo' || t === 'compromisso' ? 'o' : 'a'; }
+// chave de cor/rótulo: o tipo; eventos do Google por agenda (cada agenda com a cor e o nome que tem no Google)
+function chaveT(a){ return a.externo ? 'g:' + (a.cal || 'primary') : tipoDe(a); }
+function infoT(k){
+  if (k.indexOf('g:') !== 0) return TIPOS[k];
+  var c = gCal(k.slice(2)), n = c ? nomeCal(c) : 'Google';
+  return {rot:n, plural:n, cor:c && c.cor ? c.cor : TIPOS.google.cor};
+}
+function ordemChaves(cont){ return ORDEM.filter(function(t){ return t !== 'google' && cont[t]; }).concat(Object.keys(cont).filter(function(k){ return k.indexOf('g:') === 0; })
+  .sort(function(a, b){ return idxCal(a.slice(2)) - idxCal(b.slice(2)); })); }
 function tipoDe(a){ if (a.google && a.externo) return 'google'; if (a.tipo === 'compromisso' && a.subtipo === 'reuniao') return 'reuniao'; return TIPOS[a.tipo] ? a.tipo : 'compromisso'; }
 function cancelada(a){ if (a.cancelada) return true; if (!a.concluida || !a.astrea) return false; return (a.historico || []).some(function(h){ return /cancelada no Astrea/i.test(h.txt || ''); }); }
 
@@ -422,20 +442,20 @@ function desenhar(){
     corpo.className = 'mes'; corpo.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
     corpo.innerHTML = dias.map(function(d){
       var k = iso(d), l = m[k] || [], f = d.getDay() === 0 || d.getDay() === 6, cont = {};
-      l.forEach(function(a){ var t = tipoDe(a); cont[t] = (cont[t] || 0) + 1; });
-      var linhas = ORDEM.filter(function(t){ return cont[t]; });
+      l.forEach(function(a){ var t = chaveT(a); cont[t] = (cont[t] || 0) + 1; });
+      var linhas = ordemChaves(cont);
       var rot = DSEM[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()] + (l.length ? ': ' + l.length + (l.length === 1 ? ' agendamento' : ' agendamentos') : '');
       return '<button type="button" class="dia' + (f ? ' fds' : '') + (d.getMonth() !== S.ref.getMonth() ? ' fora' : '') + (k === hoje ? ' hoje' : '') + (k === S.sel ? ' sel' : '') + '" data-d="' + k + '" aria-label="' + esc(rot) + '"' + (k === S.sel ? ' aria-current="date"' : '') + '>'
         + '<span class="n">' + d.getDate() + '</span>'
-        + linhas.slice(0, 4).map(function(t){ return '<span class="cont" style="--c:' + TIPOS[t].cor + '"><i></i><b>' + cont[t] + '</b><span>' + (cont[t] === 1 ? TIPOS[t].rot : TIPOS[t].plural) + '</span></span>'; }).join('')
-        + (linhas.length > 4 ? '<span class="mais">+ outros</span>' : '') + '</button>';
+        + linhas.slice(0, 5).map(function(t){ var x = infoT(t); return '<span class="cont" style="--c:' + esc(x.cor) + '"><i></i><b>' + cont[t] + '</b><span>' + esc(cont[t] === 1 ? x.rot : x.plural) + '</span></span>'; }).join('')
+        + (linhas.length > 5 ? '<span class="mais">+ outros</span>' : '') + '</button>';
     }).join('');
   } else {
     corpo.className = 'sem'; corpo.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
     corpo.innerHTML = dias.map(function(d){
       var k = iso(d), l = m[k] || [], f = d.getDay() === 0 || d.getDay() === 6;
       return '<div class="col' + (f ? ' fds' : '') + (k === hoje ? ' hoje' : '') + (k === S.sel ? ' sel' : '') + '" data-d="' + k + '"><span class="n">' + d.getDate() + '</span>'
-        + l.map(function(a){ var t = tipoDe(a); return '<button type="button" class="chip' + (a.concluida ? ' feita' : '') + '" style="--c:' + TIPOS[t].cor + '" data-id="' + esc(a.id) + '"><small>' + (a.hora ? esc(a.hora) + ' · ' : '') + TIPOS[t].rot + '</small>' + esc(a.titulo || '(sem título)') + '</button>'; }).join('')
+        + l.map(function(a){ var x = infoT(chaveT(a)); return '<button type="button" class="chip' + (a.concluida ? ' feita' : '') + '" style="--c:' + esc(x.cor) + '" data-id="' + esc(a.id) + '"><small>' + (a.hora ? esc(a.hora) + ' · ' : '') + esc(x.rot) + '</small>' + esc(a.titulo || '(sem título)') + '</button>'; }).join('')
         + '</div>';
     }).join('');
   }
@@ -465,16 +485,16 @@ function desenharLado(m){
       + '<button type="button" class="btn pri" data-criar="1">' + ic('cal') + 'Criar novo</button></div>';
 }
 function linhaAg(a, comData){
-  var t = tipoDe(a), dur = duracao(a), link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
+  var t = tipoDe(a), x = infoT(chaveT(a)), dur = duracao(a), link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
   var meta = [];
   if (a.modalidade === 'online') meta.push('Vídeo chamada'); else if (a.modalidade === 'presencial') meta.push(a.local ? 'Presencial · ' + a.local : 'Presencial');
   if (a.casoId && CASO_ROT[a.casoId]) meta.push(CASO_ROT[a.casoId]);
   if (S.ver !== 'eu' && a.responsavel && a.responsavel !== EU && !a.externo) meta.push(nome(a.responsavel));
   if (a.concluida) meta.push('Concluída');
   var podeX = podeExcluir(a);
-  return '<div class="ag" tabindex="0" role="button" data-id="' + esc(a.id) + '" style="--c:' + TIPOS[t].cor + '" aria-label="' + esc(TIPOS[t].rot + ': ' + (a.titulo || '') + (a.hora ? ', ' + a.hora : '')) + '">'
+  return '<div class="ag" tabindex="0" role="button" data-id="' + esc(a.id) + '" style="--c:' + esc(x.cor) + '" aria-label="' + esc(x.rot + ': ' + (a.titulo || '') + (a.hora ? ', ' + a.hora : '')) + '">'
     + '<div class="h">' + (comData ? '<small style="color:var(--gl-ink);font-weight:600">' + dataBR(a.data).slice(0, 5) + '</small>' : '') + (a.hora ? esc(a.hora) : (a.diaInteiro ? '<small>Dia inteiro</small>' : '<small>—</small>')) + (dur ? '<small>' + dur + '</small>' : '') + '</div>'
-    + '<div class="c"><div class="tp">' + TIPOS[t].rot + (t === 'google' ? ' ' + ic('g') : t === 'reuniao' ? ' ' + ic('pessoas') : '') + '</div>'
+    + '<div class="c"><div class="tp">' + (t === 'google' ? ic('g') + ' ' : '') + esc(x.rot) + (t === 'reuniao' ? ' ' + ic('pessoas') : '') + '</div>'
     + '<div class="t' + (a.concluida ? ' feita' : '') + '">' + esc(a.titulo || '(sem título)') + '</div>'
     + '<div class="m">' + (meta.length ? '<span>' + esc(meta.join(' · ')) + '</span>' : '') + (link && !a.concluida ? '<a href="' + esc(link) + '" target="_blank" rel="noopener" data-link="1">Entrar agora ' + ic('ext') + '</a>' : '') + '</div></div>'
     + (podeX ? '<span class="x"><button type="button" class="btn perigo" data-excluir="' + esc(a.id) + '">' + ic('lixo') + 'Excluir</button></span>' : '')
@@ -633,7 +653,8 @@ function desenharDetalhe(id, foco){
   var a = achar(id); if (!a) return; var t = tipoDe(a), dur = duracao(a), d = a.data ? deIso(a.data) : null;
   var link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
   var parts = (a.participantes || []).map(nome).concat(a.convidados || []);
-  var h = '<div class="p-cab" style="--c:' + TIPOS[t].cor + '">' + ic(t === 'google' ? 'g' : 'cal') + '<div><h2 id="p-tit">' + esc(a.titulo || '(sem título)') + '</h2><div class="tp">' + TIPOS[t].rot + (a.concluida ? ' · concluída' : '') + '</div></div>'
+  var xi = infoT(chaveT(a));
+  var h = '<div class="p-cab" style="--c:' + esc(xi.cor) + '">' + ic(t === 'google' ? 'g' : 'cal') + '<div><h2 id="p-tit">' + esc(a.titulo || '(sem título)') + '</h2><div class="tp">' + (t === 'google' ? 'Evento do Google · agenda ' : '') + esc(xi.rot) + (a.concluida ? ' · concluída' : '') + '</div></div>'
     + '<button type="button" class="ico" data-acao="fechar" aria-label="Fechar">' + ic('x') + '</button></div><div class="p-corpo"><div class="campos">'
     + '<div><small>Data</small><b>' + (a.data ? dataBR(a.data) : '—') + '</b></div>'
     + '<div><small>Horário</small><b>' + (a.hora ? esc(a.hora) + (a.horaFim ? '–' + esc(a.horaFim) : '') : (a.diaInteiro ? 'Dia inteiro' : '—')) + '</b></div>'
@@ -645,7 +666,7 @@ function desenharDetalhe(id, foco){
     + (!a.externo ? '<div><small>Responsável</small><span>' + esc(nome(a.responsavel)) + '</span></div>' : '')
     + (a.prioridade && (a.tipo === 'tarefa' || a.tipo === 'prazo') ? '<div><small>Prioridade</small><span>' + esc(a.prioridade) + '</span></div>' : '')
     + (parts.length ? '<div class="larga"><small>Participantes</small><span>' + esc(parts.join(', ')) + '</span></div>' : '')
-    + (a.google && !a.externo ? '<div class="larga"><small>Google Agenda</small><span>' + (a.google.dono === EU ? 'Está no seu Google Agenda' : 'Está no Google Agenda de ' + esc(nome(a.google.dono))) + '</span></div>' : '')
+    + (a.google && !a.externo ? '<div class="larga"><small>Google Agenda</small><span>' + (a.google.dono === EU ? 'Está na sua agenda do Google "' + esc(gCal(a.google.cal) ? nomeCal(gCal(a.google.cal)) : (a.google.cal === 'primary' || !a.google.cal ? 'Minha agenda' : 'outra agenda')) + '"' : 'Está no Google Agenda de ' + esc(nome(a.google.dono))) + '</span></div>' : '')
     + '</div>' + (a.descricao ? '<div class="desc">' + esc(a.descricao) + '</div>' : '')
     + ((a.historico || []).length ? '<div class="hist"><b>Histórico</b>' + a.historico.slice(0, 6).map(function(x){ return '<div>' + esc(nome(x.uid)) + ' ' + esc(x.txt) + ' — ' + esc(String(x.em || '').slice(0, 10).split('-').reverse().join('/')) + '</div>'; }).join('') + '</div>' : '')
     + '</div><div class="p-pe">';
@@ -682,9 +703,9 @@ function concluir(a){
 function falhaGravar(e){ console.error(e); toast('Não foi possível salvar: ' + (e && e.code === 'permission-denied' ? 'sem permissão.' : (e && e.message || e)), 6000); }
 function excluir(id){
   var a = achar(id); if (!a || !podeExcluir(a)) return;
-  if (!confirm('Excluir "' + (a.titulo || '') + '"?' + (a.externo ? '\n\nO evento sai do seu Google Agenda.' : a.google && a.google.dono === EU ? '\n\nO evento também sai do seu Google Agenda.' : ''))) return;
-  if (a.externo){ googleApagar(a.gid).then(function(){ GEV = GEV.filter(function(g){ return g.id !== id; }); fecharPainel(); desenhar(); toast('Evento excluído do Google Agenda.'); }, googleErro); return; }
-  var g = a.google && a.google.dono === EU && a.google.id ? googleApagar(a.google.id).catch(function(e){ console.warn(e); }) : Promise.resolve();
+  if (!confirm('Excluir "' + (a.titulo || '') + '"?' + (a.externo ? '\n\nO evento sai da agenda "' + infoT(chaveT(a)).rot + '" do Google.' : a.google && a.google.dono === EU ? '\n\nO evento também sai do seu Google Agenda.' : ''))) return;
+  if (a.externo){ googleApagar(a.gid, a.cal).then(function(){ GEV = GEV.filter(function(g){ return g.id !== id; }); fecharPainel(); desenhar(); toast('Evento excluído do Google Agenda.'); }, googleErro); return; }
+  var g = a.google && a.google.dono === EU && a.google.id ? googleApagar(a.google.id, a.google.cal).catch(function(e){ console.warn(e); }) : Promise.resolve();
   g.then(function(){ return db.collection('agTeste_atividades').doc(id).delete(); }).then(function(){ fecharPainel(); toast('Excluído.'); }, falhaGravar);
 }
 
@@ -721,7 +742,10 @@ function abrirForm(t, a, pre){
     + (t === 'prazo' && novo ? '<div><span class="t" style="display:block;font-weight:600;font-size:13.5px;margin-bottom:6px">Tarefas do prazo <em style="color:var(--gl-err);font-style:normal">*</em></span><div class="tarefas" id="f-tarefas"></div>'
       + '<button type="button" class="btn lin" data-f="mais-tarefa" style="margin-top:6px">+ Cadastrar tarefa</button><div class="dica">Todo prazo precisa de ao menos uma tarefa, terminando até a data fatal (mesma regra do Controle Jurídico).</div></div>' : '')
     + '<div><label class="t" for="f-desc">Descrição</label><textarea id="f-desc" maxlength="5000" placeholder="Outras informações pertinentes">' + esc(a.descricao || '') + '</textarea></div>'
-    + '<label class="op"><input type="checkbox" id="f-google"' + ((novo ? (comHora && gOn) : !!(a.google && a.google.dono === EU)) ? ' checked' : '') + ((a.google && a.google.dono && a.google.dono !== EU) ? ' disabled' : '') + '>Também no meu Google Agenda' + (G.email ? ' (' + esc(G.email) + ')' : '') + '</label>'
+    + (a.google && a.google.dono && a.google.dono !== EU
+      ? '<div class="dica">Este item está no Google Agenda de ' + esc(nome(a.google.dono)) + ' (só essa pessoa altera lá).</div><select id="f-gcal" hidden disabled><option value=""></option></select>'
+      : '<div><label class="t" for="f-gcal">Google Agenda</label><select id="f-gcal">' + opcoesCal(novo ? (comHora && gOn ? 'primary' : '') : (a.google && a.google.dono === EU ? (a.google.cal || 'primary') : '')) + '</select>'
+        + (G.token && !G.temLista ? '<div class="dica">Para escolher outra agenda (ex.: a do escritório), use Google Agenda › "Ver todas as minhas agendas" no topo.</div>' : '') + '</div>')
     + '<div class="aviso" id="f-av" role="alert"></div>'
     + '</form></div><div class="p-pe"><button type="button" class="btn" data-f="cancelar">Cancelar</button><button type="button" class="btn pri" data-f="salvar">Salvar</button></div>';
   aberto = {tipo:'form', id:F.id}; $('painel').dataset.id = ''; abrirPainel(h, '#f-tit');
@@ -740,7 +764,7 @@ function trocarModalidade(){ var r = document.querySelector('input[name=f-mod]:c
 function gerarLink(sel){
   var v = sel.value; sel.value = '';
   if (v === 'jitsi'){ F.meet = false; $('f-link').value = novaSala(); trocarModalidade(); }
-  if (v === 'meet'){ F.meet = true; $('f-link').value = ''; $('f-google').checked = true; trocarModalidade(); if (!G.token) toast('Ao salvar, o Google vai pedir para você entrar (uma vez por hora).'); }
+  if (v === 'meet'){ F.meet = true; $('f-link').value = ''; var gc = $('f-gcal'); if (gc && !gc.disabled && !gc.value) gc.value = 'primary'; trocarModalidade(); if (!G.token) toast('Ao salvar, o Google vai pedir para você entrar (uma vez por hora).'); }
 }
 // processo / caso: busca nos processos da Agenda
 function montarCaso(){
@@ -838,7 +862,7 @@ function salvarForm(){
     if (!tarefas.length) return erro('Cadastre ao menos uma tarefa para o prazo.', document.querySelector('[data-tt]'));
     for (var i = 0; i < tarefas.length; i++){ if (!tarefas[i].data) return erro('Informe a data da tarefa "' + tarefas[i].titulo + '".'); if (tarefas[i].data > data) return erro('A tarefa "' + tarefas[i].titulo + '" precisa terminar até ' + dataBR(data) + ' (data fatal).'); }
   }
-  var querGoogle = $('f-google').checked && !$('f-google').disabled;
+  var gcSel = $('f-gcal'), calG = gcSel && !gcSel.disabled ? gcSel.value : '', querGoogle = !!calG;
   var dados = {titulo:tit, data:data, hora:ini, responsavel:$('f-resp').value, casoId:F.caso || '', descricao:$('f-desc').value};
   if (comHora){ dados.horaFim = fim; dados.diaInteiro = !!dia; dados.modalidade = mod; dados.link = link; dados.local = mod === 'presencial' ? $('f-local').value.trim() : ''; dados.participantes = F.part.slice(); dados.convidados = F.conv.slice(); }
   if (ehReu){ dados.tipo = 'compromisso'; if (t === 'reuniao') dados.subtipo = 'reuniao'; } else dados.tipo = t;
@@ -850,10 +874,10 @@ function salvarForm(){
   var completo = Object.assign({}, orig, dados, {id:id});
   // 1) Google (se pedido): cria ou atualiza o evento; o link do Meet volta daqui
   var passoG = Promise.resolve(null);
-  if (querGoogle) passoG = googleGravar(completo, meet).catch(function(e){ googleErro(e); return 'falhou'; });
-  else if (orig.google && orig.google.dono === EU && orig.google.id) passoG = googleApagar(orig.google.id).then(function(){ return 'tirar'; }, function(){ return 'tirar'; });
+  if (querGoogle) passoG = googleGravar(completo, meet, calG).catch(function(e){ googleErro(e); return 'falhou'; });
+  else if (orig.google && orig.google.dono === EU && orig.google.id) passoG = googleApagar(orig.google.id, orig.google.cal).then(function(){ return 'tirar'; }, function(){ return 'tirar'; });
   passoG.then(function(r){
-    if (r && r !== 'falhou' && r !== 'tirar'){ dados.google = {id:r.id, dono:EU, cal:'primary'}; if (meet && r.hangoutLink) dados.link = r.hangoutLink; }
+    if (r && r !== 'falhou' && r !== 'tirar'){ dados.google = {id:r.id, dono:EU, cal:calG}; if (meet && r.hangoutLink) dados.link = r.hangoutLink; }
     if (r === 'tirar') dados.google = null;
     if (r === 'falhou' && meet && !dados.link) dados.link = novaSala();   // sem Google: sala Jitsi, para a reunião não ficar sem link
     var lote = db.batch();
@@ -877,7 +901,7 @@ function salvarForm(){
       lote.update(ref, dados);
     }
     return lote.commit().then(function(){
-      F = null; toast((novo ? (t === 'reuniao' ? 'Reunião agendada' : TIPOS[t].rot + (genero(t) === 'a' ? ' criada' : ' criado')) : 'Alterações salvas') + (r && r !== 'falhou' && r !== 'tirar' ? ' e enviad' + (genero(t) === 'a' || t === 'reuniao' ? 'a' : 'o') + ' ao Google Agenda.' : r === 'falhou' ? '. O Google Agenda não recebeu (veja o aviso).' : '.'));
+      F = null; toast((novo ? (t === 'reuniao' ? 'Reunião agendada' : TIPOS[t].rot + (genero(t) === 'a' ? ' criada' : ' criado')) : 'Alterações salvas') + (r && r !== 'falhou' && r !== 'tirar' ? ' e enviad' + (genero(t) === 'a' || t === 'reuniao' ? 'a' : 'o') + ' à agenda "' + (gCal(calG) ? nomeCal(gCal(calG)) : 'Minha agenda') + '" do Google.' : r === 'falhou' ? '. O Google Agenda não recebeu (veja o aviso).' : '.'));
       if (data !== S.sel) irPara(data);
       abrirDetalhe(id); setTimeout(function(){ if (aberto && aberto.id === id) desenharDetalhe(id); }, 400);
     });
@@ -904,43 +928,101 @@ function iniciarAgora(){
 // Cliente OAuth do portal (o mesmo de E-mail, Documentos e Formatador; consentimento interno do Workspace). Só o escopo de eventos.
 var GOOGLE_CLIENT_ID = '433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googleusercontent.com';
 var G_ESCOPO = 'https://www.googleapis.com/auth/calendar.events';
-var G = {token:null, exp:0, email:null, cliente:null, pend:null};
+// lista das agendas (nome e cor de cada uma, ex.: a do escritório em vermelho); só leitura da lista (08/12/2026)
+var G_LISTA = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+var G = {token:null, exp:0, email:null, cliente:null, pend:null, temLista:false, cals:[], ocultas:null};
+function gCal(id){ if (!id) id = 'primary'; for (var i = 0; i < G.cals.length; i++){ var c = G.cals[i]; if (c.id === id || (id === 'primary' && c.primary)) return c; } return null; }
+function idxCal(id){ for (var i = 0; i < G.cals.length; i++) if (G.cals[i].id === id || (id === 'primary' && G.cals[i].primary)) return i; return 999; }
+function nomeCal(c){ return c.primary ? 'Minha agenda' : (c.nome || c.id); }
+function calVisivel(c){ return G.ocultas ? G.ocultas.indexOf(c.id) < 0 : c.selecionada !== false; }
+function opcoesCal(sel){
+  var l = G.cals.filter(function(c){ return c.acesso === 'owner' || c.acesso === 'writer'; });
+  if (!l.length) l = [{id:'primary', primary:true}];
+  return '<option value="">Não enviar ao Google</option>' + l.map(function(c){ var id = c.primary ? 'primary' : c.id;
+    return '<option value="' + esc(id) + '"' + (id === sel || (sel && sel !== 'primary' && c.id === sel) ? ' selected' : '') + '>Enviar para "' + esc(nomeCal(c)) + '"' + (c.primary && G.email ? ' (' + esc(G.email) + ')' : '') + '</option>'; }).join('');
+}
+function gChaveOc(){ return 'fb-agcal-gocultas-' + EU; }
+function carregarAgendas(){
+  if (!G.token || !G.temLista) return Promise.resolve();
+  return gApi('GET', 'users/me/calendarList', null, {maxResults:'250', minAccessRole:'reader'}).then(function(j){
+    G.cals = (j.items || []).filter(function(c){ return !c.deleted && !c.hidden; }).map(function(c){
+      return {id:c.id, nome:c.summaryOverride || c.summary || c.id, cor:c.backgroundColor || '', primary:!!c.primary, acesso:c.accessRole, selecionada:!!c.selected}; })
+      .sort(function(a, b){ return (b.primary - a.primary) || a.nome.localeCompare(b.nome); });
+  }, function(e){ console.warn(e); G.temLista = false; });
+}
 function gChave(){ return 'fb-agcal-google-' + EU; }
 function googleAoEntrar(){
-  try { var x = JSON.parse(sessionStorage.getItem(gChave()) || 'null'); if (x && x.exp > Date.now() + 60000){ G.token = x.token; G.exp = x.exp; } } catch (e) {}
+  try { var x = JSON.parse(sessionStorage.getItem(gChave()) || 'null'); if (x && x.exp > Date.now() + 60000){ G.token = x.token; G.exp = x.exp; G.temLista = !!x.lista; } } catch (e) {}
   try { G.email = localStorage.getItem(gChave()) || null; } catch (e) {}
-  botaoGoogle(); if (G.token) googleListar(true);
+  try { var oc = JSON.parse(localStorage.getItem(gChaveOc()) || 'null'); if (Array.isArray(oc)) G.ocultas = oc; } catch (e) {}
+  botaoGoogle(); if (G.token) carregarAgendas().then(function(){ googleListar(true); });
 }
 function botaoGoogle(){
   var b = $('b-google'); b.classList.toggle('g-on', !!G.token);
   $('b-google-t').textContent = G.token ? 'Google Agenda conectado' : G.email ? 'Reconectar Google Agenda' : 'Conectar Google Agenda';
-  b.title = G.token ? 'Eventos do seu Google Agenda aparecem aqui (' + (G.email || '') + '). Clique para desconectar.' : 'Mostrar aqui os eventos do seu Google Agenda e enviar reuniões e audiências para lá.';
+  b.title = G.token ? 'Escolher quais agendas do Google aparecem aqui (' + (G.email || '') + '), ou desconectar.' : 'Mostrar aqui os eventos do seu Google Agenda e enviar reuniões e audiências para lá.';
+  b.setAttribute('aria-haspopup', G.token ? 'menu' : 'false');
 }
-$('b-google').onclick = function(){
-  if (G.token){ if (!confirm('Desconectar o Google Agenda desta agenda?\n\nOs eventos do Google deixam de aparecer aqui. Nada é apagado.')) return;
-    try { google.accounts.oauth2.revoke(G.token, function(){}); } catch (e) {}
-    G.token = null; G.exp = 0; G.email = null; GEV = []; try { sessionStorage.removeItem(gChave()); localStorage.removeItem(gChave()); } catch (e) {}
-    botaoGoogle(); desenhar(); return; }
-  googleToken().then(function(){ googleListar(true); toast('Google Agenda conectado.'); }, googleErro);
+function desconectarGoogle(){
+  if (!confirm('Desconectar o Google Agenda desta agenda?\n\nOs eventos do Google deixam de aparecer aqui. Nada é apagado.')) return;
+  try { google.accounts.oauth2.revoke(G.token, function(){}); } catch (e) {}
+  G.token = null; G.exp = 0; G.email = null; G.cals = []; G.temLista = false; GEV = []; try { sessionStorage.removeItem(gChave()); localStorage.removeItem(gChave()); } catch (e) {}
+  botaoGoogle(); desenhar();
+}
+$('b-google').onclick = function(ev){
+  if (G.token){ ev.stopPropagation(); abrirMenuGoogle(this); return; }
+  googleToken().then(function(){ return carregarAgendas(); }).then(function(){ googleListar(true); toast('Google Agenda conectado.'); }, googleErro);
 };
+// menu do Google: quais agendas aparecem (com a cor de cada uma), pedir a lista das agendas, desconectar
+function abrirMenuGoogle(btn){
+  var m = $('m-google');
+  if (m.classList.contains('on')){ m.classList.remove('on'); return; }
+  fecharMenu();
+  var h = '<div class="mg-t">Agendas do Google</div>';
+  if (G.temLista && G.cals.length) h += G.cals.map(function(c, i){ return '<label class="mg-cal"><input type="checkbox" data-gcal="' + i + '"' + (calVisivel(c) ? ' checked' : '') + '><span class="bol" style="background:' + esc(c.cor || 'var(--gl-ok)') + '"></span><span>' + esc(nomeCal(c)) + (c.primary ? '' : '') + '</span></label>'; }).join('');
+  else h += '<button type="button" role="menuitem" data-gm="lista">' + ic('g') + 'Ver todas as minhas agendas<small>inclui a do escritório; o Google pede uma permissão a mais</small></button>';
+  h += '<div class="mg-sep"></div><button type="button" role="menuitem" data-gm="sair">Desconectar o Google</button>';
+  m.innerHTML = h; m.classList.add('on');
+  var r = btn.getBoundingClientRect();
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+  var f = m.querySelector('input,button'); if (f) f.focus();
+}
+$('m-google').addEventListener('click', function(ev){ ev.stopPropagation();
+  var b = ev.target.closest('[data-gm]'); if (!b) return;
+  $('m-google').classList.remove('on');
+  if (b.dataset.gm === 'sair') desconectarGoogle();
+  if (b.dataset.gm === 'lista'){ G.token = null; googleToken(true).then(function(){ return carregarAgendas(); }).then(function(){ googleListar(true);
+    toast(G.temLista ? 'Pronto: as agendas do Google aparecem com as cores de lá. Escolha quais mostrar no botão do Google.' : 'O Google não liberou a lista das agendas.', 6000); }, googleErro); }
+});
+$('m-google').addEventListener('change', function(ev){
+  var i = ev.target.getAttribute('data-gcal'); if (i == null) return;
+  if (!G.ocultas) G.ocultas = G.cals.filter(function(c){ return c.selecionada === false; }).map(function(c){ return c.id; });
+  var id = G.cals[+i].id, k = G.ocultas.indexOf(id);
+  if (ev.target.checked){ if (k >= 0) G.ocultas.splice(k, 1); } else if (k < 0) G.ocultas.push(id);
+  try { localStorage.setItem(gChaveOc(), JSON.stringify(G.ocultas)); } catch (e) {}
+  googleListar(true);
+});
+$('m-google').addEventListener('keydown', function(ev){ if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); this.classList.remove('on'); $('b-google').focus(); } });
+document.addEventListener('click', function(){ $('m-google').classList.remove('on'); });
 function carregarGsi(){
   if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
   return new Promise(function(ok, falha){ var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = function(){ ok(); }; s.onerror = function(){ falha(new Error('não foi possível carregar o login do Google')); }; document.head.appendChild(s); });
 }
 // pede o acesso (janela do Google). Precisa vir de um clique.
-function googleToken(){
+function googleToken(pedirLista){
   if (G.token && G.exp > Date.now() + 60000) return Promise.resolve(G.token);
   return carregarGsi().then(function(){ return new Promise(function(ok, falha){
-    G.cliente = google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID, scope:G_ESCOPO,
+    G.cliente = google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID, scope:G_ESCOPO + ' ' + G_LISTA, include_granted_scopes:true,
       callback:function(r){
         if (r.error){ falha(new Error(r.error_description || r.error)); return; }
         if (!google.accounts.oauth2.hasGrantedAllScopes(r, G_ESCOPO)){ falha(new Error('é preciso permitir o acesso ao Google Agenda')); return; }
-        G.token = r.access_token; G.exp = Date.now() + (+r.expires_in || 3600) * 1000;
-        try { sessionStorage.setItem(gChave(), JSON.stringify({token:G.token, exp:G.exp})); } catch (e) {}
+        G.token = r.access_token; G.exp = Date.now() + (+r.expires_in || 3600) * 1000; G.temLista = google.accounts.oauth2.hasGrantedAnyScope(r, G_LISTA);
+        try { sessionStorage.setItem(gChave(), JSON.stringify({token:G.token, exp:G.exp, lista:G.temLista})); } catch (e) {}
         gApi('GET', 'calendars/primary').then(function(c){ G.email = c.id || G.email; try { localStorage.setItem(gChave(), G.email); } catch (e) {} botaoGoogle(); }).catch(function(){});
         botaoGoogle(); ok(G.token); },
       error_callback:function(e){ falha(new Error(e && e.type === 'popup_closed' ? 'a janela do Google foi fechada' : e && e.type === 'popup_failed_to_open' ? 'o navegador bloqueou a janela do Google' : 'falha no login do Google')); }});
-    G.cliente.requestAccessToken({prompt:G.email ? '' : 'consent', hint:G.email || EU_EMAIL || undefined});
+    G.cliente.requestAccessToken({prompt:G.email && !pedirLista ? '' : 'consent', hint:G.email || EU_EMAIL || undefined});
   }); });
 }
 function gApi(met, caminho, corpo, q){
@@ -967,18 +1049,29 @@ function googleListar(forcar){
   if (!G.token || !faixa) { if (!G.token && GEV.length){ GEV = []; desenhar(); } return; }
   var f = faixa, seq = ++gSeq;
   var tMin = deIso(f.ini), tMax = soma(deIso(f.fim), 1);
-  gApi('GET', 'calendars/primary/events', null, {timeMin:tMin.toISOString(), timeMax:tMax.toISOString(), singleEvents:'true', orderBy:'startTime', maxResults:'2500'})
-    .then(function(j){
-      if (seq !== gSeq) return;
-      GEV = (j.items || []).filter(function(ev){ return ev.status !== 'cancelled' && !(ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.fbId); }).map(deEvento);
-      desenhar(); redesenharPainel();
-    }, function(e){ if (forcar) googleErro(e); });
+  var cals = G.cals.length ? G.cals.filter(calVisivel) : [{id:'primary', primary:true}];
+  var q = {timeMin:tMin.toISOString(), timeMax:tMax.toISOString(), singleEvents:'true', orderBy:'startTime', maxResults:'2500'};
+  Promise.all(cals.map(function(c){
+    return gApi('GET', 'calendars/' + encodeURIComponent(c.primary ? 'primary' : c.id) + '/events', null, q)
+      .then(function(j){ return (j.items || []).map(function(ev){ return {ev:ev, cal:c.primary ? 'primary' : c.id, primary:!!c.primary}; }); },
+        function(e){ if (c.primary) throw e; console.warn('agenda ' + c.id, e); return []; });
+  })).then(function(listas){
+    if (seq !== gSeq) return;
+    // o mesmo evento em duas agendas (ex.: convite do escritório que também está na sua): fica o da agenda compartilhada
+    var vistos = {}, todos = [].concat.apply([], listas).sort(function(a, b){ return a.primary - b.primary; });
+    GEV = todos.filter(function(x){ var ev = x.ev;
+      if (ev.status === 'cancelled' || (ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.fbId)) return false;
+      var k = (ev.iCalUID || ev.id) + '|' + ((ev.start || {}).dateTime || (ev.start || {}).date || ''); if (vistos[k]) return false; vistos[k] = 1; return true;
+    }).map(function(x){ return deEvento(x.ev, x.cal); });
+    desenhar(); redesenharPainel();
+  }, function(e){ if (forcar) googleErro(e); });
 }
-function deEvento(ev){
+function deEvento(ev, cal){
   var s = ev.start || {}, e = ev.end || {}, dia = !!s.date, di = dia ? deIso(s.date) : new Date(s.dateTime), df = dia ? null : new Date(e.dateTime);
   var link = ev.hangoutLink || ((ev.conferenceData && ev.conferenceData.entryPoints || []).filter(function(p){ return p.entryPointType === 'video'; })[0] || {}).uri || '';
   if (!link && /^https:\/\//.test(ev.location || '')) link = ev.location;
-  return {id:'g:' + ev.id, gid:ev.id, externo:true, google:true, tipo:'google', titulo:ev.summary || '(sem título)', data:iso(di), hora:dia ? '' : pad(di.getHours()) + ':' + pad(di.getMinutes()),
+  cal = cal || 'primary';
+  return {id:'g:' + (cal === 'primary' ? '' : cal + ':') + ev.id, gid:ev.id, cal:cal, externo:true, google:true, tipo:'google', titulo:ev.summary || '(sem título)', data:iso(di), hora:dia ? '' : pad(di.getHours()) + ':' + pad(di.getMinutes()),
     horaFim:df && iso(df) === iso(di) ? pad(df.getHours()) + ':' + pad(df.getMinutes()) : '', diaInteiro:dia, modalidade:link ? 'online' : (ev.location ? 'presencial' : ''), link:link,
     local:link === ev.location ? '' : (ev.location || ''), descricao:String(ev.description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''), convidados:(ev.attendees || []).map(function(x){ return x.email; }), htmlLink:ev.htmlLink};
 }
@@ -994,15 +1087,19 @@ function paraEvento(a, meet){
   if (meet) ev.conferenceData = {createRequest:{requestId:'fb-' + a.id + '-' + Date.now(), conferenceSolutionKey:{type:'hangoutsMeet'}}};
   return ev;
 }
-function googleGravar(a, meet){
+function calUrl(cal){ return 'calendars/' + encodeURIComponent(cal || 'primary') + '/events'; }
+// cria ou atualiza o evento na agenda escolhida; trocou de agenda: sai da antiga e entra na nova
+function googleGravar(a, meet, cal){
+  cal = cal || 'primary';
   return googleToken().then(function(){
     var ev = paraEvento(a, meet), q = {conferenceDataVersion:'1', sendUpdates:ev.attendees.length ? 'all' : 'none'};
-    var gid = a.google && a.google.dono === EU && a.google.id;
-    return gid ? gApi('PATCH', 'calendars/primary/events/' + encodeURIComponent(gid), ev, q).catch(function(e){ if (e.status === 404 || e.status === 410) return gApi('POST', 'calendars/primary/events', ev, q); throw e; })
-      : gApi('POST', 'calendars/primary/events', ev, q);
+    var gid = a.google && a.google.dono === EU && a.google.id, calAnt = a.google && a.google.cal || 'primary';
+    var criar = function(){ return gApi('POST', calUrl(cal), ev, q); };
+    if (gid && calAnt !== cal) return googleApagar(gid, calAnt).catch(function(e){ console.warn(e); }).then(criar);
+    return gid ? gApi('PATCH', calUrl(cal) + '/' + encodeURIComponent(gid), ev, q).catch(function(e){ if (e.status === 404 || e.status === 410) return criar(); throw e; }) : criar();
   });
 }
-function googleApagar(gid){ return googleToken().then(function(){ return gApi('DELETE', 'calendars/primary/events/' + encodeURIComponent(gid), null, {sendUpdates:'all'}).catch(function(e){ if (e.status === 404 || e.status === 410) return null; throw e; }); }); }
+function googleApagar(gid, cal){ return googleToken().then(function(){ return gApi('DELETE', calUrl(cal) + '/' + encodeURIComponent(gid), null, {sendUpdates:'all'}).catch(function(e){ if (e.status === 404 || e.status === 410) return null; throw e; }); }); }
 
 // ================= teclado =================
 document.addEventListener('keydown', function(ev){
