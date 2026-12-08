@@ -326,6 +326,27 @@
     .ficha{grid-template-columns:1fr;}
     .pag{padding:14px 12px 100px;}
   }
+  /* publicações no padrão do Astrea (08/12/2026) */
+  .pb-cont{display:flex;gap:28px;align-items:center;flex-wrap:wrap;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:10px;padding:14px 20px;margin:0 0 14px;}
+  .pb-cont>div{display:flex;align-items:baseline;gap:8px;} .pb-cont b{font-size:1.5rem;font-weight:800;} .pb-cont>div>span{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);}
+  .pb-cont b.az{color:var(--azul);} .pb-cont b.vm{color:var(--red-bright);} .pb-cont b.am{color:var(--laranja);}
+  .pb-graf{margin-left:auto;display:flex;gap:5px;align-items:flex-end;height:44px;} .pb-graf span{display:flex;flex-direction:column;align-items:center;gap:3px;}
+  .pb-graf i{display:block;width:10px;background:var(--azul);border-radius:2px;} .pb-graf small{font-size:.62rem;color:var(--muted);}
+  .pb-tab{padding:0;} .pb-lin{display:grid;grid-template-columns:130px minmax(180px,1.3fr) minmax(160px,1fr) 120px 110px auto;gap:14px;align-items:start;padding:14px 18px 6px;}
+  .pb-lin>span{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.84rem;} .pb-lin small{font-size:.74rem;color:var(--muted);} .pb-lin .num{font-family:Consolas,monospace;}
+  .pb-tit{padding:10px 18px;border-bottom:1px solid var(--line-strong);font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);}
+  .pb-item{border-bottom:1px solid var(--line);padding-bottom:10px;} .pb-item.nova{border-left:4px solid var(--red);} .pb-item .pub-txt{padding:0 18px;font-size:.78rem;color:var(--muted);} .pb-item .add-link{margin-left:18px;}
+  .pb-ac{flex-direction:row!important;align-items:center;gap:6px!important;justify-content:flex-end;} .pb-ico{width:30px;height:30px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel-2);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:1rem;}
+  .pb-ico:hover{background:var(--panel-3);}
+  .modal.pb-modal{width:min(1180px,100%);max-height:calc(100vh - 40px);overflow:auto;}
+  .pb-det{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;margin-top:10px;} .pb-esq h3{margin:0 0 10px;font-size:1rem;}
+  .pb-dl{display:grid;gap:6px;font-size:.84rem;} .pb-dl>div{display:grid;grid-template-columns:120px 1fr;gap:8px;} .pb-dl small{color:var(--muted);}
+  .pb-texto{white-space:pre-wrap;font-size:.84rem;line-height:1.55;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;max-height:55vh;overflow:auto;} .pb-texto mark{background:#ffe066;color:#000;padding:0 2px;}
+  .pb-box{background:var(--panel-2);border:1px solid var(--line-strong);border-radius:10px;padding:14px 16px;margin-bottom:12px;} .pb-box-t{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;}
+  .pb-ktit{text-transform:none;font-weight:700;} .pb-lks{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;} .pb-sub{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:.82rem;} .pb-sub .lk{text-transform:none;}
+  .pb-vres{display:flex;flex-direction:column;max-height:240px;overflow:auto;} .pb-vres button{text-align:left;padding:8px 10px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:.82rem;} .pb-vres button:hover{background:var(--hover);}
+  .pb-tr{border-left:3px solid var(--azul);padding:6px 10px;margin-top:8px;font-size:.84rem;display:flex;flex-direction:column;gap:2px;}
+  @media (max-width:900px){ .pb-lin{grid-template-columns:1fr 1fr;} .pb-tit{display:none;} .pb-det{grid-template-columns:1fr;} .pb-graf{margin-left:0;} }
 </style>
 </head>
 <body>
@@ -674,14 +695,14 @@ function buscarDjen(){
         return itens.length === 100 ? pagina(o, n + 1) : null; });
     }
     DJEN_OABS.reduce(function(p, o){ return p.then(function(){ return pagina(o, 1); }); }, Promise.resolve()).then(function(){
-      var ja = {}; D.publicacoes.forEach(function(p){ ja[p.id] = 1; }); var novas = 0;
-      achadas.forEach(function(i){ var id = 'djen' + i.id; if (ja[id]) return; ja[id] = 1; novas++;
+      var ja = {}, bloq = bloqueados(), puladas = 0; D.publicacoes.forEach(function(p){ ja[p.id] = 1; }); var novas = 0;
+      achadas.forEach(function(i){ var id = 'djen' + i.id; if (ja[id]) return; if (bloq[soDig(i.numero_processo)]){ puladas++; return; } ja[id] = 1; novas++;
         D.publicacoes.push({id:id, djenId:i.id, fonte:'DJEN', disponibilizacao:i.data_disponibilizacao || '', tribunal:i.siglaTribunal || '', orgao:i.nomeOrgao || '',
           tipoAto:i.tipoDocumento || i.tipoComunicacao || 'Intimação', classe:(i.nomeClasse || '').charAt(0) + (i.nomeClasse || '').slice(1).toLowerCase(), numero:soDig(i.numero_processo),
           link:i.link || '', texto:limparHtml(i.texto), partes:(i.destinatarios || []).map(function(x){ return {nome:x.nome || '', polo:x.polo || ''}; }),
           status:'nova', atividadeId:null, tratadaPor:null, tratadaEm:null, obs:'', trazidaPor:EU, trazidaEm:agora()}); });
       return salvar().then(function(){ return db.collection('agTeste_config').doc('geral').set({djenAtualizadoEm:agora()}, {merge:true}); }).then(function(){
-        f.remove(); toast(achadas.length + ' publicações no período; ' + novas + ' nova(s).'); render(); });
+        f.remove(); toast(achadas.length + ' publicações no período; ' + novas + ' nova(s)' + (puladas ? '; ' + puladas + ' de processos bloqueados ficaram de fora' : '') + '.'); render(); });
     }).catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível consultar o DJEN depois de várias tentativas: ' + e.message + '. Tente de novo em alguns minutos.'; });
   };
 }
@@ -1815,7 +1836,9 @@ function formCaso(k, pre){
     var dados = {tipo:tipo, titulo:tit, clientes:cls, contraria:contra, contrariaIds:contraIds, numero:proc ? num : '', tribunal:proc ? q('#fk-trib').value.trim() : '', orgao:proc ? q('#fk-org').value.trim() : '',
       sistema:proc ? cSis.valor || '' : '', distribuicao:dist, area:q('#fk-area').value, fase:q('#fk-fase').value, status:q('#fk-status').value, valor:proc ? q('#fk-valor').value.trim() : '', responsavel:q('#fk-resp').value, obs:q('#fk-obs').value.trim()};
     function fim(alvo){
-      salvar(); fechar(); render(); abrirCaso(alvo.id, 'dados');
+      var pa = novo && PUB_ABERTA && document.body.contains(PUB_ABERTA.f) ? achar('publicacoes', PUB_ABERTA.id) : null;
+      if (pa && alvo.numero && soDig(pa.numero) === alvo.numero){ pa.casoId = alvo.id; tratar(pa, 'vinculo', {txt:rotuloCaso(alvo)}); salvar(); fechar(); render(); desenharPub(); }
+      else { salvar(); fechar(); render(); abrirCaso(alvo.id, 'dados'); }
       var pend = alvo.numero && D.publicacoes.filter(function(p){ return p.status === 'nova' && soDig(p.numero) === alvo.numero; }).length;
       toast(novo ? (alvo.tipo === 'processo' ? 'Processo' : 'Caso') + ' cadastrado' + (codCaso(alvo) ? ': ' + codCaso(alvo) : '') + '.' + (pend ? ' Há ' + pend + ' publicação(ões) nova(s) deste número.' : '') : 'Salvo.');
     }
@@ -1939,54 +1962,189 @@ function prazoSugerido(p){ var m = String(p.texto).match(/prazo\s+de\s+(\d{1,3})
 function tituloSugerido(p){ var t = norm(p.texto);
   if (/contrarraz/.test(t)) return 'Contrarrazões'; if (/impugna/.test(t)) return 'Manifestação sobre a impugnação'; if (/audiencia/.test(t)) return 'Audiência';
   if (/gratuidade/.test(t)) return 'Manifestação sobre gratuidade'; if (/embargos/.test(t)) return 'Embargos'; if (/sentenca/.test(t)) return 'Análise da sentença / recurso'; return 'Manifestação'; }
+// ======================= PUBLICAÇÕES (padrão do Astrea, 08/12/2026) =======================
+// status: nova (= "não tratada"), tratada, descartada (bloqueado:true = as próximas deste processo não entram na busca do DJEN)
+// p.tratamentos: [{tipo, por, em, atividadeId?, txt?}] — o que foi feito com a publicação, em ordem
+var UF_TRIB = {TRT1:'RJ', TRT2:'SP', TRT3:'MG', TRT4:'RS', TRT5:'BA', TRT6:'PE', TRT7:'CE', TRT8:'PA', TRT9:'PR', TRT10:'DF', TRT11:'AM', TRT12:'SC', TRT13:'PB', TRT14:'RO', TRT15:'SP', TRT16:'MA', TRT17:'ES', TRT18:'GO', TRT19:'AL', TRT20:'SE', TRT21:'RN', TRT22:'PI', TRT23:'MT', TRT24:'MS',
+  TRF1:'DF', TRF2:'RJ', TRF3:'SP', TRF4:'RS', TRF5:'PE', TRF6:'MG', STF:'DF', STJ:'DF', TST:'DF', TSE:'DF', STM:'DF', TJDFT:'DF', CNJ:'DF'};
+function ufPub(p){ var t = String(p.tribunal || '').toUpperCase().replace(/\s/g, ''); if (UF_TRIB[t]) return UF_TRIB[t];
+  var m = /^TJ([A-Z]{2})$/.exec(t); if (m) return m[1]; var r = /^TRE-?([A-Z]{2})$/.exec(t); return r ? r[1] : ''; }
+var NOME_TRAT = {prazo:'Prazo criado', audiencia:'Audiência criada', tarefa:'Tarefa criada', compromisso:'Evento criado', historico:'Histórico manual', ciencia:'Ciência, sem prazo', descarte:'Descartada', bloqueio:'Bloqueada (próximas deste processo não entram)', reaberta:'Voltou para não tratada', vinculo:'Processo vinculado'};
+var STATUS_PUB = {nova:'NÃO TRATADA', tratada:'TRATADA', descartada:'DESCARTADA'};
+function casoDaPub(p){ return p.casoId ? achar('casos', p.casoId) || casoPorNumero(p.numero) : casoPorNumero(p.numero); }
+function tratar(p, t, extra){
+  p.tratamentos = (p.tratamentos || []).concat([Object.assign({tipo:t, por:EU, em:agora()}, extra || {})]);
+  if (t === 'reaberta'){ p.status = 'nova'; p.tratadaPor = null; p.tratadaEm = null; p.bloqueado = false; p.obs = ''; }
+  else if (t === 'descarte' || t === 'bloqueio'){ p.status = 'descartada'; p.tratadaPor = EU; p.tratadaEm = agora(); if (t === 'bloqueio') p.bloqueado = true; p.obs = (extra && extra.txt) || NOME_TRAT[t]; }
+  else if (t !== 'vinculo'){ if (p.status !== 'tratada'){ p.tratadaPor = EU; p.tratadaEm = agora(); } p.status = 'tratada'; p.obs = NOME_TRAT[t]; }
+}
+function bloqueados(){ var b = {}; D.publicacoes.forEach(function(p){ if (p.bloqueado && p.numero) b[soDig(p.numero)] = 1; }); return b; }
+function termoPub(p){ return p.fonte === 'DJEN' || !p.fonte ? DJEN_OABS.map(function(o){ return o[1] + o[0]; }).join(', ') : (p.termo || ''); }
 function renderPublicacoes(){
-  var b = norm(F_PUB.busca);
-  var lista = D.publicacoes.filter(function(p){ if (F_PUB.status !== 'todas' && p.status !== F_PUB.status) return false; var k = casoPorNumero(p.numero);
+  var b = norm(F_PUB.busca), st = F_PUB.status === 'todas' ? '' : F_PUB.status, uf = F_PUB.uf || '';
+  var lista = D.publicacoes.filter(function(p){ if (st && p.status !== st) return false; if (uf && ufPub(p) !== uf) return false; var k = casoDaPub(p);
     return !b || norm(p.texto + ' ' + p.numero + ' ' + soDig(p.numero) + ' ' + p.orgao + ' ' + (k ? rotuloCaso(k) : '')).indexOf(b) >= 0; })
-    .sort(function(x, y){ return y.disponibilizacao.localeCompare(x.disponibilizacao); });
-  var cont = {}; D.publicacoes.forEach(function(p){ cont[p.status] = (cont[p.status] || 0) + 1; });
-  $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1><p class="subt">Intimações do DJEN pela OAB do escritório. Cada publicação é ligada ao processo pelo número e vira prazo na Agenda.</p></div><div class="acoes">' +
+    .sort(function(x, y){ return (y.disponibilizacao || '').localeCompare(x.disponibilizacao || ''); });
+  var c = {novaHoje:0, tratHoje:0, descHoje:0, nova:0}, dias = {}, ufs = {};
+  for (var i = 6; i >= 0; i--) dias[mais(-i)] = 0;
+  D.publicacoes.forEach(function(p){ var u = ufPub(p); if (u) ufs[u] = (ufs[u] || 0) + 1;
+    if (p.status === 'nova'){ c.nova++; if (p.disponibilizacao === HOJE || (p.trazidaEm || '').slice(0, 10) === HOJE) c.novaHoje++; }
+    if ((p.tratadaEm || '').slice(0, 10) === HOJE){ if (p.status === 'tratada') c.tratHoje++; if (p.status === 'descartada') c.descHoje++; }
+    if (dias[p.disponibilizacao] != null) dias[p.disponibilizacao]++; });
+  var mx = Math.max.apply(null, Object.keys(dias).map(function(k){ return dias[k]; }).concat([1]));
+  var graf = '<div class="pb-graf" title="Publicações por dia (últimos 7 dias)">' + Object.keys(dias).map(function(k){ var dw = 'dstqqss'[new Date(k + 'T12:00:00').getDay()];
+    return '<span><i style="height:' + Math.max(2, Math.round(30 * dias[k] / mx)) + 'px" title="' + dataBR(k) + ': ' + dias[k] + '"></i><small>' + dw + '</small></span>'; }).join('') + '</div>';
+  var rotSt = {nova:'Não tratadas', tratada:'Tratadas', descartada:'Descartadas', todas:'Todos os status'}[F_PUB.status] || 'Todos os status';
+  $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1><p class="subt">Intimações do DJEN pela OAB do escritório. Abra cada uma para vincular ao processo e registrar o tratamento.</p></div><div class="acoes">' +
     '<button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
-    (D.djenAtualizadoEm ? '<p class="aviso" style="margin:-10px 0 14px;">DJEN · OAB 163.443/MG · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
-    '<div class="filtros"><button class="dd" id="pb-status">' + ({nova:'Novas (' + (cont.nova || 0) + ')', tratada:'Tratadas (' + (cont.tratada || 0) + ')', descartada:'Descartadas (' + (cont.descartada || 0) + ')', todas:'Todas'})[F_PUB.status] + ' <i class="car"></i></button>' +
-    '<input class="busca-in" id="pb-busca" placeholder="Texto, nº do processo, vara ou cliente" value="' + esc(F_PUB.busca) + '"></div>' +
-    '<div class="card">' + (lista.length ? lista.map(pubHtml).join('') : '<div class="vazio">' + (F_PUB.status === 'nova' ? 'Nenhuma publicação nova. Tudo tratado! 🎉' : 'Nenhuma publicação encontrada.') + '</div>') + '</div>';
+    '<div class="pb-cont"><div><b>' + c.novaHoje + '</b><span>Não tratadas de hoje</span></div><div><b class="az">' + c.tratHoje + '</b><span>Tratadas hoje</span></div><div><b class="vm">' + c.descHoje + '</b><span>Descartadas hoje</span></div>' +
+      '<div><b class="am">' + c.nova + '</b><span>Não tratadas</span></div>' + graf + '</div>' +
+    (D.djenAtualizadoEm ? '<p class="aviso" style="margin:0 0 12px;">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/(\d{3})(\d{3})$/, '$1.$2') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
+    '<div class="filtros"><input class="busca-in" id="pb-busca" placeholder="Digite o processo ou termo pesquisado" value="' + esc(F_PUB.busca) + '">' +
+      '<button class="dd" id="pb-uf">' + (uf ? 'Estado: ' + uf : 'Estados') + ' <i class="car"></i></button><button class="dd" id="pb-status">' + rotSt + ' <i class="car"></i></button></div>' +
+    '<p class="sutil" style="margin:-8px 0 8px;font-size:.8rem;">Mostrando ' + lista.length + ' publicaç' + (lista.length === 1 ? 'ão' : 'ões') + '</p>' +
+    '<div class="card pb-tab"><div class="pb-lin pb-tit"><span>Divulgado em</span><span>Processo</span><span>Diário</span><span>Termo pesquisado</span><span>Status</span><span></span></div>' +
+      (lista.length ? lista.map(pubHtml).join('') : '<div class="vazio">' + (F_PUB.status === 'nova' ? 'Nenhuma publicação não tratada. Tudo tratado! 🎉' : 'Nenhuma publicação encontrada. Verifique os filtros selecionados.') + '</div>') + '</div>';
   $('#pb-hist').onclick = abrirHistPubAstrea;
-  $('#pb-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['nova', 'Novas'], ['tratada', 'Tratadas'], ['descartada', 'Descartadas'], ['todas', 'Todas']], F_PUB.status, function(v){ F_PUB.status = v; render(); }); };
-  var bi = $('#pb-busca'); bi.oninput = function(){ F_PUB.busca = bi.value; var pos = bi.selectionStart; renderPublicacoes(); var n = $('#pb-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#pb-buscar').onclick = buscarDjen;
+  $('#pb-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['nova', 'Não tratada'], ['tratada', 'Tratada'], ['descartada', 'Descartada'], ['todas', 'Todos os status']], F_PUB.status, function(v){ F_PUB.status = v; render(); }); };
+  $('#pb-uf').onclick = function(e){ e.stopPropagation(); opcoes(this, [['', 'Todos os estados']].concat(Object.keys(ufs).sort().map(function(u){ return [u, u + ' (' + ufs[u] + ')']; })), uf, function(v){ F_PUB.uf = v; render(); }); };
+  var bi = $('#pb-busca'); bi.oninput = function(){ F_PUB.busca = bi.value; var pos = bi.selectionStart; renderPublicacoes(); var n = $('#pb-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-pub-mais]').forEach(function(x){ x.onclick = function(){ var id = x.getAttribute('data-pub-mais'); pubAbertas[id] = !pubAbertas[id]; render(); }; });
-  $$('[data-pub-prazo]').forEach(function(x){ x.onclick = function(){ criarPrazoDaPub(achar('publicacoes', x.getAttribute('data-pub-prazo'))); }; });
-  $$('[data-pub-ok]').forEach(function(x){ x.onclick = function(){ var p = achar('publicacoes', x.getAttribute('data-pub-ok')); p.status = 'tratada'; p.tratadaPor = EU; p.tratadaEm = agora(); p.obs = 'Ciência, sem prazo.'; salvar(); render(); toast('Marcada como tratada (ciência, sem prazo).'); }; });
-  $$('[data-pub-desc]').forEach(function(x){ x.onclick = function(){ var p = achar('publicacoes', x.getAttribute('data-pub-desc')); var mot = prompt('Motivo do descarte (ex.: não é do escritório, duplicada):', 'Não é processo do escritório'); if (mot === null) return;
-    p.status = 'descartada'; p.tratadaPor = EU; p.tratadaEm = agora(); p.obs = mot; salvar(); render(); toast('Publicação descartada.'); }; });
-  $$('[data-pub-reabrir]').forEach(function(x){ x.onclick = function(){ var p = achar('publicacoes', x.getAttribute('data-pub-reabrir')); p.status = 'nova'; p.tratadaPor = null; p.tratadaEm = null; salvar(); render(); }; });
-  $$('[data-pub-cad]').forEach(function(x){ x.onclick = function(){ var p = achar('publicacoes', x.getAttribute('data-pub-cad')); formCaso(null, {numero:p.numero, tribunal:p.tribunal || '', orgao:p.orgao || '', titulo:p.classe || '', partes:p.partes || [], area:/^TRT|^TST/.test(p.tribunal || '') ? 'Trabalhista' : 'Cível'}); }; });
+  $$('[data-pub-abrir]').forEach(function(x){ x.onclick = function(){ abrirPub(x.getAttribute('data-pub-abrir')); }; });
+  $$('[data-pub-ok]').forEach(function(x){ x.onclick = function(){ var p = achar('publicacoes', x.getAttribute('data-pub-ok')); tratar(p, 'ciencia'); salvar(); render(); toast('Marcada como tratada (ciência, sem prazo).'); }; });
+  $$('[data-pub-trat]').forEach(function(x){ x.onclick = function(e){ e.stopPropagation(); menuTratamentos(this, achar('publicacoes', x.getAttribute('data-pub-trat'))); }; });
   $$('[data-pub-caso]').forEach(function(x){ x.onclick = function(){ abrirCaso(x.getAttribute('data-pub-caso'), 'publicacoes'); }; });
-  $$('[data-pub-at]').forEach(function(x){ x.onclick = function(){ abrirDetalhe(x.getAttribute('data-pub-at')); }; });
-  if (pubFoco){ var el = $('[data-pub-id="' + pubFoco + '"]'); if (el){ el.scrollIntoView({block:'center'}); el.style.outline = '2px solid var(--red)'; } pubFoco = null; }
+  if (pubFoco){ var foco = pubFoco; pubFoco = null; var el = $('[data-pub-id="' + foco + '"]'); if (el){ el.scrollIntoView({block:'center'}); el.style.outline = '2px solid var(--red)'; } if (achar('publicacoes', foco)) abrirPub(foco); }
 }
 function pubHtml(p){
-  var k = casoPorNumero(p.numero), at = p.atividadeId ? atv(p.atividadeId) : null, longo = p.texto.length > 220, pode = podeTratarPub();
-  return '<div class="pub ' + p.status + '" data-pub-id="' + p.id + '"><div class="pub-cab"><span class="pill ' + p.status + '">' + p.status.toUpperCase() + '</span><b>' + dataBR(p.disponibilizacao) + '</b><span class="sutil">' + esc(p.fonte) + ' · ' + esc(p.tribunal || '') + ' · ' + esc(p.tipoAto) + '</span>' +
-    '<span class="num">' + esc(fmtCnj(p.numero)) + '</span>' + (k ? '<a class="lk" style="text-transform:none;" data-pub-caso="' + k.id + '">' + esc(rotuloCaso(k)) + '</a>' : '<span class="vermelho" style="font-size:.8rem;">Processo não cadastrado</span>') + '</div>' +
-    '<div class="sutil" style="font-size:.78rem;margin-top:3px;">' + esc(p.orgao) + (p.classe ? ' · ' + esc(p.classe) : '') + (p.link ? ' · <a class="lk" style="text-transform:none;" href="' + esc(p.link) + '" target="_blank" rel="noopener">ver no tribunal</a>' : '') + '</div>' +
-    (p.partes && p.partes.length ? '<div class="mini-txt" style="margin-top:3px;"><b>Partes:</b> ' + p.partes.map(function(x){ return esc(x.nome) + (x.polo ? ' <span class="sutil">(' + (x.polo === 'A' ? 'polo ativo' : x.polo === 'P' ? 'polo passivo' : x.polo) + ')</span>' : ''); }).join(' · ') + '</div>' : '') +
-    '<div class="pub-txt' + (longo && !pubAbertas[p.id] ? ' curto' : '') + '">' + esc(p.texto) + '</div>' + (longo ? '<button class="add-link" data-pub-mais="' + p.id + '">' + (pubAbertas[p.id] ? 'ver menos' : 'ver tudo') + '</button>' : '') +
-    '<div class="pub-acoes">' + (p.status === 'nova' ? (pode ? '<button class="btn mini" data-pub-prazo="' + p.id + '">Criar prazo na Agenda</button>' +
-        (!k ? '<button class="btn sec mini" data-pub-cad="' + p.id + '">Cadastrar o processo</button>' : '') + '<button class="btn sec mini" data-pub-ok="' + p.id + '">Ciência, sem prazo</button><button class="btn sec mini" data-pub-desc="' + p.id + '">Descartar</button>'
-        : '<span class="aviso">Seu perfil só consulta as publicações.</span>')
-      : '<span class="aviso" style="margin:0;">' + (p.status === 'tratada' ? 'Tratada' : 'Descartada') + ' por ' + esc(usuario(p.tratadaPor).nome) + (p.tratadaEm ? ' em ' + quando(p.tratadaEm) : '') + (p.obs ? ' · ' + esc(p.obs) : '') + '</span>' +
-        (at ? '<a class="lk" style="text-transform:none;" data-pub-at="' + at.id + '">→ ' + TIPOS[at.tipo] + ': ' + esc(at.titulo) + ' (' + dataBR(at.data) + ')</a>' : '') + (pode ? '<button class="btn sec mini" data-pub-reabrir="' + p.id + '">Reabrir</button>' : '')) + '</div></div>';
+  var k = casoDaPub(p), longo = (p.texto || '').length > 260, pode = podeTratarPub();
+  return '<div class="pb-item ' + p.status + '" data-pub-id="' + p.id + '"><div class="pb-lin">' +
+    '<span><b>' + dataBR(p.disponibilizacao) + '</b><small>Publicado em ' + dataBR(proxUtil(p.disponibilizacao)) + '</small></span>' +
+    '<span><b class="num">' + esc(fmtCnj(p.numero) || 'sem número') + '</b>' + (k ? '<a class="lk" style="text-transform:none;" data-pub-caso="' + k.id + '">' + esc(rotuloCaso(k)) + '</a>' + (k.responsavel ? '<small>Responsável: ' + esc(usuario(k.responsavel).nome) + '</small>' : '') : '<small class="vermelho">Processo não encontrado</small>') + '</span>' +
+    '<span><b>' + esc(p.fonte || 'DJEN') + (p.tribunal ? ' · ' + esc(p.tribunal) : '') + '</b><small>' + esc(p.orgao || '') + '</small></span>' +
+    '<span><small>' + esc(termoPub(p)) + '</small></span>' +
+    '<span><span class="pill ' + p.status + '">' + (p.bloqueado ? 'BLOQUEADA' : STATUS_PUB[p.status] || String(p.status).toUpperCase()) + '</span></span>' +
+    '<span class="pb-ac">' + (pode && p.status === 'nova' ? '<button class="pb-ico" title="Tratamentos: criar prazo, audiência, tarefa…" data-pub-trat="' + p.id + '">+</button><button class="pb-ico" title="Ciência, sem prazo (marca como tratada)" data-pub-ok="' + p.id + '">✓</button>' : '') +
+      '<button class="btn mini" data-pub-abrir="' + p.id + '">Acessar publicação</button></span></div>' +
+    '<div class="pub-txt' + (longo && !pubAbertas[p.id] ? ' curto' : '') + '">' + esc(p.texto) + '</div>' + (longo ? '<button class="add-link" data-pub-mais="' + p.id + '">' + (pubAbertas[p.id] ? 'ler menos' : 'ler mais') + '</button>' : '') + '</div>';
+}
+// menu "Tratamentos" (como no Astrea)
+function menuTratamentos(ancora, p){
+  var l = [['prazo', 'Adicionar prazo'], ['audiencia', 'Adicionar audiência'], ['tarefa', 'Adicionar tarefa'], ['compromisso', 'Adicionar evento'], ['historico', 'Adicionar histórico manual']];
+  if (p.status !== 'nova') l.push(['reaberta', 'Voltar publicação para não tratada']); else l.push(['ciencia', 'Ciência, sem prazo']);
+  opcoes(ancora, l, '', function(v){ acaoPub(p, v); });
+}
+function acaoPub(p, v){
+  if (!podeTratarPub()) return toast('Seu perfil só consulta as publicações.');
+  if (v === 'prazo' || v === 'audiencia' || v === 'tarefa' || v === 'compromisso') return criarDaPub(p, v);
+  if (v === 'historico'){ var t = prompt('Histórico manual desta publicação (fica registrado no tratamento):', ''); if (!t || !t.trim()) return; tratar(p, 'historico', {txt:t.trim()}); }
+  else if (v === 'reaberta'){ if (!confirm('Voltar esta publicação para "não tratada"? O que já foi criado na Agenda continua lá.')) return; tratar(p, 'reaberta'); }
+  else if (v === 'ciencia') tratar(p, 'ciencia');
+  else if (v === 'descarte'){ var m = prompt('Motivo do descarte (ex.: não é do escritório, duplicada):', 'Não é processo do escritório'); if (m === null) return; tratar(p, 'descarte', {txt:m || 'Descartada'}); }
+  else if (v === 'bloqueio'){ if (!p.numero) return toast('Publicação sem número de processo: use Descartar.');
+    if (!confirm('Bloquear o processo ' + fmtCnj(p.numero) + '?\n\nEsta publicação é descartada e as próximas deste processo deixam de entrar na busca do DJEN. Dá para desfazer voltando a publicação para não tratada.')) return; tratar(p, 'bloqueio'); }
+  else return;
+  salvar(); render(); redesenharPub(p.id);
+  toast({historico:'Histórico registrado.', reaberta:'Publicação voltou para não tratada.', ciencia:'Marcada como tratada (ciência, sem prazo).', descarte:'Publicação descartada.', bloqueio:'Processo bloqueado: as próximas publicações dele não entram.'}[v] || 'Pronto.');
+}
+function criarDaPub(p, tipo){
+  if (tipo === 'prazo'){ criarPrazoDaPub(p); return; }
+  var k = casoDaPub(p), mAud = String(p.texto || '').match(/(\d{2})\/(\d{2})\/(\d{4}),?\s*(?:às|as)\s*(\d{1,2})h(\d{2})?/i), ehAud = tipo === 'audiencia';
+  var pre = {tipo:tipo, titulo:ehAud ? 'Audiência' + (k ? '' : ' (' + fmtCnj(p.numero) + ')') : tituloSugerido(p), data:ehAud && mAud ? mAud[3] + '-' + mAud[2] + '-' + mAud[1] : HOJE,
+    hora:ehAud && mAud ? String(mAud[4]).padStart(2, '0') + ':' + (mAud[5] || '00') : '', casoId:k ? k.id : '', responsavel:k && k.responsavel ? k.responsavel : EU, prioridade:'Média', pubId:p.id, semAbrir:true,
+    descricao:'Publicação de ' + dataBR(p.disponibilizacao) + ' (' + (p.fonte || 'DJEN') + ', ' + (p.tipoAto || '') + '):\n' + p.texto};
+  formAtividade(null, pre).then(function(n){ if (!p.atividadeId) p.atividadeId = n.id; tratar(p, n.tipo, {atividadeId:n.id}); salvar(); render(); redesenharPub(p.id); });
+}
+// tela da publicação (como "Acessar publicação" do Astrea)
+var PUB_ABERTA = null;
+function redesenharPub(id){ if (PUB_ABERTA && PUB_ABERTA.id === id && document.body.contains(PUB_ABERTA.f)) desenharPub(); }
+function abrirPub(id){
+  var f = modal('<div id="pb-det"></div>', 'neutro pb-modal'); PUB_ABERTA = {id:id, f:f, ver:''};
+  f.addEventListener('click', function(e){ if (e.target === f){ f.remove(); PUB_ABERTA = null; } });
+  desenharPub();
+}
+function marcarTermo(txt){
+  DJEN_OABS.forEach(function(o){ var n = o[0].replace(/(\d{3})$/, '\\.?$1');
+    txt = txt.replace(new RegExp('(OAB[\\s/:-]*' + o[1] + '[\\s-]*0*' + n + '[A-Z]?|' + o[1] + '[\\s-]*0*' + n + '[A-Z]?|' + n + '[\\s/-]*' + o[1] + ')', 'gi'), '<mark>$1</mark>'); });
+  return txt;
+}
+function desenharPub(){
+  var A = PUB_ABERTA, p = achar('publicacoes', A.id); if (!p) return;
+  var k = casoDaPub(p), pode = podeTratarPub(), f = A.f;
+  var h = '<div class="m-topo"><h2>Publicação <span class="pill ' + p.status + '" style="vertical-align:middle;">' + (p.bloqueado ? 'BLOQUEADA' : STATUS_PUB[p.status]) + '</span></h2><div class="m-icos">' +
+      (pode && p.status === 'nova' ? '<button class="btn sec mini" data-pa="descarte">Descartar</button><button class="btn sec mini" data-pa="bloqueio">Bloquear</button>' : '') +
+      (pode ? '<button class="btn mini" id="pb-trat">Tratamentos ▾</button>' : '') + '<button id="pb-x" title="Fechar">' + ic('x', 19) + '</button></div></div>' +
+    '<div class="pb-det">' +
+    '<div class="pb-esq"><h3>' + esc(p.fonte === 'DJEN' || !p.fonte ? 'Diário de Justiça Eletrônico Nacional (DJEN)' : p.fonte) + '</h3>' +
+      '<div class="pb-dl"><div><small>Órgão</small><span>' + esc((p.tribunal ? p.tribunal + ' - ' : '') + (p.orgao || '—')) + '</span></div>' +
+      '<div><small>Divulgado em</small><span><b>' + dataBR(p.disponibilizacao) + '</b> · Publicado em <b>' + dataBR(proxUtil(p.disponibilizacao)) + '</b></span></div>' +
+      '<div><small>Processo</small><span class="num">' + esc(fmtCnj(p.numero) || '—') + (p.classe ? ' · ' + esc(p.classe) : '') + '</span></div>' +
+      '<div><small>Tipo</small><span>' + esc(p.tipoAto || '—') + '</span></div><div><small>Termo encontrado</small><span><b>' + esc(termoPub(p)) + '</b></span></div>' +
+      (p.link ? '<div><small>Tribunal</small><span><a class="lk" style="text-transform:none;" href="' + esc(p.link) + '" target="_blank" rel="noopener">ver no tribunal</a></span></div>' : '') + '</div>' +
+      (p.partes && p.partes.length ? '<div class="mini-txt" style="margin:10px 0;"><b>Partes:</b> ' + p.partes.map(function(x){ return esc(x.nome) + (x.polo ? ' <span class="sutil">(' + (x.polo === 'A' ? 'polo ativo' : x.polo === 'P' ? 'polo passivo' : x.polo) + ')</span>' : ''); }).join(' · ') + '</div>' : '') +
+      '<div class="pb-texto">' + marcarTermo(esc(p.texto || '')) + '</div></div>' +
+    '<div class="pb-dir">' + (k ? cartaoCasoPub(p, k, A) : vincularPubHtml(p, pode)) + tratamentosHtml(p) + '</div></div>';
+  $('.modal', f).innerHTML = h;
+  $('#pb-x', f).onclick = function(){ f.remove(); PUB_ABERTA = null; };
+  $$('[data-pa]', f).forEach(function(b){ b.onclick = function(){ acaoPub(p, b.getAttribute('data-pa')); }; });
+  if ($('#pb-trat', f)) $('#pb-trat', f).onclick = function(e){ e.stopPropagation(); menuTratamentos(this, p); };
+  $$('[data-pb-ver]', f).forEach(function(b){ b.onclick = function(){ A.ver = A.ver === b.getAttribute('data-pb-ver') ? '' : b.getAttribute('data-pb-ver'); desenharPub(); }; });
+  $$('[data-pb-at]', f).forEach(function(b){ b.onclick = function(){ f.remove(); PUB_ABERTA = null; abrirDetalhe(b.getAttribute('data-pb-at')); }; });
+  $$('[data-pb-caso]', f).forEach(function(b){ b.onclick = function(){ f.remove(); PUB_ABERTA = null; abrirCaso(b.getAttribute('data-pb-caso'), 'publicacoes'); }; });
+  if ($('#pb-desv', f)) $('#pb-desv', f).onclick = function(){ if (!confirm('Desvincular este processo da publicação?')) return; p.casoId = ''; salvar(); render(); desenharPub(); };
+  var vb = $('#pb-vbusca', f);
+  if (vb){ vb.oninput = function(){ var q = norm(vb.value), d = soDig(vb.value), r = $('#pb-vres', f);
+      if (q.length < 2){ r.innerHTML = ''; return; }
+      var ach = D.casos.filter(function(c){ return (d.length >= 4 && soDig(c.numero).indexOf(d) >= 0) || norm(rotuloCaso(c) + ' ' + (c.titulo || '')).indexOf(q) >= 0; }).slice(0, 8);
+      r.innerHTML = ach.length ? ach.map(function(c){ return '<button type="button" data-pb-vinc="' + c.id + '"><small>' + (c.numero ? 'PROCESSO' : 'CASO') + '</small> ' + esc(rotuloCaso(c)) + (c.numero ? '<br><span class="sutil">' + esc(fmtCnj(c.numero)) + '</span>' : '') + '</button>'; }).join('') : '<div class="sutil" style="padding:8px;">Nada encontrado.</div>';
+      $$('[data-pb-vinc]', r).forEach(function(b){ b.onclick = function(){ p.casoId = b.getAttribute('data-pb-vinc'); tratar(p, 'vinculo', {txt:rotuloCaso(achar('casos', p.casoId))}); salvar(); render(); desenharPub(); toast('Processo vinculado à publicação.'); }; }); };
+    vb.focus(); }
+  if ($('#pb-cad', f)) $('#pb-cad', f).onclick = function(){ formCaso(null, {numero:p.numero, tribunal:p.tribunal || '', orgao:p.orgao || '', titulo:p.classe || '', partes:p.partes || [], area:/^TRT|^TST/.test(p.tribunal || '') ? 'Trabalhista' : 'Cível'}); };
+}
+function vincularPubHtml(p, pode){
+  return '<div class="pb-box"><div class="pb-box-t">Vincular processo <span class="pill nova">AÇÃO OBRIGATÓRIA</span></div>' +
+    '<p class="sutil" style="font-size:.82rem;margin:4px 0 10px;">Para tratar esta publicação, vincule-a a um processo e registre as ações, como prazos, tarefas e eventos.</p>' +
+    (pode ? '<input class="busca-in" id="pb-vbusca" style="width:100%;" placeholder="Encontre um processo ou caso (número, cliente, título)"><div class="pb-vres" id="pb-vres"></div>' +
+      '<div style="text-align:center;margin:8px 0;" class="sutil">ou</div><button class="btn" id="pb-cad" style="width:100%;">Cadastrar o processo ' + esc(fmtCnj(p.numero) || '') + '</button>'
+      : '<p class="aviso">Seu perfil só consulta as publicações.</p>') + '</div>';
+}
+function cartaoCasoPub(p, k, A){
+  var pend = D.atividades.filter(function(a){ return a.casoId === k.id && !a.concluida; }).sort(function(x, y){ return (x.data || '9').localeCompare(y.data || '9'); });
+  var hist = [];
+  D.publicacoes.forEach(function(o){ if (o.id !== p.id && (o.casoId === k.id || (o.numero && soDig(o.numero) === soDig(k.numero)))) hist.push({d:o.disponibilizacao, t:'Publicação · ' + (o.tipoAto || '') + ' (' + (STATUS_PUB[o.status] || '').toLowerCase() + ')'}); });
+  D.atividades.forEach(function(a){ if (a.casoId === k.id && a.concluida) hist.push({d:(a.concluidaEm || a.data || '').slice(0, 10), t:(TIPOS[a.tipo] || a.tipo) + ': ' + a.titulo + ' - Realizado', at:a.id}); });
+  hist.sort(function(x, y){ return (y.d || '').localeCompare(x.d || ''); });
+  return '<div class="pb-box"><div class="pb-box-t">Processo</div><a class="lk pb-ktit" data-pb-caso="' + k.id + '">' + esc(rotuloCaso(k)) + '</a>' + (k.area ? ' <span class="pill processo">' + esc(k.area) + '</span>' : '') +
+    '<div class="pb-dl" style="margin-top:8px;">' + (k.numero ? '<div><small>Processo</small><span class="num">' + esc(fmtCnj(k.numero)) + '</span></div>' : '') +
+      (k.clientes && k.clientes.length ? '<div><small>Cliente</small><span>' + esc(nomesClientes(k)) + '</span></div>' : '') +
+      (k.responsavel ? '<div><small>Responsável</small><span>' + esc(usuario(k.responsavel).nome) + '</span></div>' : '') +
+      (k.acao || k.titulo ? '<div><small>Ação</small><span>' + esc(k.acao || k.titulo) + '</span></div>' : '') + (k.orgao ? '<div><small>Vara</small><span>' + esc(k.orgao) + '</span></div>' : '') + '</div>' +
+    '<div class="pb-lks"><button class="add-link" data-pb-ver="pend">Ver atividades pendentes <span class="pill nova">' + pend.length + '</span></button><button class="add-link" data-pb-ver="hist">Ver histórico</button>' +
+      (podeTratarPub() && p.casoId ? '<button class="add-link" id="pb-desv">Desvincular</button>' : '') + '</div>' +
+    (A.ver === 'pend' ? '<div class="pb-sub"><b>Atividades pendentes</b>' + (pend.length ? pend.slice(0, 12).map(function(a){ return '<a class="lk" data-pb-at="' + a.id + '"><span class="sutil">' + (a.data ? dataBR(a.data) : 'sem data') + '</span> · ' + esc(TIPOS[a.tipo] || a.tipo) + ': ' + esc(a.titulo) + '</a>'; }).join('') : '<span class="sutil">Nenhuma.</span>') + '</div>' : '') +
+    (A.ver === 'hist' ? '<div class="pb-sub"><b>Histórico</b>' + (hist.length ? hist.slice(0, 12).map(function(x){ return (x.at ? '<a class="lk" data-pb-at="' + x.at + '">' : '<span>') + '<span class="sutil">' + (x.d ? dataBR(x.d) : '—') + '</span> · ' + esc(x.t) + (x.at ? '</a>' : '</span>'); }).join('') : '<span class="sutil">Nada ainda.</span>') +
+      '<button class="add-link" data-pb-caso="' + k.id + '">Ver tudo no processo</button></div>' : '') + '</div>';
+}
+function tratamentosHtml(p){
+  var t = (p.tratamentos || []).slice();
+  if (!t.length && p.status !== 'nova' && p.tratadaPor) t = [{tipo:p.status === 'descartada' ? 'descarte' : (p.atividadeId ? 'prazo' : 'ciencia'), por:p.tratadaPor, em:p.tratadaEm, atividadeId:p.atividadeId, txt:p.obs}];
+  if (!t.length) return '';
+  var ult = t[t.length - 1];
+  return '<div class="pb-box"><div class="pb-box-t">Tratamentos <span class="sutil" style="font-weight:400;text-transform:none;letter-spacing:0;">por ' + esc(usuario(ult.por).nome) + (ult.em ? ' em ' + quando(ult.em) : '') + '</span></div>' +
+    t.slice().reverse().map(function(x){ var at = x.atividadeId ? atv(x.atividadeId) : null;
+      return '<div class="pb-tr"><b>' + esc(NOME_TRAT[x.tipo] || x.tipo) + '</b>' + (at ? ' <a class="lk" style="text-transform:none;" data-pb-at="' + at.id + '">→ ' + esc(at.titulo) + (at.data ? ' (' + dataBR(at.data) + ')' : '') + '</a>' : '') +
+        (x.txt && x.txt !== NOME_TRAT[x.tipo] ? '<div class="mini-txt">' + esc(x.txt) + '</div>' : '') +
+        '<small class="sutil">' + esc(usuario(x.por).nome) + (x.em ? ' · ' + quando(x.em) : '') + '</small></div>'; }).join('') + '</div>';
 }
 function criarPrazoDaPub(p){
-  var k = casoPorNumero(p.numero), dias = prazoSugerido(p), inicio = proxUtil(p.disponibilizacao), fim = diasUteis(inicio, dias);
+  var k = casoDaPub(p), dias = prazoSugerido(p), inicio = proxUtil(p.disponibilizacao), fim = diasUteis(inicio, dias);
   var tit = tituloSugerido(p), ehAud = /audiencia/i.test(norm(p.texto));
   var mAud = p.texto.match(/(\d{2})\/(\d{2})\/(\d{4}),?\s*(?:às|as)\s*(\d{1,2})h(\d{2})?/i);
   var pre = {tipo:ehAud ? 'audiencia' : 'prazo', titulo:tit, data:ehAud && mAud ? mAud[3] + '-' + mAud[2] + '-' + mAud[1] : fim, hora:ehAud && mAud ? String(mAud[4]).padStart(2, '0') + ':' + (mAud[5] || '00') : '',
     casoId:k ? k.id : '', responsavel:k ? k.responsavel : EU, prioridade:dias <= 5 ? 'Alta' : 'Média', pubId:p.id, semAbrir:true,
     descricao:'Publicação de ' + dataBR(p.disponibilizacao) + ' (' + p.fonte + ', ' + p.tipoAto + '):\n' + p.texto + (ehAud ? '' : '\n\nPrazo sugerido: ' + dias + ' dias úteis a partir de ' + dataBR(inicio) + ' (publicação no 1º dia útil após a disponibilização). Conferir feriados e suspensões do tribunal.')};
-  formAtividade(null, pre).then(function(n){ p.status = 'tratada'; p.tratadaPor = EU; p.tratadaEm = agora(); p.atividadeId = n.id; p.obs = TIPOS[n.tipo] + ' criado'; salvar(); render(); abrirDetalhe(n.id); });
+  formAtividade(null, pre).then(function(n){ if (!p.atividadeId) p.atividadeId = n.id; tratar(p, n.tipo, {atividadeId:n.id}); salvar(); render(); if (PUB_ABERTA && PUB_ABERTA.id === p.id) redesenharPub(p.id); else abrirDetalhe(n.id); });
   setTimeout(function(){ var av = document.createElement('div'); av.className = 'aviso'; av.style.margin = '10px 0 0';
     av.innerHTML = ehAud ? 'Audiência identificada no texto: data e hora já preenchidas.' : 'Data sugerida: <b>' + dataBR(fim) + '</b> (' + dias + ' dias úteis contados de ' + dataBR(inicio) + '). <b>Confira</b> feriados e suspensões antes de salvar.';
     var fms = $$('.fundo-modal'), fa = fms.length ? $('.form', fms[fms.length - 1]) : null; if (fa) fa.parentNode.insertBefore(av, fa.nextSibling); }, 0);
