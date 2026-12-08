@@ -30,6 +30,9 @@ USERS = {
             'pixTipo': 'CPF', 'pixChave': '073.580.946-11', 'remuneracao': 'R$ 3.500,00', 'tabs': ['x'], 'acesso': 'ativo'},
   'novo':  {'role': 'membro', 'tipoColaborador': 'associado', 'displayName': 'Novo Associado Incompleto', 'email': 'novo@exemplo.test',
             'tabs': ['x'], 'acesso': 'ativo'},
+  'ext1':  {'role': 'membro', 'tipoColaborador': 'associado', 'displayName': 'Beltrano Contrato Externo', 'email': 'beltrano@exemplo.test',
+            'cpf': '12345678909', 'oab': '123456/MG', 'estadoCivil': 'Solteiro', 'nacionalidade': 'brasileiro', 'dataIngresso': '2026-08-11',
+            'tabs': ['x'], 'acesso': 'ativo'},
   'teste': {'role': 'membro', 'displayName': 'TESTE MEMBROS', 'email': 'teste@exemplo.test', 'tabs': ['x'], 'acesso': 'ativo'},
 }
 STORE = {f'users/{k}': v for k, v in USERS.items()}
@@ -282,11 +285,11 @@ with sync_playwright() as p:
     ctx, ext = contexto(p, {'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, STORE4)
     pg = ctx.new_page(); pg.on('pageerror', lambda e: erros_js.append('termos: ' + str(e)))
     pg.goto(BASE + '/tools/contratos/associacao.html'); pg.wait_for_selector('#conteudo', state='visible')
-    ok('5 modelos de termo carregados' in pg.inner_text('#cfg-termos-info'), 'modelos de termos carregados na configuração')
+    ok('6 modelos de termo carregados' in pg.inner_text('#cfg-termos-info'), 'modelos de termos carregados na configuração')
     ok('Pendente' in pg.inner_text('#dir-alerta'), 'remuneração da Diretoria do ano aparece pendente (depois de 25/01)')
     pg.click('button[data-termo]')
     opcoes = pg.locator('#te-escolha option').all_inner_texts()
-    ok(len(opcoes) == 4 and 'Renegociação do repasse fixo' in opcoes, 'quatro termos do associado: ' + ', '.join(opcoes))
+    ok(len(opcoes) == 5 and 'Renegociação do repasse fixo' in opcoes and any('Distrato' in o for o in opcoes), 'cinco termos do associado (com o distrato): ' + ', '.join(opcoes))
     pg.select_option('#te-escolha', 'renegociacao-fixo')
     pg.fill('[data-campo="VALOR_NOVO"]', '4.000,00')
     pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
@@ -301,6 +304,37 @@ with sync_playwright() as p:
     ok(len(termo) == 1 and termo[0][1]['status'] == 'aguardando_associado' and termo[0][1]['associadoUid'] == 'assoc1' and termo[0][1]['dados']['campos']['VALOR_NOVO'] == 4000,
        'termo enviado ao associado, assinado pela sociedade')
     ok('Renegociação do repasse fixo' in pg.inner_text('#termos-lista'), 'termo aparece na lista de termos')
+    # distrato para quem assinou o contrato fora do Portal
+    linha_ext = pg.locator('#lista tr', has_text='Beltrano').inner_text()
+    ok('+ Distrato' in linha_ext and '+ Termo' not in linha_ext, 'sem contrato no Portal: botão "+ Distrato" (e não "+ Termo")')
+    ok(pg.locator('#lista tr', has_text='Fulana').locator('[data-termo-avulso]').count() == 0, 'com contrato assinado no Portal não aparece "+ Distrato"')
+    pg.click('button[data-termo-avulso="ext1"]')
+    ok(pg.locator('#te-escolha option').count() == 1 and not pg.is_visible('#te-escolha-wrap'), 'só os termos avulsos (o distrato)')
+    ok('fora do Portal' in pg.inner_text('#te-titulo'), 'título indica contrato fora do Portal')
+    ok(pg.input_value('[data-campo="CONTRATO_INICIO"]') == '2026-08-11', 'data do contrato vem da data de ingresso do cadastro')
+    ok(pg.locator('[data-campo="QUEM_AVISOU"] option').all_inner_texts() == ['a SOCIEDADE', 'o ASSOCIADO'], 'escolha de quem comunicou')
+    ok('substabelecerá' in pg.input_value('[data-campo="OBSERVACOES"]'), 'transição vem com texto padrão editável')
+    pg.select_option('[data-campo="QUEM_AVISOU"]', 'o ASSOCIADO')
+    pg.fill('[data-campo="DATA_AVISO"]', '2026-12-01'); pg.fill('[data-campo="DATA_TERMINO"]', '2026-12-08'); pg.fill('[data-campo="DATA_PAGAMENTO"]', '2026-12-15')
+    pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.length > 0")
+    ok('valor acordado' in pg.inner_text('#te-msg').lower(), 'sem o valor acordado não monta: ' + pg.inner_text('#te-msg'))
+    pg.fill('[data-campo="VALOR_ACORDO"]', '1.000,00')
+    pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
+    tf = pg.frame_locator('#te-frame'); pg.wait_for_timeout(300); tf.locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
+    tt = tf.locator('#doc-pages').inner_text()
+    ok('TERMO DE DISTRATO' in tt.upper() and 'Contrato de Associação Profissional de Advogado de 11/08/2026' in tt, 'distrato cita o contrato de fora do Portal')
+    ok('Em 01/12/2026, o ASSOCIADO comunicou' in tt and 'encerram a associação em 08/12/2026' in tt, 'aviso e data do término')
+    ok('R$ 1.000,00 (mil reais), em parcela única, até 15/12/2026' in tt, 'valor acordado por extenso e prazo de pagamento')
+    ok('BELTRANO CONTRATO EXTERNO' in tt and 'OAB/MG 123.456' in tt and '[FALTA' not in tt and '{{' not in tt, 'qualificação preenchida, sem campos faltando')
+    pg.screenshot(path=os.path.join(FOTOS, 'distrato-preparo.png'), full_page=True)
+    pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
+    pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
+    st = pg.evaluate('window.__FAKE_STORE')
+    dis = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('termoId') == 'distrato' ]
+    ok(len(dis) == 1 and dis[0]['associadoUid'] == 'ext1' and dis[0]['contratoId'] == '' and dis[0].get('contratoExterno') is True
+       and dis[0]['status'] == 'aguardando_associado' and dis[0]['dados']['campos']['VALOR_ACORDO'] == 1000
+       and dis[0]['dados']['campos']['CONTRATO_INICIO'] == '2026-08-11', 'distrato gravado para o associado, com a data do contrato externo')
+    ok('Distrato' in pg.inner_text('#termos-lista'), 'distrato aparece na lista de termos')
     # remuneração da Diretoria
     pg.click('#dir-fixar')
     pg.fill('[data-campo="VALOR_TITULAR"]', '8.000,00'); pg.fill('[data-campo="VALOR_DIRETOR"]', '6.000,00')
@@ -322,6 +356,14 @@ with sync_playwright() as p:
     st = pg.evaluate('window.__FAKE_STORE')
     ok(any(v.get('tipo') == 'termo' and v.get('status') == 'assinado' for v in st.values()), 'associado assinou o termo')
     STORE6 = pg.evaluate('JSON.parse(JSON.stringify(window.__FAKE_STORE))'); ctx.close()
+    ctx, pg, ext = gate({'uid': 'ext1', 'email': 'beltrano@exemplo.test', 'senha': 'e1'}, {'uid': 'ext1', 'tipoColaborador': 'associado', 'role': 'membro'}, STORE6, 'gate-distrato')
+    ok(pg.evaluate('window.__res') == 'assinar' and 'Distrato' in pg.inner_text('#ca-bd'), 'associado de contrato externo assina o distrato no login')
+    pg.frame_locator('#ca-frame').locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
+    pg.screenshot(path=os.path.join(FOTOS, 'gate-distrato.png'))
+    pg.check('#ca-li'); pg.fill('#ca-senha', 'e1'); pg.wait_for_timeout(300); assinar_canvas(pg, '#ca-canvas'); pg.click('#ca-assinar'); pg.wait_for_selector('#ca-continuar')
+    st = pg.evaluate('window.__FAKE_STORE')
+    ok(any(v.get('termoId') == 'distrato' and v.get('status') == 'assinado' for v in st.values()), 'distrato assinado pelo associado')
+    ctx.close()
     ctx, pg, ext = gate({'uid': 'hecy', 'email': 'hecy@exemplo.test', 'senha': 'h1'}, {'uid': 'hecy', 'role': 'membro'}, STORE6, 'gate-diretoria')
     ok('Remuneração fixa da Diretoria' in pg.inner_text('#ca-bd') and pg.locator('#ca-depois').count() == 1, 'diretor assina a remuneração da Diretoria, podendo deixar para depois')
     ctx.close()

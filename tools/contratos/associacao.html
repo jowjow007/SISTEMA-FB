@@ -148,7 +148,7 @@
 
     <div class="card" id="card-termos">
       <h2>Termos enviados</h2>
-      <p class="desc">Renegociação do repasse fixo, progressão de nível, registro de indicação e encerramento. Para criar, use o botão "+ Termo" na linha do associado (precisa ter contrato assinado).</p>
+      <p class="desc">Renegociação do repasse fixo, progressão de nível, registro de indicação, encerramento e distrato. Para criar, use o botão "+ Termo" na linha do associado. Quem assinou o contrato fora do Portal (papel ou PDF) tem o botão "+ Distrato": você informa a data desse contrato e o termo segue o mesmo caminho (assinatura da sociedade aqui e do associado no próximo acesso, ou PDF para assinar por fora).</p>
       <table><thead><tr><th>Termo</th><th>Pessoa</th><th>Situação</th><th></th></tr></thead><tbody id="termos-lista"></tbody></table>
     </div>
 
@@ -400,6 +400,7 @@
     const lista = associados();
     const extras = contratos.filter(ehContrato).map(function(c){ return c.associadoUid; }).filter(function(uid, i, a){ return a.indexOf(uid) === i && lista.indexOf(uid) === -1; });
     const todos = lista.concat(extras);
+    const temAvulsos = parseTermos(config.termos || '').some(function(m){ return m.avulso && m.destino === 'associado'; });
     $('lista').innerHTML = todos.length ? todos.map(function(uid){
       const cs = contratosDe(uid), c = cs[0];
       const st = c ? STATUS[c.status] || ['none', c.status] : ['none', 'Sem contrato'];
@@ -412,6 +413,8 @@
       if (!c || c.status === 'cancelado' || c.status === 'encerrado') btns.push('<button class="btn small" data-preparar="' + esc(uid) + '">Preparar contrato</button>');
       if (c && c.status === 'aguardando_associado') btns.push('<button class="btn ghost small" data-cancelar="' + esc(c.id) + '">Cancelar envio</button>');
       if (c && c.status === 'assinado') btns.push('<button class="btn secondary small" data-termo="' + esc(c.id) + '">+ Termo</button>');
+      // contrato assinado fora do Portal: termos marcados como "avulso" (ex.: distrato) sem precisar do contrato aqui
+      else if (temAvulsos && (!c || c.status === 'cancelado' || c.status === 'encerrado')) btns.push('<button class="btn secondary small" data-termo-avulso="' + esc(uid) + '">+ Distrato</button>');
       if (c && c.status === 'assinado') btns.push('<button class="btn ghost small" data-encerrar="' + esc(c.id) + '">Encerrar</button>');
       const naoAssoc = usuarios[uid] && usuarios[uid].tipoColaborador !== 'associado' ? ' <span class="pill none">não marcado como associado</span>' : '';
       return '<tr><td><b>' + esc(nomeDe(uid)) + '</b>' + naoAssoc + '</td><td>' + esc(isoParaBR((usuarios[uid] || {}).dataIngresso)) + '</td>' +
@@ -636,6 +639,7 @@
   async function acaoLista(b){
     if (b.dataset.preparar) return abrirEditor(b.dataset.preparar);
     if (b.dataset.termo) return abrirTermo(b.dataset.termo, null);
+    if (b.dataset.termoAvulso) return abrirTermo(null, null, b.dataset.termoAvulso);
     if (b.dataset.ver) {
       const c = contratos.find(function(x){ return x.id === b.dataset.ver; }); if (!c) return;
       $('editor').style.display = 'none'; $('termo').style.display = 'none'; $('visor').style.display = 'block';
@@ -661,8 +665,8 @@
 
   /* ---------- termos (renegociação, progressão, indicação, encerramento) e remuneração da Diretoria ----------
      Modelos em privado/termos-associacao.txt (carregados em Configuração). Formato de cada um:
-       === id | Título | associado|diretoria
-       campos: NOME|tipo|Rótulo; ...      (tipos: moeda, data, texto, longo, nivel)
+       === id | Título | associado|diretoria [| avulso]   (avulso: também para quem assinou o contrato fora do Portal)
+       campos: NOME|tipo|Rótulo[|padrão]; ...      (tipos: moeda, data, texto, longo, nivel, escolha — na escolha, o padrão traz as opções separadas por /)
        # TÍTULO DO DOCUMENTO ... [[ASSINATURAS]]                                                        */
   function parseTermos(texto){
     const out = [];
@@ -674,15 +678,18 @@
       if (/^campos:/.test(linhas[0] || '')) {
         campos = linhas.shift().replace(/^campos:\s*/, '').split(';').map(function(c){
           const p = c.split('|').map(function(x){ return x.trim(); });
-          return { nome: p[0], tipo: p[1] || 'texto', rotulo: p[2] || p[0] };
+          return { nome: p[0], tipo: p[1] || 'texto', rotulo: p[2] || p[0], padrao: p.slice(3).join('|') };
         }).filter(function(c){ return c.nome; });
       }
-      out.push({ id: cab[0], titulo: cab[1], destino: cab[2], campos: campos, texto: linhas.join('\n').trim() + '\n' });
+      out.push({ id: cab[0], titulo: cab[1], destino: cab[2], avulso: cab[3] === 'avulso', campos: campos, texto: linhas.join('\n').trim() + '\n' });
     });
     return out;
   }
   const NIVEIS = ['Júnior', 'Pleno', 'Sênior', 'Líder/Gestor'];
-  let termoAtual = null;   // { modelo, contrato (ou null na Diretoria), destinoUid }
+  let termoAtual = null;   // { modelos, contrato (null na Diretoria e no avulso), uid (só no avulso) }
+  // contrato assinado fora do Portal: a data dele entra como campo do termo
+  const CAMPO_CONTRATO_EXTERNO = { nome: 'CONTRATO_INICIO', tipo: 'data', rotulo: 'Data do contrato de associação (assinado fora do Portal)' };
+  function camposDoTermo(m){ return termoAtual && termoAtual.uid ? [CAMPO_CONTRATO_EXTERNO].concat(m.campos) : m.campos; }
   function termosAssinados(contratoId, termoId){
     return contratos.filter(function(x){ return x.contratoId === contratoId && x.termoId === termoId && x.status === 'assinado'; })
       .sort(function(a, b){ return (b.assinadoEmISO || '').localeCompare(a.assinadoEmISO || ''); });
@@ -695,30 +702,33 @@
     const r = termosAssinados(c.id, 'progressao-nivel')[0];
     return r ? r.dados.campos.NIVEL_NOVO : (c.dados || {}).nivel;
   }
-  function abrirTermo(contratoId, termoIdFixo){
+  function abrirTermo(contratoId, termoIdFixo, uidAvulso){
     const modelos = parseTermos(config.termos || '');
     if (!modelos.length) { alert('Carregue os modelos de termos em Configuração (privado/termos-associacao.txt).'); return; }
     const c = contratoId ? contratos.find(function(x){ return x.id === contratoId; }) : null;
-    const lista = modelos.filter(function(m){ return termoIdFixo ? m.id === termoIdFixo : m.destino === 'associado'; });
+    const lista = modelos.filter(function(m){ return termoIdFixo ? m.id === termoIdFixo : (m.destino === 'associado' && (!uidAvulso || m.avulso)); });
     if (!lista.length) { alert('Modelo de termo não encontrado.'); return; }
     $('te-escolha').innerHTML = lista.map(function(m){ return '<option value="' + esc(m.id) + '">' + esc(m.titulo) + '</option>'; }).join('');
     $('te-escolha-wrap').style.display = lista.length > 1 ? '' : 'none';
-    termoAtual = { contrato: c, modelos: lista };
+    termoAtual = { contrato: c, modelos: lista, uid: uidAvulso || '' };
     $('editor').style.display = 'none'; $('visor').style.display = 'none'; $('termo').style.display = 'block';
-    $('te-titulo').textContent = c ? 'Termo para ' + (c.associadoNome || nomeDe(c.associadoUid)) : lista[0].titulo;
+    $('te-titulo').textContent = c ? 'Termo para ' + (c.associadoNome || nomeDe(c.associadoUid)) : (uidAvulso ? 'Termo para ' + nomeDe(uidAvulso) + ' (contrato fora do Portal)' : lista[0].titulo);
     montarCamposTermo();
     $('termo').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function modeloTermo(){ return termoAtual.modelos.find(function(m){ return m.id === $('te-escolha').value; }) || termoAtual.modelos[0]; }
   function montarCamposTermo(){
     const m = modeloTermo(), hoje = new Date().toISOString().slice(0, 10), ano = String(new Date().getFullYear());
-    $('te-campos').innerHTML = m.campos.map(function(cp){
+    const ingresso = termoAtual.uid ? String((usuarios[termoAtual.uid] || {}).dataIngresso || '') : '';
+    $('te-campos').innerHTML = camposDoTermo(m).map(function(cp){
       let input;
-      if (cp.tipo === 'data') input = '<input type="date" data-campo="' + cp.nome + '" value="' + (m.id === 'prolabore' ? ano + '-01-01' : hoje) + '">';
+      if (cp === CAMPO_CONTRATO_EXTERNO) input = '<input type="date" data-campo="' + cp.nome + '" value="' + (/^\d{4}-\d{2}-\d{2}$/.test(ingresso) ? ingresso : '') + '">';
+      else if (cp.tipo === 'data') input = '<input type="date" data-campo="' + cp.nome + '" value="' + (m.id === 'prolabore' ? ano + '-01-01' : hoje) + '">';
+      else if (cp.tipo === 'escolha') input = '<select data-campo="' + cp.nome + '">' + cp.padrao.split('/').map(function(o){ return '<option>' + esc(o.trim()) + '</option>'; }).join('') + '</select>';
       else if (cp.tipo === 'moeda') input = '<input data-campo="' + cp.nome + '" inputmode="decimal" placeholder="0,00">';
       else if (cp.tipo === 'nivel') input = '<select data-campo="' + cp.nome + '">' + NIVEIS.map(function(n){ return '<option>' + n + '</option>'; }).join('') + '</select>';
-      else if (cp.tipo === 'longo') input = '<textarea data-campo="' + cp.nome + '" rows="3" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel);color:var(--paper);font:inherit;"></textarea>';
-      else input = '<input data-campo="' + cp.nome + '" value="' + (cp.nome === 'ANO' ? ano : '') + '">';
+      else if (cp.tipo === 'longo') input = '<textarea data-campo="' + cp.nome + '" rows="3" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel);color:var(--paper);font:inherit;">' + esc(cp.padrao || '') + '</textarea>';
+      else input = '<input data-campo="' + cp.nome + '" value="' + (cp.nome === 'ANO' ? ano : esc(cp.padrao || '')) + '">';
       return '<div class="field"' + (cp.tipo === 'longo' ? ' style="grid-column:1/-1;"' : '') + '><label>' + esc(cp.rotulo) + '</label>' + input + '</div>';
     }).join('');
     termoVelho(); $('te-msg').textContent = ''; $('te-frame-wrap').style.display = 'none';
@@ -734,7 +744,7 @@
     const m = modeloTermo(), c = termoAtual.contrato;
     const diretoria = m.destino === 'diretoria';
     if (diretoria && !config.diretorUid) throw new Error('Escolha o diretor em Configuração: ele assina o documento da Diretoria.');
-    const destinoUid = diretoria ? config.diretorUid : c.associadoUid;
+    const destinoUid = diretoria ? config.diretorUid : (c ? c.associadoUid : termoAtual.uid);
     const a = qualificacao(destinoUid), t = qualificacao(config.titularUid), d = config.diretorUid ? qualificacao(config.diretorUid) : {};
     const v = {};
     Object.keys(a).forEach(function(k){ if (k !== 'PIX') v['ASSOCIADO_' + k] = a[k]; });
@@ -748,12 +758,15 @@
     const campos = {};
     let erro = '';
     $('te-campos').querySelectorAll('[data-campo]').forEach(function(el){
-      const cp = m.campos.find(function(x){ return x.nome === el.dataset.campo; }), val = el.value.trim();
+      const cp = camposDoTermo(m).find(function(x){ return x.nome === el.dataset.campo; }), val = el.value.trim();
       if (cp.tipo === 'moeda') {
         const n = parseValor(val);
         if (!(isFinite(n) && n > 0)) { erro = erro || 'Preencha "' + cp.rotulo + '".'; return; }
         campos[cp.nome] = n; v[cp.nome] = fmtValor(n); v[cp.nome + '_EXTENSO'] = valorExtenso(n);
-      } else if (cp.tipo === 'data') { campos[cp.nome] = val; v[cp.nome] = isoParaBR(val); }
+      } else if (cp.tipo === 'data') {
+        if (!val) { erro = erro || 'Preencha "' + cp.rotulo + '".'; return; }
+        campos[cp.nome] = val; v[cp.nome] = isoParaBR(val);
+      }
       else { campos[cp.nome] = val; v[cp.nome] = val; }
     });
     if (erro) throw new Error(erro);
@@ -762,7 +775,7 @@
     return {
       tipo: diretoria ? 'prolabore' : 'termo', termoId: m.id, tituloDoc: m.titulo + (ano ? ' — ' + ano : ''), ano: ano,
       nomePeca: (m.titulo + (ano ? ' ' + ano : '')).toUpperCase(), rotuloSignatario: diretoria ? 'DIRETOR' : 'ASSOCIADO',
-      contratoId: c ? c.id : '',
+      contratoId: c ? c.id : '', contratoExterno: !c && !diretoria,
       textoFinal: r.texto, faltando: r.faltando, hashTexto: await sha256(r.texto),
       associadoUid: destinoUid, associadoNome: a.NOME, associadoOab: a.OAB, associadoEmail: a.EMAIL,
       titularUid: config.titularUid, titularNome: t.NOME, titularOab: t.OAB,
