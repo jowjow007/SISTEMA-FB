@@ -163,6 +163,10 @@
       <div class="field" id="te-escolha-wrap" style="max-width:460px;"><label>Termo</label><select id="te-escolha"></select></div>
       <div class="grid" id="te-campos"></div>
       <label class="toggle" id="te-dir-wrap" style="display:none;margin-top:10px;"><input type="checkbox" id="te-diretor"><span>Incluir o diretor interveniente (ele também assina, no próximo acesso ao Portal)</span></label>
+      <div class="grid" id="te-dir-campos" style="display:none;margin-top:8px;">
+        <div class="field"><label>OAB do diretor</label><input id="te-dir-oab" placeholder="OAB/MG 000.000"></div>
+        <div class="field"><label>CPF do diretor</label><input id="te-dir-cpf" placeholder="000.000.000-00"></div>
+      </div>
       <div class="acoes" style="margin-top:12px;">
         <button class="btn secondary" id="te-previa">Pré-visualizar</button>
         <button class="btn secondary" id="te-imprimir" style="display:none;">🖨 Imprimir</button>
@@ -788,13 +792,19 @@
     const comDir = !!config.diretorUid && m.destino !== 'diretoria' && /^DIRETOR INTERVENIENTE:/m.test(m.texto || '');
     $('te-dir-wrap').style.display = comDir ? '' : 'none';
     $('te-diretor').checked = comDir && (termoAtual.contrato ? !!termoAtual.contrato.diretorUid : true);
+    // OAB e CPF do diretor: vêm do cadastro, mas dá para completar aqui se faltarem
+    const qd = config.diretorUid ? qualificacao(config.diretorUid) : {};
+    $('te-dir-oab').value = qd.OAB || ''; $('te-dir-cpf').value = qd.CPF || '';
+    mostrarCamposDir();
     termoVelho(); $('te-msg').textContent = ''; $('te-frame-wrap').style.display = 'none';
   }
   function termoVelho(){ prontoParaEnviar = null; $('te-imprimir').style.display = 'none'; $('te-pdf').style.display = 'none'; }
   $('te-escolha').addEventListener('change', montarCamposTermo);
   $('te-campos').addEventListener('input', termoVelho);
   $('te-campos').addEventListener('change', termoVelho);
-  $('te-diretor').addEventListener('change', termoVelho);
+  function mostrarCamposDir(){ $('te-dir-campos').style.display = $('te-dir-wrap').style.display !== 'none' && $('te-diretor').checked ? '' : 'none'; }
+  $('te-diretor').addEventListener('change', function(){ mostrarCamposDir(); termoVelho(); });
+  $('te-dir-campos').addEventListener('input', termoVelho);
   $('te-fechar').addEventListener('click', function(){ $('termo').style.display = 'none'; termoAtual = null; prontoParaEnviar = null; });
 
   async function montarTermo(){
@@ -831,6 +841,10 @@
     });
     if (erro) throw new Error(erro);
     const incluiDir = !diretoria && $('te-dir-wrap').style.display !== 'none' && $('te-diretor').checked && destinoUid !== config.diretorUid;
+    if (incluiDir) {
+      const dOab = fmtOAB($('te-dir-oab').value.trim()), dCpf = fmtCPF($('te-dir-cpf').value.trim());
+      d.OAB = dOab; d.CPF = dCpf; v.DIRETOR_OAB = dOab; v.DIRETOR_CPF = dCpf;
+    }
     const r = preencher(m.texto, { v: v, incluiDir: incluiDir });
     const ano = diretoria ? String(campos.ANO || new Date().getFullYear()) : '';
     return {
