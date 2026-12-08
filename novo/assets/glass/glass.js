@@ -118,7 +118,7 @@
     var p = window.__fbPortal, pf = p && p.perfil && p.perfil(); if (!pf) return;
     var nome = pf.displayName || pf.nome || '';
     var n = $('gl-perfil-nome'); if (n && nome && n.textContent !== nome) n.textContent = nome;
-    var av = $('gl-perfil-av'), ini = iniciais(nome); if (av && ini && av.textContent !== ini) av.textContent = ini;
+    var av = $('gl-perfil-av'), ini = iniciais(nome); if (av && PF.foto) pintarAvatar(av); else if (av && ini && av.textContent !== ini) av.textContent = ini;
   }
 
   // ---------------------------------------------------------------- barra de ferramentas + cabeçalho de página
@@ -236,13 +236,13 @@
     PF.uid = u.uid;
     d.collection('perfis').doc(u.uid).onSnapshot(function (s) {
       PF.foto = (s.data() || {}).photoBase64 || '';
-      [document.querySelector('#gl-topo-perfil .gl-avatar'), document.querySelector('#gl-perfil-pop .gl-avatar')].forEach(pintarAvatar);
+      [document.querySelector('#gl-topo-perfil .gl-avatar'), document.querySelector('#gl-perfil-pop .gl-avatar'), $('gl-perfil-av')].forEach(pintarAvatar);
     }, function () {});
   }
   function pintarAvatar(a) {
     if (!a) return;
-    if (PF.foto) { a.style.backgroundImage = 'url(' + PF.foto + ')'; a.classList.add('com-foto'); a.textContent = ''; }
-    else { a.style.backgroundImage = ''; a.classList.remove('com-foto'); var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil(); a.textContent = iniciais(pf && (pf.displayName || pf.nome)); }
+    if (PF.foto) { a.style.setProperty('background-image', 'url("' + PF.foto + '")', 'important'); a.classList.add('com-foto'); a.textContent = ''; }
+    else { a.style.removeProperty('background-image'); a.classList.remove('com-foto'); var pf = window.__fbPortal && window.__fbPortal.perfil && window.__fbPortal.perfil(); a.textContent = iniciais(pf && (pf.displayName || pf.nome)); }
   }
   function escH(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fone(v) {
