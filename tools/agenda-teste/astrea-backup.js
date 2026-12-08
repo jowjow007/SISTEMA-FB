@@ -175,6 +175,7 @@
     function livre(l){ l = l || []; for (var i = 0; i < l.length; i++) if (!usada[l[i].id]) return l[i]; return null; }
     var atDe = {};   // código do Astrea → id da atividade na Agenda (nova ou que já existia)
     var cmPorAt = {};   // id da atividade → comentários a incluir
+    var substituir = {};   // id da atividade → ids de comentários antigos que dão lugar aos novos (o comentário "tudo junto" de antes)
     function addCm(atId, c){ (cmPorAt[atId] = cmPorAt[atId] || []).push(c); }
     var pend = [];
     function atividade(tipo, r, d, extra){
@@ -230,8 +231,20 @@
         responsavel:usu(r['Responsável']), etiquetas:etqs(r['Etiquetas']), criadoEm:momento(r['Data de criação'])}, extrasDe(r));
       var pz = codigos(r['Prazos'])[0]; if (pz) paiDe[tx(r['Código'])] = pz; });
     casar();
-    (T['Tarefas'] || []).forEach(function(r){ if (tx(r['Comentários']) && atDe[tx(r['Código'])]) addCm(atDe[tx(r['Código'])], {id:'act' + tx(r['Código']),
-      uid:usu(r['Autor comentário']) || usu(r['Quem criou']), em:momento(r['Data da última alteração']) || momento(r['Data de criação']), txt:corta(tx(r['Comentários']), 5000), astrea:true}); });
+    // a tarefa traz todos os comentários num campo só ("txt1; txt2"), com autores ("cod1; cod2") e datas ("Thu Sep 24 18:35:07 UTC 2026; ...")
+    // na mesma ordem: vira um comentário por pessoa (08/12/2026; antes ia tudo num comentário só, em nome de quem criou a tarefa)
+    function dataJava(v){ var m = /\w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) UTC (\d{4})/.exec(tx(v)); if (!m) return '';
+      var mes = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3; if (mes < 0) return '';
+      return new Date(Date.UTC(+m[6], mes, +m[2], +m[3], +m[4], +m[5])).toISOString(); }
+    (T['Tarefas'] || []).forEach(function(r){ var cod = tx(r['Código']), alvo = atDe[cod], todo = tx(r['Comentários']); if (!todo || !alvo) return;
+      var aut = tx(r['Autor comentário']).split(';').map(tx), dts = tx(r['Data comentário']).split(';').map(tx), partes = todo.split('; ');
+      var reserva = momento(r['Data da última alteração']) || momento(r['Data de criação']);
+      substituir[alvo] = substituir[alvo] || {}; substituir[alvo]['act' + cod] = 1;
+      if (aut.length > 1 && partes.length === aut.length){
+        partes.forEach(function(x, i){ if (!tx(x)) return; addCm(alvo, {id:'act' + cod + '_' + i, uid:usu(aut[i]) || usu(r['Quem criou']), em:dataJava(dts[i]) || reserva, txt:corta(tx(x), 5000), astrea:true}); });
+      } else {
+        // não dá para separar com segurança (o texto tem "; " dentro): um comentário só, em nome de quem comentou primeiro
+        addCm(alvo, {id:'act' + cod + '_0', uid:usu(aut[0]) || usu(r['Quem criou']), em:dataJava(dts[0]) || reserva, txt:corta(todo, 5000), astrea:true}); } });
     // tarefa nova ligada ao prazo (pai) quando o prazo está na Agenda
     P.atividades.forEach(function(a){ if (a.tipo !== 'tarefa') return; var pz = paiDe[a.cod]; if (pz && atDe[pz]){ a.dados.paiId = atDe[pz]; a.dados.paiAstrea = true; } });
     // comentários do Astrea
@@ -240,12 +253,14 @@
     var exPorId = {}; X.atividades.forEach(function(a){ exPorId[a.id] = a; });
     Object.keys(cmPorAt).forEach(function(atId){
       var ex = exPorId[atId], jaIds = {}, jaTxt = {};
-      ((ex && ex.comentarios) || []).forEach(function(c){ jaIds[c.id] = 1; jaTxt[chaveTit(c.txt)] = 1; });
+      var sai = substituir[atId] || {}, antigos = ((ex && ex.comentarios) || []).filter(function(c){ return !(c.astrea && sai[c.id]); });
+      var trocou = ((ex && ex.comentarios) || []).length - antigos.length;
+      antigos.forEach(function(c){ jaIds[c.id] = 1; jaTxt[chaveTit(c.txt)] = 1; });
       var novos = cmPorAt[atId].filter(function(c){ var t = chaveTit(c.txt); if (jaIds[c.id] || jaTxt[t]) return false; jaIds[c.id] = jaTxt[t] = 1; return true; });
-      if (!novos.length) return; P.comentarios += novos.length;
+      if (!novos.length && !trocou) return; P.comentarios += novos.length; if (trocou) P.comentariosRefeitos = (P.comentariosRefeitos || 0) + 1;
       var nova = P.atividades.filter(function(a){ return a.id === atId; })[0];
       if (nova) nova.dados.comentarios = (nova.dados.comentarios || []).concat(novos);
-      else { var en = P.atividadesEnriq.filter(function(e){ return e.id === atId; })[0]; if (en) en.mud.comentarios = ((en.existente.comentarios || []).slice()).concat(novos); }
+      else { var en = P.atividadesEnriq.filter(function(e){ return e.id === atId; })[0]; if (en) en.mud.comentarios = antigos.concat(novos); }
     });
     P.atividadesEnriq = P.atividadesEnriq.filter(function(e){ return Object.keys(e.mud).length; });
 
