@@ -134,6 +134,21 @@
   .pg-copiar:hover{border-color:var(--gold);color:var(--gold);}
   .pg-editar{margin-left:auto;}
   .pg-vazio{color:var(--muted);font-size:.85rem;padding:14px;}
+  .pg-total small{display:block;font-size:.66rem;font-weight:500;color:var(--muted);white-space:normal;}
+  .pg-acerto{font-weight:600;}
+  .pga-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px;}
+  .pga-rec{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0 0;padding:10px;border:1px dashed var(--line-strong);border-radius:10px;}
+  .pga-rec label{display:flex;flex-direction:column;gap:5px;font-size:.74rem;color:var(--muted);font-weight:600;}
+  .pga-itens{display:flex;flex-direction:column;gap:6px;margin:10px 0;}
+  .pga-item{display:grid;grid-template-columns:1fr 104px 112px 30px;gap:6px;align-items:start;}
+  .pga-item input,.pga-item select,.pga-item textarea,.pga-rec input{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;font-size:.82rem;padding:7px 9px;width:100%;}
+  .pga-item textarea{resize:vertical;min-height:36px;}
+  .pga-item .num{text-align:right;font-variant-numeric:tabular-nums;}
+  .pga-tirar{background:none;border:1px solid var(--line-strong);border-radius:8px;color:#e0614f;cursor:pointer;height:34px;}
+  .pga-resumo{font-size:.82rem;line-height:1.7;border-top:1px solid var(--line-strong);padding-top:8px;}
+  .pga-resumo b{font-variant-numeric:tabular-nums;}
+  .pga-vazio{font-size:.78rem;color:var(--muted);}
+  @media (max-width:640px){ .pga-item{grid-template-columns:1fr 1fr 30px;} .pga-item textarea{grid-column:1/-1;} }
   @media (max-width:860px){
     .pg-cab{display:none;}
     .pg-linha{grid-template-columns:1fr 1fr;gap:8px 12px;}
@@ -824,6 +839,30 @@
   </div>
 </div>
 
+<!-- Acerto do desligamento (Pagamentos, só admin): itens além do proporcional do mês -->
+<div class="modal-backdrop" id="pga-backdrop">
+  <div class="modal" style="max-width:660px;">
+    <h3>Acerto do desligamento</h3>
+    <p style="font-size:.8rem;color:var(--muted);margin-top:-8px;line-height:1.5;" id="pga-info"></p>
+    <div class="pga-rec" id="pga-rec" style="display:none;">
+      <label>Recesso já tirado (dias, todo o estágio)<input type="number" id="pga-gozados" min="0" step="0.5" value="0" style="width:120px;"></label>
+      <button type="button" class="btn small" id="pga-add-recesso">+ Recesso proporcional (estágio)</button>
+      <span class="pga-vazio" style="flex-basis:100%;">Lei 11.788/2008, art. 13: 30 dias por ano de estágio (2,5 por mês; fração de 15 dias ou mais conta como mês), pagos pela bolsa. O que não foi tirado entra no acerto.</span>
+    </div>
+    <div class="pga-acoes">
+      <button type="button" class="btn small" id="pga-add-distrato" style="display:none;">+ Valor do distrato (Contratos › Associação)</button>
+      <button type="button" class="btn small" id="pga-add-item">+ Outro item</button>
+    </div>
+    <div class="pga-itens" id="pga-itens"></div>
+    <div class="pga-resumo" id="pga-resumo"></div>
+    <div class="msg-err" id="pga-err"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="pga-cancelar">Cancelar</button>
+      <button type="button" class="btn primary" id="pga-salvar">Salvar acerto</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal genérico: quem tem uma permissão da Gestão (cadastrar patrimônio, senhas…) -->
 <div class="modal-backdrop" id="pgb-backdrop">
   <div class="modal">
@@ -1167,6 +1206,13 @@
   let pgMes = (function(){ const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
   let pgUsuarios = [], pgDesligados = [], pgPagos = {};
   let pgUnsub = null;
+  // acerto do desligamento: pagamentosColaboradores/acerto_{uid} (campo mesAcerto = mês da saída, sem o campo "mes",
+  // para não contar como pago). Itens: { desc, valor (negativo = desconto), auto ('recesso'|'distrato'|'repasse-incluido'|'') }
+  let pgAcertos = {}, pgAcUnsub = null;
+  function somaAcerto(uid){
+    const a = pgAcertos[uid];
+    return a ? Math.round((a.itens || []).reduce(function(s, i){ return s + (Number(i.valor) || 0); }, 0) * 100) / 100 : 0;
+  }
   function diasNoMes(mes){ const p = mes.split('-'); return new Date(+p[0], +p[1], 0).getDate(); }
   function isoParaData(iso){ const p = String(iso || '').split('-'); return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null; }
   function valorBase(u){
@@ -1193,7 +1239,7 @@
       '<div class="stat-row" id="pg-stats"></div>' +
       '<div class="pg-cab"><span>Colaborador</span><span>Período no mês</span><span class="dir">Valor mensal</span><span class="dir">A pagar</span><span class="centro">Situação</span></div>' +
       '<div class="pg-lista" id="pg-tbody"></div>' +
-      '<p class="pg-nota">A tela abre no mês anterior (o mês trabalhado); troque o mês no campo acima. O proporcional usa a data de ingresso e a de saída da ficha de cada um — sem data de ingresso, conta o mês inteiro. Valor mensal = campo "Remuneração" dos custos do colaborador (Colaboradores › editar). Quem foi excluído do portal continua aqui, com a data de saída, até o pagamento ser marcado e você clicar em "Tirar da lista".</p>';
+      '<p class="pg-nota">A tela abre no mês anterior (o mês trabalhado); troque o mês no campo acima. O proporcional usa a data de ingresso e a de saída da ficha de cada um — sem data de ingresso, conta o mês inteiro. Valor mensal = campo "Remuneração" dos custos do colaborador (Colaboradores › editar). Quem foi excluído do portal continua aqui, com a data de saída, até o pagamento ser marcado e você clicar em "Tirar da lista". No mês da saída aparece o botão "Lançar acerto do desligamento" (recesso do estágio, valor do distrato, descontos e outros itens), que soma no valor a pagar.</p>';
     document.getElementById('pg-mes').addEventListener('change', function(e){ pgMes = e.target.value || hojeISO().slice(0, 7); ouvirPagos(); renderPagamentos(); });
     db.collection('users').onSnapshot(function(snap){
       pgUsuarios = snap.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); })
@@ -1215,14 +1261,24 @@
       snap.docs.forEach(function(d){ pgPagos[d.data().uid] = Object.assign({ id: d.id }, d.data()); });
       renderPagamentos();
     }, function(){ pgPagos = {}; });
+    if (pgAcUnsub) pgAcUnsub();
+    pgAcertos = {};
+    pgAcUnsub = db.collection('pagamentosColaboradores').where('mesAcerto', '==', pgMes).onSnapshot(function(snap){
+      pgAcertos = {};
+      snap.docs.forEach(function(d){ pgAcertos[d.data().uid] = Object.assign({ id: d.id }, d.data()); });
+      renderPagamentos();
+    }, function(){ pgAcertos = {}; });
   }
   function renderPagamentos(){
     const tbody = document.getElementById('pg-tbody');
     if (!tbody) return;
-    const linhas = pgUsuarios.concat(pgDesligados).map(function(u){ return { u: u, c: calcularPagamento(u, pgMes) }; })
-      .filter(function(x){ return x.c.dias > 0 || pgPagos[x.u.uid]; })
+    const linhas = pgUsuarios.concat(pgDesligados).map(function(u){
+        const c = calcularPagamento(u, pgMes), ac = somaAcerto(u.uid);
+        return { u: u, c: c, ac: ac, t: Math.round((c.valor + ac) * 100) / 100 };
+      })
+      .filter(function(x){ return x.c.dias > 0 || pgPagos[x.u.uid] || pgAcertos[x.u.uid]; })
       .sort(function(a, b){ return (a.u.displayName || '').localeCompare(b.u.displayName || ''); });
-    const total = linhas.reduce(function(s, x){ return s + x.c.valor; }, 0);
+    const total = linhas.reduce(function(s, x){ return s + (pgPagos[x.u.uid] ? (pgPagos[x.u.uid].valor || 0) : x.t); }, 0);
     const pago = linhas.reduce(function(s, x){ return s + (pgPagos[x.u.uid] ? (pgPagos[x.u.uid].valor || 0) : 0); }, 0);
     const semPix = linhas.filter(function(x){ return !x.u.pixChave; }).length;
     document.getElementById('pg-stats').innerHTML =
@@ -1232,7 +1288,7 @@
       '<div class="stat-card"><div class="n">' + linhas.length + '</div><div class="l">pessoas' + (semPix ? ' · <b style="color:#e0614f">' + semPix + ' sem PIX</b>' : '') + '</div></div>';
     const tipoLbl = { estagiario: 'Estagiário(a)', associado: 'Associado(a)', socio: 'Sócio(a)' };
     tbody.innerHTML = linhas.length ? linhas.map(function(x){
-      const u = x.u, c = x.c, pg = pgPagos[u.uid];
+      const u = x.u, c = x.c, pg = pgPagos[u.uid], ac = pgAcertos[u.uid];
       const entrouNoMes = u.dataIngresso && u.dataIngresso.slice(0, 7) === pgMes;
       const saiuNoMes = u.dataSaida && u.dataSaida.slice(0, 7) === pgMes;
       const periodo = c.proporcional
@@ -1260,27 +1316,42 @@
             (u.desligado ? ' · <span class="pg-alerta">desligado(a)</span>' : '') + '</small></div>' +
           '<div class="pg-periodo">' + periodo + '</div>' +
           '<div class="pg-num">' + (c.base ? formatBRL(c.base) : '<span class="pg-alerta">sem valor</span>') + '</div>' +
-          '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : c.valor) + '</div>' +
+          '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : x.t) +
+            ((pg ? pg.acerto && pg.acerto.length : ac && (ac.itens || []).length)
+              ? '<small>mês ' + formatBRL(pg ? (pg.valorMes != null ? pg.valorMes : pg.valor) : c.valor) + ' + acerto ' + formatBRL(pg ? Math.round((pg.valor - (pg.valorMes || 0)) * 100) / 100 : x.ac) + '</small>' : '') +
+          '</div>' +
           situacao +
         '</div>' +
-        '<div class="pg-dados">' + pix + conta +
+        '<div class="pg-dados">' + pix + conta + botaoAcerto(u, pg, ac) +
           '<button type="button" class="pg-link pg-editar" data-editar-banco="' + u.uid + '">✎ editar dados bancários</button></div>' +
       '</div>';
     }).join('') : '<p class="pg-vazio">Ninguém para pagar neste mês.</p>';
   }
+  // quem saiu no mês (excluído do portal com data de saída): botão para lançar o acerto além do proporcional
+  function botaoAcerto(u, pg, ac){
+    const saiuNoMes = u.dataSaida && u.dataSaida.slice(0, 7) === pgMes;
+    if (!saiuNoMes && !ac) return '';
+    const n = ac ? (ac.itens || []).length : 0;
+    if (pg) return pg.acerto && pg.acerto.length ? '<button type="button" class="pg-link pg-acerto" data-acerto="' + u.uid + '">💼 ver acerto (' + pg.acerto.length + (pg.acerto.length === 1 ? ' item' : ' itens') + ')</button>' : '';
+    return '<button type="button" class="btn small pg-acerto" data-acerto="' + u.uid + '">💼 ' + (n ? 'Acerto do desligamento (' + n + (n === 1 ? ' item' : ' itens') + ')' : 'Lançar acerto do desligamento') + '</button>';
+  }
   document.addEventListener('click', function(e){
-    const t = e.target.closest('[data-copiar],[data-pagar],[data-desfazer],[data-tirar],[data-editar-banco]');
+    const t = e.target.closest('[data-copiar],[data-pagar],[data-desfazer],[data-tirar],[data-editar-banco],[data-acerto]');
     if (!t || !souAdmin) return;
     const achar = function(uid){ return pgUsuarios.concat(pgDesligados).find(function(u){ return u.uid === uid; }); };
     if (t.dataset.copiar !== undefined) { copiarTexto(t, t.dataset.copiar); return; }
     if (t.dataset.pagar) {
       const u = achar(t.dataset.pagar); if (!u) return;
-      const c = calcularPagamento(u, pgMes);
+      const c = calcularPagamento(u, pgMes), ac = pgAcertos[u.uid], itens = ac ? (ac.itens || []) : [];
+      const valor = Math.round((c.valor + somaAcerto(u.uid)) * 100) / 100;
       t.disabled = true;
-      db.collection('pagamentosColaboradores').doc(pgMes + '_' + u.uid).set({
-        uid: u.uid, nome: u.displayName || u.email || '', mes: pgMes, valor: c.valor, dias: c.dias, diasMes: c.nDias,
+      const reg = {
+        uid: u.uid, nome: u.displayName || u.email || '', mes: pgMes, valor: valor, dias: c.dias, diasMes: c.nDias,
         pixChave: u.pixChave || '', pagoEm: firebase.firestore.FieldValue.serverTimestamp(), pagoPor: meuUid
-      }).catch(function(err){ alert('Não foi possível marcar: ' + err.message); t.disabled = false; });
+      };
+      if (itens.length) { reg.valorMes = c.valor; reg.acerto = itens.map(function(i){ return { desc: i.desc, valor: i.valor, auto: i.auto || '' }; }); }
+      db.collection('pagamentosColaboradores').doc(pgMes + '_' + u.uid).set(reg)
+        .catch(function(err){ alert('Não foi possível marcar: ' + err.message); t.disabled = false; });
       return;
     }
     if (t.dataset.desfazer) {
@@ -1294,6 +1365,131 @@
       return;
     }
     if (t.dataset.editarBanco) abrirEdicaoBanco(achar(t.dataset.editarBanco));
+    if (t.dataset.acerto) abrirAcerto(achar(t.dataset.acerto));
+  });
+
+  // ---------- Acerto do desligamento ----------
+  let pgaU = null, pgaC = null, pgaItens = [], pgaTravado = false;
+  function pgaEl(id){ return document.getElementById(id); }
+  function valorDigitado(s){
+    s = String(s || '').replace(/[^\d,.]/g, '');
+    if (s.indexOf(',') !== -1) s = s.replace(/\./g, '').replace(',', '.');
+    const n = Number(s); return isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  }
+  function fmtNum(n){ return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fmtDias(n){ return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+  function abrirAcerto(u){
+    if (!u) return;
+    pgaU = u; pgaC = calcularPagamento(u, pgMes);
+    const pg = pgPagos[u.uid], ac = pgAcertos[u.uid];
+    pgaTravado = !!pg;
+    pgaItens = JSON.parse(JSON.stringify(pg ? (pg.acerto || []) : (ac ? ac.itens || [] : [])));
+    pgaEl('pga-gozados').value = ac && ac.recessoGozados != null ? ac.recessoGozados : 0;
+    const tipo = u.tipoColaborador;
+    pgaEl('pga-info').innerHTML = '<b>' + escapeHtml(u.displayName || u.email || '') + '</b> · saída em ' + formatDataBR(u.dataSaida) +
+      '<br>O proporcional do mês (' + formatBRL(pgaC.valor) + ', ' + pgaC.dias + ' de ' + pgaC.nDias + ' dias) já entra sozinho. Aqui ficam os outros valores do acerto: ' +
+      'a pagar (+) e descontos (−). O total vai para a linha dela em Pagamentos, para você dar baixa.' +
+      (pgaTravado ? '<br><b style="color:#4caf6e">Já pago: para mudar, desfaça o pagamento.</b>' : '');
+    pgaEl('pga-rec').style.display = tipo === 'estagiario' && !pgaTravado ? '' : 'none';
+    pgaEl('pga-add-distrato').style.display = tipo === 'associado' && !pgaTravado ? '' : 'none';
+    pgaEl('pga-add-item').style.display = pgaTravado ? 'none' : '';
+    pgaEl('pga-salvar').style.display = pgaTravado ? 'none' : '';
+    pgaEl('pga-err').style.display = 'none';
+    pintarAcerto();
+    pgaEl('pga-backdrop').classList.add('show');
+  }
+  function pintarAcerto(){
+    const dis = pgaTravado ? ' disabled' : '';
+    pgaEl('pga-itens').innerHTML = pgaItens.length ? pgaItens.map(function(i, k){
+      const neg = Number(i.valor) < 0;
+      return '<div class="pga-item" data-k="' + k + '">' +
+        '<textarea rows="2" data-f="desc" placeholder="Descrição"' + dis + '>' + escapeHtml(i.desc || '') + '</textarea>' +
+        '<select data-f="sinal"' + dis + '><option value="+"' + (neg ? '' : ' selected') + '>a pagar (+)</option><option value="-"' + (neg ? ' selected' : '') + '>desconto (−)</option></select>' +
+        '<input class="num" data-f="valor" inputmode="decimal" placeholder="0,00" value="' + (i.valor ? fmtNum(Math.abs(i.valor)) : '') + '"' + dis + '>' +
+        (pgaTravado ? '<span></span>' : '<button type="button" class="pga-tirar" data-tirar-item="' + k + '" title="Tirar item">×</button>') +
+      '</div>';
+    }).join('') : '<p class="pga-vazio">Nenhum item. Use os botões acima.</p>';
+    pintarResumo();
+  }
+  function pintarResumo(){
+    const soma = Math.round(pgaItens.reduce(function(s, i){ return s + (Number(i.valor) || 0); }, 0) * 100) / 100;
+    pgaEl('pga-resumo').innerHTML = 'Proporcional do mês: <b>' + formatBRL(pgaC.valor) + '</b><br>Acerto: <b>' + formatBRL(soma) + '</b><br>' +
+      'Total a pagar: <b style="font-size:1rem;">' + formatBRL(Math.round((pgaC.valor + soma) * 100) / 100) + '</b>' +
+      (pgaC.valor + soma < 0 ? ' <span class="pg-alerta">(negativo: a pessoa deve ao escritório)</span>' : '');
+  }
+  pgaEl('pga-itens').addEventListener('input', lerItem);
+  pgaEl('pga-itens').addEventListener('change', lerItem);
+  function lerItem(e){
+    const row = e.target.closest('.pga-item'); if (!row) return;
+    const i = pgaItens[+row.dataset.k]; if (!i) return;
+    const desc = row.querySelector('[data-f="desc"]').value, sinal = row.querySelector('[data-f="sinal"]').value;
+    const v = valorDigitado(row.querySelector('[data-f="valor"]').value);
+    i.desc = desc; i.valor = sinal === '-' ? -v : v;
+    pintarResumo();
+  }
+  pgaEl('pga-itens').addEventListener('click', function(e){
+    const b = e.target.closest('[data-tirar-item]'); if (!b) return;
+    pgaItens.splice(+b.dataset.tirarItem, 1); pintarAcerto();
+  });
+  pgaEl('pga-add-item').addEventListener('click', function(){ pgaItens.push({ desc: '', valor: 0, auto: '' }); pintarAcerto(); });
+  function trocarAuto(auto, item){
+    pgaItens = pgaItens.filter(function(i){ return i.auto !== auto; });
+    if (item) pgaItens.push(Object.assign({ auto: auto }, item));
+  }
+  // meses de estágio entre a entrada e a saída (inclusive); fração de 15 dias ou mais conta como mês
+  function mesesDeEstagio(iniISO, fimISO){
+    const ini = isoParaData(iniISO), fim = isoParaData(fimISO);
+    if (!ini || !fim || fim < ini) return null;
+    const ate = new Date(fim); ate.setDate(ate.getDate() + 1);
+    const mais = function(k){ const d = new Date(ini.getFullYear(), ini.getMonth() + k, 1); d.setDate(Math.min(ini.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return d; };
+    let k = 0;
+    while (mais(k + 1) <= ate) k++;
+    const resto = Math.round((ate - mais(k)) / 864e5);
+    return { meses: k + (resto >= 15 ? 1 : 0), inteiros: k, resto: resto };
+  }
+  pgaEl('pga-add-recesso').addEventListener('click', function(){
+    const u = pgaU, m = mesesDeEstagio(u.dataIngresso, u.dataSaida), base = valorBase(u);
+    if (!m) { alert('Falta a data de ingresso na ficha (ou ela é posterior à saída). Sem ela não dá para calcular o recesso.'); return; }
+    if (!base) { alert('Falta o valor da bolsa (Remuneração nos custos do colaborador).'); return; }
+    const goz = Math.max(0, Number(String(pgaEl('pga-gozados').value).replace(',', '.')) || 0);
+    const devidos = Math.round(m.meses * 2.5 * 100) / 100, dias = Math.max(0, Math.round((devidos - goz) * 100) / 100);
+    const valor = Math.round(base / 30 * dias * 100) / 100;
+    if (!dias) { trocarAuto('recesso', null); pintarAcerto(); alert('Pelo cálculo, não sobra recesso a pagar (' + fmtDias(devidos) + ' dias devidos, ' + fmtDias(goz) + ' já tirados).'); return; }
+    trocarAuto('recesso', { valor: valor, desc: 'Recesso proporcional não tirado (Lei 11.788/2008, art. 13): ' + m.meses + (m.meses === 1 ? ' mês' : ' meses') +
+      ' de estágio (' + formatDataBR(u.dataIngresso) + ' a ' + formatDataBR(u.dataSaida) + ') = ' + fmtDias(devidos) + ' dias' +
+      (goz ? ' − ' + fmtDias(goz) + ' já tirados' : '') + ' → ' + fmtDias(dias) + ' dias × ' + formatBRL(base) + '/30' });
+    pintarAcerto();
+  });
+  pgaEl('pga-add-distrato').addEventListener('click', function(){
+    const btn = this, u = pgaU; btn.disabled = true;
+    db.collection('contratosAssociacao').where('associadoUid', '==', u.uid).get().then(function(snap){
+      const ds = snap.docs.map(function(d){ return d.data(); }).filter(function(x){ return x.termoId === 'distrato' && x.status !== 'cancelado'; })
+        .sort(function(a, b){ return String(b.criadoEmISO || '').localeCompare(String(a.criadoEmISO || '')); });
+      if (!ds.length) { alert('Não achei distrato desta pessoa em Contratos › Contrato de associação. Lance o valor em "+ Outro item".'); return; }
+      const cp = (ds[0].dados || {}).campos || {}, v = Number(cp.VALOR_ACORDO) || 0;
+      trocarAuto('distrato', v ? { valor: v, desc: 'Valor acordado no distrato pelos dias de aviso dispensados' + (cp.DATA_PAGAMENTO ? ' (pagar até ' + formatDataBR(cp.DATA_PAGAMENTO) + ')' : '') +
+        (ds[0].status === 'assinado' ? '' : ' — distrato ainda não assinado pelo associado') } : null);
+      // o distrato pode dizer que o repasse proporcional já está dentro do valor acordado: aí ele sai do total
+      trocarAuto('repasse-incluido', /incluído/i.test(cp.REPASSE_PROPORCIONAL || '') && pgaC.valor ? { valor: -pgaC.valor, desc: 'Repasse proporcional do mês já incluído no valor do distrato' } : null);
+      pintarAcerto();
+    }).catch(function(err){ alert('Não foi possível ler o distrato: ' + err.message); }).then(function(){ btn.disabled = false; });
+  });
+  pgaEl('pga-cancelar').addEventListener('click', function(){ pgaEl('pga-backdrop').classList.remove('show'); });
+  pgaEl('pga-salvar').addEventListener('click', function(){
+    const btn = this, u = pgaU;
+    const itens = pgaItens.map(function(i){ return { desc: String(i.desc || '').trim().slice(0, 600), valor: Math.round((Number(i.valor) || 0) * 100) / 100, auto: i.auto || '' }; });
+    const ruim = itens.find(function(i){ return !i.desc || !i.valor; });
+    if (ruim) { const el = pgaEl('pga-err'); el.textContent = 'Cada item precisa de descrição e valor (ou tire o item).'; el.style.display = 'block'; return; }
+    const ref = db.collection('pagamentosColaboradores').doc('acerto_' + u.uid);
+    btn.disabled = true;
+    const goz = Math.max(0, Number(String(pgaEl('pga-gozados').value).replace(',', '.')) || 0);
+    (itens.length
+      ? ref.set({ uid: u.uid, nome: u.displayName || u.email || '', mesAcerto: pgMes, dataSaida: u.dataSaida || '', itens: itens, recessoGozados: goz,
+          atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: meuUid })
+      : ref.delete())
+      .then(function(){ pgaEl('pga-backdrop').classList.remove('show'); })
+      .catch(function(err){ const el = pgaEl('pga-err'); el.textContent = 'Erro: ' + err.message; el.style.display = 'block'; })
+      .then(function(){ btn.disabled = false; });
   });
   // Edição dos dados bancários pelo admin (o próprio colaborador também atualiza pelo pop-up do portal)
   let pgEditando = null;

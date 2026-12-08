@@ -33,11 +33,16 @@ USERS = {
   'ext1':  {'role': 'membro', 'tipoColaborador': 'associado', 'displayName': 'Beltrano Contrato Externo', 'email': 'beltrano@exemplo.test',
             'cpf': '12345678909', 'oab': '123456/MG', 'estadoCivil': 'Solteiro', 'nacionalidade': 'brasileiro', 'dataIngresso': '2026-08-11',
             'tabs': ['x'], 'acesso': 'ativo'},
-  'teste': {'role': 'membro', 'displayName': 'TESTE MEMBROS', 'email': 'teste@exemplo.test', 'tabs': ['x'], 'acesso': 'ativo'},
+  'teste': {'role': 'membro', 'tipoColaborador': 'estagiario', 'displayName': 'TESTE MEMBROS', 'email': 'teste@exemplo.test', 'tabs': ['x'], 'acesso': 'ativo'},
+  'semcargo': {'role': 'membro', 'displayName': 'Sem Cargo Ficticio', 'email': 'semcargo@exemplo.test', 'tabs': [], 'acesso': 'pendente'},
 }
 STORE = {f'users/{k}': v for k, v in USERS.items()}
 STORE['perfis/assoc1'] = {'displayName': 'Fulana de Teste Silva', 'birthDate': '1990-03-13'}
 STORE['perfis/adm'] = {'displayName': 'Jonathan Silva Fonseca'}
+# excluído do Portal (retrato antigo, sem OAB) e uma estagiária desligada (não entra na lista)
+STORE['colaboradoresDesligados/desl1'] = {'displayName': 'Cesario Desligado Teste', 'email': 'desl@exemplo.test', 'cpf': '98765432100', 'tipoColaborador': 'associado',
+                                          'dataIngresso': '2026-08-11', 'dataSaida': '2026-12-08'}
+STORE['colaboradoresDesligados/desl2'] = {'displayName': 'Estagiaria Desligada', 'tipoColaborador': 'estagiario', 'dataSaida': '2026-11-30'}
 
 def contexto(p, user, store):
     ctx = p.chromium.launch().new_context(viewport={'width': 1300, 'height': 950}, accept_downloads=True, geolocation={'latitude': -18.9186, 'longitude': -48.2772},
@@ -75,7 +80,11 @@ with sync_playwright() as p:
     pg.goto(BASE + '/tools/contratos/associacao.html'); pg.wait_for_selector('#conteudo', state='visible')
     linhas = pg.locator('#lista tr').all_inner_texts()
     ok(any('Fulana' in l for l in linhas) and any('Novo Associado' in l for l in linhas), 'lista traz os associados do cadastro (inclusive o novo)')
-    ok(not any('TESTE MEMBROS' in l for l in linhas), 'quem não é associado não entra na lista')
+    ok(not any('TESTE MEMBROS' in l for l in linhas), 'quem tem outro cargo (estagiário) não entra na lista')
+    ok(any('Sem Cargo Ficticio' in l and 'cargo não definido' in l for l in linhas), 'cadastro novo sem cargo aparece, com aviso')
+    ok(not any('Jonathan' in l for l in linhas) and not any('Cesario' in l for l in linhas), 'titular e desligados não aparecem na lista de cima')
+    dl = pg.inner_text('#desl-lista')
+    ok('Cesario Desligado Teste' in dl and '08/12/2026' in dl and 'Sem distrato' in dl and 'Estagiaria' not in dl, 'seção Desligados: excluído do Portal aparece (estagiário não): ' + dl[:200])
     # funções
     f = pg.evaluate('''() => { const c = window.__contratoAssoc; return {
         a: c.valorExtenso(3500), b: c.valorExtenso(1234.56), c: c.valorExtenso(1), d: c.valorExtenso(2000000), e: c.valorExtenso(10101),
@@ -335,6 +344,26 @@ with sync_playwright() as p:
        and dis[0]['status'] == 'aguardando_associado' and dis[0]['dados']['campos']['VALOR_ACORDO'] == 1000
        and dis[0]['dados']['campos']['CONTRATO_INICIO'] == '2026-08-11', 'distrato gravado para o associado, com a data do contrato externo')
     ok('Distrato' in pg.inner_text('#termos-lista'), 'distrato aparece na lista de termos')
+    # distrato de quem já foi excluído do Portal (seção Desligados), com a OAB que faltava no retrato
+    pg.click('#desl-lista button[data-termo-avulso="desl1"]')
+    ok('Cesario Desligado Teste' in pg.inner_text('#te-titulo') and pg.input_value('[data-campo="ASSOCIADO_OAB"]') == ''
+       and pg.input_value('[data-campo="ASSOCIADO_CPF"]') == '987.654.321-00' and pg.input_value('[data-campo="CONTRATO_INICIO"]') == '2026-08-11',
+       'desligado: OAB em branco para preencher, CPF e data do contrato vêm do retrato')
+    pg.fill('[data-campo="VALOR_ACORDO"]', '1.000,00')
+    pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.length > 0")
+    ok('associado oab' in pg.inner_text('#te-msg').lower(), 'sem OAB a prévia avisa e não deixa enviar: ' + pg.inner_text('#te-msg'))
+    pg.fill('[data-campo="ASSOCIADO_OAB"]', '163041/MG')
+    pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
+    pg.wait_for_timeout(300); tf.locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
+    tt = tf.locator('#doc-pages').inner_text()
+    ok('CESARIO DESLIGADO TESTE, OAB/MG 163.041, CPF 987.654.321-00' in tt and '[FALTA' not in tt, 'qualificação do desligado com a OAB digitada')
+    pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
+    pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
+    st = pg.evaluate('window.__FAKE_STORE')
+    d2 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl1' ]
+    ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041', 'distrato do desligado registrado com a OAB')
+    ok('Assinado pela sociedade' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-ver]').count() == 1, 'Desligados mostra o distrato e o botão Abrir')
+    pg.screenshot(path=os.path.join(FOTOS, 'desligados.png'), full_page=True)
     # remuneração da Diretoria
     pg.click('#dir-fixar')
     pg.fill('[data-campo="VALOR_TITULAR"]', '8.000,00'); pg.fill('[data-campo="VALOR_DIRETOR"]', '6.000,00')

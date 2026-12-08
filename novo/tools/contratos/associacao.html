@@ -127,7 +127,7 @@
 
     <div class="card">
       <h2>Associados</h2>
-      <p class="desc">Todo cadastro marcado como <b>Associado</b> em Administração › Usuários › Dados entra aqui automaticamente, inclusive os novos.</p>
+      <p class="desc">Todo cadastro marcado como <b>Associado</b> em Administração › Usuários › Dados entra aqui automaticamente. Cadastros novos da equipe ainda sem cargo também aparecem (com o aviso "cargo não definido"), para você já preparar o contrato; estagiários, CLT e sócios ficam de fora.</p>
       <table>
         <thead><tr><th>Associado</th><th>Ingresso</th><th>Contrato</th><th></th></tr></thead>
         <tbody id="lista"></tbody>
@@ -136,6 +136,12 @@
         <label>Preparar para outro cadastro (ex.: conta de teste)</label>
         <select id="outro-usuario"><option value="">— escolher —</option></select>
       </div>
+    </div>
+
+    <div class="card" id="card-desligados">
+      <h2>Desligados</h2>
+      <p class="desc">Quem foi excluído do Portal (com a data de saída) e não era CLT nem estagiário. Daqui sai o distrato de quem já não tem acesso: prepare, confira a prévia, assine pela sociedade (fica registrado aqui) e use <b>⬇ Baixar PDF</b> para colher a assinatura da pessoa por fora (ZapSign), porque ela não entra mais no Portal.</p>
+      <table><thead><tr><th>Pessoa</th><th>Saída</th><th>Distrato</th><th></th></tr></thead><tbody id="desl-lista"></tbody></table>
     </div>
 
     <div class="card" id="card-diretoria">
@@ -234,7 +240,7 @@
   function milhar(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function fmtCPF(s){ const d = digitos(s); return d.length === 11 ? d.slice(0,3)+'.'+d.slice(3,6)+'.'+d.slice(6,9)+'-'+d.slice(9) : String(s || '').trim(); }
   function fmtOAB(s){
-    s = String(s || '').trim(); if (!s) return '';
+    s = String(s || '').trim(); if (!s) return ''; s = s.replace(/^OAB\s*\/?\s*([A-Za-z]{2})\s+/i, function(m, uf){ return uf + ' '; }).replace(/^([A-Za-z]{2})\s+([\d.]+)/, '$2/$1');
     const m = s.match(/(\d[\d.]*)\s*\/?\s*([A-Za-z]{2})?/);
     if (!m) return s;
     const uf = (m[2] || (s.match(/[A-Za-z]{2}/) || [''])[0] || 'MG').toUpperCase();
@@ -316,6 +322,7 @@
   /* ---------- estado ---------- */
   let db, auth, eu = null;
   let usuarios = {};      // uid -> users
+  let desligados = {};    // uid -> colaboradoresDesligados (excluídos do Portal; retrato do cadastro na saída)
   let perfis = {};        // uid -> perfis
   let contratos = [];     // contratosAssociacao
   let config = {};        // contratosAssociacaoConfig/modelo
@@ -323,10 +330,10 @@
   let editando = null;    // uid do associado no editor
   let prontoParaEnviar = null;
 
-  function nomeDe(uid){ const u = usuarios[uid] || {}; return u.displayName || (perfis[uid] || {}).displayName || u.email || uid; }
+  function nomeDe(uid){ const u = usuarios[uid] || desligados[uid] || {}; return u.displayName || (perfis[uid] || {}).displayName || u.email || uid; }
 
   function qualificacao(uid, papel){
-    const u = usuarios[uid] || {}, p = perfis[uid] || {};
+    const u = usuarios[uid] || desligados[uid] || {}, p = perfis[uid] || {};
     const pix = u.pixChave ? ('chave PIX' + (u.pixTipo ? ' (' + u.pixTipo + ')' : '') + ' ' + u.pixChave) : '';
     const banco = [u.banco && ('banco ' + u.banco), u.agencia && ('agência ' + u.agencia), u.conta && ('conta ' + u.conta)].filter(Boolean).join(', ');
     return {
@@ -388,7 +395,13 @@
 
   /* ---------- tela ---------- */
   function associados(){
-    return Object.keys(usuarios).filter(function(uid){ return usuarios[uid].tipoColaborador === 'associado'; })
+    // associados + cadastros novos da equipe ainda sem cargo (menos quem assina pela sociedade e contas de teste)
+    return Object.keys(usuarios).filter(function(uid){
+      const u = usuarios[uid];
+      if (u.tipoColaborador === 'associado') return true;
+      return !u.tipoColaborador && !u.contaTeste && ['cliente', 'conselheiro', 'sindico', 'admin'].indexOf(u.role) < 0
+        && uid !== config.titularUid && uid !== config.diretorUid;
+    })
       .sort(function(a, b){ return nomeDe(a).localeCompare(nomeDe(b)); });
   }
   function ehContrato(c){ return !c.tipo || c.tipo === 'contrato'; }
@@ -398,7 +411,7 @@
   }
   function renderLista(){
     const lista = associados();
-    const extras = contratos.filter(ehContrato).map(function(c){ return c.associadoUid; }).filter(function(uid, i, a){ return a.indexOf(uid) === i && lista.indexOf(uid) === -1; });
+    const extras = contratos.filter(ehContrato).map(function(c){ return c.associadoUid; }).filter(function(uid, i, a){ return a.indexOf(uid) === i && lista.indexOf(uid) === -1 && !(desligados[uid] && !usuarios[uid]); });
     const todos = lista.concat(extras);
     const temAvulsos = parseTermos(config.termos || '').some(function(m){ return m.avulso && m.destino === 'associado'; });
     $('lista').innerHTML = todos.length ? todos.map(function(uid){
@@ -416,11 +429,30 @@
       // contrato assinado fora do Portal: termos marcados como "avulso" (ex.: distrato) sem precisar do contrato aqui
       else if (temAvulsos && (!c || c.status === 'cancelado' || c.status === 'encerrado')) btns.push('<button class="btn secondary small" data-termo-avulso="' + esc(uid) + '">+ Distrato</button>');
       if (c && c.status === 'assinado') btns.push('<button class="btn ghost small" data-encerrar="' + esc(c.id) + '">Encerrar</button>');
-      const naoAssoc = usuarios[uid] && usuarios[uid].tipoColaborador !== 'associado' ? ' <span class="pill none">não marcado como associado</span>' : '';
+      const naoAssoc = !usuarios[uid] ? ' <span class="pill none">desligado(a)</span>'
+        : !usuarios[uid].tipoColaborador ? ' <span class="pill wait">cargo não definido</span>'
+        : usuarios[uid].tipoColaborador !== 'associado' ? ' <span class="pill none">não marcado como associado</span>' : '';
       return '<tr><td><b>' + esc(nomeDe(uid)) + '</b>' + naoAssoc + '</td><td>' + esc(isoParaBR((usuarios[uid] || {}).dataIngresso)) + '</td>' +
         '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span><span style="font-size:.72rem;color:var(--muted);">' + esc(extra) + '</span></td>' +
         '<td><div class="acoes" style="justify-content:flex-end;">' + btns.join('') + '</div></td></tr>';
     }).join('') : '<tr><td colspan="4" style="color:var(--muted);">Nenhum cadastro marcado como Associado.</td></tr>';
+  }
+  function renderDesligados(){
+    const uids = Object.keys(desligados).filter(function(uid){ return !usuarios[uid]; })
+      .sort(function(a, b){ return String(desligados[b].dataSaida || '').localeCompare(String(desligados[a].dataSaida || '')); });
+    $('desl-lista').innerHTML = uids.length ? uids.map(function(uid){
+      const d = desligados[uid];
+      const dis = contratos.filter(function(x){ return x.associadoUid === uid && x.termoId === 'distrato' && x.status !== 'cancelado'; })
+        .sort(function(a, b){ return (b.criadoEmISO || '').localeCompare(a.criadoEmISO || ''); })[0];
+      const sit = !dis ? '<span class="pill none">Sem distrato</span>'
+        : dis.status === 'assinado' ? '<span class="pill ok">Assinado</span>'
+        : '<span class="pill wait">Assinado pela sociedade</span><span style="font-size:.72rem;color:var(--muted);"> · assinatura da pessoa por fora (PDF)</span>';
+      const btns = (dis ? '<button class="btn secondary small" data-ver="' + esc(dis.id) + '">Abrir</button>' : '') +
+        '<button class="btn ' + (dis ? 'secondary ' : '') + 'small" data-termo-avulso="' + esc(uid) + '">+ Distrato</button>';
+      const cargo = d.tipoColaborador === 'associado' ? '' : ' <span class="pill none">' + esc(d.tipoColaborador || 'cargo não definido') + '</span>';
+      return '<tr><td><b>' + esc(d.displayName || d.email || uid) + '</b>' + cargo + '</td><td>' + esc(isoParaBR(d.dataSaida)) + '</td><td>' + sit + '</td>' +
+        '<td><div class="acoes" style="justify-content:flex-end;">' + btns + '</div></td></tr>';
+    }).join('') : '<tr><td colspan="4" style="color:var(--muted);">Ninguém desligado (só aparece quem foi excluído do Portal com a data de saída).</td></tr>';
   }
   function renderConfig(){
     const opts = function(sel, vazio){
@@ -624,7 +656,7 @@
       await db.collection('contratosAssociacao').add(m);
       $('ass-bd').classList.remove('show');
       $('editor').style.display = 'none'; $('termo').style.display = 'none'; editando = null; prontoParaEnviar = null; termoAtual = null;
-      await carregarContratos(); renderLista(); renderTermos(); renderDiretoria();
+      await carregarContratos(); renderLista(); renderTermos(); renderDiretoria(); renderDesligados();
     } catch (e) {
       const c = e && e.code;
       if (c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials') erro('Senha incorreta.');
@@ -656,7 +688,7 @@
       await db.collection('contratosAssociacao').doc(id).update(cancelar
         ? { status: 'cancelado', canceladoEm: ts, canceladoPorUid: auth.currentUser.uid }
         : { status: 'encerrado', encerradoEm: ts, encerradoPorUid: auth.currentUser.uid });
-      await carregarContratos(); renderLista(); renderTermos(); renderDiretoria();
+      await carregarContratos(); renderLista(); renderTermos(); renderDiretoria(); renderDesligados();
     } catch (er) { alert('Não foi possível: ' + er.message); }
   }
   $('vi-fechar').addEventListener('click', function(){ $('visor').style.display = 'none'; $('vi-frame').src = 'about:blank'; });
@@ -689,7 +721,9 @@
   let termoAtual = null;   // { modelos, contrato (null na Diretoria e no avulso), uid (só no avulso) }
   // contrato assinado fora do Portal: a data dele entra como campo do termo
   const CAMPO_CONTRATO_EXTERNO = { nome: 'CONTRATO_INICIO', tipo: 'data', rotulo: 'Data do contrato de associação (assinado fora do Portal)' };
-  function camposDoTermo(m){ return termoAtual && termoAtual.uid ? [CAMPO_CONTRATO_EXTERNO].concat(m.campos) : m.campos; }
+  const CAMPO_OAB = { nome: 'ASSOCIADO_OAB', tipo: 'texto', rotulo: 'OAB do associado' };
+  const CAMPO_CPF = { nome: 'ASSOCIADO_CPF', tipo: 'texto', rotulo: 'CPF do associado' };
+  function camposDoTermo(m){ return termoAtual && termoAtual.uid ? [CAMPO_CONTRATO_EXTERNO, CAMPO_OAB, CAMPO_CPF].concat(m.campos) : m.campos; }
   function termosAssinados(contratoId, termoId){
     return contratos.filter(function(x){ return x.contratoId === contratoId && x.termoId === termoId && x.status === 'assinado'; })
       .sort(function(a, b){ return (b.assinadoEmISO || '').localeCompare(a.assinadoEmISO || ''); });
@@ -719,10 +753,11 @@
   function modeloTermo(){ return termoAtual.modelos.find(function(m){ return m.id === $('te-escolha').value; }) || termoAtual.modelos[0]; }
   function montarCamposTermo(){
     const m = modeloTermo(), hoje = new Date().toISOString().slice(0, 10), ano = String(new Date().getFullYear());
-    const ingresso = termoAtual.uid ? String((usuarios[termoAtual.uid] || {}).dataIngresso || '') : '';
+    const ingresso = termoAtual.uid ? String((usuarios[termoAtual.uid] || desligados[termoAtual.uid] || {}).dataIngresso || '') : '';
     $('te-campos').innerHTML = camposDoTermo(m).map(function(cp){
       let input;
-      if (cp === CAMPO_CONTRATO_EXTERNO) input = '<input type="date" data-campo="' + cp.nome + '" value="' + (/^\d{4}-\d{2}-\d{2}$/.test(ingresso) ? ingresso : '') + '">';
+      if (cp === CAMPO_OAB || cp === CAMPO_CPF) input = '<input data-campo="' + cp.nome + '" value="' + esc(qualificacao(termoAtual.uid)[cp === CAMPO_OAB ? 'OAB' : 'CPF']) + '" placeholder="' + (cp === CAMPO_OAB ? 'OAB/MG 000.000' : '000.000.000-00') + '">';
+      else if (cp === CAMPO_CONTRATO_EXTERNO) input = '<input type="date" data-campo="' + cp.nome + '" value="' + (/^\d{4}-\d{2}-\d{2}$/.test(ingresso) ? ingresso : '') + '">';
       else if (cp.tipo === 'data') input = '<input type="date" data-campo="' + cp.nome + '" value="' + (m.id === 'prolabore' ? ano + '-01-01' : hoje) + '">';
       else if (cp.tipo === 'escolha') input = '<select data-campo="' + cp.nome + '">' + cp.padrao.split('/').map(function(o){ return '<option>' + esc(o.trim()) + '</option>'; }).join('') + '</select>';
       else if (cp.tipo === 'moeda') input = '<input data-campo="' + cp.nome + '" inputmode="decimal" placeholder="0,00">';
@@ -767,6 +802,8 @@
         if (!val) { erro = erro || 'Preencha "' + cp.rotulo + '".'; return; }
         campos[cp.nome] = val; v[cp.nome] = isoParaBR(val);
       }
+      else if (cp === CAMPO_OAB) { campos[cp.nome] = fmtOAB(val); v[cp.nome] = fmtOAB(val); }
+      else if (cp === CAMPO_CPF) { campos[cp.nome] = fmtCPF(val); v[cp.nome] = fmtCPF(val); }
       else { campos[cp.nome] = val; v[cp.nome] = val; }
     });
     if (erro) throw new Error(erro);
@@ -777,7 +814,7 @@
       nomePeca: (m.titulo + (ano ? ' ' + ano : '')).toUpperCase(), rotuloSignatario: diretoria ? 'DIRETOR' : 'ASSOCIADO',
       contratoId: c ? c.id : '', contratoExterno: !c && !diretoria,
       textoFinal: r.texto, faltando: r.faltando, hashTexto: await sha256(r.texto),
-      associadoUid: destinoUid, associadoNome: a.NOME, associadoOab: a.OAB, associadoEmail: a.EMAIL,
+      associadoUid: destinoUid, associadoNome: a.NOME, associadoOab: v.ASSOCIADO_OAB || a.OAB, associadoEmail: a.EMAIL,
       titularUid: config.titularUid, titularNome: t.NOME, titularOab: t.OAB,
       diretorUid: '', diretorNome: '', diretorOab: '',
       modeloVersao: config.versao || '',
@@ -845,7 +882,7 @@
   }
   $('dir-fixar').addEventListener('click', function(){ abrirTermo(null, 'prolabore'); });
   // Abrir/Cancelar das listas de termos e da Diretoria usam as mesmas ações da lista de associados
-  ['termos-lista', 'dir-lista'].forEach(function(id){
+  ['termos-lista', 'dir-lista', 'desl-lista'].forEach(function(id){
     $(id).addEventListener('click', function(e){
       const b = e.target.closest('button'); if (!b) return;
       e.stopPropagation();
@@ -877,10 +914,14 @@
         db.collection('users').get().then(function(s){ usuarios = {}; s.forEach(function(x){ usuarios[x.id] = x.data(); }); }),
         db.collection('perfis').get().then(function(s){ perfis = {}; s.forEach(function(x){ perfis[x.id] = x.data(); }); }).catch(function(){}),
         carregarConfig(),
-        carregarContratos()
+        carregarContratos(),
+        db.collection('colaboradoresDesligados').get().then(function(s){
+          desligados = {};
+          s.forEach(function(x){ const d = x.data(); if (!['clt', 'estagiario'].includes(d.tipoColaborador)) desligados[x.id] = d; });
+        }).catch(function(){ desligados = {}; })
       ]).then(function(){
         $('bloqueio').style.display = 'none'; $('conteudo').style.display = 'block';
-        renderConfig(); renderLista(); renderTermos(); renderDiretoria();
+        renderConfig(); renderLista(); renderTermos(); renderDiretoria(); renderDesligados();
       });
     }).catch(function(e){ bloquear('Não foi possível carregar: ' + e.message); });
   });
