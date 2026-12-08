@@ -84,7 +84,7 @@ with sync_playwright() as p:
     ok(any('Sem Cargo Ficticio' in l and 'cargo não definido' in l for l in linhas), 'cadastro novo sem cargo aparece, com aviso')
     ok(not any('Jonathan' in l for l in linhas) and not any('Cesario' in l for l in linhas), 'titular e desligados não aparecem na lista de cima')
     dl = pg.inner_text('#desl-lista')
-    ok('Cesario Desligado Teste' in dl and '08/12/2026' in dl and 'Sem distrato' in dl and 'Estagiaria' not in dl, 'seção Desligados: excluído do Portal aparece (estagiário não): ' + dl[:200])
+    ok('Cesario Desligado Teste' in dl and '08/12/2026' in dl and 'Sem distrato' in dl and 'Estagiaria Desligada' in dl and 'Sem rescisão do estágio' in dl and '+ Rescisão do estágio' in dl, 'seção Desligados: associado e estagiária excluídos aparecem: ' + dl[:300])
     # funções
     f = pg.evaluate('''() => { const c = window.__contratoAssoc; return {
         a: c.valorExtenso(3500), b: c.valorExtenso(1234.56), c: c.valorExtenso(1), d: c.valorExtenso(2000000), e: c.valorExtenso(10101),
@@ -294,7 +294,7 @@ with sync_playwright() as p:
     ctx, ext = contexto(p, {'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, STORE4)
     pg = ctx.new_page(); pg.on('pageerror', lambda e: erros_js.append('termos: ' + str(e)))
     pg.goto(BASE + '/tools/contratos/associacao.html'); pg.wait_for_selector('#conteudo', state='visible')
-    ok('6 modelos de termo carregados' in pg.inner_text('#cfg-termos-info'), 'modelos de termos carregados na configuração')
+    ok('7 modelos de termo carregados' in pg.inner_text('#cfg-termos-info'), 'modelos de termos carregados na configuração')
     ok('Pendente' in pg.inner_text('#dir-alerta'), 'remuneração da Diretoria do ano aparece pendente (depois de 25/01)')
     pg.click('button[data-termo]')
     opcoes = pg.locator('#te-escolha option').all_inner_texts()
@@ -335,6 +335,9 @@ with sync_playwright() as p:
     ok('Em 01/12/2026, o ASSOCIADO comunicou' in tt and 'encerram a associação em 08/12/2026' in tt, 'aviso e data do término')
     ok('R$ 1.000,00 (mil reais), em parcela única, até 15/12/2026' in tt, 'valor acordado por extenso e prazo de pagamento')
     ok('BELTRANO CONTRATO EXTERNO' in tt and 'OAB/MG 123.456' in tt and '[FALTA' not in tt and '{{' not in tt, 'qualificação preenchida, sem campos faltando')
+    ok(pg.is_visible('#te-dir-wrap') and pg.is_checked('#te-diretor'), 'distrato: "Incluir o diretor interveniente" aparece marcado')
+    ok('DIRETOR INTERVENIENTE: HECY BRAGA DE OLIVEIRA' in tt and 'O DIRETOR INTERVENIENTE anui a este distrato' in tt, 'distrato qualifica o diretor e traz a anuência dele')
+    ok(tf.locator('.sig-grid .sig').count() == 3 or tt.count('DIRETOR INTERVENIENTE') >= 3, 'bloco de assinaturas com o diretor')
     pg.screenshot(path=os.path.join(FOTOS, 'distrato-preparo.png'), full_page=True)
     pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
@@ -343,7 +346,8 @@ with sync_playwright() as p:
     ok(len(dis) == 1 and dis[0]['associadoUid'] == 'ext1' and dis[0]['contratoId'] == '' and dis[0].get('contratoExterno') is True
        and dis[0]['status'] == 'aguardando_associado' and dis[0]['dados']['campos']['VALOR_ACORDO'] == 1000
        and dis[0]['dados']['campos']['CONTRATO_INICIO'] == '2026-08-11', 'distrato gravado para o associado, com a data do contrato externo')
-    ok('Distrato' in pg.inner_text('#termos-lista'), 'distrato aparece na lista de termos')
+    ok(dis[0].get('diretorUid') == 'hecy' and dis[0].get('diretorNome') == 'HECY BRAGA DE OLIVEIRA', 'distrato gravado com o diretor para assinar')
+    ok('Distrato' in pg.inner_text('#termos-lista') and 'falta o diretor' in pg.inner_text('#termos-lista'), 'distrato aparece na lista de termos (falta o diretor)')
     # distrato de quem já foi excluído do Portal (seção Desligados), com a OAB que faltava no retrato
     pg.click('#desl-lista button[data-termo-avulso="desl1"]')
     ok('Cesario Desligado Teste' in pg.inner_text('#te-titulo') and pg.input_value('[data-campo="ASSOCIADO_OAB"]') == ''
@@ -353,17 +357,42 @@ with sync_playwright() as p:
     pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.length > 0")
     ok('associado oab' in pg.inner_text('#te-msg').lower(), 'sem OAB a prévia avisa e não deixa enviar: ' + pg.inner_text('#te-msg'))
     pg.fill('[data-campo="ASSOCIADO_OAB"]', '163041/MG')
+    pg.uncheck('#te-diretor')
     pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
     pg.wait_for_timeout(300); tf.locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
     tt = tf.locator('#doc-pages').inner_text()
     ok('CESARIO DESLIGADO TESTE, OAB/MG 163.041, CPF 987.654.321-00' in tt and '[FALTA' not in tt, 'qualificação do desligado com a OAB digitada')
+    ok('DIRETOR INTERVENIENTE' not in tt and 'anui a este distrato' not in tt, 'diretor desmarcado: sai da qualificação, da cláusula e das assinaturas')
     pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
     st = pg.evaluate('window.__FAKE_STORE')
     d2 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl1' ]
-    ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041', 'distrato do desligado registrado com a OAB')
+    ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041' and d2[0].get('diretorUid') == '', 'distrato do desligado registrado com a OAB (sem diretor)')
     ok('Assinado pela sociedade' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-ver]').count() == 1, 'Desligados mostra o distrato e o botão Abrir')
     pg.screenshot(path=os.path.join(FOTOS, 'desligados.png'), full_page=True)
+    # rescisão do estágio (estagiária já excluída do Portal)
+    pg.click('#desl-lista button[data-termo-avulso="desl2"]')
+    ok('Rescisão do estágio de Estagiaria Desligada' in pg.inner_text('#te-titulo') and pg.locator('#te-escolha option').count() == 1
+       and pg.locator('[data-campo="ASSOCIADO_OAB"]').count() == 0 and pg.locator('[data-campo="CONTRATO_INICIO"]').count() == 0 and not pg.is_visible('#te-dir-wrap'),
+       'estagiária: só o modelo de rescisão do estágio, sem OAB, sem data de contrato de associação e sem diretor')
+    ok(pg.input_value('[data-campo="DATA_TERMINO"]') == '2026-11-30', 'último dia vem da data de saída anotada na exclusão')
+    pg.fill('[data-campo="ASSOCIADO_CPF"]', '11122233344'); pg.fill('[data-campo="INSTITUICAO"]', 'Faculdade Fictícia')
+    pg.fill('[data-campo="DATA_TCE"]', '2026-03-02'); pg.select_option('[data-campo="INICIATIVA"]', 'a pedido do(a) ESTAGIÁRIO(A)')
+    pg.fill('[data-campo="BOLSA_PROPORCIONAL"]', '1.200,00'); pg.fill('[data-campo="RECESSO_DIAS"]', '22,5'); pg.fill('[data-campo="RECESSO_VALOR"]', '1.125,00')
+    pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
+    pg.wait_for_timeout(300); tf.locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
+    tt = tf.locator('#doc-pages').inner_text()
+    ok('TERMO DE RESCISÃO DO TERMO DE COMPROMISSO DE ESTÁGIO' in tt.upper() and 'ESTAGIARIA DESLIGADA, CPF 111.222.333-44' in tt.upper()
+       and 'Faculdade Fictícia' in tt and 'em 02/03/2026' in tt and 'a pedido do(a) ESTAGIÁRIO(A), sendo 30/11/2026' in tt, 'rescisão do estágio: partes, TCE, iniciativa e último dia')
+    ok('22,5 dia(s): R$ 1.125,00' in tt and 'R$ 1.200,00' in tt and 'auxílio-transporte proporcional: R$ 0,00' in tt and '[FALTA' not in tt, 'bolsa, recesso proporcional e auxílio (zero aceito)')
+    pg.screenshot(path=os.path.join(FOTOS, 'rescisao-estagio.png'), full_page=True)
+    pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
+    pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
+    st = pg.evaluate('window.__FAKE_STORE')
+    d3 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl2' ]
+    ok(len(d3) == 1 and d3[0]['termoId'] == 'rescisao-estagio' and d3[0]['rotuloSignatario'] == 'ESTAGIÁRIO(A)' and d3[0]['dados']['campos']['AUXILIO_TRANSPORTE'] == 0,
+       'rescisão do estágio registrada (assinatura da estagiária por fora)')
+    ok(pg.locator('#desl-lista tr', has_text='Estagiaria').locator('.pill', has_text='Assinado pela sociedade').count() == 1, 'Desligados mostra a rescisão assinada pela sociedade')
     # remuneração da Diretoria
     pg.click('#dir-fixar')
     pg.fill('[data-campo="VALOR_TITULAR"]', '8.000,00'); pg.fill('[data-campo="VALOR_DIRETOR"]', '6.000,00')
@@ -395,6 +424,11 @@ with sync_playwright() as p:
     ctx.close()
     ctx, pg, ext = gate({'uid': 'hecy', 'email': 'hecy@exemplo.test', 'senha': 'h1'}, {'uid': 'hecy', 'role': 'membro'}, STORE6, 'gate-diretoria')
     ok('Remuneração fixa da Diretoria' in pg.inner_text('#ca-bd') and pg.locator('#ca-depois').count() == 1, 'diretor assina a remuneração da Diretoria, podendo deixar para depois')
+    pg.click('#ca-depois'); pg.wait_for_timeout(800)
+    ok('Distrato' in pg.inner_text('#ca-bd') and 'diretor interveniente' in pg.inner_text('#ca-bd') and 'BELTRANO' in pg.inner_text('#ca-bd').upper(), 'depois: o distrato aguarda o diretor como interveniente: ' + pg.inner_text('#ca-bd')[:160])
+    pg.check('#ca-li'); pg.fill('#ca-senha', 'h1'); pg.wait_for_timeout(300); assinar_canvas(pg, '#ca-canvas'); pg.click('#ca-assinar'); pg.wait_for_selector('#ca-continuar')
+    st = pg.evaluate('window.__FAKE_STORE')
+    ok(any(v.get('termoId') == 'distrato' and (v.get('interveniente') or {}).get('uid') == 'hecy' for v in st.values()), 'diretor assinou o distrato como interveniente')
     ctx.close()
     ctx, pg, ext = gate({'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, {'uid': 'adm', 'role': 'admin'}, STORE4, 'gate-lembrete')
     ok(pg.evaluate('window.__res') == 'lembrete' and 'Remuneração fixa da Diretoria' in pg.inner_text('#ca-bd'), 'admin sem a remuneração do ano: lembrete no login')

@@ -194,6 +194,11 @@
   const CLI = {}, CASOS = {}, CASOS_POR_CNJ = {}, CLI_POR_DOC = {}, CLI_POR_NOME = {};
   let PLANO = null, RAIZ_DIR = null, ARQS_INPUT = null;   // RAIZ_DIR: FileSystemDirectoryHandle; ARQS_INPUT: Map caminho -> File
   let rodando = false, pausar = false;
+  // o Google Drive do computador às vezes some por um instante (reconecta, limpa o cache): aí cada arquivo dá
+  // "could not be found". Em vez de queimar milhares de arquivos, a tela tenta de novo e, se continuar, pausa sozinha.
+  let lidosSeguidosComErro = 0, pausaPeloDrive = false;
+  const LIMITE_ERROS_DRIVE = 25;
+  function esperar(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
   const R = { feitos: 0, falhas: 0, pulados: 0, corrigidos: 0, bytes: 0, inicio: 0, bytesSessao: 0, total: 0, totalBytes: 0, linhas: [] };
 
   function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
@@ -242,6 +247,22 @@
     }
     const fh = await dir.getFileHandle(nome);
     return fh.getFile();
+  }
+  // nome que o Chrome não aceita (caractere invisível, .hta…): não adianta repetir
+  function erroDefinitivo(e){ return e && (e.name === 'TypeError' || /not allowed/i.test(e.message || '')); }
+  // lê de novo refazendo o caminho desde a pasta escolhida (o atalho guardado da pasta pode ter ficado velho)
+  async function abrirComRetentativa(caminho){
+    let ultimo;
+    for (const pausa of [0, 3000, 15000]) {
+      if (pausa) {
+        await esperar(pausa);
+        const partes = caminho.split('/'); partes.pop(); let acum = '';
+        partes.forEach(function(x){ acum += '/' + x; cacheDir.delete(acum); });
+      }
+      try { return await abrirArquivo(caminho); }
+      catch (e) { ultimo = e; if (erroDefinitivo(e) || ARQS_INPUT) break; }
+    }
+    throw ultimo;
   }
 
   // ---------- tela ----------
@@ -354,8 +375,15 @@
       return;
     }
     let file;
-    try { file = await abrirArquivo(a.c); }
-    catch (e) { R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + orig(a) + ': ' + e.message, true); R.bytes += a.t; return; }
+    try { file = await abrirComRetentativa(a.c); lidosSeguidosComErro = 0; }
+    catch (e) {
+      R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + orig(a) + ': ' + e.message, true); R.bytes += a.t;
+      if (!erroDefinitivo(e) && ++lidosSeguidosComErro >= LIMITE_ERROS_DRIVE && !pausar) {
+        pausar = true; pausaPeloDrive = true; $('b-pausar').disabled = true;
+        log('O Drive parou de entregar arquivos (' + LIMITE_ERROS_DRIVE + ' seguidos sem conseguir ler). Pausei para não perder a fila.', true);
+      }
+      return;
+    }
     const k = gerarChave(cli, casoId, a.cat, nome);
     let enviado = 0;
     try {
@@ -380,7 +408,7 @@
   }
   $('b-ir').onclick = async function(){
     if (rodando) return;
-    rodando = true; pausar = false; prontoParaComecar();
+    rodando = true; pausar = false; pausaPeloDrive = false; lidosSeguidosComErro = 0; cacheDir.clear(); prontoParaComecar();
     $('b-pausar').disabled = false; $('b-relat').disabled = false;
     R.feitos = 0; R.falhas = 0; R.pulados = 0; R.corrigidos = 0; R.bytes = 0; R.bytesSessao = 0; R.inicio = Date.now(); R.linhas = [];
     let trava = null; try { trava = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -410,7 +438,8 @@
     }
     clearInterval(tick); if (trava) trava.release().catch(function(){});
     rodando = false; $('b-pausar').disabled = true; prontoParaComecar(); pintarNumeros(); pintarTabela();
-    const msg = pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro' + (R.corrigidos ? ', ' + R.corrigidos + ' com processo corrigido' : '') + '.';
+    const msg = pausaPeloDrive ? 'Pausado sozinho: o Google Drive deste computador parou de entregar os arquivos. Confira o ícone do Drive (conectado, sem erro, espaço livre no disco) e clique em Começar: o que já foi pula e os que deram erro são tentados de novo.'
+      : pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro' + (R.corrigidos ? ', ' + R.corrigidos + ' com processo corrigido' : '') + '.';
     log(msg); $('avisos').innerHTML = '<div class="aviso ' + (R.falhas ? 'erro' : 'ok') + '">' + esc(msg) + (R.falhas ? ' Clique em Começar de novo para tentar só os que deram erro.' : '') + '</div>';
   };
   $('b-pausar').onclick = function(){ pausar = true; this.disabled = true; log('Pausando: termina os arquivos em andamento…'); };

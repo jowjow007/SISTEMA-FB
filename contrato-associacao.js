@@ -68,7 +68,10 @@
     var interveniente = papel === 'interveniente';
     var adiavel = interveniente || papel === 'diretoria';
     var titulo, sub;
-    if (interveniente) {
+    if (interveniente && c.tipo === 'termo') {
+      titulo = esc(c.tituloDoc || 'Termo') + ': sua assinatura como diretor interveniente';
+      sub = 'O termo de <b>' + esc(c.associadoNome) + '</b> aguarda sua assinatura como diretor interveniente. Você pode assinar agora ou depois.';
+    } else if (interveniente) {
       titulo = 'Contrato de associação: sua assinatura como diretor interveniente';
       sub = 'O contrato de <b>' + esc(c.associadoNome) + '</b> aguarda sua assinatura como diretor interveniente' +
         (/coobrigado solid/i.test(c.textoFinal || '') ? ' e <b>coobrigado solidário</b>: pela cláusula 6.6, você responde pessoal, ilimitada e solidariamente com a sociedade pelas obrigações dela perante o associado' : '') +
