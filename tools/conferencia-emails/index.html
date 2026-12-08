@@ -155,6 +155,12 @@
   .baixar-menu{min-width:230px;}
   .bm-rot{font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 10px 3px;}
   .bm-tipo{display:flex;gap:4px;padding:0 6px 4px;}
+  .bm-cx{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;font-size:.8rem;cursor:pointer;}
+  .bm-cx:hover{background:var(--panel-3);}
+  .bm-cx input{width:15px;height:15px;accent-color:var(--red);margin:0;}
+  .bm-dica{font-size:.68rem;color:var(--muted);padding:0 10px 4px;}
+  .baixar-menu .bm-gerar{margin:6px 6px 4px;background:var(--red);color:#fff;text-align:center;font-weight:600;}
+  .baixar-menu .bm-gerar:hover,.baixar-menu .bm-gerar:focus{background:var(--red);filter:brightness(1.1);}
   .baixar-menu .bm-tipo button{flex:1;text-align:center;border:1px solid var(--line-strong);padding:6px 6px;font-size:.74rem;}
   .baixar-menu .bm-tipo button.on{background:var(--red);border-color:var(--red);color:#fff;}
   .baixar-menu button{background:transparent;border:0;color:var(--paper);text-align:left;padding:8px 10px;border-radius:6px;font:inherit;font-size:.8rem;cursor:pointer;}
@@ -391,11 +397,12 @@
         <span class="baixar-menu" id="r-baixar-menu" hidden>
           <span class="bm-rot">Quais e-mails</span>
           <span class="bm-tipo"><button type="button" class="on" data-rtipo="completo">Completo</button><button type="button" data-rtipo="pend">Só os parados (qualquer data)</button></span>
-          <span class="bm-rot">Caixa</span>
-          <button type="button" data-plan="">Todas as caixas</button>
-          <button type="button" data-plan="meu">Meu e-mail</button>
-          <button type="button" data-plan="condominio">Condomínio</button>
-          <button type="button" data-plan="juridico">Jurídico</button>
+          <span class="bm-rot">Caixas</span>
+          <label class="bm-cx"><input type="checkbox" data-rcx="meu"> Meu e-mail</label>
+          <label class="bm-cx"><input type="checkbox" data-rcx="condominio"> Condomínio</label>
+          <label class="bm-cx"><input type="checkbox" data-rcx="juridico"> Jurídico</label>
+          <span class="bm-dica" id="r-cx-dica">Nenhuma marcada = todas as caixas</span>
+          <button type="button" class="bm-gerar" id="r-gerar">Gerar relatório</button>
         </span></span>
     </div>
     <div class="pz-grid">
@@ -410,7 +417,7 @@
       <div class="pz-card pz-meio" id="pz-faixas"></div>
     </div>
     <div class="pz-card pz-rem" id="pz-rem"></div>
-    <p class="resumo" style="margin-top:10px;">O relatório para imprimir traz o período escolhido, da caixa que você escolher: resumo, o que precisa de atenção, os números por responsável e a lista de e-mails com um quadradinho para marcar o que foi conferido.</p>
+    <p class="resumo" style="margin-top:10px;">O relatório para imprimir traz o período escolhido, das caixas que você marcar (uma, várias ou todas — ex.: Condomínio + Jurídico, para alguém conferir): resumo, o que precisa de atenção, os números por responsável e a lista de e-mails com um quadradinho para marcar o que foi conferido.</p>
   </section>
 </main>
 
@@ -1162,10 +1169,13 @@
     }).catch(function(){});
   }
   // tipo: 'completo' (todos os e-mails) ou 'pend' (só os não respondidos)
-  function relatorioImpressao(caixa, tipo){
+  function relatorioImpressao(caixas, tipo){
     const soPend = tipo === 'pend';
+    const sel = (Array.isArray(caixas) ? caixas : (caixas ? [caixas] : [])).filter(function(k){ return CAIXAS[k]; });
+    const caixa = sel.length === 1 ? sel[0] : '';
+    const naSel = function(m){ return !sel.length || [m.caixa].concat(m.tambemEm || []).some(function(k){ return sel.indexOf(k) >= 0; }); };
     // "Só os não respondidos" (02/12/2026): todos os parados, de qualquer data (o período não esconde nenhum)
-    const r = intervalo(), L = (soPend ? todos.filter(function(m){ return !caixa || m.caixa === caixa || (m.tambemEm || []).indexOf(caixa) >= 0; }) : doPeriodo(caixa || ''))
+    const r = intervalo(), L = (soPend ? todos.filter(naSel) : doPeriodo('').filter(naSel))
       .filter(function(m){ return !soPend || !fechado(st(m)); })
       .sort(function(a, b){ return data(a.recebidoEm) - data(b.recebidoEm); });
     const e = escapeHtml;
@@ -1185,7 +1195,7 @@
     const media = tempos.length ? tempos.reduce(function(a, b){ return a + b; }, 0) / tempos.length : null;
     const foraPrazo = tempos.filter(function(h){ return h > PRAZO_H; }).length;
     const pct = function(x){ return L.length ? Math.round(x * 100 / L.length) + '%' : '—'; };
-    const nomeCx = caixa ? (CAIXAS[caixa] || caixa) : 'Todas as caixas';
+    const nomeCx = sel.length && sel.length < Object.keys(CAIXAS).length ? sel.map(function(k){ return CAIXAS[k]; }).join(' + ') : 'Todas as caixas';
     const per = soPend ? 'todos os parados, de qualquer data' : (r.de.getTime() > 0 ? r.de.toLocaleDateString('pt-BR') : (L.length ? data(L[0].recebidoEm).toLocaleDateString('pt-BR') : '—')) + ' a ' + r.ate.toLocaleDateString('pt-BR');
     const cc = function(m){ const o = [m.caixa].concat(m.tambemEm || []).filter(function(k){ return k !== (caixa || m.caixa); }); return o.map(function(k){ return CAIXAS[k] || k; }).join(', '); };
     const sit = function(m){ const x = SIT[st(m)] || SIT.pendente; return '<span class="sit" style="color:' + x.cor + '">' + ic(x.ico, x.cor) + e(x.rot) + '</span>'; };
@@ -1588,6 +1598,15 @@
     if (tp) { tipoRel = tp.dataset.rtipo; mn.querySelectorAll('[data-rtipo]').forEach(function(b){ b.classList.toggle('on', b === tp); }); return; }
     const op = e.target.closest && e.target.closest('[data-plan]');
     if (op) { mn.hidden = true; $('r-baixar').setAttribute('aria-expanded', 'false'); relatorioImpressao(op.dataset.plan, tipoRel); return; }
+    if (e.target.closest && e.target.closest('#r-gerar')) {
+      const cx = Array.prototype.map.call(mn.querySelectorAll('[data-rcx]:checked'), function(i){ return i.dataset.rcx; });
+      mn.hidden = true; $('r-baixar').setAttribute('aria-expanded', 'false'); relatorioImpressao(cx, tipoRel); return;
+    }
+    if (e.target.closest && e.target.closest('[data-rcx]')) {
+      const m = Array.prototype.map.call(mn.querySelectorAll('[data-rcx]:checked'), function(i){ return CAIXAS[i.dataset.rcx]; });
+      $('r-cx-dica').textContent = !m.length || m.length === 3 ? 'Nenhuma marcada = todas as caixas' + (m.length === 3 ? ' (todas marcadas)' : '') : 'Relatório de: ' + m.join(' + ');
+      return;
+    }
     if (!(e.target.closest && e.target.closest('.baixar-box'))) { mn.hidden = true; $('r-baixar').setAttribute('aria-expanded', 'false'); }
   });
   document.addEventListener('keydown', function(e){ const mn = $('r-baixar-menu'); if (e.key === 'Escape' && mn && !mn.hidden) { mn.hidden = true; $('r-baixar').focus(); } });

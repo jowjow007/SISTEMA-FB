@@ -16,7 +16,7 @@ import funcional as F  # noqa
 import requests  # noqa
 from playwright.sync_api import sync_playwright  # noqa
 
-# PROJ_TESTE=demo-outro: roda num projeto separado de um emulador já aberto (sem apagar os dados de quem o usa)
+# Atenção: NÃO use PROJ_TESTE num emulador aberto por outra sessão — o Auth em singleProjectMode cria as contas no projeto padrão dele.
 # PORTAS_TESTE=9299,8280 (com firebase.acerto.tmp.json): emuladores próprios, sem mexer num emulador já aberto por outra sessão
 if os.environ.get('PROJ_TESTE') or os.environ.get('PORTAS_TESTE'):
     F.PROJ = os.environ.get('PROJ_TESTE') or F.PROJ; F.BUCKET = F.PROJ + '.appspot.com'
