@@ -301,6 +301,9 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   .pga-resumo{font-size:.82rem;line-height:1.7;border-top:1px solid var(--line-strong);padding-top:8px;}
   .pga-resumo b{font-variant-numeric:tabular-nums;}
   .pga-vazio{font-size:.78rem;color:var(--muted);}
+  .pga-inclui{display:flex;align-items:center;gap:8px;font-size:.82rem;margin:4px 0 10px;cursor:pointer;}
+  .pga-inclui input{width:16px;height:16px;accent-color:var(--gold);cursor:pointer;}
+  .pga-inclui span{color:var(--muted);font-size:.76rem;}
   @media (max-width:640px){ .pga-item{grid-template-columns:1fr 1fr 30px;} .pga-item textarea{grid-column:1/-1;} }
 </style>
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
@@ -642,6 +645,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       <button type="button" class="btn small" id="pga-add-item">+ Outro item</button>
     </div>
     <div class="pga-itens" id="pga-itens"></div>
+    <label class="pga-inclui" id="pga-inclui-box"><input type="checkbox" id="pga-inclui"> O acerto já inclui o proporcional do mês <span>(o proporcional sai do total)</span></label>
     <div class="pga-resumo" id="pga-resumo"></div>
     <div class="msg-err" id="pga-err"></div>
     <div class="modal-foot">
@@ -1156,7 +1160,9 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
           '<div class="pg-num">' + (c.base ? formatBRL(c.base) : '<span class="pg-alerta">sem valor</span>') + '</div>' +
           '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : x.t) +
             ((pg ? pg.acerto && pg.acerto.length : ac && (ac.itens || []).length)
-              ? '<small>mês ' + formatBRL(pg ? (pg.valorMes != null ? pg.valorMes : pg.valor) : c.valor) + ' + acerto ' + formatBRL(pg ? Math.round((pg.valor - (pg.valorMes || 0)) * 100) / 100 : x.ac) + '</small>' : '') +
+              ? (((pg ? pg.acerto : ac.itens) || []).some(function(i){ return i.auto === 'repasse-incluido'; })
+                  ? '<small>acerto (já inclui o proporcional do mês)</small>'
+                  : '<small>mês ' + formatBRL(pg ? (pg.valorMes != null ? pg.valorMes : pg.valor) : c.valor) + ' + acerto ' + formatBRL(pg ? Math.round((pg.valor - (pg.valorMes || 0)) * 100) / 100 : x.ac) + '</small>') : '') +
           '</div>' +
           situacao +
         '</div>' +
@@ -1225,7 +1231,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     pgaEl('pga-gozados').value = ac && ac.recessoGozados != null ? ac.recessoGozados : 0;
     const tipo = u.tipoColaborador;
     pgaEl('pga-info').innerHTML = '<b>' + escapeHtml(u.displayName || u.email || '') + '</b> · saída em ' + formatDataBR(u.dataSaida) +
-      '<br>O proporcional do mês (' + formatBRL(pgaC.valor) + ', ' + pgaC.dias + ' de ' + pgaC.nDias + ' dias) já entra sozinho. Aqui ficam os outros valores do acerto: ' +
+      '<br>O proporcional do mês (' + formatBRL(pgaC.valor) + ', ' + pgaC.dias + ' de ' + pgaC.nDias + ' dias) já entra sozinho — se o valor combinado já cobre o mês, marque a caixinha abaixo dos itens. Aqui ficam os outros valores do acerto: ' +
       'a pagar (+) e descontos (−). O total vai para a linha dela em Pagamentos, para você dar baixa.' +
       (pgaTravado ? '<br><b style="color:#4caf6e">Já pago: para mudar, desfaça o pagamento.</b>' : '');
     pgaEl('pga-rec').style.display = tipo === 'estagiario' && !pgaTravado ? '' : 'none';
@@ -1238,7 +1244,13 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   }
   function pintarAcerto(){
     const dis = pgaTravado ? ' disabled' : '';
-    pgaEl('pga-itens').innerHTML = pgaItens.length ? pgaItens.map(function(i, k){
+    // "já inclui o proporcional": item automático negativo que anula o proporcional; não aparece como linha, só na caixinha
+    const visiveis = pgaItens.filter(function(i){ return i.auto !== 'repasse-incluido'; });
+    pgaEl('pga-inclui').checked = visiveis.length !== pgaItens.length;
+    pgaEl('pga-inclui').disabled = pgaTravado;
+    pgaEl('pga-inclui-box').style.display = pgaC.valor > 0 ? '' : 'none';
+    pgaEl('pga-itens').innerHTML = visiveis.length ? pgaItens.map(function(i, k){
+      if (i.auto === 'repasse-incluido') return '';
       const neg = Number(i.valor) < 0;
       return '<div class="pga-item" data-k="' + k + '">' +
         '<textarea rows="2" data-f="desc" placeholder="Descrição"' + dis + '>' + escapeHtml(i.desc || '') + '</textarea>' +
@@ -1251,7 +1263,10 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   }
   function pintarResumo(){
     const soma = Math.round(pgaItens.reduce(function(s, i){ return s + (Number(i.valor) || 0); }, 0) * 100) / 100;
-    pgaEl('pga-resumo').innerHTML = 'Proporcional do mês: <b>' + formatBRL(pgaC.valor) + '</b><br>Acerto: <b>' + formatBRL(soma) + '</b><br>' +
+    const inclui = pgaItens.some(function(i){ return i.auto === 'repasse-incluido'; });
+    const somaItens = Math.round(pgaItens.reduce(function(s, i){ return s + (i.auto === 'repasse-incluido' ? 0 : (Number(i.valor) || 0)); }, 0) * 100) / 100;
+    pgaEl('pga-resumo').innerHTML = 'Proporcional do mês: ' + (inclui ? '<s>' + formatBRL(pgaC.valor) + '</s> <span style="color:var(--muted)">já incluído no acerto</span>' : '<b>' + formatBRL(pgaC.valor) + '</b>') +
+      '<br>Acerto: <b>' + formatBRL(somaItens) + '</b><br>' +
       'Total a pagar: <b style="font-size:1rem;">' + formatBRL(Math.round((pgaC.valor + soma) * 100) / 100) + '</b>' +
       (pgaC.valor + soma < 0 ? ' <span class="pg-alerta">(negativo: a pessoa deve ao escritório)</span>' : '');
   }
@@ -1268,6 +1283,11 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   pgaEl('pga-itens').addEventListener('click', function(e){
     const b = e.target.closest('[data-tirar-item]'); if (!b) return;
     pgaItens.splice(+b.dataset.tirarItem, 1); pintarAcerto();
+  });
+  pgaEl('pga-inclui').addEventListener('change', function(){
+    trocarAuto('repasse-incluido', this.checked && pgaC.valor ? { valor: -pgaC.valor,
+      desc: 'Proporcional do mês (' + pgaC.dias + ' de ' + pgaC.nDias + ' dias) já incluído no acerto' } : null);
+    pintarAcerto();
   });
   pgaEl('pga-add-item').addEventListener('click', function(){ pgaItens.push({ desc: '', valor: 0, auto: '' }); pintarAcerto(); });
   function trocarAuto(auto, item){

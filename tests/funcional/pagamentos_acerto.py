@@ -114,13 +114,18 @@ def main():
         # ---- associado: distrato
         pg.click(f"button[data-acerto='{U['assoc']}']"); pg.wait_for_selector('#pga-backdrop.show')
         ok(not pg.is_visible('#pga-rec') and pg.is_visible('#pga-add-distrato'), 'associado: botão do distrato (sem recesso)')
-        pg.click('#pga-add-distrato'); F.esperar(pg, "document.querySelectorAll('.pga-item').length === 2", 8000)
+        pg.click('#pga-add-distrato'); F.esperar(pg, "document.querySelectorAll('.pga-item').length === 1 && document.getElementById('pga-inclui').checked", 8000)
         descs = pg.locator('.pga-item [data-f="desc"]').evaluate_all('els => els.map(e => e.value)')
         vals = pg.locator('.pga-item [data-f="valor"]').evaluate_all('els => els.map(e => e.value)')
-        sinais = pg.locator('.pga-item [data-f="sinal"]').evaluate_all('els => els.map(e => e.value)')
         ok(any('distrato' in d and '15/12/2026' in d for d in descs) and '1.000,00' in vals, 'valor do distrato (R$ 1.000,00) lido de Contratos › Associação', descs)
-        ok(sinais.count('-') == 1 and '800,00' in vals and any('já incluído' in d for d in descs), 'repasse proporcional sai, porque o distrato diz que está incluído', list(zip(descs, sinais, vals)))
-        ok('Total a pagar: R$ 1.000,00' in pg.inner_text('#pga-resumo').replace(' ', ' ').replace('\n', ' '), 'total do associado: R$ 1.000,00', pg.inner_text('#pga-resumo').replace(' ', ' '))
+        resumo = lambda: pg.inner_text('#pga-resumo').replace('\u00a0', ' ').replace('\n', ' ')
+        ok(pg.is_checked('#pga-inclui') and 'já incluído no acerto' in resumo(), 'distrato diz que o repasse está incluído: caixinha "já inclui o proporcional" marcada sozinha', resumo())
+        ok('Total a pagar: R$ 1.000,00' in resumo(), 'total do associado: R$ 1.000,00', resumo())
+        # caixinha à mão (09/12/2026): desmarcar volta a somar o proporcional; marcar tira de novo
+        pg.uncheck('#pga-inclui')
+        ok('Total a pagar: R$ 1.800,00' in resumo() and pg.locator('.pga-item').count() == 1, 'desmarcar a caixinha: proporcional volta (R$ 800 + R$ 1.000)', resumo())
+        pg.check('#pga-inclui')
+        ok('Total a pagar: R$ 1.000,00' in resumo(), 'marcar a caixinha: só o acerto (R$ 1.000,00)', resumo())
         if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'acerto-associado.png'))
         pg.click('#pga-salvar'); pg.wait_for_selector('#pga-backdrop', state='hidden')
 
