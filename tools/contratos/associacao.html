@@ -140,7 +140,7 @@
 
     <div class="card" id="card-desligados">
       <h2>Desligados</h2>
-      <p class="desc">Quem foi excluído do Portal (com a data de saída) e não era CLT. Daqui sai o distrato do associado e a rescisão do estágio do estagiário que já não têm acesso: prepare, confira a prévia, assine pela sociedade (fica registrado aqui) e use <b>⬇ Baixar PDF</b> para colher a assinatura da pessoa por fora (ZapSign), porque ela não entra mais no Portal.</p>
+      <p class="desc">Quem foi excluído do Portal (com a data de saída) e não era CLT. Daqui sai o distrato do associado e a rescisão do estágio do estagiário que já não têm acesso: prepare, confira a prévia, assine pela sociedade e use <b>🔗 Link para assinar</b>: a pessoa, que não entra mais no Portal, assina por um link pessoal confirmando o CPF (o diretor, se incluído, assina no Portal).</p>
       <table><thead><tr><th>Pessoa</th><th>Saída</th><th>Distrato</th><th></th></tr></thead><tbody id="desl-lista"></tbody></table>
     </div>
 
@@ -222,6 +222,20 @@
     <div class="acoes" style="justify-content:flex-end;margin-top:10px;">
       <button class="btn secondary" id="ass-cancelar">Cancelar</button>
       <button class="btn" id="ass-ok">Assinar e enviar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bd" id="link-bd">
+  <div class="modal">
+    <h3>Link para assinar</h3>
+    <p class="sub" id="link-sub" style="margin-bottom:12px;"></p>
+    <div class="field"><label>Link pessoal</label><input id="link-url" readonly></div>
+    <div class="msg" id="link-msg"></div>
+    <div class="acoes" style="justify-content:flex-end;margin-top:10px;">
+      <button class="btn secondary" id="link-fechar">Fechar</button>
+      <a class="btn secondary" id="link-zap" target="_blank" rel="noopener" style="text-decoration:none;">WhatsApp</a>
+      <button class="btn" id="link-copiar">Copiar link</button>
     </div>
   </div>
 </div>
@@ -328,6 +342,7 @@
   let db, auth, eu = null;
   let usuarios = {};      // uid -> users
   let desligados = {};    // uid -> colaboradoresDesligados (excluídos do Portal; retrato do cadastro na saída)
+  let links = {};         // contratoId -> assinaturaLink (link pessoal de assinatura de quem já saiu do Portal)
   let perfis = {};        // uid -> perfis
   let contratos = [];     // contratosAssociacao
   let config = {};        // contratosAssociacaoConfig/modelo
@@ -451,9 +466,11 @@
         .sort(function(a, b){ return (b.criadoEmISO || '').localeCompare(a.criadoEmISO || ''); })[0];
       const sit = !dis ? '<span class="pill none">' + (est ? 'Sem rescisão do estágio' : 'Sem distrato') + '</span>'
         : dis.status === 'assinado' ? '<span class="pill ok">Assinado</span>'
-        : '<span class="pill wait">Assinado pela sociedade</span><span style="font-size:.72rem;color:var(--muted);"> · assinatura da pessoa por fora (PDF)</span>';
+        : '<span class="pill wait">Assinado pela sociedade</span><span style="font-size:.72rem;color:var(--muted);"> · ' + (!dis.assinaturaFora ? 'assinatura da pessoa por fora (PDF)'
+          : linkValido(dis.id) ? 'link enviado, vale até ' + dataLink(links[dis.id].expiraEm) : 'falta a assinatura da pessoa (gere o link)') + '</span>';
       const faltaDir = dis && dis.diretorUid && !dis.interveniente ? '<span style="font-size:.72rem;color:var(--muted);"> · falta o diretor</span>' : '';
       const btns = (dis ? '<button class="btn secondary small" data-ver="' + esc(dis.id) + '">Abrir</button>' : '') +
+        (dis && dis.status === 'aguardando_associado' && dis.assinaturaFora ? '<button class="btn small" data-link="' + esc(dis.id) + '">🔗 ' + (linkValido(dis.id) ? 'Ver link' : 'Link para assinar') + '</button>' : '') +
         (dis && dis.status === 'aguardando_associado' ? '<button class="btn ghost small" data-cancelar="' + esc(dis.id) + '">Cancelar</button>' : '') +
         '<button class="btn ' + (dis ? 'secondary ' : '') + 'small" data-termo-avulso="' + esc(uid) + '">' + (est ? '+ Rescisão do estágio' : '+ Distrato') + '</button>';
       const cargo = d.tipoColaborador === 'associado' ? '' : ' <span class="pill none">' + esc(est ? 'estagiário(a)' : (d.tipoColaborador || 'cargo não definido')) + '</span>';
@@ -679,6 +696,7 @@
     if (b.dataset.preparar) return abrirEditor(b.dataset.preparar);
     if (b.dataset.termo) return abrirTermo(b.dataset.termo, null);
     if (b.dataset.termoAvulso) return abrirTermo(null, null, b.dataset.termoAvulso);
+    if (b.dataset.link) return gerarLink(b.dataset.link);
     if (b.dataset.ver) {
       const c = contratos.find(function(x){ return x.id === b.dataset.ver; }); if (!c) return;
       $('editor').style.display = 'none'; $('termo').style.display = 'none'; $('visor').style.display = 'block';
@@ -695,6 +713,7 @@
       await db.collection('contratosAssociacao').doc(id).update(cancelar
         ? { status: 'cancelado', canceladoEm: ts, canceladoPorUid: auth.currentUser.uid }
         : { status: 'encerrado', encerradoEm: ts, encerradoPorUid: auth.currentUser.uid });
+      if (cancelar && links[id]) { await db.collection('assinaturaLink').doc(links[id].id).delete().catch(function(){}); delete links[id]; }
       await carregarContratos(); renderLista(); renderTermos(); renderDiretoria(); renderDesligados();
     } catch (er) { alert('Não foi possível: ' + er.message); }
   }
@@ -938,6 +957,68 @@
       db.collection('contratosAssociacaoConfig').doc('regras').get()
     ]).then(function(r){ config = r[0].exists ? r[0].data() : {}; regras = r[1].exists ? r[1].data() : {}; });
   }
+  /* ---------- link pessoal de assinatura (quem já saiu do Portal assina sem login, confirmando o CPF) ---------- */
+  function msLink(t){ return t ? (t.toMillis ? t.toMillis() : (t.seconds ? t.seconds * 1000 : new Date(t).getTime())) : 0; }
+  function linkValido(cid){ const l = links[cid]; return !!(l && l.status === 'pendente' && msLink(l.expiraEm) > Date.now()); }
+  function dataLink(t){ return isoParaBR(new Date(msLink(t) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)); }
+  function urlLink(id){ return location.href.split(/\/(?:novo\/)?tools\//)[0] + '/assinar/?t=' + id; }
+  function carregarLinks(){
+    return db.collection('assinaturaLink').get().then(function(s){
+      links = {};
+      s.forEach(function(x){ const l = Object.assign({ id: x.id }, x.data()); if (!links[l.contratoId] || l.status === 'assinado') links[l.contratoId] = l; });
+    }).catch(function(){ links = {}; });
+  }
+  // quem assinou pelo link: a assinatura vai para o termo (exatamente como foi gravada) e o link é apagado
+  async function sincronizarLinks(){
+    let mudou = false;
+    for (const cid of Object.keys(links)) {
+      const l = links[cid]; if (l.status !== 'assinado' || !l.assinatura) continue;
+      const c = contratos.find(function(x){ return x.id === cid; });
+      try {
+        if (c && c.status === 'aguardando_associado')
+          await db.collection('contratosAssociacao').doc(cid).update({ status: 'assinado', associado: l.assinatura, assinadoEm: l.assinadoEm, assinadoEmISO: l.assinatura.assinadoEmISO || '' });
+        await db.collection('assinaturaLink').doc(l.id).delete();
+        delete links[cid]; mudou = true;
+      } catch (e) { console.warn('Assinatura pelo link não copiada:', e); }
+    }
+    if (mudou) await carregarContratos();
+  }
+  function aleatorio(){
+    const b = new Uint8Array(24); crypto.getRandomValues(b);
+    return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function gerarLink(cid){
+    const c = contratos.find(function(x){ return x.id === cid; }); if (!c) return;
+    const uid = c.associadoUid, dsl = desligados[uid] || {};
+    const cpf = String(((c.dados || {}).campos || {}).ASSOCIADO_CPF || dsl.cpf || '').replace(/\D/g, '');
+    if (cpf.length !== 11) { alert('Falta o CPF da pessoa no termo. Sem ele não dá para conferir quem assina pelo link.'); return; }
+    let l = linkValido(cid) ? links[cid] : null;
+    if (!l) {
+      if (links[cid]) await db.collection('assinaturaLink').doc(links[cid].id).delete().catch(function(){});
+      const id = aleatorio(), doc = Object.assign({}, c); delete doc.id;
+      const dados = { contratoId: cid, status: 'pendente', cpfHash: await sha256(id + ':' + cpf),
+        expiraEm: firebase.firestore.Timestamp.fromMillis(Date.now() + 15 * 86400000), criadoEm: firebase.firestore.FieldValue.serverTimestamp(),
+        criadoPorUid: auth.currentUser.uid, nome: c.associadoNome || '', doc: doc };
+      try { await db.collection('assinaturaLink').doc(id).set(dados); }
+      catch (e) { alert(e && e.code === 'permission-denied' ? 'Sem permissão para criar o link. As regras novas do Firestore (v360) precisam ser publicadas.' : 'Não foi possível criar o link: ' + (e && e.message || e)); return; }
+      l = links[cid] = Object.assign({ id: id }, dados, { expiraEm: dados.expiraEm });
+      renderDesligados();
+    }
+    const url = urlLink(l.id), nome = String(c.associadoNome || '').split(' ')[0], ate = dataLink(l.expiraEm);
+    $('link-sub').innerHTML = 'Mande este link para <b>' + esc(c.associadoNome || '') + '</b>. Ele abre sem login: a pessoa lê, confirma o CPF e assina. ' +
+      'Vale até <b>' + esc(ate) + '</b> e só pode ser usado uma vez. A assinatura entra neste termo na próxima vez que você abrir esta página.';
+    $('link-url').value = url; $('link-msg').textContent = ''; $('link-msg').className = 'msg';
+    let tel = String(dsl.telefone || '').replace(/\D/g, ''); if (tel.length === 10 || tel.length === 11) tel = '55' + tel;
+    const texto = 'Olá, ' + nome + '. Segue o link para ler e assinar o ' + (c.tituloDoc || 'termo') + ' com a Fonseca e Braga: ' + url + ' (vale até ' + ate + '; para assinar, confirme seu CPF).';
+    $('link-zap').href = 'https://wa.me/' + (tel.length >= 12 ? tel : '') + '?text=' + encodeURIComponent(texto);
+    $('link-bd').classList.add('show');
+  }
+  $('link-fechar').addEventListener('click', function(){ $('link-bd').classList.remove('show'); });
+  $('link-copiar').addEventListener('click', function(){
+    const i = $('link-url'); i.select();
+    const ok = function(){ $('link-msg').className = 'msg ok'; $('link-msg').textContent = 'Link copiado.'; };
+    (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(ok).catch(function(){ try { document.execCommand('copy'); ok(); } catch (e) {} });
+  });
   function carregarContratos(){
     return db.collection('contratosAssociacao').get().then(function(s){
       contratos = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
@@ -959,8 +1040,9 @@
         db.collection('colaboradoresDesligados').get().then(function(s){
           desligados = {};
           s.forEach(function(x){ const d = x.data(); if (d.tipoColaborador !== 'clt') desligados[x.id] = d; });
-        }).catch(function(){ desligados = {}; })
-      ]).then(function(){
+        }).catch(function(){ desligados = {}; }),
+        carregarLinks()
+      ]).then(function(){ return sincronizarLinks(); }).then(function(){
         $('bloqueio').style.display = 'none'; $('conteudo').style.display = 'block';
         renderConfig(); renderLista(); renderTermos(); renderDiretoria(); renderDesligados();
       });

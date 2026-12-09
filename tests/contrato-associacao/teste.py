@@ -51,7 +51,7 @@ def contexto(p, user, store):
     def rota(route):
         u = route.request.url
         if u.startswith(BASE):
-            if u.split('?')[0].endswith('.html'):
+            if u.split('?')[0].endswith(('.html', '/')):
                 r = route.fetch(); body = re.sub(r'\s+integrity="[^"]+"', '', r.text())
                 return route.fulfill(response=r, body=body)
             return route.continue_()
@@ -373,14 +373,64 @@ with sync_playwright() as p:
     tt = tf.locator('#doc-pages').inner_text()
     ok('CESARIO DESLIGADO TESTE, OAB/MG 163.041, CPF 987.654.321-00' in tt and '[FALTA' not in tt, 'qualificação do desligado com a OAB digitada')
     ok('DIRETOR INTERVENIENTE' not in tt and 'anui a este distrato' not in tt, 'diretor desmarcado: sai da qualificação, da cláusula e das assinaturas')
-    ok('Assinatura colhida fora do Portal' in tt and tt.count('confirmação da senha pessoal do Portal') == 1, 'desligado: a assinatura dele é colhida fora do Portal (só a da sociedade é pela senha do Portal)')
+    ok('Assinatura eletrônica por link pessoal do Portal, com confirmação do CPF' in tt and tt.count('confirmação da senha pessoal do Portal') == 1, 'desligado: a assinatura dele é por link pessoal com CPF (só a da sociedade é pela senha do Portal)')
     pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
     st = pg.evaluate('window.__FAKE_STORE')
     d2 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl1' ]
+    d2_id = [ k.split('/')[1] for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl1' ][0]
     ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041' and d2[0].get('diretorUid') == '' and d2[0].get('assinaturaFora') is True, 'distrato do desligado registrado com a OAB (sem diretor, assinatura dele por fora)')
     ok('Assinado pela sociedade' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-ver]').count() == 1, 'Desligados mostra o distrato e o botão Abrir')
     pg.screenshot(path=os.path.join(FOTOS, 'desligados.png'), full_page=True)
+    # link pessoal de assinatura (v360): o desligado assina sem login, confirmando o CPF
+    ok('falta a assinatura da pessoa' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-link]').count() == 1, 'Desligados: botão "Link para assinar"')
+    pg.click('#desl-lista [data-link]'); pg.wait_for_selector('#link-bd.show')
+    url = pg.input_value('#link-url'); tok = url.split('t=')[-1]
+    st = pg.evaluate('window.__FAKE_STORE'); lk = st.get('assinaturaLink/' + tok, {})
+    import hashlib
+    ok(url.startswith(BASE + '/assinar/?t=') and len(tok) >= 32 and lk.get('contratoId') == d2_id and lk.get('status') == 'pendente'
+       and lk.get('cpfHash') == hashlib.sha256((tok + ':98765432100').encode()).hexdigest() and lk.get('doc', {}).get('textoFinal') == d2[0]['textoFinal'],
+       'link criado: código aleatório, hash do CPF, cópia do termo')
+    ok(pg.get_attribute('#link-zap', 'href').startswith('https://wa.me/') and 'vale até' in pg.inner_text('#link-sub').lower(), 'modal com WhatsApp e validade')
+    pg.click('#link-fechar')
+    ok('link enviado, vale até' in pg.inner_text('#desl-lista') and 'Ver link' in pg.inner_text('#desl-lista'), 'Desligados mostra o link enviado')
+    pg.click('#desl-lista [data-link]'); pg.wait_for_selector('#link-bd.show')
+    ok(pg.input_value('#link-url') == url, 'abrir de novo reaproveita o mesmo link'); pg.click('#link-fechar')
+    st = pg.evaluate('window.__FAKE_STORE')
+    ctx3, _ = contexto(p, None, st)
+    pl = ctx3.new_page(); pl.on('pageerror', lambda e: erros_js.append('link: ' + str(e)))
+    pl.goto(url); pl.wait_for_selector('#assinar')
+    fl = pl.frame_locator('#frame'); fl.locator('.doc-page').first.wait_for(timeout=60000); pl.wait_for_timeout(1200)
+    tl = fl.locator('#doc-pages').inner_text()
+    ok('CESARIO DESLIGADO TESTE' in tl and 'por link pessoal do Portal, com confirmação do CPF' in tl, 'link abre sem login e mostra o termo')
+    pl.check('#li'); pl.fill('#cpf', '111.222.333-44'); assinar_canvas(pl, '#cv'); pl.click('#assinar')
+    pl.wait_for_function("document.getElementById('err').textContent.length > 0")
+    ok('CPF não confere' in pl.inner_text('#err'), 'CPF errado não assina')
+    pl.fill('#cpf', ''); pl.type('#cpf', '98765432100'); ok(pl.input_value('#cpf') == '987.654.321-00', 'máscara do CPF')
+    pl.click('#assinar'); pl.wait_for_selector('text=✓ Assinado')
+    st = pl.evaluate('window.__FAKE_STORE'); lk = st.get('assinaturaLink/' + tok, {})
+    ok(lk.get('status') == 'assinado' and lk['assinatura']['cpf'] == '98765432100' and lk['assinatura']['linkId'] == tok
+       and lk['assinatura']['registroAssinatura']['ip'] == '203.0.113.5' and lk['assinatura']['assinaturaPng'].startswith('data:image/png'), 'assinatura gravada no link (CPF, IP, imagem)')
+    f2 = pl.frame_locator('#frame2'); f2.locator('.doc-page').first.wait_for(timeout=60000); pl.wait_for_timeout(1200)
+    ok('Assinado eletronicamente por link pessoal do Portal em' in f2.locator('#doc-pages').inner_text(), 'cópia assinada para baixar na hora')
+    pl.screenshot(path=os.path.join(FOTOS, 'link-assinado.png'), full_page=True)
+    ctx3.close()
+    ctx5, _ = contexto(p, None, st); p5 = ctx5.new_page(); p5.goto(url); p5.wait_for_selector('.aviso')
+    ok('já registrada' in p5.inner_text('.aviso'), 'link usado não assina de novo'); ctx5.close()
+    # admin abre a página: a assinatura vai para o termo e o link é apagado
+    ctx4, _ = contexto(p, {'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, st)
+    pa = ctx4.new_page(); pa.on('pageerror', lambda e: erros_js.append('admin2: ' + str(e)))
+    pa.goto(BASE + '/tools/contratos/associacao.html'); pa.wait_for_selector('#conteudo', state='visible'); pa.wait_for_timeout(500)
+    st4 = pa.evaluate('window.__FAKE_STORE'); c4 = st4.get('contratosAssociacao/' + d2_id, {})
+    ok(c4.get('status') == 'assinado' and c4.get('associado', {}).get('linkId') == tok and ('assinaturaLink/' + tok) not in st4, 'assinatura copiada para o termo e link apagado')
+    ok(pa.locator('#desl-lista tr', has_text='Cesario').locator('.pill', has_text='Assinado').count() == 1, 'Desligados: distrato assinado')
+    ctx4.close()
+    # (o iframe de outra página lê o armazenamento falso do início; abre o documento numa sessão com o estado novo)
+    ctx6, _ = contexto(p, {'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, st4)
+    p6 = ctx6.new_page(); p6.goto(BASE + '/tools/contratos/associacao-documento.html?id=' + d2_id); p6.locator('.doc-page').first.wait_for(timeout=60000); p6.wait_for_timeout(1500)
+    tv = p6.locator('#doc-pages').inner_text()
+    ok('Assinado eletronicamente por link pessoal do Portal em' in tv and 'por link pessoal com confirmação do CPF' in tv, 'documento final mostra a assinatura pelo link')
+    p6.screenshot(path=os.path.join(FOTOS, 'distrato-assinado-link.png'), full_page=True); ctx6.close()
     # rescisão do estágio (estagiária já excluída do Portal)
     pg.click('#desl-lista button[data-termo-avulso="desl2"]')
     ok('Rescisão do estágio de Estagiaria Desligada' in pg.inner_text('#te-titulo') and pg.locator('#te-escolha option').count() == 1

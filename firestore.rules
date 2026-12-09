@@ -717,8 +717,53 @@ service cloud.firestore {
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['interveniente'])
                         && request.resource.data.interveniente.uid == request.auth.uid
                         && request.resource.data.interveniente.assinaturaPng is string
-                        && request.resource.data.interveniente.assinadoEm == request.time);
+                        && request.resource.data.interveniente.assinadoEm == request.time)
+                    // assinatura por link de quem já foi excluído do Portal (v360): o admin só copia para o termo
+                    // a assinatura exatamente como a pessoa gravou no link (assinaturaLink), do mesmo termo
+                    || (isAdmin()
+                        && resource.data.get('assinaturaFora', false) == true
+                        && resource.data.status == 'aguardando_associado'
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'associado', 'assinadoEm', 'assinadoEmISO'])
+                        && request.resource.data.status == 'assinado'
+                        && request.resource.data.associado.linkId is string
+                        && linkAssinado(request.resource.data.associado.linkId, docId)
+                        && request.resource.data.associado == get(/databases/$(database)/documents/assinaturaLink/$(request.resource.data.associado.linkId)).data.assinatura
+                        && request.resource.data.assinadoEm == get(/databases/$(database)/documents/assinaturaLink/$(request.resource.data.associado.linkId)).data.assinadoEm);
       allow delete: if false;
+    }
+    function linkAssinado(linkId, contratoId) {
+      let l = get(/databases/$(database)/documents/assinaturaLink/$(linkId)).data;
+      return l.contratoId == contratoId && l.status == 'assinado';
+    }
+
+    // Link pessoal de assinatura (v360): quem já foi excluído do Portal (sem login) assina o distrato / a
+    // rescisão do estágio por um link com código aleatório (o id do documento, >= 32 caracteres) e confirma o
+    // CPF. Quem tem o link só lê aquele documento (get; listar só o admin) e só consegue assinar uma vez, dentro
+    // do prazo, informando o CPF que confere com o hash gravado pelo admin (sha256 de "<id>:<cpf só números>").
+    // Depois de copiada para o termo, o admin apaga o link.
+    match /assinaturaLink/{linkId} {
+      allow get: if linkId.size() >= 32;
+      allow list, delete: if isAdmin();
+      allow create: if isAdmin() && linkId.size() >= 32
+                    && request.resource.data.keys().hasOnly(['contratoId', 'status', 'cpfHash', 'expiraEm', 'criadoEm', 'criadoPorUid', 'nome', 'doc'])
+                    && request.resource.data.status == 'pendente'
+                    && request.resource.data.cpfHash is string
+                    && request.resource.data.expiraEm is timestamp
+                    && request.resource.data.criadoPorUid == request.auth.uid
+                    && get(/databases/$(database)/documents/contratosAssociacao/$(request.resource.data.contratoId)).data.get('assinaturaFora', false) == true
+                    && get(/databases/$(database)/documents/contratosAssociacao/$(request.resource.data.contratoId)).data.status == 'aguardando_associado';
+      allow update: if resource.data.status == 'pendente'
+                    && request.time < resource.data.expiraEm
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'assinatura', 'assinadoEm'])
+                    && request.resource.data.status == 'assinado'
+                    && request.resource.data.assinadoEm == request.time
+                    && request.resource.data.assinatura.keys().hasOnly(['linkId', 'cpf', 'assinaturaPng', 'assinadoEm', 'assinadoEmISO', 'registroAssinatura', 'metodo'])
+                    && request.resource.data.assinatura.linkId == linkId
+                    && request.resource.data.assinatura.assinaturaPng is string
+                    && request.resource.data.assinatura.assinaturaPng.size() < 400000
+                    && request.resource.data.assinatura.assinadoEm == request.time
+                    && request.resource.data.assinatura.cpf is string
+                    && hashing.sha256(linkId + ':' + request.resource.data.assinatura.cpf).toHexString().lower() == resource.data.cpfHash;
     }
 
     // ---------- Financeiro (06/12/2026) — tools/financeiro ----------

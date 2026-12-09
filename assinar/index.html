@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Assinatura de documento — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../firebase-config.js"></script>
+<!--
+  Link pessoal de assinatura (v360): quem já saiu do Portal (sem login) lê e assina o distrato / a rescisão do
+  estágio. O link (?t=<código>) aponta para assinaturaLink/{código}; a pessoa confirma o CPF (as regras do Firestore
+  conferem o hash gravado pelo admin) e desenha a assinatura. O texto vem do registro (o site é público).
+-->
+<style>
+  *{box-sizing:border-box;}
+  html,body{margin:0;background:#140f0e;color:#ece6e1;font-family:'Poppins',Arial,sans-serif;}
+  main{width:min(920px,100%);margin:0 auto;padding:18px 14px 40px;}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:14px;}
+  header img{height:40px;}
+  h1{font-size:1.15rem;margin:0 0 6px;}
+  .sub{font-size:.86rem;color:#b3a7a2;line-height:1.55;margin:0 0 12px;}
+  .card{background:#211918;border:1px solid rgba(236,230,225,.16);border-radius:16px;padding:18px;}
+  .baixar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.8rem;color:#b3a7a2;margin:0 0 10px;}
+  .frame{border:1px solid rgba(236,230,225,.2);border-radius:10px;overflow:hidden;background:#0e0b0b;}
+  .frame iframe{display:block;width:100%;height:60vh;border:none;}
+  label{display:block;font-size:.78rem;color:#b3a7a2;margin:14px 0 5px;}
+  input[type=text]{width:100%;max-width:260px;padding:10px 12px;border-radius:8px;border:1px solid rgba(236,230,225,.2);background:#2a1f1e;color:inherit;font-size:1rem;font-family:inherit;}
+  canvas{display:block;width:100%;height:170px;background:#fff;border-radius:10px;touch-action:none;cursor:crosshair;}
+  .check{display:flex;gap:10px;align-items:flex-start;font-size:.86rem;line-height:1.45;color:inherit;margin-top:14px;cursor:pointer;}
+  .check input{margin-top:3px;width:18px;height:18px;flex:0 0 auto;}
+  .acoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px;}
+  button{font-family:inherit;padding:11px 18px;border-radius:8px;border:none;font-weight:600;font-size:.88rem;cursor:pointer;background:#b8362e;color:#fff;}
+  button.sec{background:transparent;color:inherit;border:1px solid rgba(236,230,225,.25);}
+  button.mini{padding:5px 11px;font-size:.74rem;}
+  button:disabled{opacity:.5;cursor:default;}
+  .err{color:#ffb4ae;font-size:.84rem;margin-top:10px;min-height:1em;}
+  .aviso{font-size:.95rem;line-height:1.6;padding:30px 6px;text-align:center;color:#d8cfca;}
+  .ok{color:#9be0a8;}
+  @media (max-width:600px){ main{padding:0;} .card{border-radius:0;border-left:none;border-right:none;} .frame iframe{height:55vh;} header{padding:12px 14px 0;} }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="../assets/logo-dark-small.png" alt="Fonseca e Braga" onerror="this.style.display='none'"></header>
+  <div class="card" id="caixa"><div class="aviso" id="aviso">Carregando o documento…</div></div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = function(id){ return document.getElementById(id); };
+  const caixa = $('caixa');
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function aviso(html){ caixa.innerHTML = '<div class="aviso">' + html + '</div>'; }
+  function comTempo(p, ms, padrao){ return Promise.race([p, new Promise(function(r){ setTimeout(function(){ r(padrao); }, ms); })]); }
+  function ms(t){ return t ? (t.toMillis ? t.toMillis() : (t.seconds ? t.seconds * 1000 : new Date(t).getTime())) : 0; }
+  function dataBR(m){ const d = new Date(m); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+  async function sha256(t){
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+    return Array.prototype.map.call(new Uint8Array(buf), function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+  }
+  function coletarRegistro(){
+    const ip = comTempo(fetch('https://api.ipify.org?format=json', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ return j.ip || ''; }).catch(function(){ return ''; }), 6000, '');
+    const local = !navigator.geolocation ? Promise.resolve({ status: 'indisponível no aparelho' }) : comTempo(new Promise(function(res){
+      navigator.geolocation.getCurrentPosition(function(p){ res({ status: 'ok', lat: Number(p.coords.latitude.toFixed(6)), lng: Number(p.coords.longitude.toFixed(6)), precisaoM: Math.round(p.coords.accuracy) }); },
+        function(err){ res({ status: err && err.code === 1 ? 'não autorizada pelo usuário' : 'não obtida' }); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    }), 16000, { status: 'não obtida (tempo esgotado)' });
+    return Promise.all([ip, local]).then(function(r){ return { ip: r[0], localizacao: r[1], dispositivo: String(navigator.userAgent || '').slice(0, 200) }; });
+  }
+
+  const t = new URLSearchParams(location.search).get('t') || '';
+  if (t.length < 32) return aviso('Link incompleto. Confira se copiou o endereço inteiro que recebeu.');
+  if (typeof firebaseConfig === 'undefined') return aviso('Configuração pendente.');
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const ref = db.collection('assinaturaLink').doc(t);
+
+  ref.get().then(function(s){
+    if (!s.exists) return aviso('Este link não está mais ativo: a assinatura já foi registrada ou o envio foi cancelado.<br>Em caso de dúvida, fale com o escritório.');
+    const L = s.data();
+    if (L.status === 'assinado') return aviso('<b class="ok">✓ Assinatura já registrada.</b><br>Obrigado. Se precisar de uma cópia, peça ao escritório.');
+    if (ms(L.expiraEm) < Date.now()) return aviso('Este link venceu em ' + esc(dataBR(ms(L.expiraEm))) + '. Peça um novo ao escritório.');
+    tela(L);
+  }).catch(function(e){ aviso('Não foi possível abrir o documento: ' + esc(e && e.message || e)); });
+
+  function tela(L){
+    const c = Object.assign({}, L.doc || {}, { id: L.contratoId });
+    const rot = String(c.rotuloSignatario || 'ASSOCIADO');
+    caixa.innerHTML =
+      '<h1>' + esc(c.tituloDoc || 'Documento') + '</h1>' +
+      '<p class="sub">Olá, <b>' + esc(c.associadoNome || '') + '</b>. A Fonseca e Braga enviou este documento para você ler e assinar. ' +
+      'Ele já foi assinado pela sociedade. Leia com atenção; se tiver dúvidas, fale com o escritório antes de assinar. Este link vale até ' + esc(dataBR(ms(L.expiraEm))) + ' e só pode ser usado uma vez.</p>' +
+      '<div class="baixar"><span>Prefere ler com calma? Baixe ou imprima uma cópia.</span>' +
+      '<button type="button" class="sec mini" id="pdf" disabled>⬇ Baixar PDF</button><button type="button" class="sec mini" id="imp" disabled>🖨 Imprimir</button><span id="st"></span></div>' +
+      '<div class="frame"><iframe id="frame" title="Documento"></iframe></div>' +
+      '<label class="check"><input type="checkbox" id="li"><span>Li o documento, entendi as condições e concordo com seus termos.</span></label>' +
+      '<label for="cpf">Seu CPF (para confirmar que é você)</label><input type="text" id="cpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" maxlength="14">' +
+      '<label style="display:flex;justify-content:space-between;align-items:center;">Sua assinatura (dedo ou mouse) <button type="button" class="sec mini" id="limpar">Limpar</button></label>' +
+      '<canvas id="cv"></canvas>' +
+      '<div class="err" id="err"></div>' +
+      '<div class="acoes"><button type="button" id="assinar">✍ Assinar como ' + esc(rot) + '</button></div>';
+
+    const frame = $('frame'), bPdf = $('pdf'), bImp = $('imp'), st = $('st');
+    frame.onload = function(){ try { frame.contentWindow.mostrarContrato(c); bPdf.disabled = false; bImp.disabled = false; } catch (e) {} };
+    frame.src = '../tools/contratos/associacao-documento.html?preview=1&t=' + Date.now();
+    bPdf.onclick = function(){
+      bPdf.disabled = true; st.textContent = 'Gerando PDF…';
+      Promise.resolve().then(function(){ return frame.contentWindow.baixarPdfContrato(); })
+        .then(function(){ st.textContent = 'PDF baixado.'; }).catch(function(e){ st.textContent = 'Não foi possível gerar o PDF.'; })
+        .then(function(){ bPdf.disabled = false; });
+    };
+    bImp.onclick = function(){ try { frame.contentWindow.imprimirContrato(); } catch (e) {} };
+    $('cpf').addEventListener('input', function(){
+      const d = this.value.replace(/\D/g, '').slice(0, 11);
+      this.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1-$2');
+    });
+
+    const registro = coletarRegistro();
+    const cv = $('cv'); let g = null, desenhou = false, desenhando = false;
+    function prep(){
+      const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+      g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#13233f'; desenhou = false;
+    }
+    function pos(e){ const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    cv.addEventListener('pointerdown', function(e){ e.preventDefault(); if (!g) prep(); try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+      desenhando = true; const p = pos(e); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + .1, p.y + .1); g.stroke(); desenhou = true; });
+    cv.addEventListener('pointermove', function(e){ if (!desenhando) return; e.preventDefault(); const p = pos(e); g.lineTo(p.x, p.y); g.stroke(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(ev){ cv.addEventListener(ev, function(){ desenhando = false; }); });
+    setTimeout(prep, 30);
+    $('limpar').onclick = prep;
+    function png(){ const w = Math.min(600, cv.width), h = Math.round(cv.height * w / cv.width), tc = document.createElement('canvas'); tc.width = w; tc.height = h; tc.getContext('2d').drawImage(cv, 0, 0, w, h); return tc.toDataURL('image/png'); }
+
+    const err = $('err');
+    $('assinar').onclick = async function(){
+      const btn = this, cpf = $('cpf').value.replace(/\D/g, '');
+      if (!$('li').checked) { err.textContent = 'Marque que leu e concorda com o documento.'; return; }
+      if (cpf.length !== 11) { err.textContent = 'Digite seu CPF completo (11 números).'; return; }
+      if (!desenhou) { err.textContent = 'Faça sua assinatura no quadro.'; return; }
+      err.textContent = ''; btn.disabled = true; btn.textContent = 'Conferindo…';
+      try {
+        if (c.hashTexto && (await sha256(c.textoFinal || '')) !== c.hashTexto) throw { code: 'texto-alterado' };
+        if ((await sha256(t + ':' + cpf)) !== L.cpfHash) throw { code: 'cpf' };
+        btn.textContent = 'Registrando…';
+        const reg = await comTempo(registro, 8000, null);
+        const ts = firebase.firestore.FieldValue.serverTimestamp(), iso = new Date().toISOString(), img = png();
+        await ref.update({ status: 'assinado', assinadoEm: ts, assinatura: { linkId: t, cpf: cpf, assinaturaPng: img, assinadoEm: ts, assinadoEmISO: iso,
+          registroAssinatura: reg || { ip: '', localizacao: { status: 'não obtida' } }, metodo: 'Assinatura desenhada por link pessoal + confirmação do CPF' } });
+        // cópia já com a assinatura, para baixar agora
+        const assinado = Object.assign({}, c, { status: 'assinado', associado: { linkId: t, assinaturaPng: img, assinadoEmISO: iso, registroAssinatura: reg || {} } });
+        caixa.innerHTML = '<h1 class="ok">✓ Assinado</h1><p class="sub">Sua assinatura foi registrada no documento. Se quiser, baixe uma cópia agora.</p>' +
+          '<div class="baixar"><button type="button" class="sec mini" id="pdf2" disabled>⬇ Baixar PDF assinado</button><span id="st2"></span></div>' +
+          '<div class="frame"><iframe id="frame2" title="Documento assinado"></iframe></div>';
+        const f2 = $('frame2'), b2 = $('pdf2');
+        f2.onload = function(){ try { f2.contentWindow.mostrarContrato(assinado); b2.disabled = false; } catch (e) {} };
+        f2.src = '../tools/contratos/associacao-documento.html?preview=1&t=' + Date.now();
+        b2.onclick = function(){ b2.disabled = true; $('st2').textContent = 'Gerando PDF…';
+          Promise.resolve().then(function(){ return f2.contentWindow.baixarPdfContrato(); }).then(function(){ $('st2').textContent = 'PDF baixado.'; })
+            .catch(function(){ $('st2').textContent = 'Não foi possível gerar o PDF.'; }).then(function(){ b2.disabled = false; }); };
+      } catch (e) {
+        const code = e && e.code;
+        if (code === 'cpf') err.textContent = 'O CPF não confere com o cadastrado para este documento. Confira os números.';
+        else if (code === 'texto-alterado') err.textContent = 'O texto deste documento não confere com o que a sociedade assinou. Não assine e avise o escritório.';
+        else if (code === 'permission-denied') err.textContent = 'Não foi possível registrar: o link pode ter vencido ou já ter sido usado. Fale com o escritório.';
+        else err.textContent = 'Não foi possível assinar: ' + (e && e.message ? e.message : e);
+        btn.disabled = false; btn.textContent = '✍ Assinar como ' + rot;
+      }
+    };
+  }
+})();
+</script>
+</body>
+</html>
