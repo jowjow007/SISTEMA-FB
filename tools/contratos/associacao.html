@@ -916,9 +916,11 @@
     $('termos-lista').innerHTML = docs.length ? docs.map(function(x){
       const st = STATUS[x.status] || ['none', x.status];
       const btns = '<button class="btn secondary small" data-ver="' + esc(x.id) + '">Abrir</button>' +
+        (x.status === 'aguardando_associado' && x.assinaturaFora ? '<button class="btn small" data-link="' + esc(x.id) + '">🔗 ' + (linkValido(x.id) ? 'Ver link' : 'Link para assinar') + '</button>' : '') +
         (x.status === 'aguardando_associado' ? '<button class="btn ghost small" data-cancelar="' + esc(x.id) + '">Cancelar envio</button>' : '');
       return '<tr><td><b>' + esc(x.tituloDoc || x.termoId) + '</b><br><span style="font-size:.72rem;color:var(--muted);">' + esc(isoParaBR((x.criadoEmISO || '').slice(0, 10))) + '</span></td>' +
         '<td>' + esc(x.associadoNome || '') + '</td><td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span>' +
+        (x.status === 'aguardando_associado' && x.assinaturaFora ? '<span style="font-size:.72rem;color:var(--muted);"> · ' + (linkValido(x.id) ? 'link enviado, vale até ' + dataLink(links[x.id].expiraEm) : 'sem acesso ao Portal: assina pelo link') + '</span>' : '') +
         (x.diretorUid && !x.interveniente && x.status !== 'cancelado' ? '<span style="font-size:.72rem;color:var(--muted);"> · falta o diretor</span>' : '') + '</td>' +
         '<td><div class="acoes" style="justify-content:flex-end;">' + btns + '</div></td></tr>';
     }).join('') : '<tr><td colspan="4" style="color:var(--muted);">Nenhum termo enviado ainda.</td></tr>';
@@ -1002,7 +1004,7 @@
       try { await db.collection('assinaturaLink').doc(id).set(dados); }
       catch (e) { alert(e && e.code === 'permission-denied' ? 'Sem permissão para criar o link. As regras novas do Firestore (v360) precisam ser publicadas.' : 'Não foi possível criar o link: ' + (e && e.message || e)); return; }
       l = links[cid] = Object.assign({ id: id }, dados, { expiraEm: dados.expiraEm });
-      renderDesligados();
+      renderDesligados(); renderTermos();
     }
     const url = urlLink(l.id), nome = String(c.associadoNome || '').split(' ')[0], ate = dataLink(l.expiraEm);
     $('link-sub').innerHTML = 'Mande este link para <b>' + esc(c.associadoNome || '') + '</b>. Ele abre sem login: a pessoa lê, confirma o CPF e assina. ' +

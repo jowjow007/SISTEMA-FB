@@ -384,6 +384,7 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(FOTOS, 'desligados.png'), full_page=True)
     # link pessoal de assinatura (v360): o desligado assina sem login, confirmando o CPF
     ok('falta a assinatura da pessoa' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-link]').count() == 1, 'Desligados: botão "Link para assinar"')
+    ok(pg.locator('#termos-lista [data-link]').count() == 1 and 'assina pelo link' in pg.inner_text('#termos-lista'), 'Termos enviados: botão "Link para assinar" também')
     pg.click('#desl-lista [data-link]'); pg.wait_for_selector('#link-bd.show')
     url = pg.input_value('#link-url'); tok = url.split('t=')[-1]
     st = pg.evaluate('window.__FAKE_STORE'); lk = st.get('assinaturaLink/' + tok, {})
