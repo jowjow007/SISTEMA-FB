@@ -356,7 +356,7 @@ with sync_playwright() as p:
     ok(len(dis) == 1 and dis[0]['associadoUid'] == 'ext1' and dis[0]['contratoId'] == '' and dis[0].get('contratoExterno') is True
        and dis[0]['status'] == 'aguardando_associado' and dis[0]['dados']['campos']['VALOR_ACORDO'] == 1000
        and dis[0]['dados']['campos']['CONTRATO_INICIO'] == '2026-08-11', 'distrato gravado para o associado, com a data do contrato externo')
-    ok(dis[0].get('diretorUid') == 'hecy' and dis[0].get('diretorNome') == 'HECY BRAGA DE OLIVEIRA', 'distrato gravado com o diretor para assinar')
+    ok(dis[0].get('diretorUid') == 'hecy' and dis[0].get('assinaturaFora') is False and dis[0].get('diretorNome') == 'HECY BRAGA DE OLIVEIRA', 'distrato gravado com o diretor para assinar')
     ok('Distrato' in pg.inner_text('#termos-lista') and 'falta o diretor' in pg.inner_text('#termos-lista'), 'distrato aparece na lista de termos (falta o diretor)')
     # distrato de quem já foi excluído do Portal (seção Desligados), com a OAB que faltava no retrato
     pg.click('#desl-lista button[data-termo-avulso="desl1"]')
@@ -373,11 +373,12 @@ with sync_playwright() as p:
     tt = tf.locator('#doc-pages').inner_text()
     ok('CESARIO DESLIGADO TESTE, OAB/MG 163.041, CPF 987.654.321-00' in tt and '[FALTA' not in tt, 'qualificação do desligado com a OAB digitada')
     ok('DIRETOR INTERVENIENTE' not in tt and 'anui a este distrato' not in tt, 'diretor desmarcado: sai da qualificação, da cláusula e das assinaturas')
+    ok('Assinatura colhida fora do Portal' in tt and tt.count('confirmação da senha pessoal do Portal') == 1, 'desligado: a assinatura dele é colhida fora do Portal (só a da sociedade é pela senha do Portal)')
     pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
     st = pg.evaluate('window.__FAKE_STORE')
     d2 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl1' ]
-    ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041' and d2[0].get('diretorUid') == '', 'distrato do desligado registrado com a OAB (sem diretor)')
+    ok(len(d2) == 1 and d2[0]['associadoOab'] == 'OAB/MG 163.041' and d2[0]['dados']['campos']['ASSOCIADO_OAB'] == 'OAB/MG 163.041' and d2[0].get('diretorUid') == '' and d2[0].get('assinaturaFora') is True, 'distrato do desligado registrado com a OAB (sem diretor, assinatura dele por fora)')
     ok('Assinado pela sociedade' in pg.inner_text('#desl-lista') and pg.locator('#desl-lista [data-ver]').count() == 1, 'Desligados mostra o distrato e o botão Abrir')
     pg.screenshot(path=os.path.join(FOTOS, 'desligados.png'), full_page=True)
     # rescisão do estágio (estagiária já excluída do Portal)
@@ -400,7 +401,7 @@ with sync_playwright() as p:
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
     st = pg.evaluate('window.__FAKE_STORE')
     d3 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl2' ]
-    ok(len(d3) == 1 and d3[0]['termoId'] == 'rescisao-estagio' and d3[0]['rotuloSignatario'] == 'ESTAGIÁRIO(A)' and d3[0]['dados']['campos']['AUXILIO_TRANSPORTE'] == 0,
+    ok(len(d3) == 1 and d3[0]['termoId'] == 'rescisao-estagio' and d3[0]['rotuloSignatario'] == 'ESTAGIÁRIO(A)' and d3[0]['dados']['campos']['AUXILIO_TRANSPORTE'] == 0 and d3[0].get('assinaturaFora') is True,
        'rescisão do estágio registrada (assinatura da estagiária por fora)')
     ok(pg.locator('#desl-lista tr', has_text='Estagiaria').locator('.pill', has_text='Assinado pela sociedade').count() == 1, 'Desligados mostra a rescisão assinada pela sociedade')
     # remuneração da Diretoria
