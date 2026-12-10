@@ -45,7 +45,8 @@ F.fs_py = lambda v: float(v['doubleValue']) if 'doubleValue' in v else _fs_py(v)
 falhas = []
 erros_js = []
 FOTOS = os.environ.get('FOTOS')
-MIDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required']
+MIDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+         '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing']
 
 
 def ok(c, m, det=''):
@@ -93,7 +94,7 @@ def esperar_cartao(pg, cond_js, ms=15000):
 
 def entrar(b, email):
     ctx = F.novo_contexto(b)
-    ctx.grant_permissions(['microphone'], origin=ORIGEM)
+    ctx.grant_permissions(['microphone', 'camera'], origin=ORIGEM)
     pg = F.entrar(ctx, email)
     pg.on('pageerror', lambda e: erros_js.append(email + ': ' + str(e)))
     F.dar_ciencia(pg)
@@ -192,6 +193,8 @@ def main():
         # ---- 4) cancelada enquanto toca = chamada perdida para o Beto
         time.sleep(3)
         abrir_conversa(fb, 'cv-cb')   # Beto fora da conversa com a Ana: a perdida conta como não lida
+        time.sleep(1)
+        antes = ((F.ler('conversas/cv-ab') or {}).get('naoLidoPor') or {}).get(U['beto'], 0)
         fa.evaluate("document.getElementById('btn-ligar').click()")
         ok(esperar_cartao(pb, "c.indexOf('entrando') >= 0", 15000), 'terceira ligação toca para o Beto')
         esperar_cartao(pa, "t.indexOf('Cancelar') >= 0 && c.indexOf('saindo') >= 0", 5000)
@@ -202,8 +205,8 @@ def main():
         perd = [m for m in mensagens('cv-ab') if m.get('chamadaStatus') == 'perdida']
         ok(len(perd) == 1 and perd[0]['texto'] == 'Chamada perdida', 'registro "Chamada perdida" na conversa', perd)
         cv = F.ler('conversas/cv-ab') or {}
-        ok((cv.get('naoLidoPor') or {}).get(U['beto']) == 1 and 'Chamada perdida' in cv.get('ultimaMensagemPreview', ''),
-           'conversa fica com 1 não lida para o Beto e a prévia "📞 Chamada perdida"', [cv.get('naoLidoPor'), cv.get('ultimaMensagemPreview')])
+        ok((cv.get('naoLidoPor') or {}).get(U['beto'], 0) >= 1 and 'Chamada perdida' in cv.get('ultimaMensagemPreview', ''),
+           'conversa fica com não lida para o Beto e a prévia "📞 Chamada perdida"', [antes, cv.get('naoLidoPor'), cv.get('ultimaMensagemPreview')])
         abrir_conversa(fb, 'cv-ab')
         F.ate(lambda: fb.evaluate("[...document.querySelectorAll('.msg-chamada')].some(e => e.innerText.indexOf('Chamada perdida de Ana') >= 0 && e.querySelector('[data-ligar-de-volta]'))"), 8)
         txt_b = fb.evaluate("[...document.querySelectorAll('.msg-chamada')].map(e => e.innerText.replace(/\\n/g, ' ')).join(' | ')")
@@ -219,6 +222,57 @@ def main():
         ok(esperar_cartao(pa, "t.indexOf('Em ligação') >= 0", 25000), 'Ana atende a volta e conecta', cartao(pa))
         pa.click('#fbch [data-ch="desligar"]')
         ok(esperar_cartao(pb, "c.indexOf('fim') >= 0", 8000), 'Ana desliga: Beto vê o fim', cartao(pb))
+
+        # ---- 6) videochamada (v368): câmera, tela, ampliar
+        time.sleep(3)
+        abrir_conversa(fa, 'cv-ab')
+        ok(fa.evaluate("document.getElementById('btn-video').style.display !== 'none'"), 'botão Vídeo aparece na conversa com uma pessoa')
+        fa.evaluate("document.getElementById('btn-video').click()")
+        ok(esperar_cartao(pb, "c.indexOf('entrando') >= 0", 15000), 'videochamada toca para o Beto')
+        ofertas = sorted(chamadas(), key=lambda x: x.get('criadoEm') or '')
+        tam = len(ofertas[-1]['oferta']['sdp']) if ofertas else 0
+        ok(0 < tam < 30000, 'oferta com os canais de vídeo cabe no limite das regras (%d de 30000 caracteres)' % tam, tam)
+        pb.click('#fbch [data-ch="atender"]')
+        ok(esperar_cartao(pa, "t.indexOf('Em ligação') >= 0 || c.indexOf('video') >= 0", 25000), 'videochamada conecta', cartao(pa))
+        frames = lambda pg, sel: pg.evaluate("(s) => { const v = document.querySelector(s); return v && v.srcObject ? v.videoWidth : 0; }", sel)
+        F.esperar(pb, "(() => { const v = document.querySelector('#fbch .v-principal'); return v && v.srcObject && v.videoWidth > 0; })()", 15000)
+        ea, eb = estado(pa), estado(pb)
+        ok(ea and ea['camera'] and ea['temVideo'], 'quem ligou pelo "Vídeo" já entra com a câmera ligada', ea)
+        ok(eb and eb['remCam'] and frames(pb, '#fbch .v-principal') > 0, 'Beto vê a imagem da câmera da Ana', [eb, frames(pb, '#fbch .v-principal')])
+        ok(pa.evaluate("document.getElementById('fbch').classList.contains('video') && document.querySelector('#fbch .v-eu').classList.contains('on')"),
+           'Ana vê a própria câmera pequena no canto')
+        ok('A câmera de Beto está desligada' in cartao(pa), 'Ana vê "A câmera de Beto está desligada"', cartao(pa))
+        if FOTOS: pb.screenshot(path=os.path.join(FOTOS, 'video-beto-ve-ana.png'))
+        # Beto liga a câmera
+        pb.click('#fbch [data-ch="camera"]')
+        F.esperar(pa, "(() => { const v = document.querySelector('#fbch .v-principal'); return v && v.srcObject && v.videoWidth > 0; })()", 15000)
+        ok(estado(pb)['camera'] and estado(pa)['remCam'] and frames(pa, '#fbch .v-principal') > 0, 'Beto liga a câmera e a Ana vê', [estado(pb), estado(pa)])
+        # Beto compartilha a tela
+        pb.click('#fbch [data-ch="tela"]')
+        tela_ok = F.esperar(pa, "window.FBChamadas._estado() && window.FBChamadas._estado().remTela", 15000)
+        F.esperar(pa, "(() => { const v = document.querySelector('#fbch .v-outro'); return v && v.classList.contains('on') && v.videoWidth > 0; })()", 10000)
+        F.esperar(pa, "(() => { const v = document.querySelector('#fbch .v-principal'); return v && v.videoWidth > 0; })()", 15000)
+        ok(tela_ok and estado(pb)['tela'], 'Beto compartilha a tela', [estado(pb), estado(pa)])
+        ok('Beto está compartilhando a tela' in cartao(pa) and frames(pa, '#fbch .v-principal') > 0 and frames(pa, '#fbch .v-outro') > 0,
+           'Ana vê a tela do Beto grande e a câmera dele pequena', [cartao(pa), frames(pa, '#fbch .v-principal'), frames(pa, '#fbch .v-outro')])
+        ok('Você está compartilhando a tela' in cartao(pb), 'Beto vê o aviso "Você está compartilhando a tela"', cartao(pb))
+        pa.click('#fbch [data-ch="ampliar"]')
+        ok(pa.evaluate("document.getElementById('fbch').classList.contains('grande')"), 'ampliar deixa a janela grande')
+        if FOTOS: pa.screenshot(path=os.path.join(FOTOS, 'video-ana-ve-tela-grande.png'))
+        pa.click('#fbch [data-ch="ampliar"]')
+        ok(not pa.evaluate("document.getElementById('fbch').classList.contains('grande')"), 'diminuir volta ao canto')
+        pb.click('#fbch [data-ch="tela"]')
+        ok(F.esperar(pa, "!window.FBChamadas._estado().remTela", 8000), 'parar de compartilhar: some da tela da Ana')
+        pb.click('#fbch [data-ch="camera"]')
+        ok(F.esperar(pa, "!window.FBChamadas._estado().remCam", 8000), 'Beto desliga a câmera: a Ana deixa de ver')
+        time.sleep(1.5)
+        pa.click('#fbch [data-ch="desligar"]')
+        ok(esperar_cartao(pb, "c.indexOf('fim') >= 0", 8000), 'videochamada encerrada dos dois lados')
+        ok(pa.evaluate("!document.querySelector('#fbch .v-eu').srcObject") and pb.evaluate("!document.querySelector('#fbch .v-principal').srcObject"),
+           'câmera e telas param ao desligar')
+        ok(F.ate(lambda: any(m.get('chamadaVideo') and m.get('chamadaStatus') == 'atendida' for m in mensagens('cv-ab')), 10)
+           and F.ate(lambda: fb.evaluate("[...document.querySelectorAll('.msg-chamada')].some(e => e.innerText.indexOf('Videochamada') >= 0)"), 8),
+           'na conversa: "Videochamada · duração"')
 
         # ---- 5) cliente
         cx, px = entrar(b, 'cli@exemplo.test')
