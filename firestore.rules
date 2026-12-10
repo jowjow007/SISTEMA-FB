@@ -1015,6 +1015,23 @@ service cloud.firestore {
                     && request.resource.data.em == request.time;
       allow update, delete: if false;
     }
+    // Cobertura (10/12/2026): o robô conta, dia a dia, todos os e-mails que chegaram e para onde foi cada um. Só o dono lê.
+    match /emailsConferenciaCobertura/{dia} {
+      allow read: if isDonoConferencia();
+      allow write: if false;
+    }
+    // Procurar e-mail (10/12/2026): o dono cola o link do Gmail; o id é o do e-mail (16 dígitos hexadecimais).
+    // O robô responde na rodada seguinte (status 'pedido' → 'feito'). Pedir de novo regrava o pedido inteiro.
+    match /emailsConferenciaBuscas/{docId} {
+      allow read: if isDonoConferencia();
+      allow create, update: if isDonoConferencia()
+                    && docId.matches('^[0-9a-f]{16}$')
+                    && request.resource.data.keys().hasOnly(['status', 'porEmail', 'em'])
+                    && request.resource.data.status == 'pedido'
+                    && request.resource.data.porEmail == request.auth.token.email
+                    && request.resource.data.em == request.time;
+      allow delete: if false;
+    }
     // Contratos é área restrita: só quem tem a aba (liberada pelo admin com senha) lê e gera contratos.
     // A mesma coleção guarda o histórico do Criador de Documentos (procuração, recibo...), com tipos próprios:
     // esses a equipe toda usa (a consulta do Criador filtra por esses tipos).

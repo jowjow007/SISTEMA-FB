@@ -13,6 +13,12 @@
 // Configurações do projeto › Propriedades do script › CHAVE_JSON — nunca neste arquivo nem no GitHub.
 //
 // 5) Atende os pedidos "Trazer para a conferência" feitos na tela Descartados do portal (emailsConferenciaResgates).
+// 6) Cobertura (10/12/2026): conta, dia a dia, TODOS os e-mails que chegaram na caixa e diz para onde cada um foi
+//    (conferência, descartados, enviados por você, spam, lixeira). O que não tiver destino aparece em vermelho
+//    no portal (emailsConferenciaCobertura/{AAAA-MM-DD}).
+// 7) Procurar e-mail (10/12/2026): o dono cola o link do Gmail no portal; o robô diz onde o e-mail está e por quê
+//    (emailsConferenciaBuscas/{id}).
+// Desde 10/12/2026 os e-mails enviados por colegas do escritório (@fonsecaebraga.com.br) também entram.
 //
 // Funções para rodar pelo editor: testarAcessos (não grava nada), conferirAgora, instalarAgendamento,
 // incluirCoResponsaveisNosParados (uma vez, depois de pôr alguém em coResponsaveis de uma caixa).
@@ -47,7 +53,9 @@ var CONFIG = {
   diasAcompanhar: 30,  // por quanto tempo se continua procurando a resposta
   // As abas do Gmail (Social, Atualizações…) NÃO entram no filtro: nesta caixa elas recebem e-mails de verdade.
   // O que é automático sai pelos cabeçalhos (função automatico) e pela lista remetentesIgnorados.
-  filtroGmail: '-in:sent -in:chats -in:drafts -in:spam -in:trash -from:me -from:fonsecaebraga.com.br',
+  // Colegas do escritório entram desde 10/12/2026 (antes havia -from:fonsecaebraga.com.br); só o que VOCÊ enviou fica fora.
+  filtroGmail: '-in:sent -in:chats -in:drafts -in:spam -in:trash -from:me',
+  diasCobertura: 7,    // dias contados na tela Cobertura do portal
   // Remetentes que nunca precisam de resposta: endereço inteiro, domínio ('@nubank.com.br') ou final do
   // domínio ('.jus.br' = qualquer tribunal). Lista inicial montada com o diagnóstico de 28/10/2026.
   remetentesIgnorados: [
@@ -68,6 +76,8 @@ var TEXTOS = 'emailsConferenciaTextos';
 var DESCARTES = 'emailsConferenciaDescartes';
 // Pedidos do dono (tela Descartados do portal): "trazer este e-mail descartado para a conferência".
 var RESGATES = 'emailsConferenciaResgates';
+var COBERTURA = 'emailsConferenciaCobertura';
+var BUSCAS = 'emailsConferenciaBuscas';
 var LIMITE_TEXTO = 3000;
 var CABECALHOS = ['From', 'To', 'Cc', 'Subject', 'Message-ID', 'Auto-Submitted', 'Precedence',
                   'List-Unsubscribe', 'List-Id', 'X-Autoreply', 'X-Autorespond'];
@@ -118,12 +128,14 @@ function conferirAgora() {
   try {
     migrarTextos();
     resumo.novos = registrarNovos();
+    try { resumo.buscas = atenderBuscas(); } catch (e5) { Logger.log('Falha ao atender as buscas: ' + e5); }
     try { resumo.resgatados = atenderResgates(); } catch (e4) { Logger.log('Falha ao atender os pedidos de resgate: ' + e4); }
     try { completarTambemEm(); } catch (e3) { Logger.log('Falha ao completar tambemEm: ' + e3); }
     var r = atualizarRespostas();
     resumo.respondidos = r.respondidos;
     resumo.pendentes = r.pendentes;
     resumo.textos = completarTextos();
+    try { resumo.semDestino = conferirCobertura(); } catch (e6) { Logger.log('Falha na cobertura: ' + e6); resumo.erroCobertura = String(e6).slice(0, 300); }
   } catch (e) {
     resumo.erro = String(e && e.message || e).slice(0, 500);
     throw e;
@@ -212,7 +224,7 @@ function registrarNovos() {
 // O documento de um e-mail na conferência (c = resultado de classificar, com a caixa já decidida).
 function documentoConferencia(m, c) {
     var resp = c.caixa.responsavel, co = (c.caixa.coResponsaveis || []).filter(function(u) { return u !== resp; });
-    return {
+    var doc = {
       caixa: c.caixa.id,
       tambemEm: c.outras || [],
       assunto: (m.h['subject'] || '(sem assunto)').slice(0, 300),
@@ -231,6 +243,15 @@ function documentoConferencia(m, c) {
       textos: false,
       criadoEm: new Date()
     };
+    // Quem cuida da caixa mandou o e-mail para ela mesma (ex.: a Dra. Yasmin copiando condominio@ no que envia):
+    // entra na conferência, mas já fechado — não há o que responder.
+    if (c.de.email === resp || co.indexOf(c.de.email) >= 0) {
+      doc.status = 'ignorado';
+      doc.ignoradoPor = 'robô da conferência';
+      doc.ignoradoEm = new Date();
+      doc.ignoradoMotivo = 'Enviado pelo próprio responsável da caixa (' + (CONFIG.nomes[c.de.email] || c.de.email) + '); não precisa de resposta.';
+    }
+    return doc;
 }
 
 // Pedidos "Trazer para a conferência" (tela Descartados, só o dono): o e-mail entra na caixa escolhida como
@@ -280,7 +301,7 @@ function atualizarRespostas() {
 // padrão da caixa (o e-mail pode ter sido respondido antes de o responsável ser trocado no portal).
 function acharResposta(d) {
   var recebido = d.recebidoEm.getTime();
-  var achou = respostaNoFio(CONFIG.caixaPrincipal, d.threadId, recebido);
+  var achou = respostaNoFio(CONFIG.caixaPrincipal, d.threadId, recebido, d.deEmail);
   if (achou) { achou.usuario = CONFIG.caixaPrincipal; return achou; }
   if (!d.messageId) return null;
   var padrao = [];
@@ -290,7 +311,7 @@ function acharResposta(d) {
   });
   for (var i = 0; i < outros.length; i++) {
     var tid = fioPorMessageId(outros[i], d.messageId);
-    achou = tid && respostaNoFio(outros[i], tid, recebido);
+    achou = tid && respostaNoFio(outros[i], tid, recebido, d.deEmail);
     if (achou) { achou.usuario = outros[i]; return achou; }
   }
   return null;
@@ -443,7 +464,8 @@ function automatico(h, email) {
 }
 
 // Primeira mensagem do fio, depois do recebimento, enviada por alguém do escritório (rascunhos não contam).
-function respostaNoFio(usuario, threadId, depoisDe) {
+// Mensagem do próprio remetente não é resposta (e-mail de colega: ele mesmo pode escrever de novo no fio).
+function respostaNoFio(usuario, threadId, depoisDe, remetente) {
   if (!threadId) return null;
   var t = gmail(usuario, 'threads/' + threadId, { format: 'metadata', metadataHeaders: ['From'] });
   if (!t) return null;
@@ -452,6 +474,7 @@ function respostaNoFio(usuario, threadId, depoisDe) {
     var m = msgs[i], rot = m.labelIds || [];
     if (+m.internalDate <= depoisDe || rot.indexOf('DRAFT') >= 0) continue;
     var de = separarRemetente(cabecalhos(m)['from']);
+    if (remetente && de.email === String(remetente).toLowerCase()) continue;
     if (rot.indexOf('SENT') >= 0 || de.email.slice(-CONFIG.dominio.length - 1) === '@' + CONFIG.dominio) {
       return { id: m.id, em: +m.internalDate, por: de.email || usuario };
     }
@@ -462,6 +485,117 @@ function respostaNoFio(usuario, threadId, depoisDe) {
 function fioPorMessageId(usuario, messageId) {
   var r = gmail(usuario, 'messages', { q: 'rfc822msgid:' + messageId, maxResults: 5 });
   return r && r.messages && r.messages.length ? r.messages[0].threadId : null;
+}
+
+// ======================================================================
+// Cobertura: para onde foi cada e-mail que chegou (10/12/2026)
+// ======================================================================
+
+// Todos os ids de uma busca no Gmail da caixa principal (com spam e lixeira quando pedido).
+function listarIds(q, comSpamLixeira) {
+  var ids = [], pagina;
+  do {
+    var r = gmail(CONFIG.caixaPrincipal, 'messages', { q: q, maxResults: 500, pageToken: pagina, includeSpamTrash: comSpamLixeira ? true : undefined });
+    (r.messages || []).forEach(function(m) { ids.push(m.id); });
+    pagina = r.nextPageToken;
+  } while (pagina && ids.length < 5000);
+  return ids;
+}
+
+function resumoMsg(m) {
+  var de = separarRemetente(m.h['from']);
+  return { id: m.id, em: new Date(m.internalDate), de: (de.nome || de.email).slice(0, 120), deEmail: de.email.slice(0, 150),
+           assunto: (m.h['subject'] || '(sem assunto)').slice(0, 200), para: (m.h['to'] || '').slice(0, 200) };
+}
+
+// Para cada um dos últimos CONFIG.diasCobertura dias (horário de Brasília), conta o que chegou e para onde foi.
+// Grava emailsConferenciaCobertura/{AAAA-MM-DD}. Devolve quantos e-mails ficaram sem destino (deveria ser 0).
+function conferirCobertura() {
+  var N = CONFIG.diasCobertura, agora = new Date(), semDestinoTotal = 0;
+  var hojeSP = Utilities.formatDate(agora, 'America/Sao_Paulo', 'yyyy-MM-dd').split('-').map(Number);
+  var inicioHoje = Date.UTC(hojeSP[0], hojeSP[1] - 1, hojeSP[2], 3, 0, 0);   // 00:00 em Brasília (UTC−3)
+  var desde = new Date(inicioHoje - (N - 1) * 864e5);
+  var naConf = {}, desc = {};
+  consultar(filtroCampo('recebidoEm', 'GREATER_THAN_OR_EQUAL', desde)).forEach(function(d) { naConf[d._id] = true; });
+  consultar(filtroCampo('recebidoEm', 'GREATER_THAN_OR_EQUAL', desde), null, DESCARTES).forEach(function(d) { desc[d._id] = d.motivo || 'descartado'; });
+  for (var i = 0; i < N; i++) {
+    var ini = inicioHoje - i * 864e5, fim = ini + 864e5;
+    var faixa = 'after:' + Math.floor(ini / 1000) + ' before:' + Math.floor(fim / 1000);
+    var total = listarIds(faixa + ' -in:chats -in:drafts', true);
+    var rec = {}; listarIds(faixa + ' ' + CONFIG.filtroGmail).forEach(function(id) { rec[id] = true; });
+    var spam = {}; listarIds(faixa + ' in:spam', true).forEach(function(id) { spam[id] = true; });
+    var lixo = {}; listarIds(faixa + ' in:trash', true).forEach(function(id) { lixo[id] = true; });
+    var c = { conferencia: 0, descartados: 0, enviadosPorVoce: 0, spam: 0, lixeira: 0, semDestino: 0 };
+    var listas = { spam: [], lixeira: [], semDestino: [] };
+    total.forEach(function(id) {
+      if (naConf[id]) c.conferencia++;
+      else if (desc[id]) c.descartados++;
+      else if (spam[id]) { c.spam++; listas.spam.push(id); }
+      else if (lixo[id]) { c.lixeira++; listas.lixeira.push(id); }
+      else if (rec[id]) { c.semDestino++; listas.semDestino.push(id); }
+      else c.enviadosPorVoce++;
+    });
+    var det = {};
+    ['spam', 'lixeira', 'semDestino'].forEach(function(k) {
+      det[k] = lerMensagens(CONFIG.caixaPrincipal, listas[k].slice(0, 40)).map(resumoMsg);
+    });
+    var dia = Utilities.formatDate(new Date(ini), 'America/Sao_Paulo', 'yyyy-MM-dd');
+    gravar(COBERTURA, dia, {
+      dia: dia, total: total.length, conferencia: c.conferencia, descartados: c.descartados,
+      enviadosPorVoce: c.enviadosPorVoce, spam: c.spam, lixeira: c.lixeira, semDestino: c.semDestino,
+      listaSpam: det.spam, listaLixeira: det.lixeira, listaSemDestino: det.semDestino,
+      atualizadoEm: new Date()
+    });
+    semDestinoTotal += c.semDestino;
+  }
+  return semDestinoTotal;
+}
+
+// ======================================================================
+// Procurar e-mail (pedido do dono pelo portal, com o link do Gmail)
+// ======================================================================
+
+// Para cada pedido, lê o e-mail na caixa principal e grava onde ele está e por quê. Se ele não está na
+// conferência, passa a constar nos Descartados (com o motivo), para o botão "Trazer para a conferência" funcionar.
+function atenderBuscas() {
+  var feitos = 0;
+  consultar(filtroCampo('status', 'EQUAL', 'pedido'), 30, BUSCAS).forEach(function(b) {
+    var id = b._id, r = { status: 'feito', atendidoEm: new Date() };
+    var m = /^[0-9a-f]{16}$/.test(id) ? gmail(CONFIG.caixaPrincipal, 'messages/' + id, { format: 'metadata', metadataHeaders: CABECALHOS }) : null;
+    if (!m) {
+      r.achou = false;
+      r.explicacao = 'Este e-mail não existe na caixa ' + CONFIG.caixaPrincipal + '. O link provavelmente é de outra conta do Gmail ' +
+                     '(o "u/0", "u/1" do link é a ordem das contas no navegador), ou o e-mail foi apagado de vez.';
+      atualizar(BUSCAS, id, r); feitos++; return;
+    }
+    m = paraMensagem(m);
+    var rot = m.rotulos, de = separarRemetente(m.h['from']), c = classificar(m);
+    r.achou = true;
+    r.resumo = resumoMsg(m);
+    r.cc = (m.h['cc'] || '').slice(0, 300);
+    r.rotulos = rot.slice(0, 30);
+    var conf = fs('get', '/' + COLECAO + '/' + id);
+    if (conf.codigo === 200) {
+      r.ondeEsta = 'conferencia';
+    } else {
+      var motivo, detalhe;
+      if (rot.indexOf('SPAM') >= 0) { motivo = 'spam'; detalhe = 'O Gmail mandou este e-mail para o Spam.'; }
+      else if (rot.indexOf('TRASH') >= 0) { motivo = 'lixeira'; detalhe = 'Este e-mail está na Lixeira (alguém apagou).'; }
+      else if (rot.indexOf('SENT') >= 0 || de.email === CONFIG.caixaPrincipal) { motivo = 'enviadoPorVoce'; detalhe = 'Foi enviado por você (' + CONFIG.caixaPrincipal + ').'; }
+      else if (c.motivo) { motivo = c.motivo; detalhe = c.detalhe; }
+      else if (de.email.slice(-CONFIG.dominio.length - 1) === '@' + CONFIG.dominio) { motivo = 'interno'; detalhe = 'Enviado por colega do escritório — até 10/12/2026 esses e-mails ficavam fora da conferência.'; }
+      else { motivo = 'foraDoPeriodo'; detalhe = 'Chegou antes de o robô passar a olhar este período (o robô registra o que chegou nos últimos ' + CONFIG.diasNovos + ' dias).'; }
+      r.ondeEsta = 'fora';
+      r.motivo = motivo;
+      r.explicacao = detalhe;
+      criarVarios(DESCARTES, [{ id: id, dados: { recebidoEm: new Date(m.internalDate), deNome: de.nome.slice(0, 150), deEmail: de.email.slice(0, 150),
+        assunto: (m.h['subject'] || '(sem assunto)').slice(0, 300), para: (m.h['to'] || '').slice(0, 300), cc: (m.h['cc'] || '').slice(0, 300),
+        motivo: motivo, motivoDetalhe: String(detalhe || '').slice(0, 200), porBusca: true } }]);
+    }
+    atualizar(BUSCAS, id, r);
+    feitos++;
+  });
+  return feitos;
 }
 
 // ======================================================================
@@ -613,6 +747,7 @@ function paraFs(v) {
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (Array.isArray(v)) return { arrayValue: v.length ? { values: v.map(paraFs) } : {} };
+  if (typeof v === 'object') return { mapValue: campos(v) };
   return { stringValue: String(v) };
 }
 
@@ -623,6 +758,7 @@ function deFs(v) {
   if ('integerValue' in v) return +v.integerValue;
   if ('doubleValue' in v) return v.doubleValue;
   if ('arrayValue' in v) return (v.arrayValue.values || []).map(deFs);
+  if ('mapValue' in v) { var o = {}; var f = v.mapValue.fields || {}; Object.keys(f).forEach(function(k) { o[k] = deFs(f[k]); }); return o; }
   return null;
 }
 
