@@ -250,6 +250,16 @@ html.embed .layout{grid-template-columns:1fr !important}
 
   var MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   var LOGO_URL = new URL('../../assets/logo-light.png', location.href).href;
+  // timbrado do parceiro Fonseca, Braga e Oliveira (10/12/2026): escolhido no Criador de Documentos, que avisa por mensagem
+  var LOGO_FBO_URL = new URL('../../assets/timbre-fbo/logo-light.png', location.href).href;
+  var TIMBRADO = /[?&]timbrado=fbo\b/.test(location.search) ? 'fbo' : 'fb';
+  window.addEventListener('message', function(e){
+    if (!e.data || e.data.type !== 'cobrancas-timbrado') return;
+    var t = e.data.timbrado === 'fbo' ? 'fbo' : 'fb';
+    if (t === TIMBRADO) return;
+    TIMBRADO = t;
+    try { atualizar(); } catch (err) {}
+  });
   var PREF_KEY = 'fb-cobrancas-prefs';
 
   var cobrancas = [];      // todas as linhas da planilha
@@ -758,7 +768,8 @@ html.embed .layout{grid-template-columns:1fr !important}
     return { titulo: titulo, total: saldo, bruto: tot.total, abatido: totAbat, qtd: itens.length, html: '<!doctype html>\n<html lang="pt-BR">\n<head>\n<meta charset="utf-8">\n<title>' + esc(titulo) + '</title>\n<style>\n' + CSS_RELATORIO + '\n</style>\n</head>\n<body>\n' +
       '<svg width="0" height="0" style="position:absolute">' + ICONES + '</svg>\n' +
       '<div class="page">\n<div class="faixa"></div>\n' +
-      '<header>\n<img src="' + esc(LOGO_URL) + '" alt="Fonseca e Braga — Sociedade de Advogados">\n' +
+      '<header>\n' + (TIMBRADO === 'fbo' ? '<img src="' + esc(LOGO_FBO_URL) + '" alt="Fonseca, Braga e Oliveira" style="height:20mm">'
+        : '<img src="' + esc(LOGO_URL) + '" alt="Fonseca e Braga — Sociedade de Advogados">') + '\n' +
       '<div class="titulo"><h1>Relatório de Débitos<br>em Aberto</h1><p>' + ico('i-cal') + 'Posição em ' + fmtDataLonga(ref) + '</p></div>\n</header>\n<hr>\n' +
       '<section class="cliente">\n' +
       '<div class="bloco"><div class="ic" style="background:var(--vinho-cl);color:var(--vinho)">' + ico('i-build') + '</div><div>' +
@@ -792,7 +803,7 @@ html.embed .layout{grid-template-columns:1fr !important}
       '<li>' + ico('i-phone') + '<span>Dúvidas: financeiro pelo (34) 3225-2737.</span></li></ul></div>\n' +
       '</section>\n' +
       '<div class="assin"><div>Uberlândia/MG, ' + fmtDataLonga(ref) + '.</div>' +
-      '<div style="text-align:right"><b>Fonseca e Braga Sociedade de Advogados</b><br>Departamento Financeiro</div></div>\n' +
+      '<div style="text-align:right"><b>' + (TIMBRADO === 'fbo' ? 'Fonseca, Braga e Oliveira Sociedade de Advogados' : 'Fonseca e Braga Sociedade de Advogados') + '</b><br>Departamento Financeiro</div></div>\n' +
       '<footer><div class="linha1">Beneficiário: Jonathan Fonseca Sociedade Individual de Advocacia · CNPJ 57.704.224/0001-00</div>' +
       '<div class="contatos"><span>' + ico('i-pin') + 'R. Sen. Salgado Filho, 426 · Tabajaras · Uberlândia/MG</span>' +
       '<span>' + ico('i-phone') + '(34) 3225-2737</span><span>' + ico('i-mail') + 'financeiro@fonsecaebraga.com.br</span>' +

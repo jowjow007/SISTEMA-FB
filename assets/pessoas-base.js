@@ -62,12 +62,18 @@
       var e = end0(c) || {}, r = (c.representantes || [])[0] || {};
       var o = { tipo: 'pj', razaoSocial: txt(c.nome), cnpj: fmtDoc(c.doc),
         sedeEndereco: e.logradouro ? [txt(e.logradouro) + (e.numero ? ', nº ' + e.numero : ''), txt(e.complemento), txt(e.bairro), e.cep ? 'CEP ' + e.cep : ''].filter(Boolean).join(', ') : txt(c.endereco),
-        repNome: txt(r.nome), repCpf: txt(r.cpf), repNacionalidade: txt(r.nacionalidade), repProfissao: txt(r.profissao) };
+        repNome: txt(r.nome), repCpf: txt(r.cpf), repNacionalidade: txt(r.nacionalidade), repProfissao: txt(r.profissao),
+        // campos separados do endereço (Criador de Documentos, 10/12/2026); sem endereço estruturado, a linha inteira vai na rua
+        sedeLogradouro: e.logradouro ? txt(e.logradouro) : txt(c.endereco), sedeNumero: txt(e.numero), sedeComplemento: txt(e.complemento),
+        sedeBairro: txt(e.bairro), sedeCep: txt(e.cep) };
       if (txt(e.cidade)) o.sedeCidade = txt(e.cidade);   // sem cidade na base, fica a do formulário (Uberlândia)
       return o;
     }
+    var ep = end0(c) || {};
     return { tipo: 'pf', nome: txt(c.nome), nacionalidade: txt(c.nacionalidade), estadoCivil: txt(c.estadoCivil), profissao: txt(c.profissao),
-      cpf: fmtDoc(c.doc), endereco: enderecoTexto(c) };
+      cpf: fmtDoc(c.doc), endereco: enderecoTexto(c),
+      logradouro: ep.logradouro ? txt(ep.logradouro) : txt(c.endereco), numero: txt(ep.numero), complemento: txt(ep.complemento), bairro: txt(ep.bairro),
+      cidadeUf: [txt(ep.cidade), txt(ep.uf)].filter(Boolean).join('/'), cep: txt(ep.cep) };
   }
   function paraContratante(c) {   // Contratos (contratante / representante)
     var e = end0(c) || {};
@@ -97,7 +103,8 @@
       endereco: o.logradouro ? '' : txt(o.endereco) };
   }
   function pjDoc(o) {   // pessoa jurídica do Criador de Documentos
-    return { tipo: 'PJ', nome: txt(o.razaoSocial), doc: soDig(o.cnpj), enderecos: [], endereco: [txt(o.sedeEndereco), txt(o.sedeCidade), txt(o.sedeEstado)].filter(Boolean).join(', '),
+    var es = o.sedeNumero || o.sedeBairro || o.sedeCep ? endEstruturado(o.sedeLogradouro, o.sedeNumero, o.sedeComplemento, o.sedeBairro, o.sedeCidade, o.sedeCep) : null;
+    return { tipo: 'PJ', nome: txt(o.razaoSocial), doc: soDig(o.cnpj), enderecos: es ? [es] : [], endereco: es ? '' : [txt(o.sedeEndereco), txt(o.sedeCidade), txt(o.sedeEstado)].filter(Boolean).join(', '),
       representantes: o.repNome ? [{ nome: txt(o.repNome), cpf: txt(o.repCpf), nacionalidade: txt(o.repNacionalidade), profissao: txt(o.repProfissao), cargo: txt(o.repCargo) }] : [] };
   }
   function pessoasDeDocumento(d) {   // dados de um item do Criador de Documentos
