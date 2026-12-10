@@ -1984,6 +1984,7 @@
 <script src="autorizacao-restrita.js"></script>
 <script src="admin-config.js"></script>
 <script src="comunicados.js"></script>
+<script src="chamadas.js"></script>
 <script src="contrato-associacao.js"></script>
 <script>
 (function(){
@@ -2842,6 +2843,7 @@
       els.forcePasswordScreen.style.display = 'none';
       els.appScreen.style.display = 'none';
       currentProfile = null;
+      if (window.FBChamadas) window.FBChamadas.parar();
       return;
     }
     db.collection('users').doc(user.uid).get().then(function(doc){
@@ -2918,6 +2920,7 @@
     subscribeValidacoes();
     verificarAvisoFotoObrigatoria();
     iniciarPresenca();
+    iniciarChamadas();
   }
 
   // Heartbeat de presença: marca o usuário como "online" enquanto o portal estiver
@@ -4699,6 +4702,18 @@
   els.mhSearchBtn.addEventListener('click', function(){
     els.tabstripPanel.classList.add('mobile-open');
     els.tabstripBackdrop.classList.add('show');
+  // Ligações de voz (chamadas.js, v367): só equipe (cliente não liga). Quem ligou registra o resultado na conversa
+  // do Chat — o iframe do Chat já existe, porque a ligação começa por lá.
+  function iniciarChamadas(){
+    if (!window.FBChamadas || !currentProfile || ehContaCliente(currentProfile.role)) return;
+    window.FBChamadas.iniciar({
+      db: db, auth: auth, uid: currentProfile.uid, nome: currentProfile.displayName || currentProfile.email || '',
+      registrar: function(conversaId, info){
+        const chat = acharTabPermitida(function(l){ return l.indexOf('chat') !== -1; });
+        if (chat) chamarNaFerramenta(chat.id, '__registrarChamada', [conversaId, info]);
+      }
+    });
+  }
     els.drawerGlobalSearch.focus();
   });
   els.mbnMenu.addEventListener('click', function(){

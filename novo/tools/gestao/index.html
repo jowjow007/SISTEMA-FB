@@ -152,6 +152,24 @@ iframe.tool-frame{flex:1 1 auto;width:100%;border:none;background:var(--ds-pri);
 .stat-card .n{font-size:1.2rem;font-weight:700;font-family:var(--ds-font)}
 .stat-card .l{font-size:.72rem;color:var(--muted);margin-top:2px}
 .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  /* Adiantamentos (v367): pílula no cartão + quadro de lembrete no topo */
+  .pg-adi{display:inline-flex;align-items:center;gap:6px;background:rgba(224,150,60,.12);border:1px solid rgba(224,150,60,.55);color:#e0963c;border-radius:99px;padding:2px 10px;font:inherit;font-size:.74rem;font-weight:600;cursor:pointer;}
+  .pg-adi:hover{background:rgba(224,150,60,.22);}
+  .pg-adi.feito{background:var(--panel-2);border-color:var(--line-strong);color:var(--muted);font-weight:500;}
+  .pg-adi-quadro{border:1px solid rgba(224,150,60,.55);border-left:4px solid #e0963c;background:rgba(224,150,60,.07);border-radius:10px;padding:9px 14px;margin:0 0 12px;}
+  .pg-adi-quadro h4{margin:0 0 6px;font-size:.8rem;color:#e0963c;text-transform:uppercase;letter-spacing:.05em;}
+  .pg-adi-linha{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:.8rem;padding:4px 0;border-top:1px dashed var(--line-strong);}
+  .pg-adi-linha:first-of-type{border-top:0;}
+  .pg-adi-linha .v{font-weight:700;font-variant-numeric:tabular-nums;}
+  .pg-adi-linha .q{color:var(--muted);font-size:.74rem;}
+  .pg-adi-linha .atras{color:#e0614f;font-weight:600;font-size:.74rem;}
+  .pg-adi-linha .acoes{margin-left:auto;display:flex;gap:10px;}
+  .pgd-grade{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0;}
+  .pgd-grade label{display:flex;flex-direction:column;gap:5px;font-size:.74rem;color:var(--muted);font-weight:600;}
+  .pgd-grade input,.pgd-grade textarea{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;font-size:.85rem;padding:7px 9px;width:100%;box-sizing:border-box;}
+  .pgd-grade .larga{grid-column:1/-1;}
+  .pgd-grade textarea{resize:vertical;min-height:52px;}
+  @media (max-width:640px){ .pgd-grade{grid-template-columns:1fr;} }
 .toolbar input[type="text"],.toolbar select{background:var(--panel-2);border:1px solid var(--line-strong);border-radius:8px;padding:8px 11px;color:var(--paper);font-size:.82rem}
 .toolbar input[type="text"]{flex:1 1 220px;max-width:320px}
 .toolbar .spacer{flex:1 1 auto}
@@ -655,6 +673,28 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   </div>
 </div>
 
+<!-- Adiantamento (Pagamentos, só admin): valor pago antes, descontado no pagamento do mês escolhido -->
+<div class="modal-backdrop" id="pgd-backdrop">
+  <div class="modal" style="max-width:520px;">
+    <h3 id="pgd-titulo">Adiantamento</h3>
+    <p style="font-size:.8rem;color:var(--muted);margin-top:-8px;line-height:1.5;" id="pgd-info"></p>
+    <div class="pgd-grade">
+      <label>Valor adiantado (R$)<input id="pgd-valor" inputmode="decimal" placeholder="0,00"></label>
+      <label>Pago em<input type="date" id="pgd-data"></label>
+      <label>Descontar no pagamento de<input type="month" id="pgd-mes"></label>
+      <label id="pgd-vezes-box">Em quantas vezes<input type="number" id="pgd-vezes" min="1" max="12" step="1" value="1"></label>
+      <label class="larga">Observação (opcional)<textarea id="pgd-obs" maxlength="500" placeholder="Ex.: pediu para pagar a matrícula da faculdade"></textarea></label>
+    </div>
+    <p class="pga-vazio" id="pgd-parcelas"></p>
+    <div class="msg-err" id="pgd-err"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="pgd-excluir" style="margin-right:auto;color:#e0614f;display:none;">Excluir</button>
+      <button type="button" class="btn" id="pgd-cancelar">Cancelar</button>
+      <button type="button" class="btn primary" id="pgd-salvar">Salvar adiantamento</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal genérico: quem tem uma permissão da Gestão (cadastrar patrimônio, senhas…) -->
 <div class="modal-backdrop" id="pgb-backdrop">
   <div class="modal">
@@ -1051,6 +1091,20 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   // acerto do desligamento: pagamentosColaboradores/acerto_{uid} (campo mesAcerto = mês da saída, sem o campo "mes",
   // para não contar como pago). Itens: { desc, valor (negativo = desconto), auto ('recesso'|'distrato'|'repasse-incluido'|'') }
   let pgAcertos = {}, pgAcUnsub = null;
+  // adiantamentos (v367): pagamentosColaboradores/adiant_{id} com tipo 'adiantamento' (sem "mes"/"mesAcerto": não entram nas outras listas).
+  // { uid, nome, valor, dataAdiantamento (ISO), mesDesconto (AAAA-MM), obs, status 'aberto'|'descontado', parcela '1/3', grupo }
+  // Abertos com mesDesconto = mês da tela saem do valor a pagar; ao marcar pago viram 'descontado' e vão para o registro do pagamento.
+  let pgAdiant = [];
+  function somaValores(lista){ return Math.round((lista || []).reduce(function(s, i){ return s + (Number(i.valor) || 0); }, 0) * 100) / 100; }
+  function adiantDoMes(uid){
+    return pgAdiant.filter(function(a){ return a.uid === uid && a.mesDesconto === pgMes && a.status !== 'descontado'; })
+      .sort(function(a, b){ return String(a.dataAdiantamento || '').localeCompare(String(b.dataAdiantamento || '')); });
+  }
+  function mesSeguinte(mes){ const p = mes.split('-'); const d = new Date(+p[0], +p[1], 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function nomeMes(mes){
+    const p = String(mes || '').split('-'); if (p.length !== 2) return mes || '';
+    return ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'][+p[1] - 1] + '/' + p[0];
+  }
   function somaAcerto(uid){
     const a = pgAcertos[uid];
     return a ? Math.round((a.itens || []).reduce(function(s, i){ return s + (Number(i.valor) || 0); }, 0) * 100) / 100 : 0;
@@ -1078,10 +1132,11 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     document.getElementById('pg-scroll').innerHTML =
       '<div class="mod-head"><div><h2>💳 Pagamentos do mês</h2><p>Quem não é CLT (estagiários, associados e sócios). O valor é proporcional aos dias no escritório quando a pessoa entrou ou saiu no mês. Só você vê esta tela.</p></div>' +
         '<div class="actions-cell">' + voltarColabHtml() + '<input type="month" id="pg-mes" value="' + pgMes + '"></div></div>' +
+      '<div id="pg-adi-quadro"></div>' +
       '<div class="stat-row" id="pg-stats"></div>' +
       '<div class="pg-cab"><span>Colaborador</span><span>Período no mês</span><span class="dir">Valor mensal</span><span class="dir">A pagar</span><span class="centro">Situação</span></div>' +
       '<div class="pg-lista" id="pg-tbody"></div>' +
-      '<p class="pg-nota">A tela abre no mês anterior (o mês trabalhado); troque o mês no campo acima. O proporcional usa a data de ingresso e a de saída da ficha de cada um — sem data de ingresso, conta o mês inteiro. Valor mensal = campo "Remuneração" dos custos do colaborador (Colaboradores › editar). Quem foi excluído do portal continua aqui, com a data de saída, até o pagamento ser marcado e você clicar em "Tirar da lista". No mês da saída aparece o botão "Lançar acerto do desligamento" (recesso do estágio, valor do distrato, descontos e outros itens), que soma no valor a pagar.</p>';
+      '<p class="pg-nota">A tela abre no mês anterior (o mês trabalhado); troque o mês no campo acima. O proporcional usa a data de ingresso e a de saída da ficha de cada um — sem data de ingresso, conta o mês inteiro. Valor mensal = campo "Remuneração" dos custos do colaborador (Colaboradores › editar). Quem foi excluído do portal continua aqui, com a data de saída, até o pagamento ser marcado e você clicar em "Tirar da lista". No mês da saída aparece o botão "Lançar acerto do desligamento" (recesso do estágio, valor do distrato, descontos e outros itens), que soma no valor a pagar. Em "💸 Adiantamento" você registra um valor pago antes da data, com o mês em que ele será descontado (pode dividir em parcelas): nesse mês ele sai sozinho do valor a pagar, e enquanto não for descontado aparece no quadro laranja do topo.</p>';
     document.getElementById('pg-mes').addEventListener('change', function(e){ pgMes = e.target.value || hojeISO().slice(0, 7); ouvirPagos(); renderPagamentos(); });
     db.collection('users').onSnapshot(function(snap){
       pgUsuarios = snap.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); })
@@ -1093,6 +1148,10 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
         .filter(function(u){ return !u.removidoDaLista && u.tipoColaborador !== 'clt'; });
       renderPagamentos();
     }, function(){ pgDesligados = []; });
+    db.collection('pagamentosColaboradores').where('tipo', '==', 'adiantamento').onSnapshot(function(snap){
+      pgAdiant = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+      renderPagamentos();
+    }, function(){ pgAdiant = []; });
     ouvirPagos();
   }
   function ouvirPagos(){
@@ -1114,17 +1173,20 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   function renderPagamentos(){
     const tbody = document.getElementById('pg-tbody');
     if (!tbody) return;
+    renderQuadroAdiant();
     const linhas = pgUsuarios.concat(pgDesligados).map(function(u){
-        const c = calcularPagamento(u, pgMes), ac = somaAcerto(u.uid);
-        return { u: u, c: c, ac: ac, t: Math.round((c.valor + ac) * 100) / 100 };
+        const c = calcularPagamento(u, pgMes), ac = somaAcerto(u.uid), adi = adiantDoMes(u.uid), ad = somaValores(adi);
+        return { u: u, c: c, ac: ac, adi: adi, ad: ad, t: Math.round((c.valor + ac - ad) * 100) / 100 };
       })
-      .filter(function(x){ return x.c.dias > 0 || pgPagos[x.u.uid] || pgAcertos[x.u.uid]; })
+      .filter(function(x){ return x.c.dias > 0 || pgPagos[x.u.uid] || pgAcertos[x.u.uid] || x.adi.length; })
       .sort(function(a, b){ return (a.u.displayName || '').localeCompare(b.u.displayName || ''); });
     const total = linhas.reduce(function(s, x){ return s + (pgPagos[x.u.uid] ? (pgPagos[x.u.uid].valor || 0) : x.t); }, 0);
     const pago = linhas.reduce(function(s, x){ return s + (pgPagos[x.u.uid] ? (pgPagos[x.u.uid].valor || 0) : 0); }, 0);
     const semPix = linhas.filter(function(x){ return !x.u.pixChave; }).length;
+    const adiantado = linhas.reduce(function(s, x){ const pg = pgPagos[x.u.uid]; return s + (pg ? somaValores(pg.adiantamentos) : x.ad); }, 0);
     document.getElementById('pg-stats').innerHTML =
-      '<div class="stat-card"><div class="n">' + formatBRL(total) + '</div><div class="l">total do mês</div></div>' +
+      '<div class="stat-card"><div class="n">' + formatBRL(total) + '</div><div class="l">total do mês' +
+        (adiantado ? ' · <b style="color:#e0963c">' + formatBRL(Math.round(adiantado * 100) / 100) + ' já adiantado</b>' : '') + '</div></div>' +
       '<div class="stat-card"><div class="n" style="color:#4caf6e">' + formatBRL(pago) + '</div><div class="l">já pago</div></div>' +
       '<div class="stat-card"><div class="n" style="color:var(--gold)">' + formatBRL(Math.max(0, total - pago)) + '</div><div class="l">a pagar</div></div>' +
       '<div class="stat-card"><div class="n">' + linhas.length + '</div><div class="l">pessoas' + (semPix ? ' · <b style="color:#e0614f">' + semPix + ' sem PIX</b>' : '') + '</div></div>';
@@ -1158,15 +1220,10 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
             (u.desligado ? ' · <span class="pg-alerta">desligado(a)</span>' : '') + '</small></div>' +
           '<div class="pg-periodo">' + periodo + '</div>' +
           '<div class="pg-num">' + (c.base ? formatBRL(c.base) : '<span class="pg-alerta">sem valor</span>') + '</div>' +
-          '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : x.t) +
-            ((pg ? pg.acerto && pg.acerto.length : ac && (ac.itens || []).length)
-              ? (((pg ? pg.acerto : ac.itens) || []).some(function(i){ return i.auto === 'repasse-incluido'; })
-                  ? '<small>acerto (já inclui o proporcional do mês)</small>'
-                  : '<small>mês ' + formatBRL(pg ? (pg.valorMes != null ? pg.valorMes : pg.valor) : c.valor) + ' + acerto ' + formatBRL(pg ? Math.round((pg.valor - (pg.valorMes || 0)) * 100) / 100 : x.ac) + '</small>') : '') +
-          '</div>' +
+          '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : x.t) + detalheTotal(x, pg, ac) + '</div>' +
           situacao +
         '</div>' +
-        '<div class="pg-dados">' + pix + conta + botaoAcerto(u, pg, ac) +
+        '<div class="pg-dados">' + pix + conta + botaoAcerto(u, pg, ac) + pilulasAdiant(u, pg, x.adi) +
           '<button type="button" class="pg-link pg-editar" data-editar-banco="' + u.uid + '">✎ editar dados bancários</button></div>' +
       '</div>';
     }).join('') : '<p class="pg-vazio">Ninguém para pagar neste mês.</p>';
@@ -1179,28 +1236,114 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     if (pg) return pg.acerto && pg.acerto.length ? '<button type="button" class="pg-link pg-acerto" data-acerto="' + u.uid + '">💼 ver acerto (' + pg.acerto.length + (pg.acerto.length === 1 ? ' item' : ' itens') + ')</button>' : '';
     return '<button type="button" class="btn small pg-acerto" data-acerto="' + u.uid + '">💼 ' + (n ? 'Acerto do desligamento (' + n + (n === 1 ? ' item' : ' itens') + ')' : 'Lançar acerto do desligamento') + '</button>';
   }
+  // linha pequena embaixo do "A pagar": de onde vem o valor (mês, acerto, adiantamento)
+  function detalheTotal(x, pg, ac){
+    const itensAc = pg ? (pg.acerto || []) : (ac ? ac.itens || [] : []);
+    const adi = pg ? somaValores(pg.adiantamentos) : x.ad;
+    if (!itensAc.length && !adi) return '';
+    const valorMes = pg ? (pg.valorMes != null ? pg.valorMes : pg.valor) : x.c.valor;
+    let s;
+    if (itensAc.some(function(i){ return i.auto === 'repasse-incluido'; })) s = 'acerto (já inclui o proporcional do mês)';
+    else if (itensAc.length) s = 'mês ' + formatBRL(valorMes) + ' + acerto ' + formatBRL(pg ? somaValores(pg.acerto) : x.ac);
+    else s = 'mês ' + formatBRL(valorMes);
+    if (adi) s += ' <b style="color:#e0963c">− adiantamento ' + formatBRL(adi) + '</b>';
+    return '<small>' + s + '</small>';
+  }
+  function pilulasAdiant(u, pg, abertos){
+    const lista = pg ? (pg.adiantamentos || []) : abertos;
+    const desc = function(a){ return formatBRL(a.valor) + ' em ' + formatDataBR(a.dataAdiantamento) + (a.parcela ? ' (parcela ' + escapeHtml(a.parcela) + ')' : ''); };
+    return lista.map(function(a){
+      return pg
+        ? '<button type="button" class="pg-adi feito" data-adiant="' + escapeHtml(a.id) + '" title="' + escapeHtml(a.obs || '') + '">💸 Adiantamento ' + desc(a) + ' — descontado</button>'
+        : '<button type="button" class="pg-adi" data-adiant="' + escapeHtml(a.id) + '" title="' + escapeHtml(a.obs || 'Clique para ver ou mudar') + '">💸 Adiantado ' + desc(a) + ' — sai deste pagamento</button>';
+    }).join('') + (pg ? '' : '<button type="button" class="pg-link" data-adiant-novo="' + u.uid + '">💸 + adiantamento</button>');
+  }
+  // quadro laranja do topo: todos os adiantamentos ainda não descontados, de qualquer mês
+  function renderQuadroAdiant(){
+    const el = document.getElementById('pg-adi-quadro'); if (!el) return;
+    const abertos = pgAdiant.filter(function(a){ return a.status !== 'descontado'; })
+      .sort(function(a, b){ return (a.mesDesconto || '').localeCompare(b.mesDesconto || '') || (a.nome || '').localeCompare(b.nome || ''); });
+    if (!abertos.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="pg-adi-quadro"><h4>💸 Adiantamentos a descontar (' + abertos.length + ') — ' + formatBRL(somaValores(abertos)) + '</h4>' +
+      abertos.map(function(a){
+        return '<div class="pg-adi-linha"><b>' + escapeHtml(a.nome || '') + '</b><span class="v">' + formatBRL(a.valor) + '</span>' +
+          '<span class="q">adiantado em ' + formatDataBR(a.dataAdiantamento) + (a.parcela ? ' · parcela ' + escapeHtml(a.parcela) : '') +
+            ' · descontar no pagamento de <b>' + nomeMes(a.mesDesconto) + '</b>' + (a.obs ? ' · ' + escapeHtml(a.obs) : '') + '</span>' +
+          (a.mesDesconto < pgMesPadrao() ? '<span class="atras">mês já passou — confira</span>' : '') +
+          '<span class="acoes">' + (a.mesDesconto !== pgMes ? '<button type="button" class="pg-link" data-ver-mes="' + escapeHtml(a.mesDesconto) + '">ver o mês</button>' : '') +
+            '<button type="button" class="pg-link" data-adiant="' + escapeHtml(a.id) + '">✎ mudar</button></span></div>';
+      }).join('') + '</div>';
+  }
+  // o mês em que a tela abre (o mês trabalhado): antes dele, adiantamento aberto é esquecido
+  function pgMesPadrao(){ const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
   document.addEventListener('click', function(e){
-    const t = e.target.closest('[data-copiar],[data-pagar],[data-desfazer],[data-tirar],[data-editar-banco],[data-acerto]');
+    const t = e.target.closest('[data-copiar],[data-pagar],[data-desfazer],[data-tirar],[data-editar-banco],[data-acerto],[data-adiant],[data-adiant-novo],[data-ver-mes]');
     if (!t || !souAdmin) return;
     const achar = function(uid){ return pgUsuarios.concat(pgDesligados).find(function(u){ return u.uid === uid; }); };
     if (t.dataset.copiar !== undefined) { copiarTexto(t, t.dataset.copiar); return; }
     if (t.dataset.pagar) {
       const u = achar(t.dataset.pagar); if (!u) return;
       const c = calcularPagamento(u, pgMes), ac = pgAcertos[u.uid], itens = ac ? (ac.itens || []) : [];
-      const valor = Math.round((c.valor + somaAcerto(u.uid)) * 100) / 100;
+      const adi = adiantDoMes(u.uid), ad = somaValores(adi);
+      const bruto = Math.round((c.valor + somaAcerto(u.uid)) * 100) / 100;
+      let valor = Math.round((bruto - ad) * 100) / 100, sobra = 0;
+      // adiantou mais do que o mês: a diferença vira um adiantamento para o mês seguinte (nada se perde)
+      if (ad && valor < 0) {
+        sobra = -valor;
+        if (!confirm('O adiantamento (' + formatBRL(ad) + ') passa do valor deste pagamento (' + formatBRL(bruto) + ').\n\n' +
+          'Este mês fica R$ 0,00 e a diferença de ' + formatBRL(sobra) + ' passa a ser descontada no pagamento de ' + nomeMes(mesSeguinte(pgMes)) + '.\n\nContinuar?')) return;
+        valor = 0;
+      }
       t.disabled = true;
       const reg = {
         uid: u.uid, nome: u.displayName || u.email || '', mes: pgMes, valor: valor, dias: c.dias, diasMes: c.nDias,
         pixChave: u.pixChave || '', pagoEm: firebase.firestore.FieldValue.serverTimestamp(), pagoPor: meuUid
       };
-      if (itens.length) { reg.valorMes = c.valor; reg.acerto = itens.map(function(i){ return { desc: i.desc, valor: i.valor, auto: i.auto || '' }; }); }
-      db.collection('pagamentosColaboradores').doc(pgMes + '_' + u.uid).set(reg)
-        .catch(function(err){ alert('Não foi possível marcar: ' + err.message); t.disabled = false; });
+      if (itens.length || adi.length) reg.valorMes = c.valor;
+      if (itens.length) reg.acerto = itens.map(function(i){ return { desc: i.desc, valor: i.valor, auto: i.auto || '' }; });
+      const col = db.collection('pagamentosColaboradores'), lote = db.batch();
+      if (adi.length) {
+        reg.adiantamentos = adi.map(function(a){ return { id: a.id, valor: a.valor, dataAdiantamento: a.dataAdiantamento || '', parcela: a.parcela || '', obs: a.obs || '' }; });
+        adi.forEach(function(a){ lote.update(col.doc(a.id), { status: 'descontado', descontadoNoMes: pgMes }); });
+      }
+      if (sobra) {
+        const ref = col.doc('adiant_' + col.doc().id);
+        reg.saldoAdiantamento = { id: ref.id, valor: sobra };
+        lote.set(ref, { tipo: 'adiantamento', uid: u.uid, nome: reg.nome, valor: sobra, dataAdiantamento: adi[adi.length - 1].dataAdiantamento || hojeISO(),
+          mesDesconto: mesSeguinte(pgMes), obs: 'Diferença do adiantamento que passou do pagamento de ' + nomeMes(pgMes), parcela: '', status: 'aberto',
+          criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: meuUid });
+      }
+      lote.set(col.doc(pgMes + '_' + u.uid), reg);
+      lote.commit().catch(function(err){ alert('Não foi possível marcar: ' + err.message); t.disabled = false; });
       return;
     }
     if (t.dataset.desfazer) {
-      if (!confirm('Desfazer o "pago" deste mês?')) return;
-      db.collection('pagamentosColaboradores').doc(pgMes + '_' + t.dataset.desfazer).delete().catch(function(err){ alert(err.message); });
+      const pg = pgPagos[t.dataset.desfazer];
+      const temAdi = pg && pg.adiantamentos && pg.adiantamentos.length;
+      if (!confirm('Desfazer o "pago" deste mês?' + (temAdi ? '\n\nO adiantamento volta a ficar "a descontar" neste mês.' : ''))) return;
+      const col = db.collection('pagamentosColaboradores'), lote = db.batch();
+      lote.delete(col.doc(pgMes + '_' + t.dataset.desfazer));
+      (temAdi ? pg.adiantamentos : []).forEach(function(a){
+        if (pgAdiant.some(function(x){ return x.id === a.id; })) lote.update(col.doc(a.id), { status: 'aberto', descontadoNoMes: firebase.firestore.FieldValue.delete() });
+      });
+      // a diferença que tinha ido para o mês seguinte só some se ainda não foi descontada lá
+      const sb = pg && pg.saldoAdiantamento;
+      if (sb && pgAdiant.some(function(x){ return x.id === sb.id && x.status !== 'descontado'; })) lote.delete(col.doc(sb.id));
+      else if (sb && pgAdiant.some(function(x){ return x.id === sb.id; })) { alert('A diferença do adiantamento já foi descontada em ' + nomeMes(mesSeguinte(pgMes)) + '. Desfaça aquele pagamento primeiro.'); return; }
+      lote.commit().catch(function(err){ alert(err.message); });
+      return;
+    }
+    if (t.dataset.adiantNovo) { abrirAdiant(achar(t.dataset.adiantNovo), null); return; }
+    if (t.dataset.adiant) {
+      const a = pgAdiant.find(function(x){ return x.id === t.dataset.adiant; });
+      // pagamento antigo pode guardar o adiantamento mesmo se o registro foi apagado: mostra só leitura
+      const pg = Object.keys(pgPagos).map(function(k){ return pgPagos[k]; }).find(function(p){ return (p.adiantamentos || []).some(function(x){ return x.id === t.dataset.adiant; }); });
+      const copia = a || (pg && Object.assign({ status: 'descontado', descontadoNoMes: pg.mes, uid: pg.uid, nome: pg.nome }, pg.adiantamentos.find(function(x){ return x.id === t.dataset.adiant; })));
+      if (copia) abrirAdiant(achar(copia.uid) || { uid: copia.uid, displayName: copia.nome }, copia);
+      return;
+    }
+    if (t.dataset.verMes) {
+      pgMes = t.dataset.verMes; document.getElementById('pg-mes').value = pgMes; ouvirPagos(); renderPagamentos();
       return;
     }
     if (t.dataset.tirar) {
@@ -1349,6 +1492,81 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       .catch(function(err){ const el = pgaEl('pga-err'); el.textContent = 'Erro: ' + err.message; el.style.display = 'block'; })
       .then(function(){ btn.disabled = false; });
   });
+  // ---------- Adiantamento ----------
+  let pgdU = null, pgdA = null;
+  function abrirAdiant(u, a){
+    if (!u) return;
+    pgdU = u; pgdA = a;
+    const travado = !!(a && a.status === 'descontado');
+    pgaEl('pgd-titulo').textContent = a ? 'Adiantamento' : 'Novo adiantamento';
+    pgaEl('pgd-info').innerHTML = '<b>' + escapeHtml(u.displayName || u.email || '') + '</b>' +
+      (travado ? '<br><b style="color:#4caf6e">Já descontado no pagamento de ' + nomeMes(a.descontadoNoMes) + '.</b> Para mudar, desfaça aquele pagamento.'
+        : '<br>Valor pago antes da data. No mês escolhido ele sai sozinho do valor a pagar desta pessoa; até lá fica no quadro laranja do topo, para não ser esquecido.');
+    pgaEl('pgd-valor').value = a ? fmtNum(a.valor) : '';
+    pgaEl('pgd-data').value = a ? (a.dataAdiantamento || '') : hojeISO();
+    pgaEl('pgd-mes').value = a ? (a.mesDesconto || a.descontadoNoMes || '') : (pgPagos[u.uid] ? mesSeguinte(pgMes) : pgMes);
+    pgaEl('pgd-obs').value = a ? (a.obs || '') : '';
+    pgaEl('pgd-vezes').value = 1;
+    pgaEl('pgd-vezes-box').style.display = a ? 'none' : '';
+    ['pgd-valor', 'pgd-data', 'pgd-mes', 'pgd-obs'].forEach(function(id){ pgaEl(id).disabled = travado; });
+    pgaEl('pgd-salvar').style.display = travado ? 'none' : '';
+    pgaEl('pgd-excluir').style.display = a && !travado ? '' : 'none';
+    pgaEl('pgd-err').style.display = 'none';
+    pintarParcelas();
+    pgaEl('pgd-backdrop').classList.add('show');
+    if (!travado) setTimeout(function(){ if (!pgaEl('pgd-backdrop').contains(document.activeElement)) pgaEl('pgd-valor').focus(); }, 50);
+  }
+  // divide em parcelas iguais (centavos que sobram vão na última), uma por mês a partir do escolhido
+  function parcelasAdiant(){
+    const total = valorDigitado(pgaEl('pgd-valor').value), n = pgdA ? 1 : Math.max(1, Math.min(12, parseInt(pgaEl('pgd-vezes').value, 10) || 1));
+    const base = Math.floor(total / n * 100) / 100, out = [];
+    let mes = pgaEl('pgd-mes').value;
+    for (let k = 0; k < n; k++) {
+      out.push({ mes: mes, valor: k === n - 1 ? Math.round((total - base * (n - 1)) * 100) / 100 : base, parcela: n > 1 ? (k + 1) + '/' + n : '' });
+      if (mes) mes = mesSeguinte(mes);
+    }
+    return out;
+  }
+  function pintarParcelas(){
+    const ps = parcelasAdiant(), el = pgaEl('pgd-parcelas');
+    el.innerHTML = ps.length > 1 && ps[0].mes && ps[0].valor > 0
+      ? 'Desconto: ' + ps.map(function(p){ return formatBRL(p.valor) + ' em ' + nomeMes(p.mes); }).join(' · ') : '';
+  }
+  ['pgd-valor', 'pgd-mes', 'pgd-vezes'].forEach(function(id){ pgaEl(id).addEventListener('input', pintarParcelas); });
+  pgaEl('pgd-cancelar').addEventListener('click', function(){ pgaEl('pgd-backdrop').classList.remove('show'); });
+  function erroAdiant(msg){ const el = pgaEl('pgd-err'); el.textContent = msg; el.style.display = 'block'; }
+  pgaEl('pgd-excluir').addEventListener('click', function(){
+    if (!pgdA || !confirm('Excluir este adiantamento? Ele deixa de ser descontado.')) return;
+    db.collection('pagamentosColaboradores').doc(pgdA.id).delete()
+      .then(function(){ pgaEl('pgd-backdrop').classList.remove('show'); })
+      .catch(function(err){ erroAdiant('Erro: ' + err.message); });
+  });
+  pgaEl('pgd-salvar').addEventListener('click', function(){
+    const btn = this, u = pgdU, col = db.collection('pagamentosColaboradores');
+    const data = pgaEl('pgd-data').value, obs = pgaEl('pgd-obs').value.trim().slice(0, 500), ps = parcelasAdiant();
+    if (!(valorDigitado(pgaEl('pgd-valor').value) > 0)) return erroAdiant('Informe o valor adiantado.');
+    if (!data) return erroAdiant('Informe a data em que o valor foi pago.');
+    if (!ps[0].mes) return erroAdiant('Escolha o mês do pagamento em que o valor será descontado.');
+    if (ps.some(function(p){ return !(p.valor > 0); })) return erroAdiant('Valor pequeno demais para dividir nessa quantidade de vezes.');
+    btn.disabled = true;
+    // não deixa cair num mês já pago (o desconto não aconteceria)
+    Promise.all(ps.map(function(p){ return col.doc(p.mes + '_' + u.uid).get(); })).then(function(snaps){
+      const pago = snaps.findIndex(function(s){ return s.exists; });
+      if (pago >= 0) throw new Error('O pagamento de ' + nomeMes(ps[pago].mes) + ' desta pessoa já foi marcado como pago. Escolha um mês seguinte (ou desfaça aquele pagamento).');
+      const lote = db.batch(), grupo = ps.length > 1 ? col.doc().id : '';
+      ps.forEach(function(p){
+        const ref = pgdA ? col.doc(pgdA.id) : col.doc('adiant_' + col.doc().id);
+        const dados = { tipo: 'adiantamento', uid: u.uid, nome: u.displayName || u.email || '', valor: p.valor, dataAdiantamento: data,
+          mesDesconto: p.mes, obs: obs, status: 'aberto', atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: meuUid };
+        if (pgdA) lote.update(ref, dados);
+        else lote.set(ref, Object.assign(dados, { parcela: p.parcela, grupo: grupo, criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: meuUid }));
+      });
+      return lote.commit();
+    }).then(function(){ pgaEl('pgd-backdrop').classList.remove('show'); })
+      .catch(function(err){ erroAdiant(err.message); })
+      .then(function(){ btn.disabled = false; });
+  });
+
   // Edição dos dados bancários pelo admin (o próprio colaborador também atualiza pelo pop-up do portal)
   let pgEditando = null;
   function abrirEdicaoBanco(u){

@@ -52,6 +52,12 @@ async function semear() {
     await d.doc('peticoes_historico/ph-antiga').set({ criadoPor: 'u-membro', nomeArquivo: 'antiga.docx', docsUrl: 'https://docs.google.com/x' });
     await d.doc('peticoes_historico/ph-colega').set({ criadoPor: 'u-colega', nomeArquivo: 'c.docx', docsUrl: 'https://docs.google.com/y' });
     await d.doc('pagamentosColaboradores/2026-10_u-colega').set({ uid: 'u-colega', mes: '2026-10', valor: 100 });
+    // ligações (v367)
+    await d.doc('conversas/cv-mc').set({ participantes: ['u-membro', 'u-colega'], tipo: 'individual', criadoPor: 'u-membro' });
+    await d.doc('conversas/cv-gc').set({ participantes: ['u-gestor', 'u-colega'], tipo: 'individual', criadoPor: 'u-gestor' });
+    const of = { type: 'offer', sdp: 'v=0 ficticio' };
+    await d.doc('chamadas/ch-1').set({ de: 'u-membro', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: new Date(), oferta: of });
+    await d.doc('chamadas/ch-2').set({ de: 'u-membro', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: new Date(), oferta: of });
     await d.doc('colaboradoresDesligados/u-x').set({ displayName: 'X', dataSaida: '2026-10-10' });
     await d.doc('holeritesDocs/h-antigo').set({ uid: 'u-membro', tipo: 'holerite', competencia: '2026-09', partes: 1, enviadoPorUid: 'u-lanc' });
     await d.doc('holeritesDocs/h-antigo/partes/0').set({ n: 0, dados: 'AAAA' });
@@ -199,6 +205,23 @@ const cenarios = [
   C('Treinamentos', 'registrar progresso de vídeo', 'membro', 'permitir', (d) => d.doc('treinamentoProgresso/u-membro').set({ videos: { a: true } }, { merge: true })),
   C('Materiais da marca', 'equipe lê logos e papéis de parede', 'membro', 'permitir', (d) => d.collection('materiaisMarca').get()),
   C('Materiais da marca', 'admin cadastra', 'admin', 'permitir', (d) => d.collection('materiaisMarca').add({ tipo: 'wallpaper', nome: 'x' })),
+  C('Ligações', 'liga para colega da conversa', 'membro', 'permitir', (d) => d.doc('chamadas/ch-nova').set({ de: 'u-membro', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } })),
+  C('Ligações', 'liga em nome de outra pessoa', 'membro', 'negar', (d) => d.doc('chamadas/ch-x1').set({ de: 'u-colega', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } })),
+  C('Ligações', 'liga usando conversa da qual não participa', 'membro', 'negar', (d) => d.doc('chamadas/ch-x2').set({ de: 'u-membro', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-gc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } })),
+  C('Ligações', 'liga para quem não está na conversa', 'membro', 'negar', (d) => d.doc('chamadas/ch-x3').set({ de: 'u-membro', deNome: 'M', para: 'u-gestor', paraNome: 'G', conversaId: 'cv-mc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } })),
+  C('Ligações', 'cria já atendida', 'membro', 'negar', (d) => d.doc('chamadas/ch-x4').set(Object.assign({ de: 'u-membro', deNome: 'M', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } }, { status: 'atendida' }))),
+  C('Ligações', 'cliente liga', 'cliente', 'negar', (d) => d.doc('chamadas/ch-x5').set({ de: 'u-cliente', deNome: 'X', para: 'u-colega', paraNome: 'C', conversaId: 'cv-mc', status: 'tocando', criadoEm: TS(), oferta: { type: 'offer', sdp: 'v=0 ficticio' } })),
+  C('Ligações', 'quem recebe vê as que tocam para ele', 'colega', 'permitir', (d) => d.collection('chamadas').where('para', '==', 'u-colega').where('status', '==', 'tocando').get()),
+  C('Ligações', 'terceiro lê a ligação dos outros', 'gestor', 'negar', (d) => d.doc('chamadas/ch-1').get()),
+  C('Ligações', 'quem ligou grava a resposta', 'membro', 'negar', (d) => d.doc('chamadas/ch-1').update({ status: 'atendida', resposta: { type: 'answer', sdp: 'x' } })),
+  C('Ligações', 'quem recebe atende', 'colega', 'permitir', (d) => d.doc('chamadas/ch-1').update({ status: 'atendida', resposta: { type: 'answer', sdp: 'v=0 resposta' }, atendidaEm: TS(), aparelho: 'abc' })),
+  C('Ligações', 'quem ligou desliga', 'membro', 'permitir', (d) => d.doc('chamadas/ch-1').update({ status: 'encerrada', encerradaEm: TS(), encerradaPor: 'u-membro', duracao: 42 })),
+  C('Ligações', 'ligação encerrada volta a tocar', 'membro', 'negar', (d) => d.doc('chamadas/ch-1').update({ status: 'tocando' })),
+  C('Ligações', 'recusa assinando como o outro', 'colega', 'negar', (d) => d.doc('chamadas/ch-2').update({ status: 'recusada', encerradaPor: 'u-membro' })),
+  C('Ligações', 'quem recebe recusa', 'colega', 'permitir', (d) => d.doc('chamadas/ch-2').update({ status: 'recusada', encerradaEm: TS(), encerradaPor: 'u-colega' })),
+  C('Ligações', 'troca a oferta depois de criada', 'membro', 'negar', (d) => d.doc('chamadas/ch-nova').update({ oferta: { type: 'offer', sdp: 'outra' } })),
+  C('Ligações', 'apaga o registro', 'membro', 'negar', (d) => d.doc('chamadas/ch-nova').delete()),
+  C('Ligações', 'registro "chamada perdida" na conversa', 'membro', 'permitir', (d) => d.collection('conversas/cv-mc/mensagens').add({ autorUid: 'u-membro', tipo: 'chamada', chamadaStatus: 'perdida', chamadaDuracao: 0, chamadaId: 'ch-2', texto: 'Chamada perdida', criadoEm: TS(), lidaPor: ['u-membro'] })),
 ];
 
 async function main() {

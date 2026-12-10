@@ -12,10 +12,17 @@
 //      Firebase Cloud Messaging (FCM HTTP v1). Tokens que o FCM diz que não existem mais são apagados.
 // Ninguém consegue mandar notificação "em nome" de outra pessoa nem para quem não está na conversa.
 //
+// Rota /turn (v367, ligações de voz do Chat): devolve credenciais curtas (12 h) do servidor TURN da Cloudflare,
+// que repassa o áudio quando a conexão direta entre os computadores não passa (redes de casa/celular). Só para
+// quem está logado no portal com cadastro ativo da equipe (o Worker lê users/{uid} com o login da própria pessoa).
+// Sem as variáveis abaixo, responde lista vazia e o portal liga só com conexão direta.
+//
 // Variáveis (Settings > Variables and Secrets):
 //   GOOGLE_SA_EMAIL        (Secret) "client_email" do JSON da conta de serviço
 //   GOOGLE_SA_PRIVATE_KEY  (Secret) "private_key" do mesmo JSON (com BEGIN/END PRIVATE KEY)
 //   FIREBASE_PROJECT_ID    (variável normal, opcional) padrão: sistema-fb-4cce5
+//   TURN_KEY_ID            (variável normal) "Turn Token ID" criado em Cloudflare > Realtime > TURN Server
+//   TURN_KEY_API_TOKEN     (Secret) "API Token" do mesmo TURN (aparece uma vez só, na criação)
 // Papéis da conta de serviço no projeto do portal: "Administrador da API Firebase Cloud Messaging" e
 // "Leitor do Cloud Datastore" (só leitura: se a chave vazar, não altera o banco). Com leitura apenas, apagar
 // aparelhos desativados falha em silêncio; o próprio portal limpa os antigos quando a pessoa entra.
@@ -138,6 +145,22 @@ function resumo(m) {
   return r.length > 140 ? r.slice(0, 137) + '…' : r;
 }
 
+// ---------- TURN (ligações de voz) ----------
+async function turn(env, projeto, uid, idToken, origin) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return json({ iceServers: [], ttl: 0, motivo: 'TURN não configurado' }, 200, origin);
+  const cad = await lerDoc(projeto, 'users/' + encodeURIComponent(uid), idToken).catch(() => null);
+  if (!cad || cad.acesso !== 'ativo' || ['cliente', 'conselheiro', 'sindico'].indexOf(cad.role) >= 0) return json({ error: 'Sem acesso.' }, 403, origin);
+  const ttl = 43200;
+  const r = await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/' + encodeURIComponent(env.TURN_KEY_ID) + '/credentials/generate-ice-servers', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + env.TURN_KEY_API_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl })
+  });
+  if (!r.ok) return json({ error: 'TURN: ' + r.status }, 502, origin);
+  const d = await r.json();
+  // a API devolve { iceServers: [...] } (ou um objeto só, no formato antigo): sempre lista
+  const lista = Array.isArray(d.iceServers) ? d.iceServers : d.iceServers ? [d.iceServers] : [];
+  return json({ iceServers: lista, ttl }, 200, origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -149,6 +172,7 @@ export default {
     const idToken = auth.indexOf('Bearer ') === 0 ? auth.slice(7).trim() : '';
     let uid;
     try { uid = await verificarIdToken(idToken, projeto); } catch (e) { return json({ error: 'Sessão inválida.' }, 401, origin); }
+    if (new URL(request.url).pathname.replace(/\/+$/, '') === '/turn') return turn(env, projeto, uid, idToken, origin);
     let corpo;
     try { corpo = await request.json(); } catch (e) { return json({ error: 'Corpo inválido.' }, 400, origin); }
     const conversaId = String(corpo.conversaId || ''), msgId = String(corpo.msgId || '');

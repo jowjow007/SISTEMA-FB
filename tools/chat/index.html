@@ -534,11 +534,23 @@
   .lightbox-baixar{position:absolute;top:14px;right:14px;background:var(--red,#a3232b);color:#fff;border:none;border-radius:8px;padding:9px 14px;font-weight:600;font-size:.84rem;cursor:pointer;z-index:2;}
 
   #btn-mais-conv{display:none;font-size:1.15rem;line-height:1;padding:4px 10px;}
+  /* ligações de voz (v367) */
+  .small-link-btn.ligar{color:#7be3a4;border-color:rgba(46,204,113,.45);font-weight:600;}
+  .small-link-btn.ligar:hover{background:rgba(46,204,113,.12);color:#a6f0c3;border-color:rgba(46,204,113,.7);}
+  .msg-chamada{align-self:center;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:.78rem;color:var(--paper);
+    background:rgba(255,255,255,.05);border:1px solid var(--line-strong);border-radius:99px;padding:5px 14px;margin:4px 0 10px;}
+  .msg-chamada .ic{display:inline-flex;width:22px;height:22px;border-radius:50%;align-items:center;justify-content:center;background:rgba(46,204,113,.16);color:#7be3a4;}
+  .msg-chamada.perdida .ic{background:rgba(224,97,79,.16);color:#ff9d93;}
+  .msg-chamada .hr{color:var(--muted);font-size:.7rem;}
+  .msg-chamada button{background:none;border:1px solid rgba(46,204,113,.5);color:#7be3a4;border-radius:99px;font:inherit;font-size:.72rem;font-weight:600;padding:2px 10px;cursor:pointer;}
+  .msg-chamada button:hover{background:rgba(46,204,113,.12);}
   @media(max-width:720px){
     /* celular (26/11/2026): a barra da conversa ficava com 2-3 linhas de botões; agora só a lupa e os três pontinhos */
     .thread-tags-row{flex-wrap:nowrap;}
     .thread-tags-row .small-link-btn{display:none !important;}
     .thread-tags-row #btn-busca-conv,.thread-tags-row #btn-mais-conv{display:inline-flex !important;}
+    .thread-tags-row #btn-ligar:not([style*="none"]){display:inline-flex !important;font-size:0;gap:0;padding:7px 9px;}
+    .thread-tags-row #btn-ligar svg{width:16px;height:16px;}
     .thread-tags-row #btn-busca-conv{font-size:0;gap:0;padding:7px 9px;}
     .thread-tags-row #btn-busca-conv svg{width:17px;height:17px;}
     .thread-head{flex-wrap:nowrap;}
@@ -611,6 +623,7 @@
           <div class="thread-sub" id="thread-sub"></div>
         </div>
         <div class="thread-tags-row">
+          <button class="small-link-btn ligar" id="btn-ligar" type="button" title="Ligação de voz pelo Portal" style="display:none;"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg> Ligar</button>
           <button class="small-link-btn" id="btn-busca-conv" title="Procurar nesta conversa"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg> Procurar</button>
           <button class="small-link-btn" id="btn-ver-arquivadas" type="button" title="Ver arquivadas">Arquivadas <span class="arq-qtd"></span></button>
           <button class="small-link-btn" id="btn-pin"></button>
@@ -1838,6 +1851,7 @@
       els.btnArquivar.classList.toggle('on', !!arquivada);
       els.btnEditarGrupo.style.display = c.tipo === 'grupo' ? 'inline-flex' : 'none';
     }
+    atualizarBotaoLigar();
 
     db.collection('conversas').doc(id).update({ ['naoLidoPor.' + myUid]: 0 }).catch(function(){});
 
@@ -1935,6 +1949,10 @@
       }
       if (m.tipo === 'sistema'){
         itens.push({ k: 'm' + m.id, h: '<div class="msg-sistema">' + escapeHtml(m.texto || '') + '</div>' });
+        return;
+      }
+      if (m.tipo === 'chamada'){
+        itens.push({ k: 'm' + m.id, h: htmlChamada(m) });
         return;
       }
 
@@ -2409,6 +2427,7 @@
     if (m.tipo === 'foto') return '📷 Foto' + (m.texto ? ': ' + m.texto : '');
     if (m.tipo === 'documento') return '📄 ' + (m.documentoNome || 'Documento') + (m.texto ? ': ' + m.texto : '');
     if (m.tipo === 'audio') return '🎤 Áudio (' + mmss(m.audioDuracao) + ')' + (m.texto ? ': ' + m.texto : '');
+    if (m.tipo === 'chamada') return textoChamada(m, m.autorUid === myUid);
     return m.texto || '';
   }
 
@@ -2862,6 +2881,58 @@
   });
 
   // ---------------- picker: nova conversa / encaminhar ----------------
+
+  // ---------------- ligações de voz (v367) ----------------
+  // A ligação roda na moldura do Portal (chamadas.js); aqui ficam o botão "Ligar" e o registro na conversa.
+  function chamadasDoPortal(){ try { return window.parent !== window && window.parent.__fbChamadas && window.parent.__fbChamadas.disponivel() ? window.parent.__fbChamadas : null; } catch (e) { return null; } }
+  function outroDaConversa(c){ return c && c.tipo !== 'grupo' ? (c.participantes || []).filter(function(u){ return u !== myUid; })[0] : null; }
+  function atualizarBotaoLigar(){
+    var b = document.getElementById('btn-ligar'); if (!b) return;
+    var c = conversas.filter(function(x){ return x.id === activeId; })[0];
+    b.style.display = outroDaConversa(c) && chamadasDoPortal() ? '' : 'none';
+  }
+  document.getElementById('btn-ligar').addEventListener('click', function(){
+    var c = conversas.filter(function(x){ return x.id === activeId; })[0], outro = outroDaConversa(c), ch = chamadasDoPortal();
+    if (!outro) return;
+    if (!ch) { alert('As ligações funcionam com o Chat aberto dentro do Portal.'); return; }
+    ligarPara(outro, c.id);
+  });
+  function ligarPara(uid, conversaId){
+    var ch = chamadasDoPortal(); if (!ch) return;
+    ch.ligar({ uid: uid, nome: nomeDe(uid), foto: fotoDe(uid) || '', conversaId: conversaId });
+  }
+  function textoChamada(m, minha){
+    var st = m.chamadaStatus, dur = m.chamadaDuracao ? mmss(m.chamadaDuracao) : '';
+    if (st === 'atendida') return '📞 Ligação de voz · ' + dur;
+    if (minha) return '📞 Você ligou · ' + ({ recusada: 'recusada', ocupado: 'estava em outra ligação', falhou: 'não conectou' }[st] || 'não atendida');
+    if (st === 'falhou') return '📞 Ligação de ' + primeiroNomeDe(m.autorUid) + ' não conectou';
+    if (st === 'recusada') return '📞 Você recusou a ligação de ' + primeiroNomeDe(m.autorUid);
+    if (st === 'ocupado') return '📞 ' + primeiroNomeDe(m.autorUid) + ' ligou enquanto você estava em outra ligação';
+    return '📞 Chamada perdida de ' + primeiroNomeDe(m.autorUid);
+  }
+  function primeiroNomeDe(uid){ return String(nomeDe(uid) || '').trim().split(/\s+/)[0] || 'colega'; }
+  function htmlChamada(m){
+    var minha = m.autorUid === myUid, perdida = m.chamadaStatus !== 'atendida';
+    var tel = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
+    var outro = minha ? null : m.autorUid;
+    return '<div class="msg-chamada' + (perdida ? ' perdida' : '') + '" data-msg-id="' + escapeHtml(m.id) + '"><span class="ic">' + tel + '</span>' +
+      '<span>' + escapeHtml(textoChamada(m, minha).replace(/^📞 /, '')) + '</span><span class="hr">' + formatHora(m.criadoEm) + '</span>' +
+      (outro && perdida && chamadasDoPortal() ? '<button type="button" data-ligar-de-volta="' + escapeHtml(outro) + '">Ligar de volta</button>' : '') + '</div>';
+  }
+  document.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-ligar-de-volta]'); if (!b || !activeId) return;
+    ligarPara(b.getAttribute('data-ligar-de-volta'), activeId);
+  });
+  // chamado pelo Portal (só por quem ligou) quando a ligação termina
+  window.__registrarChamada = function(conversaId, info, tentativa){
+    if (!myUid){ if ((tentativa || 0) < 60) setTimeout(function(){ window.__registrarChamada(conversaId, info, (tentativa || 0) + 1); }, 250); return; }
+    if (!conversaId || !info || !info.status) return;
+    var m = { autorUid: myUid, tipo: 'chamada', chamadaStatus: String(info.status), chamadaDuracao: Math.max(0, Math.round(Number(info.duracao) || 0)),
+      chamadaId: String(info.chamadaId || ''), texto: null, criadoEm: FV.serverTimestamp(), lidaPor: [myUid] };
+    // texto para a notificação do celular e buscas: do ponto de vista de quem recebeu
+    m.texto = m.chamadaStatus === 'atendida' ? 'Ligação de voz (' + mmss(m.chamadaDuracao) + ')' : m.chamadaStatus === 'falhou' ? 'Ligação não conectou' : 'Chamada perdida';
+    postMessageTo(conversaId, m, m.chamadaStatus === 'atendida' ? '📞 Ligação de voz · ' + mmss(m.chamadaDuracao) : '📞 ' + m.texto).catch(function(e){ console.warn('registro da ligação', e); });
+  };
 
   // Chamado pelo portal (card de aniversário / tempo de escritório): abre a conversa com a pessoa
   // e deixa a mensagem de parabéns escrita no campo, para quem quiser editar antes de enviar.

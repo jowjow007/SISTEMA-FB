@@ -593,6 +593,40 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    // Ligações de voz (v367, chamadas.js): o "aperto de mão" do WebRTC. Só quem liga e quem recebe leem.
+    // Quem liga cria (status "tocando", com a oferta) e os dois precisam estar na conversa indicada; quem recebe
+    // é o único que grava a resposta (só enquanto toca). Depois disso só muda o status; encerrada não reabre.
+    match /chamadas/{chamadaId} {
+      function convDaChamada(cid) { return get(/databases/$(database)/documents/conversas/$(cid)).data; }
+      function sdpOk(x) { return x is map && x.keys().hasOnly(['type', 'sdp']) && x.sdp is string && x.sdp.size() <= 30000; }
+      allow read: if isAtivo() && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid);
+      allow create: if isAtivo()
+                    && request.resource.data.keys().hasOnly(['de', 'deNome', 'para', 'paraNome', 'conversaId', 'status', 'criadoEm', 'oferta'])
+                    && request.resource.data.de == request.auth.uid
+                    && request.resource.data.para is string && request.resource.data.para != request.auth.uid
+                    && request.resource.data.status == 'tocando'
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.deNome is string && request.resource.data.deNome.size() <= 200
+                    && request.resource.data.paraNome is string && request.resource.data.paraNome.size() <= 200
+                    && sdpOk(request.resource.data.oferta)
+                    && request.resource.data.conversaId is string && request.resource.data.conversaId.size() > 0
+                    && request.auth.uid in convDaChamada(request.resource.data.conversaId).participantes
+                    && request.resource.data.para in convDaChamada(request.resource.data.conversaId).participantes;
+      allow update: if isAtivo()
+                    && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid)
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['status', 'resposta', 'atendidaEm', 'aparelho', 'encerradaEm', 'encerradaPor', 'duracao', 'motivo'])
+                    && request.resource.data.status in ['tocando', 'atendida', 'recusada', 'ocupado', 'cancelada', 'perdida', 'encerrada']
+                    // terminada não volta a tocar nem a ser atendida
+                    && (!(resource.data.status in ['recusada', 'ocupado', 'cancelada', 'perdida', 'encerrada']) || request.resource.data.status == resource.data.status)
+                    // atender: só quem recebe, só enquanto toca, com a resposta
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['resposta', 'atendidaEm', 'aparelho'])
+                        || (resource.data.para == request.auth.uid && resource.data.status == 'tocando'
+                            && request.resource.data.status == 'atendida' && sdpOk(request.resource.data.resposta)))
+                    && (request.resource.data.status != 'atendida' || resource.data.status == 'atendida' || resource.data.para == request.auth.uid)
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['encerradaPor']) || request.resource.data.encerradaPor == request.auth.uid);
+      allow delete: if false;
+    }
     match /chatPrefs/{uid}/{document=**} {
       allow read, write: if isAtivo() && request.auth.uid == uid;
     }
