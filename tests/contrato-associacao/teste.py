@@ -42,7 +42,8 @@ STORE['perfis/adm'] = {'displayName': 'Jonathan Silva Fonseca'}
 # excluído do Portal (retrato antigo, sem OAB) e uma estagiária desligada (não entra na lista)
 STORE['colaboradoresDesligados/desl1'] = {'displayName': 'Cesario Desligado Teste', 'email': 'desl@exemplo.test', 'cpf': '98765432100', 'tipoColaborador': 'associado',
                                           'dataIngresso': '2026-08-11', 'dataSaida': '2026-12-08'}
-STORE['colaboradoresDesligados/desl2'] = {'displayName': 'Estagiaria Desligada', 'tipoColaborador': 'estagiario', 'dataSaida': '2026-11-30'}
+STORE['colaboradoresDesligados/desl2'] = {'displayName': 'Estagiaria Desligada', 'tipoColaborador': 'estagiario', 'dataSaida': '2026-11-30',
+                                          'custos': {'remuneracao': 1500, 'valeTransporte': 200}}
 
 def contexto(p, user, store):
     ctx = p.chromium.launch().new_context(viewport={'width': 1300, 'height': 950}, accept_downloads=True, geolocation={'latitude': -18.9186, 'longitude': -48.2772},
@@ -440,7 +441,25 @@ with sync_playwright() as p:
     ok(pg.input_value('[data-campo="DATA_TERMINO"]') == '2026-11-30', 'último dia vem da data de saída anotada na exclusão')
     pg.fill('[data-campo="ASSOCIADO_CPF"]', '11122233344'); pg.fill('[data-campo="INSTITUICAO"]', 'Faculdade Fictícia')
     pg.fill('[data-campo="DATA_TCE"]', '2026-03-02'); pg.select_option('[data-campo="INICIATIVA"]', 'a pedido do(a) ESTAGIÁRIO(A)')
-    pg.fill('[data-campo="BOLSA_PROPORCIONAL"]', '1.200,00'); pg.fill('[data-campo="RECESSO_DIAS"]', '22,5'); pg.fill('[data-campo="RECESSO_VALOR"]', '1.125,00')
+    pg.wait_for_timeout(200)
+    v = lambda n: pg.input_value('[data-campo="' + n + '"]')
+    ok(v('BOLSA_PROPORCIONAL') == '1.500,00' and v('AUXILIO_TRANSPORTE') == '200,00' and v('RECESSO_DIAS') == '22,5' and v('RECESSO_VALOR') == '1.125,00',
+       'cálculo automático: novembro inteiro (30/30), 9 meses de estágio = 22,5 dias de recesso × 1.500/30: ' + str([v(n) for n in ('BOLSA_PROPORCIONAL', 'AUXILIO_TRANSPORTE', 'RECESSO_DIAS', 'RECESSO_VALOR')]))
+    ok('22,5 dias' in pg.inner_text('#tc-conta') and '9 meses' in pg.inner_text('#tc-conta'), 'mostra a conta do recesso')
+    pg.fill('[data-campo="DATA_TERMINO"]', '2026-11-12'); pg.dispatch_event('[data-campo="DATA_TERMINO"]', 'change'); pg.wait_for_timeout(150)
+    ok(v('BOLSA_PROPORCIONAL') == '600,00' and v('AUXILIO_TRANSPORTE') == '80,00' and v('RECESSO_DIAS') == '20' and v('RECESSO_VALOR') == '1.000,00',
+       'mudar o último dia (12/11) recalcula: 12/30 da bolsa e do auxílio, 8 meses = 20 dias: ' + str([v(n) for n in ('BOLSA_PROPORCIONAL', 'AUXILIO_TRANSPORTE', 'RECESSO_DIAS', 'RECESSO_VALOR')]))
+    pg.fill('[data-campo="DATA_TERMINO"]', '2026-11-30'); pg.dispatch_event('[data-campo="DATA_TERMINO"]', 'change'); pg.wait_for_timeout(150)
+    pg.fill('#tc-goz', '5'); pg.wait_for_timeout(150)
+    ok(v('RECESSO_DIAS') == '17,5' and v('RECESSO_VALOR') == '875,00', 'recesso já tirado (5 dias) desconta: 17,5 dias = 875,00')
+    # acordo: valores digitados à mão ficam
+    pg.fill('[data-campo="BOLSA_PROPORCIONAL"]', '1.200,00'); pg.fill('[data-campo="AUXILIO_TRANSPORTE"]', '0,00')
+    pg.fill('#tc-goz', '0'); pg.wait_for_timeout(150)
+    ok(v('BOLSA_PROPORCIONAL') == '1.200,00' and v('AUXILIO_TRANSPORTE') == '0,00' and v('RECESSO_DIAS') == '22,5' and pg.locator('.tag-manual').count() == 2,
+       'valor alterado à mão (acordo) não é recalculado e fica marcado "alterado"; o resto continua automático')
+    pg.click('#tc-recalc'); pg.wait_for_timeout(150)
+    ok(v('BOLSA_PROPORCIONAL') == '1.500,00' and pg.locator('.tag-manual').count() == 0, '"Recalcular" volta ao cálculo')
+    pg.fill('[data-campo="BOLSA_PROPORCIONAL"]', '1.200,00'); pg.fill('[data-campo="AUXILIO_TRANSPORTE"]', '0,00')
     pg.click('#te-previa'); pg.wait_for_function("document.getElementById('te-msg').textContent.indexOf('Prévia pronta') !== -1")
     pg.wait_for_timeout(300); tf.locator('.doc-page').first.wait_for(timeout=60000); pg.wait_for_timeout(1500)
     tt = tf.locator('#doc-pages').inner_text()

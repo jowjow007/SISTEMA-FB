@@ -56,6 +56,14 @@
   .field input,.field select{width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel);color:var(--paper);font-size:.86rem;outline:none;}
   .field input:focus,.field select:focus{border-color:var(--red);}
   .field .hint{font-size:.68rem;color:var(--muted);margin-top:4px;line-height:1.4;}
+  .te-calc{border:1px solid var(--line-strong);border-radius:10px;padding:12px 14px;margin:4px 0 14px;background:rgba(255,255,255,.02);}
+  .te-calc .linha{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;}
+  .te-calc label{font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px;}
+  .te-calc input{width:130px;padding:7px 9px;border-radius:8px;border:1px solid var(--line-strong);background:var(--panel);color:var(--paper);font-size:.84rem;}
+  .te-calc .conta{font-size:.74rem;color:var(--muted);line-height:1.55;margin-top:10px;}
+  .te-calc .conta b{color:var(--paper);font-weight:600;}
+  .field input.manual{border-color:#d4af37;}
+  .field .tag-manual{font-size:.66rem;color:#d4af37;margin-left:6px;}
   .btn{padding:9px 16px;border-radius:8px;border:none;background:var(--red);color:#fff;font-weight:600;font-size:.82rem;cursor:pointer;}
   .btn:disabled{opacity:.5;cursor:default;}
   .btn.secondary{background:var(--panel-3);color:var(--paper);border:1px solid var(--line-strong);}
@@ -161,6 +169,7 @@
     <div class="card" id="termo" style="display:none;">
       <h2 id="te-titulo">Novo termo</h2>
       <div class="field" id="te-escolha-wrap" style="max-width:460px;"><label>Termo</label><select id="te-escolha"></select></div>
+      <div id="te-calc" class="te-calc" style="display:none;"></div>
       <div class="grid" id="te-campos"></div>
       <label class="toggle" id="te-dir-wrap" style="display:none;margin-top:10px;"><input type="checkbox" id="te-diretor"><span>Incluir o diretor interveniente (ele também assina, no próximo acesso ao Portal)</span></label>
       <div class="grid" id="te-dir-campos" style="display:none;margin-top:8px;">
@@ -816,6 +825,86 @@
     $('te-dir-oab').value = qd.OAB || ''; $('te-dir-cpf').value = qd.CPF || '';
     mostrarCamposDir();
     termoVelho(); $('te-msg').textContent = ''; $('te-frame-wrap').style.display = 'none';
+    montarCalcEstagio(m);
+  }
+  // ---------- rescisão do estágio: bolsa, recesso e auxílio-transporte calculados (11/12/2026) ----------
+  // Mesmas regras da Gestão › Pagamentos: proporcional = dias corridos no mês do término (entrada e saída inclusive) / dias do mês;
+  // recesso = 2,5 dias por mês de estágio (fração de 15 dias ou mais conta como mês) − dias já tirados, pago pela bolsa/30.
+  // Os valores continuam editáveis (acordo): o que for alterado à mão não é recalculado até clicar em "Recalcular".
+  const CALC_EST = ['BOLSA_PROPORCIONAL', 'RECESSO_DIAS', 'RECESSO_VALOR', 'AUXILIO_TRANSPORTE'];
+  function numFicha(v){ const n = typeof v === 'number' ? v : parseValor(v); return isFinite(n) && n > 0 ? n : 0; }
+  function mesesDeEstagio(iniISO, fimISO){
+    const ini = isoData(iniISO), fim = isoData(fimISO);
+    if (!ini || !fim || fim < ini) return null;
+    const ate = new Date(fim); ate.setDate(ate.getDate() + 1);
+    const mais = function(k){ const d = new Date(ini.getFullYear(), ini.getMonth() + k, 1); d.setDate(Math.min(ini.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return d; };
+    let k = 0;
+    while (mais(k + 1) <= ate) k++;
+    const resto = Math.round((ate - mais(k)) / 864e5);
+    return { meses: k + (resto >= 15 ? 1 : 0), inteiros: k, resto: resto };
+  }
+  function isoData(iso){ const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  function fmtDiasBR(n){ return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+  function campoTe(nome){ return $('te-campos').querySelector('[data-campo="' + nome + '"]'); }
+  function montarCalcEstagio(m){
+    const box = $('te-calc');
+    if (!termoAtual || m.id !== 'rescisao-estagio' || !CALC_EST.every(campoTe)) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const u = usuarios[termoAtual.uid] || desligados[termoAtual.uid] || {}, cu = u.custos || {};
+    const bolsa = numFicha(cu.remuneracao) || numFicha(u.remuneracao), vt = numFicha(cu.valeTransporte);
+    box.innerHTML = '<div class="linha">' +
+      '<div><label>Bolsa mensal (R$)</label><input id="tc-bolsa" inputmode="decimal" value="' + (bolsa ? fmtValor(bolsa) : '') + '" placeholder="0,00"></div>' +
+      '<div><label>Auxílio-transporte mensal (R$)</label><input id="tc-vt" inputmode="decimal" value="' + (vt ? fmtValor(vt) : '0,00') + '"></div>' +
+      '<div><label>Recesso já tirado (dias, todo o estágio)</label><input id="tc-goz" inputmode="decimal" value="0"></div>' +
+      '<button type="button" class="btn small" id="tc-recalc" style="margin-bottom:1px;">Recalcular</button></div>' +
+      '<div class="conta" id="tc-conta"></div>';
+    box.style.display = '';
+    CALC_EST.forEach(function(n){ const el = campoTe(n); el.dataset.manual = ''; el.classList.remove('manual');
+      el.addEventListener('input', function(){ if (el.dataset.calculando) return; el.dataset.manual = '1'; el.classList.add('manual'); marcarManual(el); }); });
+    ['tc-bolsa', 'tc-vt', 'tc-goz'].forEach(function(id){ $(id).addEventListener('input', function(){ recalcEstagio(false); termoVelho(); }); });
+    ['DATA_TCE', 'DATA_TERMINO'].forEach(function(n){ const el = campoTe(n); if (el) { el.addEventListener('change', function(){ recalcEstagio(false); }); el.addEventListener('input', function(){ recalcEstagio(false); }); } });
+    $('tc-recalc').addEventListener('click', function(){ recalcEstagio(true); termoVelho(); });
+    // recesso já tirado: o mesmo anotado no acerto da Gestão › Pagamentos, se houver
+    try { db.collection('pagamentosColaboradores').where('uid', '==', termoAtual.uid).get().then(function(snap){
+      let goz = null; snap.forEach(function(d){ const x = d.data(); if (x.recessoGozados != null && goz == null) goz = Number(x.recessoGozados) || 0; });
+      if (goz != null && $('tc-goz') && $('tc-goz').value === '0') { $('tc-goz').value = fmtDiasBR(goz); recalcEstagio(false); }
+    }).catch(function(){}); } catch (e) {}
+    recalcEstagio(false);
+  }
+  function marcarManual(el){
+    const lab = el.parentNode.querySelector('label'); if (lab && !lab.querySelector('.tag-manual')) lab.insertAdjacentHTML('beforeend', '<span class="tag-manual">alterado</span>');
+  }
+  function recalcEstagio(forcar){
+    if (!$('tc-bolsa') || !campoTe('BOLSA_PROPORCIONAL')) return;
+    const bolsa = numFicha($('tc-bolsa').value), vt = numFicha($('tc-vt').value);
+    const goz = Math.max(0, Number(String($('tc-goz').value).replace(/\./g, '').replace(',', '.')) || 0);
+    const iniISO = (campoTe('DATA_TCE') || {}).value || '', fimISO = (campoTe('DATA_TERMINO') || {}).value || '';
+    const fim = isoData(fimISO), ini = isoData(iniISO), conta = [];
+    const r = {};
+    if (fim) {
+      const nDias = new Date(fim.getFullYear(), fim.getMonth() + 1, 0).getDate(), pri = new Date(fim.getFullYear(), fim.getMonth(), 1);
+      const de = ini && ini > pri ? ini : pri, dias = Math.max(0, Math.round((fim - de) / 864e5) + 1);
+      r.BOLSA_PROPORCIONAL = Math.round(bolsa * dias / nDias * 100) / 100;
+      r.AUXILIO_TRANSPORTE = Math.round(vt * dias / nDias * 100) / 100;
+      conta.push('<b>Bolsa do mês:</b> ' + dias + ' de ' + nDias + ' dias × R$ ' + fmtValor(bolsa) + ' = R$ ' + fmtValor(r.BOLSA_PROPORCIONAL));
+      conta.push('<b>Auxílio-transporte:</b> ' + dias + ' de ' + nDias + ' dias × R$ ' + fmtValor(vt) + ' = R$ ' + fmtValor(r.AUXILIO_TRANSPORTE));
+    } else conta.push('Preencha o último dia de estágio para calcular.');
+    const mm = mesesDeEstagio(iniISO, fimISO);
+    if (mm) {
+      const devidos = Math.round(mm.meses * 2.5 * 100) / 100, dias = Math.max(0, Math.round((devidos - goz) * 100) / 100);
+      r.RECESSO_DIAS = fmtDiasBR(dias); r.RECESSO_VALOR = Math.round(bolsa / 30 * dias * 100) / 100;
+      conta.push('<b>Recesso (Lei 11.788/2008, art. 13):</b> ' + mm.meses + (mm.meses === 1 ? ' mês' : ' meses') + ' de estágio (' + isoParaBR(iniISO) + ' a ' + isoParaBR(fimISO) +
+        (mm.resto ? '; ' + mm.inteiros + ' completo' + (mm.inteiros === 1 ? '' : 's') + ' + ' + mm.resto + ' dia' + (mm.resto === 1 ? '' : 's') + (mm.resto >= 15 ? ', conta como mês' : ', não conta') : '') + ') × 2,5 = ' +
+        fmtDiasBR(devidos) + ' dias' + (goz ? ' − ' + fmtDiasBR(goz) + ' já tirados' : '') + ' → ' + fmtDiasBR(dias) + ' dias × R$ ' + fmtValor(bolsa) + '/30 = R$ ' + fmtValor(r.RECESSO_VALOR));
+    } else if (fim) conta.push('Recesso: falta a data do Termo de Compromisso de Estágio (ou ela é posterior ao último dia).');
+    if (!bolsa) conta.push('<span style="color:#e07a10;">Falta o valor da bolsa: preencha acima ou nos custos da ficha do colaborador (Organograma › Remuneração).</span>');
+    conta.push('Calculado automaticamente. Para um valor combinado diferente (acordo), é só alterar o campo: ele fica marcado como "alterado" e não muda mais sozinho; "Recalcular" volta tudo ao cálculo.');
+    CALC_EST.forEach(function(n){
+      const el = campoTe(n); if (!el || !(n in r)) return;
+      if (el.dataset.manual && !forcar) return;
+      el.dataset.calculando = '1'; el.value = n === 'RECESSO_DIAS' ? r[n] : fmtValor(r[n]); delete el.dataset.calculando;
+      el.dataset.manual = ''; el.classList.remove('manual'); const t = el.parentNode.querySelector('.tag-manual'); if (t) t.remove();
+    });
+    $('tc-conta').innerHTML = conta.map(function(x){ return '<div>' + x + '</div>'; }).join('');
   }
   function termoVelho(){ prontoParaEnviar = null; $('te-imprimir').style.display = 'none'; $('te-pdf').style.display = 'none'; }
   $('te-escolha').addEventListener('change', montarCamposTermo);
