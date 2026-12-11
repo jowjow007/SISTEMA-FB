@@ -436,8 +436,9 @@ with sync_playwright() as p:
     # rescisão do estágio (estagiária já excluída do Portal)
     pg.click('#desl-lista button[data-termo-avulso="desl2"]')
     ok('Rescisão do estágio de Estagiaria Desligada' in pg.inner_text('#te-titulo') and pg.locator('#te-escolha option').count() == 1
-       and pg.locator('[data-campo="ASSOCIADO_OAB"]').count() == 0 and pg.locator('[data-campo="CONTRATO_INICIO"]').count() == 0 and not pg.is_visible('#te-dir-wrap'),
-       'estagiária: só o modelo de rescisão do estágio, sem OAB, sem data de contrato de associação e sem diretor')
+       and pg.locator('[data-campo="ASSOCIADO_OAB"]').count() == 0 and pg.locator('[data-campo="CONTRATO_INICIO"]').count() == 0,
+       'estagiária: só o modelo de rescisão do estágio, sem OAB e sem data de contrato de associação')
+    ok(pg.is_visible('#te-dir-wrap') and pg.is_checked('#te-diretor'), 'rescisão do estágio: "Incluir o diretor interveniente" aparece marcado')
     ok(pg.input_value('[data-campo="DATA_TERMINO"]') == '2026-11-30', 'último dia vem da data de saída anotada na exclusão')
     pg.fill('[data-campo="ASSOCIADO_CPF"]', '11122233344'); pg.fill('[data-campo="INSTITUICAO"]', 'Faculdade Fictícia')
     pg.fill('[data-campo="DATA_TCE"]', '2026-03-02'); pg.select_option('[data-campo="INICIATIVA"]', 'a pedido do(a) ESTAGIÁRIO(A)')
@@ -465,14 +466,17 @@ with sync_playwright() as p:
     tt = tf.locator('#doc-pages').inner_text()
     ok('TERMO DE RESCISÃO DO TERMO DE COMPROMISSO DE ESTÁGIO' in tt.upper() and 'ESTAGIARIA DESLIGADA, CPF 111.222.333-44' in tt.upper()
        and 'Faculdade Fictícia' in tt and 'em 02/03/2026' in tt and 'a pedido do(a) ESTAGIÁRIO(A), sendo 30/11/2026' in tt, 'rescisão do estágio: partes, TCE, iniciativa e último dia')
+    ok('DIRETOR INTERVENIENTE: HECY BRAGA DE OLIVEIRA' in tt and 'O DIRETOR INTERVENIENTE, integrante da Diretoria da SOCIEDADE, anui a esta rescisão' in tt
+       and 'COOBRIGADO' not in tt.upper(), 'rescisão do estágio qualifica o diretor, traz a anuência e assina como interveniente (sem coobrigação)')
     ok('22,5 dia(s): R$ 1.125,00' in tt and 'R$ 1.200,00' in tt and 'auxílio-transporte proporcional: R$ 0,00' in tt and '[FALTA' not in tt, 'bolsa, recesso proporcional e auxílio (zero aceito)')
     pg.screenshot(path=os.path.join(FOTOS, 'rescisao-estagio.png'), full_page=True)
     pg.click('#te-enviar'); pg.wait_for_selector('#ass-bd.show')
     pg.fill('#ass-senha', 'certa'); assinar_canvas(pg, '#ass-canvas'); pg.click('#ass-ok'); pg.wait_for_selector('#ass-bd', state='hidden')
     st = pg.evaluate('window.__FAKE_STORE')
     d3 = [ v for k, v in st.items() if k.startswith('contratosAssociacao/') and v.get('associadoUid') == 'desl2' ]
-    ok(len(d3) == 1 and d3[0]['termoId'] == 'rescisao-estagio' and d3[0]['rotuloSignatario'] == 'ESTAGIÁRIO(A)' and d3[0]['dados']['campos']['AUXILIO_TRANSPORTE'] == 0 and d3[0].get('assinaturaFora') is True,
-       'rescisão do estágio registrada (assinatura da estagiária por fora)')
+    ok(len(d3) == 1 and d3[0]['termoId'] == 'rescisao-estagio' and d3[0]['rotuloSignatario'] == 'ESTAGIÁRIO(A)' and d3[0]['dados']['campos']['AUXILIO_TRANSPORTE'] == 0 and d3[0].get('assinaturaFora') is True and d3[0].get('diretorUid') == 'hecy',
+       'rescisão do estágio registrada (assinatura da estagiária por fora + diretor para assinar)')
+    ok('falta o diretor' in pg.locator('#desl-lista tr', has_text='Estagiaria').inner_text(), 'Desligados: rescisão mostra que falta o diretor')
     ok(pg.locator('#desl-lista tr', has_text='Estagiaria').locator('.pill', has_text='Assinado pela sociedade').count() == 1, 'Desligados mostra a rescisão assinada pela sociedade')
     # remuneração da Diretoria
     pg.click('#dir-fixar')
@@ -506,10 +510,16 @@ with sync_playwright() as p:
     ctx, pg, ext = gate({'uid': 'hecy', 'email': 'hecy@exemplo.test', 'senha': 'h1'}, {'uid': 'hecy', 'role': 'membro'}, STORE6, 'gate-diretoria')
     ok('Remuneração fixa da Diretoria' in pg.inner_text('#ca-bd') and pg.locator('#ca-depois').count() == 1, 'diretor assina a remuneração da Diretoria, podendo deixar para depois')
     pg.click('#ca-depois'); pg.wait_for_timeout(800)
-    ok('Distrato' in pg.inner_text('#ca-bd') and 'diretor interveniente' in pg.inner_text('#ca-bd') and 'BELTRANO' in pg.inner_text('#ca-bd').upper(), 'depois: o distrato aguarda o diretor como interveniente: ' + pg.inner_text('#ca-bd')[:160])
-    pg.check('#ca-li'); pg.fill('#ca-senha', 'h1'); pg.wait_for_timeout(300); assinar_canvas(pg, '#ca-canvas'); pg.click('#ca-assinar'); pg.wait_for_selector('#ca-continuar')
+    # depois: o diretor tem a rescisão do estágio e o distrato como interveniente (a ordem é a da fila)
+    vistos = []
+    for _ in range(2):
+        tx = pg.inner_text('#ca-bd'); vistos.append(tx[:120])
+        ok('diretor interveniente' in tx and ('Distrato' in tx or 'Rescisão do Termo de Compromisso de Estágio' in tx) and 'coobrigad' not in tx.lower(), 'diretor assina como interveniente: ' + tx[:120])
+        pg.check('#ca-li'); pg.fill('#ca-senha', 'h1'); pg.wait_for_timeout(300); assinar_canvas(pg, '#ca-canvas'); pg.click('#ca-assinar'); pg.wait_for_selector('#ca-continuar')
+        pg.click('#ca-continuar'); pg.wait_for_timeout(900)
     st = pg.evaluate('window.__FAKE_STORE')
     ok(any(v.get('termoId') == 'distrato' and (v.get('interveniente') or {}).get('uid') == 'hecy' for v in st.values()), 'diretor assinou o distrato como interveniente')
+    ok(any(v.get('termoId') == 'rescisao-estagio' and (v.get('interveniente') or {}).get('uid') == 'hecy' for v in st.values()), 'diretor assinou a rescisão do estágio como interveniente')
     ctx.close()
     ctx, pg, ext = gate({'uid': 'adm', 'email': 'jonathan@exemplo.test', 'senha': 'certa'}, {'uid': 'adm', 'role': 'admin'}, STORE4, 'gate-lembrete')
     ok(pg.evaluate('window.__res') == 'lembrete' and 'Remuneração fixa da Diretoria' in pg.inner_text('#ca-bd'), 'admin sem a remuneração do ano: lembrete no login')

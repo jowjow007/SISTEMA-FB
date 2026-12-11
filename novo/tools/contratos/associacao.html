@@ -748,9 +748,22 @@
           return { nome: p[0], tipo: p[1] || 'texto', rotulo: p[2] || p[0], padrao: p.slice(3).join('|') };
         }).filter(function(c){ return c.nome; });
       }
-      out.push({ id: cab[0], titulo: cab[1], destino: cab[2], avulso: cab[3] === 'avulso', campos: campos, texto: linhas.join('\n').trim() + '\n' });
+      out.push({ id: cab[0], titulo: cab[1], destino: cab[2], avulso: cab[3] === 'avulso', campos: campos, texto: comDiretorEstagio(cab[0], linhas.join('\n').trim() + '\n') });
     });
     return out;
+  }
+  // rescisão do estágio: o diretor interveniente anui e assina (11/12/2026). Se o modelo carregado em Configuração
+  // ainda é o antigo (sem a linha do diretor), a qualificação e a cláusula de anuência entram aqui.
+  function comDiretorEstagio(id, texto){
+    if (id !== 'rescisao-estagio' || /^DIRETOR INTERVENIENTE:/m.test(texto)) return texto;
+    const L = texto.split('\n');
+    const iEst = L.findIndex(function(l){ return /^ESTAGI[ÁA]RIO\(A\):/.test(l); });
+    if (iEst < 0) return texto;
+    L.splice(iEst + 1, 0, 'DIRETOR INTERVENIENTE: {{DIRETOR_NOME}}, {{DIRETOR_OAB}}, CPF {{DIRETOR_CPF}}, integrante da Diretoria, que intervém para anuir a este termo.');
+    let iUlt = -1, nUlt = 0;
+    L.forEach(function(l, i){ const m = l.match(/^(\d+)\.\s/); if (m) { iUlt = i; nUlt = +m[1]; } });
+    if (iUlt >= 0) L.splice(iUlt + 1, 0, '[[SE_DIRETOR]]' + (nUlt + 1) + '. O DIRETOR INTERVENIENTE, integrante da Diretoria da SOCIEDADE, anui a esta rescisão e aos valores da cláusula 3.');
+    return L.join('\n');
   }
   const NIVEIS = ['Júnior', 'Pleno', 'Sênior', 'Líder/Gestor'];
   let termoAtual = null;   // { modelos, contrato (null na Diretoria e no avulso), uid (só no avulso) }
