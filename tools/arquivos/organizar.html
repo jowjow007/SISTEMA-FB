@@ -48,6 +48,16 @@
   <p>Monta as pastas do Drive dentro de cada cliente, liga as pastas aos processos do Astrea e separa os arquivos que ficaram soltos.
      Nada é apagado e o arquivo guardado não sai do lugar: muda só onde ele aparece na aba <b>Arquivos dos clientes</b>. Pode rodar quantas vezes quiser.</p>
 
+  <div class="cartao" id="cart-desfazer" style="display:none">
+    <b>Desfazer</b>
+    <p style="margin:4px 0 8px" id="desf-txt"></p>
+    <div class="linha"><button class="btn" id="b-desfazer">Desfazer a última aplicação</button>
+      <button class="btn sec" id="b-desf-baixar">Baixar cópia de segurança</button>
+      <label class="btn sec" style="display:inline-flex;align-items:center">Desfazer com uma cópia baixada…<input type="file" id="desf-arq" accept=".json" style="display:none"></label></div>
+    <div class="barra"><i id="barra-desf"></i></div>
+    <div class="log" id="log-desf"></div>
+  </div>
+
   <div class="cartao">
     <b>1. Ler as fichas</b>
     <p style="margin:4px 0 8px">Lê todas as fichas de arquivo (pode levar uns minutos com 100 mil arquivos).</p>
@@ -174,8 +184,9 @@
 
   // ---------- leitura ----------
   let ARQS = [], SUG = [];
-  $('b-ler').onclick = async function(){
-    this.disabled = true; $('resumo').innerHTML = '';
+  $('b-ler').onclick = function(){ lerTudo(); };
+  async function lerTudo(){
+    const bt = $('b-ler'); bt.disabled = true; $('resumo').innerHTML = '';
     try {
       const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
       const r = await Promise.all([ler('agTeste_clientes'), ler('agTeste_casos')]);
@@ -197,9 +208,9 @@
       resumo();
       $('passo2').style.display = ''; $('passo3').style.display = '';
       pintarTabela();
-    } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; }
-    this.disabled = false;
-  };
+    } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; bt.disabled = false; return false; }
+    bt.disabled = false; return true;
+  }
   function vivos(){ return ARQS.filter(function(a){ return !a.excluido; }); }
   function resumo(){
     const v = vivos();
@@ -310,6 +321,14 @@
     if (!confirm('Vão ser atualizadas ' + n(mudar.length) + ' fichas (' + n(ligar) + ' passam para dentro de um processo).\n\nOs arquivos guardados não mudam. Continuar?')) return;
     rodando = true; this.disabled = true; $('b-indice').disabled = true;
     const uid = auth.currentUser.uid, ts = firebase.firestore.FieldValue.serverTimestamp();
+    // v375: guarda como cada ficha estava, para o botão Desfazer (fica neste computador; dá para baixar uma cópia)
+    const reg = { em: Date.now(), itens: mudar.map(function(m){
+      const antes = {}, depois = {};
+      Object.keys(m.up).forEach(function(k){ antes[k] = m.a[k] === undefined ? null : m.a[k]; depois[k] = m.up[k]; });
+      return [m.a.id, antes, depois];
+    }) };
+    try { await guardarDesfazer(reg); log('Cópia do estado anterior guardada (botão Desfazer no alto da página).'); }
+    catch (e) { log('Não foi possível guardar a cópia para desfazer: ' + e.message); if (!confirm('Não deu para guardar a cópia para o Desfazer. Aplicar mesmo assim?')) { rodando = false; this.disabled = false; $('b-indice').disabled = false; return; } }
     let feitos = 0, erros = 0;
     const LOTE = 300, lotes = [];
     for (let i = 0; i < mudar.length; i += LOTE) lotes.push(mudar.slice(i, i + LOTE));
@@ -338,6 +357,105 @@
     await gravarIndice();
     montarSugestoes(); resumo(); pintarTabela();
     rodando = false; this.disabled = false; $('b-indice').disabled = false;
+    mostrarDesfazer();
+  };
+
+  // ---------- desfazer (v375) ----------
+  function idb(){
+    return new Promise(function(ok, falha){
+      const r = indexedDB.open('fb-organizar-arquivos', 1);
+      r.onupgradeneeded = function(){ r.result.createObjectStore('kv'); };
+      r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ falha(r.error); };
+    });
+  }
+  async function kv(modo, valor){
+    const d = await idb();
+    return new Promise(function(ok, falha){
+      const t = d.transaction('kv', modo ? 'readwrite' : 'readonly'), st = t.objectStore('kv');
+      const r = modo ? st.put(valor, 'pilha') : st.get('pilha');
+      t.oncomplete = function(){ ok(modo ? null : r.result); }; t.onerror = function(){ falha(t.error); };
+    });
+  }
+  async function pilha(){ return (await kv(false)) || []; }
+  async function guardarDesfazer(reg){ const p = await pilha(); p.push(reg); while (p.length > 10) p.shift(); await kv(true, p); }
+  function dataHora(ms){ return new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  async function mostrarDesfazer(){
+    let p = []; try { p = await pilha(); } catch (e) {}
+    const u = p[p.length - 1];
+    $('cart-desfazer').style.display = '';
+    $('b-desfazer').disabled = !u; $('b-desf-baixar').disabled = !u;
+    $('desf-txt').textContent = u
+      ? 'Última aplicação neste computador: ' + dataHora(u.em) + ' — ' + n(u.itens.length) + ' fichas. Desfazer devolve cada uma exatamente como estava antes. O que alguém mexeu depois (na aba Arquivos) fica como está.' + (p.length > 1 ? ' Há mais ' + (p.length - 1) + ' aplicação(ões) anterior(es) guardada(s): clique de novo para voltar mais um passo.' : '')
+      : 'Nenhuma aplicação guardada neste computador. Se tiver uma cópia baixada, use o botão ao lado.';
+  }
+  function logD(t){ $('log-desf').textContent += t + '\n'; $('log-desf').scrollTop = 1e9; }
+  function igual(a, b){ return (a === undefined ? null : a) === (b === undefined ? null : b); }
+  async function desfazer(reg, tirarDaPilha){
+    if (rodando) return;
+    // lê de novo sempre: alguém pode ter mexido na aba Arquivos depois de aplicar
+    logD('Lendo as fichas para conferir o que mudou depois…');
+    if (!(await lerTudo())) return logD('Não deu para ler as fichas.');
+    const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
+    const voltar = []; let mexidos = 0, jaIguais = 0, sumiram = 0;
+    reg.itens.forEach(function(it){
+      const a = porId[it[0]]; if (!a) { sumiram++; return; }
+      const ks = Object.keys(it[1]);
+      if (ks.every(function(k){ return igual(a[k], it[1][k]); })) { jaIguais++; return; }
+      if (!ks.every(function(k){ return igual(a[k], it[2][k]); })) { mexidos++; return; }
+      const up = {};
+      ks.forEach(function(k){ up[k] = it[1][k] === null ? firebase.firestore.FieldValue.delete() : it[1][k]; });
+      voltar.push({ a: a, up: up, antes: it[1] });
+    });
+    if (!confirm('Desfazer a aplicação de ' + dataHora(reg.em) + '?\n\n' + n(voltar.length) + ' fichas voltam ao que eram antes.' +
+        (mexidos ? '\n' + n(mexidos) + ' foram mexidas depois por alguém e ficam como estão.' : '') + '\n\nOs arquivos guardados não mudam.')) return;
+    rodando = true; $('b-desfazer').disabled = true;
+    const uid = auth.currentUser.uid, ts = firebase.firestore.FieldValue.serverTimestamp();
+    let feitos = 0, erros = 0, prox = 0;
+    const LOTE = 300, lotes = [];
+    for (let i = 0; i < voltar.length; i += LOTE) lotes.push(voltar.slice(i, i + LOTE));
+    async function trabalhador(){
+      while (prox < lotes.length) {
+        const l = lotes[prox++];
+        for (let tent = 0; tent < 3; tent++) {
+          try {
+            const b = db.batch();
+            l.forEach(function(m){ b.update(db.collection('arquivos').doc(m.a.id), Object.assign({ alteradoPor: uid, alteradoEm: ts }, m.up)); });
+            await b.commit();
+            l.forEach(function(m){ Object.keys(m.antes).forEach(function(k){ if (m.antes[k] === null) delete m.a[k]; else m.a[k] = m.antes[k]; }); });
+            feitos += l.length; break;
+          } catch (e) {
+            if (tent === 2) { erros += l.length; logD('Lote com erro: ' + (e.code || e.message)); }
+            else await new Promise(function(r){ setTimeout(r, 2000 * (tent + 1)); });
+          }
+        }
+        $('barra-desf').style.width = Math.round((feitos + erros) / Math.max(1, voltar.length) * 100) + '%';
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    logD('Desfeito: ' + n(feitos) + ' fichas voltaram ao que eram' + (jaIguais ? ', ' + n(jaIguais) + ' já estavam assim' : '') +
+         (mexidos ? ', ' + n(mexidos) + ' mexidas depois ficaram como estão' : '') + (sumiram ? ', ' + n(sumiram) + ' não existem mais' : '') +
+         (erros ? ', ' + n(erros) + ' com erro (clique em Desfazer de novo para tentar)' : '') + '.');
+    if (!erros && tirarDaPilha) { const p = await pilha(); p.pop(); await kv(true, p); }
+    await gravarIndice();
+    montarSugestoes(); resumo(); pintarTabela();
+    rodando = false; mostrarDesfazer();
+  }
+  $('b-desfazer').onclick = async function(){ const p = await pilha(); if (p.length) desfazer(p[p.length - 1], true); };
+  $('b-desf-baixar').onclick = async function(){
+    const p = await pilha(), u = p[p.length - 1]; if (!u) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ tipo: 'fb-organizar-desfazer', em: u.em, itens: u.itens })], { type: 'application/json' }));
+    a.download = 'desfazer-organizar-' + new Date(u.em).toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  $('desf-arq').onchange = async function(){
+    const f = this.files[0]; this.value = ''; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      if (j.tipo !== 'fb-organizar-desfazer' || !Array.isArray(j.itens)) throw new Error('não é uma cópia do Organizar');
+      const itens = j.itens.filter(function(it){ return Array.isArray(it) && idOk(it[0]) && it[1] && it[2] && Object.keys(it[1]).every(function(k){ return ['casoId', 'casoTitulo', 'pasta'].indexOf(k) >= 0; }); });
+      desfazer({ em: Number(j.em) || Date.now(), itens: itens }, false);
+    } catch (e) { logD('Arquivo inválido: ' + e.message); }
   };
   async function gravarIndice(){
     const c = {};
@@ -354,7 +472,7 @@
     try {
       const p = (await db.collection('users').doc(u.uid).get()).data() || {};
       if (!(p.role === 'admin' && p.acesso === 'ativo')) { $('gate').textContent = 'Só o administrador organiza os arquivos.'; return; }
-      $('gate').style.display = 'none'; $('app').style.display = 'block';
+      $('gate').style.display = 'none'; $('app').style.display = 'block'; mostrarDesfazer();
     } catch (e) { $('gate').textContent = 'Não foi possível conferir seu acesso: ' + e.message; }
   });
 })();

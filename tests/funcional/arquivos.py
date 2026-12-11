@@ -390,14 +390,28 @@ def main():
             ok(F.ler(f'arquivos/{id_pdf}').get('pasta') == 'Provas/Novas', 'arquivos enviados pela tela não mudam')
             idx = (F.ler('arquivosIndice/clientes') or {}).get('c', {})
             ok(idx.get('c1', [0])[0] == 7, 'contagem: 7 arquivos da Maria', idx)
+            # v375: Desfazer devolve cada ficha ao que era, sem desfazer o que alguém mexeu depois
+            ok(F.esperar(po, "!document.getElementById('b-desfazer').disabled && document.getElementById('desf-txt').innerText.includes('fichas')", 10000),
+               'aparece o Desfazer com a última aplicação', po.inner_text('#cart-desfazer'))
+            F.gravar('arquivos/d4', dict([(k, v) for k, v in F.ler('arquivos/d4').items() if k not in ('enviadoEm', 'alteradoEm')], pasta='MEXIDA A MAO'))
+            po.reload()
+            ok(F.esperar(po, "!document.getElementById('b-desfazer').disabled", 15000), 'Desfazer continua disponível depois de recarregar a página')
+            po.click('#b-desfazer')
+            ok(F.esperar(po, "document.getElementById('log-desf').innerText.includes('Desfeito')", 40000), 'desfaz', po.inner_text('#log-desf'))
+            d1, d3, d4 = F.ler('arquivos/d1'), F.ler('arquivos/d3'), F.ler('arquivos/d4')
+            ok(not d1.get('casoId') and 'pasta' not in d1 and not d1.get('casoTitulo'), 'ficha volta a ficar fora do processo e sem pasta gravada (como antes)', d1)
+            ok('pasta' not in d3, 'solto volta para a raiz', d3)
+            ok(d4.get('pasta') == 'MEXIDA A MAO' and d4.get('casoId') == 'k1', 'o que foi mexido depois fica como está', d4)
+            ok('1 mexidas depois' in po.inner_text('#log-desf'), 'avisa quantas ficaram por terem sido mexidas', po.inner_text('#log-desf'))
+            ok(F.esperar(po, "document.getElementById('b-desfazer').disabled", 10000), 'sem mais nada para desfazer')
             po.close()
             pa.reload()
             ok(F.esperar(pa, "document.querySelector('.lista-cli [data-c=\"c1\"]') && document.querySelector('.lista-cli [data-c=\"c1\"]').innerText.includes('7 arquivos')", 15000),
                'lateral mostra quantos arquivos cada cliente tem', pa.inner_text('#lista-cli'))
             ok(pa.query_selector('.lista-cli [data-c="c2"]') is None, 'lateral mostra só quem tem arquivos (o resto pelo filtro)')
             pa.click('.lista-cli [data-c="c1"]')
-            ok(F.esperar(pa, "document.querySelectorAll('.pasta[data-processo]').length === 2 && document.querySelector('.pasta[data-pasta=\"Documentos pessoais\"]') !== null"),
-               'depois de organizar: processos com arquivos e pasta de documentos pessoais', textos(pa, '.pasta'))
+            ok(F.esperar(pa, "document.querySelector('.pasta[data-pasta=\"PROCESSO 5001234-56.2026.8.13.0702\"]') !== null && document.querySelector('.pasta[data-pasta=\"Documentos pessoais\"]') === null"),
+               'depois de desfazer: a pasta do Drive volta para o cliente e a pasta por tipo some', textos(pa, '.pasta'))
             if FOTOS: pa.screenshot(path=os.path.join(FOTOS, 'arq-6-organizado.png'))
             ca.close()
             b.close()
