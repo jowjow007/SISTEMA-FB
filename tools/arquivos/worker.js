@@ -29,6 +29,17 @@
 //   POST /link          {k,baixar}   -> link de 15 min para abrir/baixar
 //   GET  /f?k=&e=&d=&s=              -> o arquivo (link assinado; aceita Range p/ vídeo)
 //   POST /apagar        {k}          -> apaga de vez (só admin; a lixeira é no portal)
+//
+// Links públicos (v369) — para o ChatGPT (ou outra pessoa) ler arquivos SEM login, como num link do Drive:
+//   POST /publico/criar     {titulo,tipo,origem,itens,dias,quem} -> cria o link (dias 1/7/30; 0 = sem prazo, só admin)
+//   POST /publico/listar    {}                -> links ativos (os vencidos são apagados aqui)
+//   POST /publico/atualizar {token,itens}     -> refaz a lista de um link de PASTA (o portal faz sozinho)
+//   POST /publico/revogar   {token}           -> desliga o link (quem criou ou o admin)
+//   POST /publico/sem       {ks:[...]}        -> tira arquivos de todos os links (arquivo foi para a lixeira)
+//   GET  /p/{token}                           -> página com a lista (?formato=texto = texto puro); 1 arquivo só = o arquivo
+//   GET  /p/{token}/{id}/{nome}               -> um arquivo do link (aceita Range)
+// O link fica guardado no próprio bucket, em _pub/{token} (fora do padrão c/..., então /f nunca serve isso).
+// O código do link tem 128 bits aleatórios; os buscadores são avisados para não indexar (X-Robots-Tag).
 // ============================================================
 
 const ALLOWED_ORIGINS = [
@@ -44,6 +55,23 @@ const LINK_SEGUNDOS = 15 * 60;
 const RE_CHAVE = /^c\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}\/[a-z]{3,20}\/\d{8}-\d{6}-[a-z0-9]{6}-[^\/\\\u0000-\u001f\u007f]{1,180}$/;
 // abrem na tela; o resto sempre baixa (HTML/SVG nunca rodam no endereço do Worker)
 const TIPOS_NA_TELA = /^(application\/pdf|image\/(png|jpe?g|gif|webp|bmp)|video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp4|ogg|wav|webm|x-m4a|aac)|text\/plain)$/i;
+// baixam com o tipo verdadeiro (ajuda o ChatGPT a ler Word/Excel); nenhum deles roda script no navegador
+const TIPOS_ESCRITORIO = /^(application\/(msword|rtf|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.oasis\.opendocument\.[a-z.]+|zip)|text\/csv)$/i;
+// arquivos que vieram sem tipo (ex.: do Drive): o tipo pela extensão
+const TIPO_POR_EXT = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+  txt: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/x-m4a',
+  ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', doc: 'application/msword', rtf: 'application/rtf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ppt: 'application/vnd.ms-powerpoint',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', zip: 'application/zip'
+};
+const PUB = '_pub/';
+const RE_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+const RE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const PUB_MAX_ITENS = 3000;
+const PUB_DIAS = [1, 7, 30, 0];
 
 function erro(msg, status) { return Object.assign(new Error(msg), { status: status || 400 }); }
 
@@ -191,22 +219,34 @@ async function servirArquivo(request, env, url) {
   if (e < Math.floor(Date.now() / 1000)) return new Response('Este link expirou. Abra o arquivo de novo pelo portal.', { status: 410, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   if (!iguais(await assinar(env, k + '\n' + e + '\n' + d), s)) return new Response('Link inválido.', { status: 403 });
 
+  return responderObjeto(request, env, k, d === '1', 'private, max-age=600');
+}
+
+// Entrega o arquivo k do bucket (link assinado /f ou link público /p). PDF, imagem, vídeo, áudio e texto abrem na tela;
+// Word/Excel baixam com o tipo verdadeiro; o resto (HTML, SVG, XML...) sempre baixa como application/octet-stream.
+async function responderObjeto(request, env, k, baixar, cache, extras) {
   const obj = await env.ARQ.get(k, { range: request.headers, onlyIf: request.headers });
-  if (!obj) return new Response('Arquivo não encontrado.', { status: 404 });
+  if (!obj) return new Response('Arquivo não encontrado.', { status: 404, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, extras || {}) });
   const h = new Headers();
   obj.writeHttpMetadata(h);
-  const tipo = h.get('Content-Type') || 'application/octet-stream';
   const nome = (obj.customMetadata && obj.customMetadata.nome) || k.split('/').pop().replace(/^\d{8}-\d{6}-[a-z0-9]{6}-/, '');
-  const naTela = d === '0' && TIPOS_NA_TELA.test(tipo);
+  let tipo = (h.get('Content-Type') || '').toLowerCase();
+  if (!tipo || tipo === 'application/octet-stream') {
+    const ext = (nome.toLowerCase().match(/\.([a-z0-9]{2,5})$/) || [])[1];
+    tipo = (ext && TIPO_POR_EXT[ext]) || 'application/octet-stream';
+  }
+  const naTela = !baixar && TIPOS_NA_TELA.test(tipo);
   h.set('Content-Disposition', (naTela ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(nome));
-  if (!naTela) h.set('Content-Type', tipo === 'text/plain' ? tipo : 'application/octet-stream');
+  if (tipo === 'text/plain') h.set('Content-Type', 'text/plain; charset=utf-8');
+  else h.set('Content-Type', naTela || TIPOS_ESCRITORIO.test(tipo) ? tipo : 'application/octet-stream');
   h.set('ETag', obj.httpEtag);
   h.set('Accept-Ranges', 'bytes');
-  h.set('Cache-Control', 'private, max-age=600');
+  h.set('Cache-Control', cache);
   // Sem CSP "sandbox": o Chrome não mostra PDF em documento com sandbox. O que poderia rodar script
   // (HTML, SVG, XML...) nunca chega aqui como inline: vai como anexo e application/octet-stream.
   h.set('X-Content-Type-Options', 'nosniff');
   h.set('Referrer-Policy', 'no-referrer');
+  Object.keys(extras || {}).forEach(function (x) { h.set(x, extras[x]); });
   const origin = request.headers.get('Origin') || '';
   if (origemOk(origin, env)) { h.set('Access-Control-Allow-Origin', origin); h.set('Vary', 'Origin'); }
   if (!('body' in obj) || !obj.body) return new Response(null, { status: 304, headers: h });   // onlyIf (If-None-Match) não mudou
@@ -220,7 +260,203 @@ async function servirArquivo(request, env, url) {
   } else {
     h.set('Content-Length', String(obj.size));
   }
-  return new Response(obj.body, { status: status, headers: h });
+  return new Response(request.method === 'HEAD' ? null : obj.body, { status: status, headers: h });
+}
+
+// ---------- links públicos ----------
+const SEM_INDICE = { 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Referrer-Policy': 'no-referrer' };
+
+function novoToken() {
+  return bytesParaB64url(crypto.getRandomValues(new Uint8Array(16)));   // 22 caracteres
+}
+function itensValidos(lista) {
+  if (!Array.isArray(lista)) throw erro('Lista de arquivos inválida.');
+  if (lista.length > PUB_MAX_ITENS) throw erro('No máximo ' + PUB_MAX_ITENS + ' arquivos por link.');
+  const vistos = new Set();
+  const out = [];
+  lista.forEach(function (x) {
+    x = x || {};
+    const id = String(x.id || '');
+    if (!RE_ID.test(id)) throw erro('Arquivo com código inválido.');
+    if (vistos.has(id)) return;
+    vistos.add(id);
+    out.push({ id: id, k: chaveValida(x.k), nome: limpar(x.nome, 200) || 'arquivo', tam: Math.max(0, Math.round(Number(x.tam) || 0)),
+      grupo: limpar(x.grupo, 300) });
+  });
+  return out;
+}
+function origemValida(o) {
+  if (!o) return null;
+  const cli = String(o.cli || ''), pasta = String(o.pasta || '');
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(cli) || !/^[A-Za-z0-9_-]{1,80}$/.test(pasta)) throw erro('Pasta inválida.');
+  return { cli: cli, pasta: pasta };
+}
+async function lerLink(env, token) {
+  if (!RE_TOKEN.test(token || '')) return null;
+  const o = await env.ARQ.get(PUB + token);
+  if (!o) return null;
+  try { return await o.json(); } catch (e) { return null; }
+}
+async function gravarLink(env, L) {
+  await env.ARQ.put(PUB + L.token, JSON.stringify(L), {
+    httpMetadata: { contentType: 'application/json' },
+    customMetadata: { expira: String(L.expira || 0), criadoPor: L.criadoPor }
+  });
+}
+function vencido(L) { return !!L.expira && L.expira < Math.floor(Date.now() / 1000); }
+async function todosLinks(env) {
+  const objs = [];
+  let cursor;
+  do {
+    const r = await env.ARQ.list({ prefix: PUB, limit: 1000, cursor: cursor, include: ['customMetadata'] });
+    r.objects.forEach(function (o) { objs.push(o); });
+    cursor = r.truncated ? r.cursor : null;
+  } while (cursor && objs.length < 5000);
+  const agora = Math.floor(Date.now() / 1000);
+  const links = [];
+  for (let i = 0; i < objs.length; i += 25) {
+    const lote = await Promise.all(objs.slice(i, i + 25).map(async function (o) {
+      const exp = Number(o.customMetadata && o.customMetadata.expira) || 0;
+      if (exp && exp < agora) { await env.ARQ.delete(o.key); return null; }   // vencido: some de vez
+      const L = await lerLink(env, o.key.slice(PUB.length));
+      return L && !vencido(L) ? L : null;
+    }));
+    lote.forEach(function (L) { if (L) links.push(L); });
+  }
+  return links;
+}
+function resumoLink(L, base) {
+  return { token: L.token, url: base + '/p/' + L.token, titulo: L.titulo, tipo: L.tipo, origem: L.origem || null,
+    criadoPor: L.criadoPor, criadoPorNome: L.criadoPorNome, criadoEm: L.criadoEm, atualizadoEm: L.atualizadoEm, expira: L.expira || 0,
+    itens: L.itens.map(function (x) { return { id: x.id, k: x.k, nome: x.nome, tam: x.tam, grupo: x.grupo }; }) };
+}
+
+function urlItem(base, L, x) { return base + '/p/' + L.token + '/' + x.id + '/' + encodeURIComponent(x.nome); }
+function dataBr(ms) {
+  const d = new Date(ms);
+  return d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' ' + d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+}
+function tamBr(b) {
+  b = Number(b) || 0;
+  if (b < 1048576) return Math.max(1, Math.round(b / 1024)) + ' KB';
+  if (b < 1073741824) return (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  return (b / 1073741824).toFixed(2).replace('.', ',') + ' GB';
+}
+function escH(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+function paginaLink(L, base, formato) {
+  const validade = L.expira ? 'link válido até ' + dataBr(L.expira * 1000) : 'link sem prazo de validade';
+  const quando = 'lista atualizada em ' + dataBr(L.atualizadoEm || L.criadoEm);
+  if (formato === 'texto') {
+    const linhas = [L.titulo, L.itens.length + ' arquivo(s) · ' + quando + ' · ' + validade];
+    let grupo = null;
+    L.itens.forEach(function (x, i) {
+      if ((x.grupo || '') !== grupo) { grupo = x.grupo || ''; linhas.push(''); if (grupo) linhas.push('## ' + grupo); }
+      linhas.push((i + 1) + '. ' + x.nome + ' (' + tamBr(x.tam) + ')', '   ' + urlItem(base, L, x));
+    });
+    return new Response(linhas.join('\n') + '\n', { headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, SEM_INDICE) });
+  }
+  let corpo = '', grupo = null, n = 0;
+  L.itens.forEach(function (x) {
+    if ((x.grupo || '') !== grupo) {
+      if (grupo !== null) corpo += '</ol>';
+      grupo = x.grupo || '';
+      corpo += (grupo ? '<h2>' + escH(grupo) + '</h2>' : '') + '<ol start="' + (n + 1) + '">';
+    }
+    n++;
+    corpo += '<li><a href="' + escH(urlItem(base, L, x)) + '">' + escH(x.nome) + '</a> <small>' + escH(tamBr(x.tam)) + '</small></li>';
+  });
+  if (grupo !== null) corpo += '</ol>';
+  const html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="robots" content="noindex,nofollow,noarchive"><title>' + escH(L.titulo) + '</title><style>' +
+    'body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;max-width:860px;margin:28px auto;padding:0 18px;color:#241c1b;background:#f7f4f0}' +
+    'h1{font:600 1.4rem Georgia,serif;margin:0 0 4px}h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:#7d716b;margin:22px 0 6px}' +
+    'p{color:#7d716b;margin:0 0 6px;font-size:.85rem}ol{padding-left:30px;margin:0}li{margin:3px 0}a{color:#9a2d26}small{color:#7d716b}' +
+    '</style></head><body><h1>' + escH(L.titulo) + '</h1><p>' + L.itens.length + ' arquivo(s) · ' + escH(quando) + ' · ' + escH(validade) + '</p>' +
+    '<p>Documentos confidenciais compartilhados por link. A mesma lista em texto: <a href="' + escH(base + '/p/' + L.token + '?formato=texto') + '">versão em texto</a>.</p>' +
+    (corpo || '<p>Nenhum arquivo neste link.</p>') + '</body></html>';
+  return new Response(html, { headers: Object.assign({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    'X-Content-Type-Options': 'nosniff' }, SEM_INDICE) });
+}
+
+function textoPub(msg, status) {
+  return new Response(msg, { status: status, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, SEM_INDICE) });
+}
+
+async function servirPublico(request, env, url) {
+  const partes = url.pathname.split('/');   // ['', 'p', token, id?, nome?]
+  const L = await lerLink(env, partes[2] || '');
+  if (!L) return textoPub('Link não encontrado ou desligado.', 404);
+  if (vencido(L)) { await env.ARQ.delete(PUB + L.token); return textoPub('Este link expirou. Peça um link novo ao escritório.', 410); }
+  const base = url.origin;
+  const id = partes[3] || '';
+  if (!id) {
+    if (L.tipo === 'arquivo' && L.itens.length === 1 && url.searchParams.get('formato') !== 'texto') return responderObjeto(request, env, L.itens[0].k, false, 'private, max-age=300', SEM_INDICE);
+    return paginaLink(L, base, url.searchParams.get('formato'));
+  }
+  const x = L.itens.find(function (i) { return i.id === id; });
+  if (!x) return textoPub('Este arquivo não faz mais parte do link.', 404);
+  return responderObjeto(request, env, x.k, url.searchParams.get('baixar') === '1', 'private, max-age=300', SEM_INDICE);
+}
+
+async function rotasPublico(p, request, env, url, origin, quem) {
+  const b = await lerJson(request);
+  const base = url.origin;
+  if (p === '/publico/criar') {
+    const dias = Number(b.dias);
+    if (PUB_DIAS.indexOf(dias) < 0) throw erro('Validade inválida.');
+    if (dias === 0 && !quem.admin) throw erro('Só o administrador cria link sem prazo.', 403);
+    const tipo = ['arquivo', 'pasta', 'selecao'].indexOf(b.tipo) >= 0 ? b.tipo : 'selecao';
+    const itens = itensValidos(b.itens);
+    if (!itens.length && tipo !== 'pasta') throw erro('Nenhum arquivo para compartilhar.');
+    if (tipo === 'arquivo' && itens.length !== 1) throw erro('Link de arquivo leva um arquivo só.');
+    const agora = Date.now();
+    const L = { v: 1, token: novoToken(), titulo: limpar(b.titulo, 200) || 'Arquivos', tipo: tipo,
+      origem: tipo === 'pasta' ? origemValida(b.origem) : null, itens: itens,
+      criadoPor: quem.uid, criadoPorNome: limpar(b.quem, 120), criadoEm: agora, atualizadoEm: agora,
+      expira: dias ? Math.floor(agora / 1000) + dias * 86400 : 0 };
+    if (tipo === 'pasta' && !L.origem) throw erro('Link de pasta sem a pasta.');
+    await gravarLink(env, L);
+    return json(resumoLink(L, base), 200, origin, env);
+  }
+  if (p === '/publico/listar') {
+    const links = await todosLinks(env);
+    links.sort(function (a, c) { return c.criadoEm - a.criadoEm; });
+    return json({ links: links.map(function (L) { return resumoLink(L, base); }) }, 200, origin, env);
+  }
+  if (p === '/publico/atualizar') {
+    const L = await lerLink(env, b.token);
+    if (!L || vencido(L)) throw erro('Link não encontrado.', 404);
+    if (L.tipo !== 'pasta') throw erro('Só link de pasta se atualiza.');
+    L.itens = itensValidos(b.itens);
+    if (b.titulo) L.titulo = limpar(b.titulo, 200) || L.titulo;
+    L.atualizadoEm = Date.now();
+    await gravarLink(env, L);
+    return json(resumoLink(L, base), 200, origin, env);
+  }
+  if (p === '/publico/revogar') {
+    const L = await lerLink(env, b.token);
+    if (!L) return json({ ok: true }, 200, origin, env);
+    if (!quem.admin && L.criadoPor !== quem.uid) throw erro('Só quem criou o link (ou o administrador) pode desligá-lo.', 403);
+    await env.ARQ.delete(PUB + L.token);
+    return json({ ok: true }, 200, origin, env);
+  }
+  if (p === '/publico/sem') {
+    const ks = new Set((Array.isArray(b.ks) ? b.ks : []).slice(0, 5000).map(String));
+    if (!ks.size) return json({ ok: true, mudou: 0 }, 200, origin, env);
+    let mudou = 0;
+    for (const L of await todosLinks(env)) {
+      const antes = L.itens.length;
+      L.itens = L.itens.filter(function (x) { return !ks.has(x.k); });
+      if (L.itens.length === antes) continue;
+      mudou++;
+      if (!L.itens.length && L.tipo !== 'pasta') await env.ARQ.delete(PUB + L.token);
+      else { L.atualizadoEm = Date.now(); await gravarLink(env, L); }
+    }
+    return json({ ok: true, mudou: mudou }, 200, origin, env);
+  }
+  throw erro('Rota não encontrada.', 404);
 }
 
 // ---------- rotas ----------
@@ -231,10 +467,13 @@ async function rotear(request, env, url, origin) {
   if (m === 'GET' && p === '/saude') {
     return json({ ok: !!env.ARQ && String(env.CHAVE_LINKS || '').length >= 32, bucket: !!env.ARQ, chaveLinks: String(env.CHAVE_LINKS || '').length >= 32 }, 200, origin, env);
   }
-  if (m === 'GET' && p === '/f') return servirArquivo(request, env, url);
+  if ((m === 'GET' || m === 'HEAD') && p === '/f') return servirArquivo(request, env, url);
   if (!env.ARQ) throw erro('O Worker ainda não está ligado ao bucket R2 (binding ARQ).', 500);
+  if ((m === 'GET' || m === 'HEAD') && p.indexOf('/p/') === 0) return servirPublico(request, env, url);
 
   const quem = await exigirEquipe(request, env);
+
+  if (m === 'POST' && p.indexOf('/publico/') === 0) return rotasPublico(p, request, env, url, origin, quem);
 
   if (m === 'POST' && p === '/enviar') {
     const k = chaveValida(url.searchParams.get('k'));
@@ -315,8 +554,8 @@ export default {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin, env) });
     const url = new URL(request.url);
-    // Navegador de outro site não chama o Worker (o link assinado /f é a exceção: abre em iframe/aba).
-    if (origin && !origemOk(origin, env) && url.pathname !== '/f') return json({ error: 'Origem não permitida.' }, 403, origin, env);
+    // Navegador de outro site não chama o Worker (o link assinado /f e o link público /p são a exceção).
+    if (origin && !origemOk(origin, env) && url.pathname !== '/f' && url.pathname.indexOf('/p/') !== 0) return json({ error: 'Origem não permitida.' }, 403, origin, env);
     try {
       return await rotear(request, env, url, origin);
     } catch (e) {

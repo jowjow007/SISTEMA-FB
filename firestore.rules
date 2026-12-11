@@ -366,7 +366,7 @@ service cloud.firestore {
     // Arquivos dos clientes (06/12/2026, tools/arquivos): os arquivos ficam no Cloudflare R2 (bucket privado, só pelo Worker
     // portal-fb-arquivos, que confere as mesmas condições); aqui fica a ficha de cada um (cliente, caso, categoria, quem enviou).
     // Equipe com a aba 'arquivos' (o admin sempre). Quem envia grava a ficha em nome próprio; editar só muda caso/categoria/
-    // observação ou manda para a lixeira; arquivo na lixeira só o admin restaura; apagar a ficha só o admin.
+    // observação (o admin também o cliente) ou manda para a lixeira; arquivo na lixeira só o admin restaura; apagar a ficha só o admin.
     function temArquivos() {
       return isAdmin() || (isEquipe() && meuCadastro().get('tabs', []).hasAny(['arquivos']));
     }
@@ -387,7 +387,10 @@ service cloud.firestore {
       allow update: if temArquivos()
                     && (resource.data.excluido == false || isAdmin())
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['casoId', 'casoTitulo', 'categoria', 'obs',
-                         'excluido', 'excluidoPor', 'excluidoPorNome', 'excluidoEm', 'alteradoPor', 'alteradoEm'])
+                         'excluido', 'excluidoPor', 'excluidoPorNome', 'excluidoEm', 'alteradoPor', 'alteradoEm', 'clienteId', 'clienteNome'])
+                    // v369: trocar o arquivo de cliente (mover para a pasta de outro cliente) só o admin; a chave no R2 não muda
+                    && (isAdmin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['clienteId', 'clienteNome']))
+                    && request.resource.data.clienteId is string && request.resource.data.clienteId.matches('[A-Za-z0-9_-]{1,80}')
                     && request.resource.data.excluido is bool
                     && (!('excluidoPor' in request.resource.data.diff(resource.data).affectedKeys())
                         || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);

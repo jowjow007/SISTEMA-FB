@@ -128,13 +128,33 @@
   .visor img{max-width:100%;max-height:100%;object-fit:contain;}
   .visor video{max-width:100%;max-height:100%;}
   .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--line-strong);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:.85rem;z-index:40;box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:90vw;}
+  /* seleção, mover arrastando e links públicos (v369) */
+  .arq.com-sel{grid-template-columns:20px 46px 1fr auto;}
+  .arq input.sel{width:17px;height:17px;margin:0;accent-color:var(--red);cursor:pointer;}
+  .arq.marcado{border-color:var(--red);background:rgba(184,54,46,.07);}
+  .arq[draggable="true"]{cursor:grab;}
+  .arq.arrastando{opacity:.45;}
+  .chip.sobre{border-color:var(--red);background:rgba(184,54,46,.18);outline:2px dashed var(--red);outline-offset:1px;}
+  .barra-sel{position:sticky;top:84px;z-index:4;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel-2);border:1px solid var(--red);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:.82rem;}
+  .barra-sel b{margin-right:auto;}
+  .marcar-todos{display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);cursor:pointer;white-space:nowrap;}
+  .marcar-todos input{width:16px;height:16px;margin:0;accent-color:var(--red);}
+  .tag-link{display:inline-block;font-size:.68rem;font-weight:700;color:var(--gold);border:1px solid rgba(216,178,90,.5);border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;}
+  .lnk{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+  .lnk .t{font-weight:600;font-size:.9rem;word-break:break-word;}
+  .lnk .m{font-size:.74rem;color:var(--muted);margin:2px 0 8px;line-height:1.45;}
+  .lnk .bts{display:flex;gap:6px;flex-wrap:wrap;}
+  .url-pronta{display:flex;gap:6px;margin:6px 0 4px;}
+  .url-pronta input{font-family:Consolas,monospace;font-size:.78rem;}
   #arrastar{position:fixed;inset:0;z-index:15;background:rgba(184,54,46,.12);border:3px dashed var(--red);display:none;align-items:center;justify-content:center;font-size:1.1rem;font-weight:600;color:var(--paper);pointer-events:none;}
   @media (max-width:820px){
     .grade{grid-template-columns:1fr;}
     aside{border-right:none;border-bottom:1px solid var(--line-strong);}
     .lista-cli{max-height:220px;}
     .arq{grid-template-columns:40px 1fr;}
+    .arq.com-sel{grid-template-columns:20px 40px 1fr;}
     .arq .bts{grid-column:1 / -1;justify-content:flex-start;}
+    .barra-sel{position:static;}
     .duas{grid-template-columns:1fr;}
     .btn{padding:10px 14px;}
   }
@@ -149,6 +169,7 @@
       <p class="sub">Cada arquivo fica guardado no cliente e no caso certos, com quem enviou e quando.</p>
     </div>
     <div class="acoes">
+      <button class="btn sec peq" id="b-links" title="Links que abrem sem login (para o ChatGPT ler os arquivos)">Links públicos</button>
       <button class="btn sec peq" id="b-lixeira" style="display:none;">Lixeira</button>
       <a class="btn sec peq" id="b-drive" href="migrar.html" target="_blank" rel="noopener" style="display:none;text-decoration:none;" title="Copiar pastas de clientes do Google Drive (só o administrador)">Trazer do Drive</a>
       <button class="btn sec peq" id="b-aba" style="display:none;">Registrar aba no menu</button>
@@ -324,6 +345,9 @@
   let LISTA_CLI = [];
   const estado = { vista: 'recentes', cli: '', pasta: 'todos', cat: '', busca: '' };
   let ARQS = [], cancelarEscuta = null, dadosProntos = false;
+  const SEL = new Set();            // arquivos marcados (ids das fichas)
+  let VISIVEIS = [];                // o que está na tela agora (para "marcar todos")
+  let LINKS = null, LINK_POR_ID = {};   // links públicos ativos (vêm do Worker)
 
   function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || 'Cliente sem nome') : ''; }
   function rotuloCaso(id){
@@ -375,21 +399,29 @@
   function escutar(consulta, filtro){
     if (cancelarEscuta) cancelarEscuta();
     ARQS = []; pintar();
-    cancelarEscuta = consulta.onSnapshot(function(s){
-      ARQS = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }).filter(filtro || function(){ return true; });
-      pintar();
+    let primeira = true;
+    cancelarEscuta = consulta.onSnapshot({ includeMetadataChanges: true }, function(s){
+      if (primeira || s.docChanges().length) {   // só mudou o "veio do servidor": não redesenha (não tira o cursor da busca)
+        primeira = false;
+        ARQS = s.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); }).filter(filtro || function(){ return true; });
+        const ids = new Set(ARQS.map(function(a){ return a.id; }));
+        Array.from(SEL).forEach(function(id){ if (!ids.has(id)) SEL.delete(id); });
+        pintar();
+      }
+      // lista completa vinda do servidor: confere se os links públicos das pastas deste cliente estão em dia
+      if (!s.metadata.fromCache && !s.metadata.hasPendingWrites && estado.vista === 'cliente') agendarSync(estado.cli);
     }, function(e){
       $('principal').innerHTML = '<div class="aviso erro">Não foi possível ler os arquivos: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras do Firestore já foram publicadas?)' : e.message) + '</div>';
     });
   }
   function abrirVista(v){
-    estado.vista = v; estado.cli = ''; estado.pasta = 'todos'; estado.cat = ''; estado.busca = '';
+    estado.vista = v; estado.cli = ''; estado.pasta = 'todos'; estado.cat = ''; estado.busca = ''; SEL.clear();
     pintarClientes();
     if (v === 'lixeira') escutar(db.collection('arquivos').where('excluido', '==', true).limit(300));
     else escutar(db.collection('arquivos').orderBy('enviadoEm', 'desc').limit(80), function(a){ return !a.excluido; });
   }
   function abrirCliente(id){
-    estado.vista = 'cliente'; estado.cli = id; estado.pasta = 'todos'; estado.cat = ''; estado.busca = '';
+    estado.vista = 'cliente'; estado.cli = id; estado.pasta = 'todos'; estado.cat = ''; estado.busca = ''; SEL.clear();
     pintarClientes();
     escutar(db.collection('arquivos').where('clienteId', '==', id), function(a){ return !a.excluido; });
   }
@@ -404,12 +436,16 @@
     if (a.excluido) meta += '<br>excluído por ' + esc(a.excluidoPorNome || '—') + ' em ' + esc(quando(a.excluidoEm));
     let bts = '<button class="btn sec peq" data-acao="abrir">Abrir</button><button class="btn sec peq" data-acao="baixar">Baixar</button>';
     if (a.excluido) bts = (eu.admin ? '<button class="btn sec peq" data-acao="restaurar">Restaurar</button><button class="btn perigo peq" data-acao="apagar">Apagar de vez</button>' : '');
-    else bts += '<button class="btn sec peq" data-acao="editar">Mover / editar</button><button class="btn sec peq" data-acao="lixeira" title="Mandar para a lixeira">Excluir</button>';
+    else bts += '<button class="btn sec peq" data-acao="link" title="Link que abre sem login (para o ChatGPT ler)">Link</button><button class="btn sec peq" data-acao="editar">Mover / editar</button><button class="btn sec peq" data-acao="lixeira" title="Mandar para a lixeira">Excluir</button>';
+    const comSel = !a.excluido, marcado = comSel && SEL.has(a.id);
+    const nLinks = (LINK_POR_ID[a.id] || []).length;
+    const tag = nLinks ? '<span class="tag-link" title="Este arquivo abre sem login por ' + nLinks + ' link(s) público(s). Veja em Links públicos.">link público</span>' : '';
     const mi = podeMini(a), feita = mi && MINI.mem[a.chave];
     const icone = mi ? '<div class="ico ' + ic[0] + (feita ? ' mini' : '') + '" data-acao="abrir" title="Abrir" data-k="' + esc(a.chave) + '" data-mini="' + mi + '" data-tam="' + (Number(a.tamanho) || 0) + '" data-t="' + esc(ic[1]) + '"' +
       (feita ? ' style="background-image:url(&quot;' + feita + '&quot;)"' : '') + '>' + esc(ic[1]) + '</div>' : '<div class="ico ' + ic[0] + '">' + esc(ic[1]) + '</div>';
-    return '<div class="arq" data-id="' + esc(a.id) + '">' + icone +
-      '<div class="info"><button class="nm" data-acao="abrir">' + esc(a.nome) + '</button>' +
+    return '<div class="arq' + (comSel ? ' com-sel' : '') + (marcado ? ' marcado' : '') + '" data-id="' + esc(a.id) + '"' + (comSel ? ' draggable="true"' : '') + '>' +
+      (comSel ? '<input type="checkbox" class="sel" title="Marcar para mover, compartilhar ou excluir junto"' + (marcado ? ' checked' : '') + '>' : '') + icone +
+      '<div class="info"><button class="nm" data-acao="abrir">' + esc(a.nome) + '</button>' + tag +
       (onde.length ? '<div class="meta">' + esc(onde.join(' › ')) + '</div>' : '') +
       '<div class="meta">' + meta + '</div>' + (a.obs ? '<div class="obs">' + esc(a.obs) + '</div>' : '') + '</div>' +
       '<div class="bts">' + bts + '</div></div>';
@@ -421,10 +457,12 @@
       const lix = estado.vista === 'lixeira';
       let lista = ARQS.slice();
       if (lix) lista.sort(function(a, b){ return ms(b.excluidoEm) - ms(a.excluidoEm); });
+      VISIVEIS = lix ? [] : lista;
       el.innerHTML = '<div class="cab-cli"><div class="nome"><h2>' + (lix ? 'Lixeira' : 'Enviados recentemente') + '</h2><small>' +
         (lix ? 'Restaurar devolve o arquivo ao cliente. "Apagar de vez" tira do armazenamento e não tem volta.' : 'Escolha um cliente à esquerda para ver as pastas dele e enviar arquivos.') + '</small></div></div>' +
+        (lix ? '' : barraSelecao() + (lista.length ? '<div class="filtros">' + caixaTodos() + '</div>' : '')) +
         (lista.length ? lista.map(function(a){ return linhaArquivo(a, true); }).join('') : '<div class="vazio-msg">' + (lix ? 'A lixeira está vazia.' : 'Nenhum arquivo enviado ainda.') + '</div>');
-      ligarBotoes(el); return;
+      ligarBotoes(el); ligarSelecao(el); return;
     }
     const cli = estado.cli, casos = CASOS_DO_CLI[cli] || [];
     const cont = { todos: ARQS.length, geral: 0 };
@@ -444,14 +482,17 @@
       if (estado.busca && norm(a.nome + ' ' + (a.obs || '') + ' ' + (a.enviadoPorNome || '')).indexOf(norm(estado.busca)) < 0) return false;
       return true;
     }).sort(function(a, b){ return ms(b.enviadoEm) - ms(a.enviadoEm); });
+    VISIVEIS = lista; rotuloPasta = rotPasta;
     const total = ARQS.reduce(function(s, a){ return s + (Number(a.tamanho) || 0); }, 0);
     let html = '<div class="cab-cli"><div class="nome"><h2>' + esc(nomeCli(cli)) + '</h2><small>' + esc([codCli(CLI[cli]), ARQS.length + ' arquivo(s)', fmtTam(total)].filter(Boolean).join(' · ')) + '</small></div>' +
+      '<button class="btn sec" id="b-link-pasta" title="Um link só com todos os arquivos desta pasta, que abre sem login (para o ChatGPT ler). A lista se atualiza sozinha.">Link público ' + (estado.pasta === 'todos' ? 'do cliente' : 'da pasta') + '</button>' +
       '<button class="btn" id="b-enviar">+ Enviar arquivos</button></div>';
     html += '<div class="chips">' + pastas.map(function(p){
       const n = cont[p] || 0;
-      return '<button class="chip' + (estado.pasta === p ? ' ativo' : '') + (n ? '' : ' vazio') + '" data-p="' + esc(p) + '" title="' + esc(rotPasta(p)) + '">' + esc(rotPasta(p)) + '<b>' + n + '</b></button>';
+      return '<button class="chip' + (estado.pasta === p ? ' ativo' : '') + (n ? '' : ' vazio') + '" data-p="' + esc(p) + '" title="' + esc(rotPasta(p)) + (p === 'todos' ? '' : ' — solte arquivos aqui para mover') + '">' + esc(rotPasta(p)) + '<b>' + n + '</b></button>';
     }).join('') + '</div>';
-    html += '<div class="filtros"><input id="f-busca" type="search" placeholder="Buscar arquivo, observação ou quem enviou" value="' + esc(estado.busca) + '">' +
+    html += barraSelecao();
+    html += '<div class="filtros">' + (lista.length ? caixaTodos() : '') + '<input id="f-busca" type="search" placeholder="Buscar arquivo, observação ou quem enviou" value="' + esc(estado.busca) + '">' +
       '<select id="f-cat"><option value="">Todas as categorias</option>' + CATEGORIAS.map(function(c){ return '<option value="' + c[0] + '"' + (estado.cat === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></div>';
     if (!lista.length) {
       html += '<div class="vazio-msg">' + (ARQS.length ? 'Nenhum arquivo neste filtro.' : 'Este cliente ainda não tem arquivos no portal.<br>Clique em <b>+ Enviar arquivos</b> ou arraste os arquivos para esta tela.') + '</div>';
@@ -464,10 +505,364 @@
     }
     el.innerHTML = html;
     $('b-enviar').onclick = function(){ janelaEnviar([]); };
-    el.querySelectorAll('[data-p]').forEach(function(b){ b.onclick = function(){ estado.pasta = b.dataset.p; pintar(); }; });
+    $('b-link-pasta').onclick = function(){ linkDaPasta(cli, estado.pasta); };
+    el.querySelectorAll('[data-p]').forEach(function(b){
+      b.onclick = function(){ estado.pasta = b.dataset.p; pintar(); };
+      if (b.dataset.p === 'todos') return;
+      // soltar arquivo(s) arrastado(s) da lista em cima da pasta = mover para ela
+      b.addEventListener('dragover', function(e){ if (!arrastoInterno(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; b.classList.add('sobre'); });
+      b.addEventListener('dragleave', function(){ b.classList.remove('sobre'); });
+      b.addEventListener('drop', function(e){
+        if (!arrastoInterno(e)) return;
+        e.preventDefault(); e.stopPropagation(); b.classList.remove('sobre');
+        let ids = []; try { ids = JSON.parse(e.dataTransfer.getData(TIPO_ARRASTO) || '[]'); } catch (x) {}
+        const lista = ARQS.filter(function(a){ return ids.indexOf(a.id) >= 0 && !a.excluido; });
+        const p = b.dataset.p, casoId = p === 'geral' ? '' : p;
+        const mover = lista.filter(function(a){ return (a.casoId || '') !== casoId; });
+        if (!mover.length) { toast('Já está nesta pasta.'); return; }
+        moverLote(mover, { casoId: casoId }).then(function(){
+          toast(mover.length + ' arquivo(s) movido(s) para ' + rotPasta(p) + '.');
+          mover.forEach(function(a){ SEL.delete(a.id); });
+        }).catch(function(x){ toast('Não foi possível mover: ' + erroFs(x)); });
+      });
+    });
     $('f-cat').onchange = function(){ estado.cat = this.value; pintar(); };
     $('f-busca').oninput = function(){ estado.busca = this.value; const pos = this.selectionStart; pintar(); const n = $('f-busca'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} };
-    ligarBotoes(el);
+    ligarBotoes(el); ligarSelecao(el);
+  }
+  let rotuloPasta = function(p){ return p; };
+
+  // ---------- seleção de vários arquivos ----------
+  const TIPO_ARRASTO = 'application/x-fb-arquivos';
+  function arrastoInterno(e){ return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], TIPO_ARRASTO) >= 0; }
+  function marcadosVivos(){ return ARQS.filter(function(a){ return SEL.has(a.id) && !a.excluido; }); }
+  function barraSelecao(){
+    const n = marcadosVivos().length;
+    if (!n) return '';
+    const tam = marcadosVivos().reduce(function(s, a){ return s + (Number(a.tamanho) || 0); }, 0);
+    return '<div class="barra-sel" id="barra-sel"><b>' + n + ' arquivo(s) marcado(s) · ' + esc(fmtTam(tam)) + '</b>' +
+      '<button class="btn peq" data-sel-acao="mover">Mover…</button>' +
+      '<button class="btn sec peq" data-sel-acao="link">Link público…</button>' +
+      '<button class="btn sec peq" data-sel-acao="excluir">Excluir</button>' +
+      '<button class="btn sec peq" data-sel-acao="limpar">Desmarcar</button></div>';
+  }
+  function caixaTodos(){
+    const vivos = VISIVEIS.filter(function(a){ return !a.excluido; });
+    const todos = vivos.length && vivos.every(function(a){ return SEL.has(a.id); });
+    return '<label class="marcar-todos" title="Marcar todos os arquivos que aparecem abaixo"><input type="checkbox" id="sel-todos"' + (todos ? ' checked' : '') + '> marcar todos (' + vivos.length + ')</label>';
+  }
+  function ligarSelecao(el){
+    el.querySelectorAll('.arq input.sel').forEach(function(c){
+      c.onclick = function(e){ e.stopPropagation(); };
+      c.onchange = function(){ const id = c.closest('.arq').dataset.id; if (c.checked) SEL.add(id); else SEL.delete(id); pintar(); };
+    });
+    const t = $('sel-todos');
+    if (t) t.onchange = function(){
+      VISIVEIS.forEach(function(a){ if (a.excluido) return; if (t.checked) SEL.add(a.id); else SEL.delete(a.id); });
+      pintar();
+    };
+    el.querySelectorAll('[data-sel-acao]').forEach(function(b){
+      b.onclick = function(){
+        const lista = marcadosVivos();
+        const acao = b.dataset.selAcao;
+        if (acao === 'limpar') { SEL.clear(); pintar(); }
+        else if (acao === 'mover') janelaMover(lista);
+        else if (acao === 'link') janelaCriarLink({ tipo: 'selecao', arqs: lista, titulo: tituloSelecao(lista) });
+        else if (acao === 'excluir') excluirLote(lista);
+      };
+    });
+    el.querySelectorAll('.arq[draggable="true"]').forEach(function(linha){
+      linha.addEventListener('dragstart', function(e){
+        const id = linha.dataset.id;
+        const ids = SEL.has(id) ? marcadosVivos().map(function(a){ return a.id; }) : [id];
+        e.dataTransfer.setData(TIPO_ARRASTO, JSON.stringify(ids));
+        e.dataTransfer.setData('text/plain', ids.length + ' arquivo(s)');
+        e.dataTransfer.effectAllowed = 'move';
+        linha.classList.add('arrastando');
+      });
+      linha.addEventListener('dragend', function(){ linha.classList.remove('arrastando'); });
+    });
+  }
+  function msgLink(e){
+    const m = (e && e.message) || String(e);
+    return /Rota não encontrada/.test(m) ? 'Os links públicos ainda não estão ligados: falta colar o Worker novo (v369) no Cloudflare.' : m;
+  }
+  function erroFs(e){ return e && e.code === 'permission-denied' ? 'sem permissão.' : ((e && e.message) || String(e)); }
+
+  // muda caso/categoria (e, só o admin, o cliente) de várias fichas; o arquivo no armazenamento não sai do lugar
+  async function moverLote(lista, dest){
+    for (let i = 0; i < lista.length; i += 400) {
+      const lote = db.batch();
+      lista.slice(i, i + 400).forEach(function(a){
+        const up = { alteradoPor: eu.uid, alteradoEm: firebase.firestore.FieldValue.serverTimestamp() };
+        if (dest.cliId && dest.cliId !== a.clienteId) { up.clienteId = dest.cliId; up.clienteNome = nomeCli(dest.cliId).slice(0, 200); }
+        if (dest.casoId !== undefined) { up.casoId = dest.casoId; up.casoTitulo = dest.casoId ? rotuloCaso(dest.casoId).slice(0, 300) : ''; }
+        if (dest.cat) up.categoria = dest.cat;
+        lote.update(db.collection('arquivos').doc(a.id), up);
+      });
+      await lote.commit();
+    }
+    // links de pasta dos clientes envolvidos (o cliente aberto se acerta sozinho pela escuta)
+    const clis = new Set(lista.map(function(a){ return a.clienteId; }));
+    if (dest.cliId) clis.add(dest.cliId);
+    clis.forEach(function(c){ if (!(estado.vista === 'cliente' && estado.cli === c)) sincronizarCli(c).catch(function(){}); });
+  }
+
+  function excluirLote(lista){
+    if (!lista.length) return;
+    if (!confirm('Mandar ' + lista.length + ' arquivo(s) para a lixeira?\n\nEles somem da pasta do cliente e saem dos links públicos. Só o administrador consegue restaurar.')) return;
+    (async function(){
+      for (let i = 0; i < lista.length; i += 400) {
+        const lote = db.batch();
+        lista.slice(i, i + 400).forEach(function(a){
+          lote.update(db.collection('arquivos').doc(a.id), { excluido: true, excluidoPor: eu.uid, excluidoPorNome: eu.nome, excluidoEm: firebase.firestore.FieldValue.serverTimestamp() });
+        });
+        await lote.commit();
+      }
+    })().then(function(){
+      lista.forEach(function(a){ SEL.delete(a.id); });
+      toast(lista.length + ' arquivo(s) enviado(s) para a lixeira.');
+      tirarDosLinks(lista);
+    }).catch(function(e){ toast('Não foi possível excluir: ' + erroFs(e)); });
+  }
+
+  function janelaMover(lista){
+    if (!lista.length) return;
+    const clis = Array.from(new Set(lista.map(function(a){ return a.clienteId; })));
+    const umCli = clis.length === 1 ? clis[0] : '';
+    const f = janela('<h2>Mover ' + lista.length + ' arquivo(s)</h2>' +
+      '<p class="dica" style="margin:0 0 10px;">' + esc(umCli ? 'De: ' + (nomeCli(umCli) || 'cliente') : 'Arquivos de ' + clis.length + ' clientes diferentes') + '. O arquivo guardado não muda; muda só a pasta em que ele aparece.</p>' +
+      (eu.admin ? '<label class="campo">Cliente (só o administrador troca)<input id="mv-cli-busca" type="search" placeholder="Buscar outro cliente (nome ou Cli-)" autocomplete="off"><select id="mv-cli"></select></label>' : '') +
+      '<label class="campo">Pasta (caso ou processo)<select id="mv-caso"></select></label>' +
+      '<label class="campo">Categoria<select id="mv-cat"><option value="">— manter a de cada arquivo —</option>' + opcoesCat('') + '</select></label>' +
+      '<div class="rodape"><button class="btn sec" id="mv-fechar">Cancelar</button><button class="btn" id="mv-ok">Mover</button></div>');
+    const destCli = function(){ return (eu.admin && $('mv-cli').value) || umCli; };
+    const pintarCasos = function(){
+      const c = destCli(), mesmo = c === umCli;
+      const sel = $('mv-caso');
+      if (!c) { sel.innerHTML = '<option value="__manter">— manter a de cada arquivo —</option>'; sel.disabled = true; return; }
+      sel.disabled = false;
+      sel.innerHTML = (mesmo ? '<option value="__manter">— manter a de cada arquivo —</option>' : '') + opcoesCaso(c, '');
+      if (mesmo && estado.vista === 'cliente' && estado.pasta !== 'todos') sel.value = '__manter';
+    };
+    const pintarClis = function(){
+      if (!eu.admin) return;
+      const q = norm($('mv-cli-busca').value.trim());
+      const palavras = q.split(/\s+/).filter(Boolean);
+      const achados = palavras.length ? LISTA_CLI.filter(function(c){ return c.id !== umCli && palavras.every(function(w){ return c.chave.indexOf(w) >= 0; }); }).slice(0, 40) : [];
+      const atual = $('mv-cli').value;
+      $('mv-cli').innerHTML = '<option value="">' + esc(umCli ? 'Mesmo cliente: ' + nomeCli(umCli) : '— cada arquivo no seu cliente —') + '</option>' +
+        achados.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(c.nome + (c.cod ? ' · ' + c.cod : '')) + '</option>'; }).join('');
+      if (achados.some(function(c){ return c.id === atual; })) $('mv-cli').value = atual;
+      else if (achados.length === 1) $('mv-cli').value = achados[0].id;
+      pintarCasos();
+    };
+    if (eu.admin) { $('mv-cli-busca').oninput = pintarClis; $('mv-cli').onchange = pintarCasos; pintarClis(); }
+    else pintarCasos();
+    $('mv-fechar').onclick = function(){ f.remove(); };
+    $('mv-ok').onclick = function(){
+      const c = destCli(), caso = $('mv-caso').value, cat = $('mv-cat').value;
+      const dest = { cliId: c && c !== umCli ? c : undefined, casoId: caso === '__manter' ? undefined : caso, cat: cat || undefined };
+      if (dest.casoId !== undefined && dest.casoId && !idOk(dest.casoId)) { toast('Este caso tem um código que o armazenamento não aceita.'); return; }
+      if (dest.casoId === undefined && !dest.cat && !dest.cliId) { toast('Escolha a pasta, a categoria ou o cliente de destino.'); return; }
+      this.disabled = true;
+      moverLote(lista, dest).then(function(){
+        f.remove(); lista.forEach(function(a){ SEL.delete(a.id); }); pintar();
+        toast(lista.length + ' arquivo(s) movido(s).');
+      }).catch(function(e){ $('mv-ok').disabled = false; toast('Não foi possível mover: ' + erroFs(e) + (dest.cliId ? ' (trocar de cliente exige as regras novas publicadas)' : '')); });
+    };
+  }
+
+  // ---------- links públicos (abrem sem login; para o ChatGPT ler) ----------
+  const RE_CHAVE_PUB = /^c\/[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,80}\/[a-z]{3,20}\/\d{8}-\d{6}-[a-z0-9]{6}-[^\/\\\u0000-\u001f\u007f]{1,180}$/;   // o mesmo do Worker
+  function grupoDe(a, nivel){
+    const partes = [];
+    if (nivel >= 3) partes.push(a.clienteNome || nomeCli(a.clienteId) || 'Cliente');
+    if (nivel >= 2) partes.push(a.casoId ? (rotuloCaso(a.casoId) || a.casoTitulo || 'Caso') : 'Geral do cliente');
+    partes.push(NOME_CAT[a.categoria] || 'Outros');
+    return partes.join(' › ');
+  }
+  function itensDe(arqs, nivel){
+    const ordemCat = {}; CATEGORIAS.forEach(function(c, i){ ordemCat[c[0]] = i; });
+    return arqs.filter(function(a){ return !a.excluido && RE_CHAVE_PUB.test(a.chave || '') && /^[A-Za-z0-9_-]{1,40}$/.test(a.id); })
+      .map(function(a){ return { id: a.id, k: a.chave, nome: a.nome, tam: Number(a.tamanho) || 0, grupo: grupoDe(a, nivel), _o: ordemCat[a.categoria || 'outros'] }; })
+      .sort(function(x, y){ return x.grupo === y.grupo ? x.nome.localeCompare(y.nome, 'pt-BR') : (nivel === 1 ? x._o - y._o : x.grupo.localeCompare(y.grupo, 'pt-BR')); })
+      .map(function(x){ delete x._o; return x; });
+  }
+  function arqsDaPasta(arqs, pasta){
+    return arqs.filter(function(a){ return !a.excluido && (pasta === 'todos' || (a.casoId || 'geral') === pasta); });
+  }
+  function nivelPasta(pasta){ return pasta === 'todos' ? 2 : 1; }
+  function tituloPasta(cli, pasta){ return (nomeCli(cli) || 'Cliente') + ' — ' + (pasta === 'todos' ? 'todos os arquivos' : rotuloPasta(pasta)); }
+  function tituloSelecao(lista){
+    const clis = Array.from(new Set(lista.map(function(a){ return a.clienteId; })));
+    return clis.length === 1 ? (nomeCli(clis[0]) || 'Cliente') + ' — ' + lista.length + ' arquivo(s) escolhido(s)' : lista.length + ' arquivo(s) de ' + clis.length + ' clientes';
+  }
+  function urlPrincipal(L){
+    if (L.tipo === 'arquivo' && L.itens.length === 1) return L.url + '/' + L.itens[0].id + '/' + encodeURIComponent(L.itens[0].nome);
+    return L.url;
+  }
+  function urlDoItem(L, x){ return L.url + '/' + x.id + '/' + encodeURIComponent(x.nome); }
+  function textoChatGPT(L){
+    if (L.tipo === 'arquivo' && L.itens.length === 1)
+      return 'Leia este documento (link público, abre sem login): ' + L.itens[0].nome + '\n' + urlPrincipal(L);
+    const linhas = ['Leia os documentos abaixo (links públicos, abrem sem login).', L.titulo + ' — ' + L.itens.length + ' arquivo(s).',
+      'Lista completa, sempre atualizada: ' + L.url + '?formato=texto', ''];
+    if (L.itens.length > 150) linhas.push('(São muitos arquivos: abra a lista completa acima e leia cada link dela.)');
+    else L.itens.forEach(function(x, i){ linhas.push((i + 1) + '. ' + x.nome + (x.grupo ? ' [' + x.grupo + ']' : ''), '   ' + urlDoItem(L, x)); });
+    return linhas.join('\n');
+  }
+  function copiar(texto, msg){
+    const ok = function(){ toast(msg || 'Copiado.'); };
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto).then(ok, function(){ copiarAntigo(texto); ok(); });
+    copiarAntigo(texto); ok();
+  }
+  function copiarAntigo(texto){
+    const t = document.createElement('textarea'); t.value = texto; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove();
+  }
+  function quandoMs(m){ const d = new Date(m); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function validadeTxt(L){ return L.expira ? 'vale até ' + quandoMs(L.expira * 1000) : 'sem prazo'; }
+  function rotTipo(L){ return L.tipo === 'pasta' ? 'Pasta (atualiza sozinha)' : L.tipo === 'arquivo' ? 'Arquivo' : 'Arquivos escolhidos'; }
+  function podeDesligar(L){ return eu.admin || L.criadoPor === eu.uid; }
+
+  let carregandoLinks = null;
+  function carregarLinks(){
+    carregandoLinks = api('POST', '/publico/listar', {}).then(function(r){
+      LINKS = r.links || [];
+      reindexar();
+      pintar();
+      if (estado.vista === 'cliente') agendarSync(estado.cli);
+      return LINKS;
+    }).catch(function(e){ LINKS = LINKS || []; throw e; });
+    return carregandoLinks;
+  }
+  function reindexar(){
+    LINK_POR_ID = {};
+    (LINKS || []).forEach(function(x){ x.itens.forEach(function(it){ (LINK_POR_ID[it.id] = LINK_POR_ID[it.id] || []).push(x.token); }); });
+  }
+  function trocarLink(L){
+    if (!LINKS) LINKS = [];
+    const i = LINKS.findIndex(function(x){ return x.token === L.token; });
+    if (i >= 0) LINKS[i] = L; else LINKS.unshift(L);
+    reindexar();
+  }
+  function tirarDosLinks(lista){
+    const ks = lista.map(function(a){ return a.chave; }).filter(Boolean);
+    if (!ks.length || !LINKS || !LINKS.length) return;
+    api('POST', '/publico/sem', { ks: ks }).then(function(r){ if (r && r.mudou) carregarLinks().catch(function(){}); }).catch(function(){});
+  }
+
+  // links de PASTA: a lista acompanha a pasta (o portal confere ao abrir o cliente e depois de mover)
+  let syncTimer = null;
+  function agendarSync(cli){
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function(){ if (estado.vista === 'cliente' && estado.cli === cli) sincronizarCli(cli, ARQS).catch(function(){}); }, 1200);
+  }
+  function assinatura(itens){ return itens.map(function(x){ return x.id + '|' + x.nome + '|' + x.grupo; }).join('\n'); }
+  async function sincronizarCli(cli, arqs){
+    if (!LINKS) return;
+    const deste = LINKS.filter(function(L){ return L.tipo === 'pasta' && L.origem && L.origem.cli === cli; });
+    if (!deste.length) return;
+    if (!arqs) arqs = (await db.collection('arquivos').where('clienteId', '==', cli).get({ source: 'server' })).docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); });
+    for (const L of deste) {
+      const itens = itensDe(arqsDaPasta(arqs, L.origem.pasta), nivelPasta(L.origem.pasta));
+      if (assinatura(itens) === assinatura(L.itens)) continue;
+      trocarLink(await api('POST', '/publico/atualizar', { token: L.token, itens: itens }));
+    }
+    pintar();
+  }
+
+  function linkDaPasta(cli, pasta){
+    const jaTem = (LINKS || []).find(function(L){ return L.tipo === 'pasta' && L.origem && L.origem.cli === cli && L.origem.pasta === pasta; });
+    if (jaTem) return janelaLinkPronto(jaTem, 'Esta pasta já tem um link público.');
+    janelaCriarLink({ tipo: 'pasta', arqs: arqsDaPasta(ARQS, pasta), origem: { cli: cli, pasta: pasta }, titulo: tituloPasta(cli, pasta), nivel: nivelPasta(pasta) });
+  }
+  function linkDoArquivo(a){
+    const jaTem = (LINKS || []).find(function(L){ return L.tipo === 'arquivo' && L.itens.length === 1 && L.itens[0].id === a.id; });
+    if (jaTem) return janelaLinkPronto(jaTem, 'Este arquivo já tem um link público.');
+    janelaCriarLink({ tipo: 'arquivo', arqs: [a], titulo: a.nome });
+  }
+
+  function janelaCriarLink(o){
+    const nivel = o.nivel || (o.tipo === 'selecao' && new Set(o.arqs.map(function(a){ return a.clienteId; })).size > 1 ? 3 : (o.tipo === 'arquivo' ? 1 : 2));
+    const itens = itensDe(o.arqs, nivel);
+    if (!itens.length && o.tipo !== 'pasta') { toast('Nenhum arquivo para compartilhar.'); return; }
+    const f = janela('<h2>Link público ' + (o.tipo === 'pasta' ? 'da pasta' : o.tipo === 'arquivo' ? 'do arquivo' : 'dos arquivos marcados') + '</h2>' +
+      '<div class="aviso">Quem tiver este link <b>abre os arquivos sem login</b> — é o que permite o ChatGPT ler. Mande só para quem precisa e desligue em <b>Links públicos</b> quando terminar.' +
+      (o.tipo === 'pasta' ? '<br>A lista acompanha a pasta: arquivo que entrar ou sair dela entra ou sai do link.' : '') + '</div>' +
+      '<p class="dica" style="margin:0 0 10px;">' + itens.length + ' arquivo(s) · ' + esc(fmtTam(itens.reduce(function(s, x){ return s + x.tam; }, 0))) + '</p>' +
+      '<label class="campo">Título (aparece na página do link)<input id="lk-tit" maxlength="200" value="' + esc(o.titulo || '') + '"></label>' +
+      '<label class="campo">Validade<select id="lk-dias"><option value="1">1 dia</option><option value="7" selected>7 dias</option><option value="30">30 dias</option>' +
+      (eu.admin ? '<option value="0">Sem prazo (até desligar)</option>' : '') + '</select></label>' +
+      '<div class="rodape"><button class="btn sec" id="lk-fechar">Cancelar</button><button class="btn" id="lk-ok">Criar link</button></div>');
+    $('lk-fechar').onclick = function(){ f.remove(); };
+    $('lk-ok').onclick = function(){
+      const bt = this; bt.disabled = true; bt.textContent = 'Criando…';
+      api('POST', '/publico/criar', { tipo: o.tipo, titulo: $('lk-tit').value.trim() || o.titulo, itens: itens, origem: o.origem || null,
+        dias: Number($('lk-dias').value), quem: eu.nome }).then(function(L){
+        trocarLink(L); f.remove(); pintar();
+        janelaLinkPronto(L, 'Link criado.');
+      }).catch(function(e){ bt.disabled = false; bt.textContent = 'Criar link'; toast(msgLink(e)); });
+    };
+  }
+
+  function janelaLinkPronto(L, msg){
+    const f = janela('<h2>' + esc(msg || 'Link público') + '</h2>' +
+      '<p class="dica" style="margin:0 0 6px;"><b>' + esc(L.titulo) + '</b> · ' + esc(rotTipo(L)) + ' · ' + L.itens.length + ' arquivo(s) · ' + esc(validadeTxt(L)) + '</p>' +
+      '<div class="url-pronta"><input id="lp-url" readonly value="' + esc(urlPrincipal(L)) + '"><button class="btn peq" id="lp-copiar">Copiar link</button></div>' +
+      '<p class="dica" style="margin:8px 0 0;">Para o <b>ChatGPT</b>: clique em <b>Copiar para o ChatGPT</b> e cole na conversa — vai o link de cada arquivo, que ele abre e lê.</p>' +
+      '<div class="rodape"><button class="btn sec" id="lp-abrir">Abrir</button>' + (podeDesligar(L) ? '<button class="btn perigo" id="lp-desligar">Desligar link</button>' : '') +
+      '<button class="btn" id="lp-gpt">Copiar para o ChatGPT</button><button class="btn sec" id="lp-fechar">Fechar</button></div>');
+    $('lp-url').onclick = function(){ this.select(); };
+    $('lp-copiar').onclick = function(){ copiar(urlPrincipal(L), 'Link copiado.'); };
+    $('lp-gpt').onclick = function(){ copiar(textoChatGPT(L), 'Texto copiado: cole na conversa do ChatGPT.'); };
+    $('lp-abrir').onclick = function(){ window.open(urlPrincipal(L), '_blank', 'noopener'); };
+    $('lp-fechar').onclick = function(){ f.remove(); };
+    if ($('lp-desligar')) $('lp-desligar').onclick = function(){ desligarLink(L, function(){ f.remove(); }); };
+  }
+
+  function desligarLink(L, depois){
+    if (!confirm('Desligar o link "' + L.titulo + '"?\n\nQuem tiver o endereço (inclusive o ChatGPT) deixa de abrir os arquivos na hora. Os arquivos continuam no portal.')) return;
+    api('POST', '/publico/revogar', { token: L.token }).then(function(){
+      LINKS = (LINKS || []).filter(function(x){ return x.token !== L.token; });
+      reindexar();
+      toast('Link desligado.'); pintar(); if (depois) depois();
+    }).catch(function(e){ toast(e.message); });
+  }
+
+  function janelaLinks(){
+    const f = janela('<h2>Links públicos</h2>' +
+      '<p class="dica" style="margin:0 0 10px;">Endereços que abrem arquivos <b>sem login</b> (para o ChatGPT ou alguém de fora ler). Desligue o que não estiver mais em uso. Os vencidos somem sozinhos.</p>' +
+      '<input id="ls-busca" type="search" placeholder="Buscar pelo título, cliente ou quem criou" style="margin-bottom:10px;">' +
+      '<div id="ls-lista"><div class="dica">Carregando…</div></div>' +
+      '<div class="rodape"><button class="btn sec" id="ls-fechar">Fechar</button></div>');
+    f.querySelector('.janela').style.width = 'min(760px,100%)';
+    $('ls-fechar').onclick = function(){ f.remove(); };
+    const pintarLista = function(){
+      const q = norm($('ls-busca').value.trim());
+      const lista = (LINKS || []).filter(function(L){ return !q || norm(L.titulo + ' ' + (L.criadoPorNome || '') + ' ' + (L.origem ? nomeCli(L.origem.cli) : '')).indexOf(q) >= 0; });
+      $('ls-lista').innerHTML = lista.length ? lista.map(function(L){
+        return '<div class="lnk" data-t="' + esc(L.token) + '"><div class="t">' + esc(L.titulo) + '</div>' +
+          '<div class="m">' + esc(rotTipo(L)) + ' · ' + L.itens.length + ' arquivo(s) · criado por ' + esc(L.criadoPorNome || '—') + ' em ' + esc(quandoMs(L.criadoEm)) +
+          ' · <b>' + esc(validadeTxt(L)) + '</b>' + (L.tipo === 'pasta' && L.atualizadoEm !== L.criadoEm ? ' · lista atualizada em ' + esc(quandoMs(L.atualizadoEm)) : '') + '</div>' +
+          '<div class="bts"><button class="btn peq" data-l="gpt">Copiar para o ChatGPT</button><button class="btn sec peq" data-l="copiar">Copiar link</button>' +
+          '<button class="btn sec peq" data-l="abrir">Abrir</button>' + (podeDesligar(L) ? '<button class="btn perigo peq" data-l="desligar">Desligar</button>' : '') + '</div></div>';
+      }).join('') : '<div class="vazio-msg">' + (q ? 'Nenhum link com essa busca.' : 'Nenhum link público ativo.') + '</div>';
+      $('ls-lista').querySelectorAll('[data-l]').forEach(function(b){
+        b.onclick = function(){
+          const L = (LINKS || []).find(function(x){ return x.token === b.closest('.lnk').dataset.t; });
+          if (!L) return;
+          const a = b.dataset.l;
+          if (a === 'gpt') copiar(textoChatGPT(L), 'Texto copiado: cole na conversa do ChatGPT.');
+          else if (a === 'copiar') copiar(urlPrincipal(L), 'Link copiado.');
+          else if (a === 'abrir') window.open(urlPrincipal(L), '_blank', 'noopener');
+          else if (a === 'desligar') desligarLink(L, pintarLista);
+        };
+      });
+    };
+    $('ls-busca').oninput = pintarLista;
+    carregarLinks().then(pintarLista).catch(function(e){ $('ls-lista').innerHTML = '<div class="aviso erro">' + esc(msgLink(e)) + '</div>'; });
   }
 
   function ligarBotoes(el){
@@ -475,7 +870,7 @@
       b.onclick = function(){
         const id = b.closest('.arq').dataset.id, a = ARQS.find(function(x){ return x.id === id; });
         if (!a) return;
-        ({ abrir: abrir, baixar: baixar, editar: janelaEditar, lixeira: paraLixeira, restaurar: restaurar, apagar: apagarDeVez })[b.dataset.acao](a, b);
+        ({ abrir: abrir, baixar: baixar, editar: janelaEditar, lixeira: paraLixeira, restaurar: restaurar, apagar: apagarDeVez, link: linkDoArquivo })[b.dataset.acao](a, b);
       };
     });
     ligarMiniaturas(el);
@@ -776,7 +1171,7 @@
     if (!confirm('Mandar "' + a.nome + '" para a lixeira?\n\nO arquivo some da pasta do cliente. Só o administrador consegue restaurar.')) return;
     db.collection('arquivos').doc(a.id).update({
       excluido: true, excluidoPor: eu.uid, excluidoPorNome: eu.nome, excluidoEm: firebase.firestore.FieldValue.serverTimestamp()
-    }).then(function(){ toast('Enviado para a lixeira.'); })
+    }).then(function(){ toast('Enviado para a lixeira.'); tirarDosLinks([a]); })
       .catch(function(e){ toast('Não foi possível excluir: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
   }
   function restaurar(a){
@@ -788,6 +1183,7 @@
     if (!confirm('Apagar "' + a.nome + '" DE VEZ?\n\nO arquivo sai do armazenamento e não tem como recuperar.')) return;
     botao.disabled = true;
     try {
+      tirarDosLinks([a]);
       await api('POST', '/apagar', { k: a.chave });
       await db.collection('arquivos').doc(a.id).delete();
       toast('Arquivo apagado de vez.');
@@ -836,6 +1232,8 @@
       }
       pintarClientes();
       abrirVista('recentes');
+      $('b-links').onclick = janelaLinks;
+      carregarLinks().catch(function(){});
       fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){
         if (!s.ok) throw new Error();
       }).catch(function(){

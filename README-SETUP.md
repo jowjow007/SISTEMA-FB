@@ -1321,6 +1321,12 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
 
 **Prévia no quadradinho do tipo (v341):** PDF mostra a 1ª página e imagem a própria imagem, no lugar do rótulo "PDF"/"IMG"; passar o mouse mostra maior; tocar abre. Só gera quando a linha aparece na tela, 3 por vez, e guarda a prévia neste navegador (IndexedDB `fb-arquivos-miniaturas`) para não baixar de novo. PDF grande: o pdf.js (cdnjs 3.11.174, com SRI) pede só os pedaços da 1ª página por Range (o Worker já aceita); se o navegador não conseguir, PDFs até 12 MB são baixados inteiros e os maiores ficam sem prévia. Imagens acima de 25 MB e outros tipos ficam com o rótulo. Não precisou mudar o Worker nem as regras.
 
+**Links públicos, marcar vários e mover (v369):**
+- **Link público** (botão *Link* em cada arquivo, *Link público da pasta/do cliente* no topo, ou *Link público…* com vários marcados): endereço `https://portal-fb-arquivos.jowjow07.workers.dev/p/{código}` que abre **sem login** — é o que deixa o ChatGPT ler os arquivos (botão *Copiar para o ChatGPT* copia o link de cada arquivo; `?formato=texto` dá a lista em texto puro). Código de 128 bits aleatórios; validade 1, 7 (padrão) ou 30 dias, e *sem prazo* só para o admin; os buscadores são avisados para não indexar (`X-Robots-Tag`). Link de **pasta** acompanha a pasta (o portal refaz a lista ao abrir o cliente e depois de mover). Arquivo que vai para a lixeira sai de todos os links. Botão **Links públicos** no topo lista todos os ativos; quem criou (ou o admin) desliga na hora.
+- O registro de cada link fica no próprio bucket, em `_pub/{código}` (o Firestore não guarda nada dos links, então não precisou de regra para eles).
+- **Marcar vários** (caixinha em cada arquivo, "marcar todos"): mover, link público ou excluir de uma vez. **Arrastar** um arquivo (ou os marcados) até uma pasta no topo move para ela. O **admin** também move para **outro cliente** (o arquivo no R2 não muda de endereço; muda a ficha) — regra nova no `firestore.rules` (`clienteId`/`clienteNome` só o admin).
+- Configuração: colar o `worker.js` novo no Worker `portal-fb-arquivos` (nenhuma variável nova) e publicar as regras. Teste: `tests/funcional/arquivos_links.py`.
+
 ## 15. Petições — editor com várias pessoas ao mesmo tempo (`tools/redacao/`, desde v340)
 
 Editor de petições no estilo Google Docs. Fase 1 (v340–v341): edição conjunta; fase 2 (v343): modo sugestão + aprovação; fase 3 (v345): PDF para protocolo + guardar no processo + protocolada.
