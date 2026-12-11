@@ -6,6 +6,8 @@ Cobre: envio pela tela (pequenos e um de 100 MB em partes), ficha no Firestore, 
 Range), link adulterado/expirado, mover, lixeira (membro) e restaurar/apagar de vez (admin), quem não tem a aba,
 conta de cliente, regras do Firestore (ficha em nome de outro, restaurar sem ser admin), chave inválida, sobrescrever,
 Recentes, celular sem rolagem lateral.
+v370: tela em cartões (pastas do Drive pela observação, caminho clicável, menu do botão direito, arrastar arquivo e pasta,
+Nova pasta, busca do topo por cliente/nº do processo, lateral com contagem) e a página Organizar arquivos (admin).
 
 Uso (de dentro de tests/):
   firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/arquivos.py"
@@ -16,7 +18,8 @@ import funcional as F  # noqa
 import requests  # noqa
 from playwright.sync_api import sync_playwright  # noqa
 
-WORKER = 'http://127.0.0.1:8787'
+PORTA = os.environ.get('ARQ_PORTA', '8787')
+WORKER = 'http://127.0.0.1:' + PORTA
 TESTES = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 FOTOS = os.environ.get('FOTOS')
 falhas = []
@@ -33,8 +36,8 @@ _get_original = F.Site.do_GET
 
 def do_GET(self):
     caminho = urllib.parse.urlparse(self.path).path
-    if caminho in ('/tools/arquivos/index.html', '/tools/arquivos/'):
-        html = io.open(os.path.join(F.RAIZ, 'tools', 'arquivos', 'index.html'), encoding='utf-8').read()
+    if caminho in ('/tools/arquivos/index.html', '/tools/arquivos/', '/tools/arquivos/organizar.html'):
+        html = io.open(os.path.join(F.RAIZ, 'tools', 'arquivos', 'organizar.html' if caminho.endswith('organizar.html') else 'index.html'), encoding='utf-8').read()
         html = html.replace("'https://portal-fb-arquivos.jowjow07.workers.dev'", "'" + WORKER + "'")
         html = F.SDK_RE.sub(r'\1<script src="/__emuladores.js"></script>', html, count=1)
         return self._enviar(html.encode('utf-8'), 'text/html; charset=utf-8')
@@ -46,7 +49,7 @@ F.Site.do_GET = do_GET
 
 # ---------------------------------------------------------------- Worker local (R2 simulado)
 def subir_worker(pasta_estado):
-    cmd = ['npx.cmd' if os.name == 'nt' else 'npx', 'wrangler', 'dev', '--config', 'worker-arquivos/wrangler.toml', '--port', '8787',
+    cmd = ['npx.cmd' if os.name == 'nt' else 'npx', 'wrangler', 'dev', '--config', 'worker-arquivos/wrangler.toml', '--port', PORTA,
            '--local', '--persist-to', pasta_estado, '--log-level', 'warn']
     log = open(os.path.join(pasta_estado, 'wrangler.log'), 'w')
     proc = subprocess.Popen(cmd, cwd=TESTES, stdout=log, stderr=subprocess.STDOUT)
@@ -128,41 +131,95 @@ def main():
         r = w('POST', '/link', tok_ana, json={'k': 'c/c1/geral/outros/20261206-100000-abcdef-nada.pdf'}, headers={'Origin': 'https://site-estranho.example'})
         ok(r.status_code == 403, 'outra origem é recusada', r.text)
 
+        # fichas trazidas do Drive (pasta só na observação, como a migração gravou)
+        drive = [('d1', 'PROCESSO 5001234-56.2026.8.13.0702/DECISOES', 'sentenca.txt', 'decisoes'),
+                 ('d2', 'PROVAS/WHATSAPP', 'conversa.txt', 'provas'),
+                 ('d3', '', 'rg.txt', 'pessoais'),
+                 ('d4', 'MARIA X BANCO FICTICIO', 'contrato.txt', 'outros')]
+        for n, (i, pasta, nome, cat) in enumerate(drive):
+            k = 'c/c1/geral/%s/20261201-10000%d-abcde%d-%s' % (cat, n, n, nome)
+            r = w('POST', '/enviar?k=' + urllib.parse.quote(k), tok_ana, data=b'texto ficticio', headers={'Content-Type': 'text/plain'})
+            assert r.ok, r.text
+            F.gravar('arquivos/' + i, {'chave': k, 'nome': nome, 'tamanho': 14, 'tipo': 'text/plain', 'clienteId': 'c1', 'clienteNome': 'Maria Fictícia da Silva',
+                                       'casoId': '', 'casoTitulo': '', 'categoria': cat, 'obs': 'Do Drive: MARIA FICTICIA/' + (pasta + '/' if pasta else '') + nome + ' · alterado em 01/12/2026',
+                                       'enviadoPor': U['chefe'], 'enviadoPorNome': 'Chefe Fictício', 'enviadoEm': {'__ts__': '2026-12-01T13:0%d:00Z' % n},
+                                       'excluido': False, 'origem': 'drive'})
+
+        def menu(pg, alvo, texto):
+            pg.click(alvo, button='right')
+            pg.click('.menu-ctx button:has-text("%s")' % texto)
+
+        def por_nome(nome):
+            return [(i, d) for i, d in fichas() if d['nome'] == nome][0]
+
+        def textos(pg, sel):
+            return pg.evaluate("(s) => [...document.querySelectorAll(s)].map(x => x.innerText.replace(/\\s+/g, ' ')).join(' | ')", sel)
+
         with sync_playwright() as p:
             b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR)
             ctx = F.novo_contexto(b)
             F.entrar(ctx, 'ana@exemplo.test').close()
             pg = ctx.new_page(); pg.on('dialog', F.aceitar)
+            pg.set_viewport_size({'width': 1366, 'height': 900})
             pg.goto(F.BASE + '/tools/arquivos/index.html')
-            ok(F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000), 'Ana (membro com a aba) entra na aba', pg.inner_text('#gate'))
-            ok(not pg.inner_text('#aviso-arm').strip(), 'armazenamento local responde (sem aviso de configuração)', pg.inner_text('#aviso-arm'))
-            pg.fill('#busca-cli', 'mar')
-            ok(F.esperar(pg, "document.querySelector('[data-c=\"c1\"]') !== null", 15000), 'busca encontra a cliente')
-            pg.click('[data-c="c1"]')
-            ok(F.esperar(pg, "document.querySelectorAll('[data-p]').length === 4"), 'pastas: Todos, Geral e os 2 casos da cliente',
-               pg.evaluate("[...document.querySelectorAll('[data-p]')].map(x=>x.textContent).join(' | ')"))
-            chips = pg.evaluate("[...document.querySelectorAll('[data-p]')].map(x=>x.textContent).join(' | ')")
-            ok('Prc-5' in chips and '5001234-56.2026.8.13.0702' in chips and 'Cas-6' in chips, 'casos com código e número CNJ', chips)
+            ok(F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'flex'", 20000), 'Ana (membro com a aba) entra na aba', pg.inner_text('#gate'))
 
-            # envio: 3 arquivos no processo (provas), com observação
-            pg.click('[data-p="k1"]')
-            pg.click('#b-enviar')
-            pg.wait_for_selector('#e-caso')
-            ok(pg.input_value('#e-caso') == 'k1' and pg.input_value('#e-cat') == 'provas', 'janela já vem no caso aberto, categoria Provas')
+            # busca do topo: cliente e nº do processo
+            pg.fill('#busca-geral', '5001234')
+            ok(F.esperar(pg, "document.querySelector('#sugest.aberta') && document.querySelector('#sugest').innerText.includes('Prc-5')", 15000),
+               'busca do topo acha o processo pelo número', pg.inner_text('#sugest'))
+            pg.fill('#busca-geral', 'fict mar')
+            ok(F.esperar(pg, "document.querySelector('#sugest').innerText.includes('Maria Fictícia da Silva')", 5000), 'busca do topo acha a cliente por partes do nome')
+            pg.keyboard.press('Enter')
+            ok(F.esperar(pg, "document.querySelector('.caminho').innerText.includes('Maria Fictícia da Silva')", 8000), 'Enter abre a cliente')
+            ok(F.esperar(pg, "document.querySelector('.lista-cli .cli.ativo') && document.querySelector('.lista-cli .cli.ativo').dataset.c === 'c1'"), 'cliente fica marcada na lateral')
+            pg.fill('#filtro-cli', 'empresa')
+            ok(F.esperar(pg, "document.querySelector('[data-c=\"c2\"]') && !document.querySelector('.lista-cli [data-c=\"c1\"]')"), 'filtro da lateral')
+            pg.fill('#filtro-cli', '')
+
+            # raiz da cliente: pastas do Drive (montadas da observação), arquivo solto e os processos
+            ok(F.esperar(pg, "document.querySelectorAll('.grade-pastas .pasta:not([data-processo])').length === 3", 15000),
+               'pastas do Drive aparecem como pastas', textos(pg, '.pasta'))
+            ok(pg.evaluate("[...document.querySelectorAll('.arq')].map(x=>x.innerText).join() .includes('rg.txt')") and pg.evaluate("document.querySelectorAll('.arq').length") == 1,
+               'arquivo que estava solto no Drive fica na raiz', textos(pg, '.arq'))
+            ok(pg.query_selector('.pasta[data-processo]') is None and pg.query_selector('#b-todos-proc') is not None, 'processos sem arquivo ficam escondidos (botão para mostrar)')
+            pg.click('#b-todos-proc')
+            ok(F.esperar(pg, "document.querySelectorAll('.pasta[data-processo]').length === 2"), 'mostra os 2 processos da cliente')
+            procs = textos(pg, '.pasta[data-processo]')
+            ok('Prc-5' in procs and '5001234-56.2026.8.13.0702' in procs and 'Cas-6' in procs, 'processos com código e número CNJ', procs)
+            if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-0-raiz.png'))
+
+            # pasta dentro de pasta + caminho
+            pg.click('.pasta[data-pasta="PROVAS"]')
+            ok(F.esperar(pg, "document.querySelector('.pasta[data-pasta=\"PROVAS/WHATSAPP\"]') !== null"), 'subpasta do Drive')
+            pg.click('.pasta[data-pasta="PROVAS/WHATSAPP"]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 1 && document.querySelector('.caminho').innerText.includes('WHATSAPP')"), 'entra na subpasta; caminho completo em cima',
+               pg.inner_text('.caminho'))
+            # arrastar o arquivo até "PROVAS" no caminho
+            pg.drag_and_drop('.arq:has-text("conversa.txt")', '.caminho button[data-ir-pasta="PROVAS"]')
+            ok(F.ate(lambda: por_nome('conversa.txt')[1].get('pasta') == 'PROVAS'), 'arrastar até um ponto do caminho move o arquivo', por_nome('conversa.txt')[1])
+
+            # envio: 3 arquivos no processo, pelo botão Novo
+            pg.click('.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+            pg.click('.pasta[data-caso="k1"][data-processo]')
+            ok(F.esperar(pg, "document.querySelector('.caminho').innerText.includes('Prc-5')"), 'entra no processo')
+            pg.click('#b-novo'); pg.click('.menu-ctx button:has-text("Enviar arquivos")')
+            pg.wait_for_selector('#e-obs')
+            ok('Prc-5' in pg.inner_text('.destino'), 'janela de envio já mostra o destino (processo aberto)', pg.inner_text('.destino'))
             pg.fill('#e-obs', 'Enviados pela cliente no WhatsApp em 05/12')
             pg.set_input_files('#e-arq', [pdf, jpg, grande])
             ok(pg.evaluate("document.querySelectorAll('#e-fila .f').length") == 3, '3 arquivos na fila')
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-1-enviar.png'))
             t0 = time.time()
             pg.click('#e-ok')
-            ok(F.ate(lambda: len(fichas()) == 3, 240), '3 fichas gravadas no Firestore', len(fichas()))
+            ok(F.ate(lambda: len(fichas()) == 7, 240), '3 fichas gravadas no Firestore', len(fichas()))
             print('     (envio levou %.1f s)' % (time.time() - t0))
             fs = {d['nome']: (i, d) for i, d in fichas()}
             d_pdf = fs.get('Procuração assinada.pdf', (None, {}))[1]
-            ok(d_pdf.get('clienteId') == 'c1' and d_pdf.get('casoId') == 'k1' and d_pdf.get('categoria') == 'provas'
+            ok(d_pdf.get('clienteId') == 'c1' and d_pdf.get('casoId') == 'k1' and d_pdf.get('categoria') == 'representacao' and d_pdf.get('pasta') == ''
                and d_pdf.get('enviadoPor') == U['ana'] and d_pdf.get('enviadoPorNome') == 'Ana Fictícia'
                and d_pdf.get('obs', '').startswith('Enviados') and d_pdf.get('tamanho') == len(F.PDF_FALSO)
-               and d_pdf.get('chave', '').startswith('c/c1/k1/provas/'), 'ficha do PDF completa', d_pdf)
+               and d_pdf.get('chave', '').startswith('c/c1/k1/representacao/'), 'ficha do PDF completa (tipo pelo nome: procuração)', d_pdf)
             d_g = fs.get('video audiencia.mp4', (None, {}))[1]
             ok(d_g.get('tamanho') == 100 * 1024 * 1024, 'arquivo de 100 MB (em partes) com o tamanho certo', d_g.get('tamanho'))
 
@@ -186,45 +243,65 @@ def main():
             r = w('POST', '/enviar?k=' + urllib.parse.quote(d_pdf['chave']), tok_ana, data=b'%PDF outro', headers={'Content-Type': 'application/pdf'})
             ok(r.status_code == 409, 'não sobrescreve arquivo existente', r.text)
 
-            # tela: lista e abrir
-            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3", 15000), 'os 3 arquivos aparecem na pasta do processo')
-            txt = pg.inner_text('#principal')
-            ok('PROVAS E DOCUMENTOS DO CASO (3)' in txt.upper() and 'Ana Fictícia' in txt and 'WhatsApp' in txt, 'agrupado por categoria, com quem enviou e observação')
-            pg.click('.arq:has-text("Procuração assinada.pdf") [data-acao="abrir"]')
-            ok(F.esperar(pg, "document.querySelector('.visor iframe') && document.querySelector('.visor iframe').src.indexOf('/f?k=') > 0", 10000), 'PDF abre no visor do portal')
+            # tela: cartões e abrir com um clique
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3", 15000), 'os 3 arquivos aparecem no processo')
+            pg.click('.arq:has-text("Procuração assinada.pdf")')
+            ok(F.esperar(pg, "document.querySelector('.visor iframe') && document.querySelector('.visor iframe').src.indexOf('/f?k=') > 0", 10000), 'clique no cartão abre o PDF no visor')
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-2-visor.png'))
             pg.keyboard.press('Escape')
-            pg.click('.arq:has-text("video audiencia.mp4") [data-acao="abrir"]')
-            ok(F.esperar(pg, "document.querySelector('.visor video') !== null", 10000), 'vídeo abre no visor')
+            menu(pg, '.arq:has-text("video audiencia.mp4")', 'Abrir')
+            ok(F.esperar(pg, "document.querySelector('.visor video') !== null", 10000), 'menu do botão direito › Abrir (vídeo)')
             pg.keyboard.press('Escape')
+            pg.click('.modo [data-modo="lista"]')
+            ok(F.esperar(pg, "document.querySelector('.lista-arqs') && document.querySelector('.lista-arqs').innerText.includes('Ana Fictícia')"), 'modo lista mostra quem enviou')
+            pg.click('.modo [data-modo="grade"]')
 
-            # HTML nunca abre na tela
-            pg.click('[data-p="geral"]'); pg.click('#b-enviar'); pg.wait_for_selector('#e-caso')
-            ok(pg.input_value('#e-caso') == '' and pg.input_value('#e-cat') == 'pessoais', 'em "Geral" a janela vem sem caso, categoria Documentos pessoais')
+            # nova pasta na raiz e envio para ela (HTML nunca abre na tela)
+            pg.click('.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+            pg.click('#b-novo'); pg.click('.menu-ctx button:has-text("Nova pasta")')
+            pg.fill('#np-nome', 'Documentos novos'); pg.click('#np-ok')
+            ok(F.esperar(pg, "document.querySelector('.caminho').innerText.includes('Documentos novos')"), 'nova pasta criada e aberta')
+            pg.click('#b-novo'); pg.click('.menu-ctx button:has-text("Enviar arquivos")'); pg.wait_for_selector('#e-arq', state='attached')
             pg.set_input_files('#e-arq', [html_arq]); pg.click('#e-ok')
-            ok(F.ate(lambda: len(fichas()) == 4, 30), 'arquivo HTML enviado')
-            d_html = [d for _, d in fichas() if d['nome'] == 'pagina.html'][0]
+            ok(F.ate(lambda: len(fichas()) == 8, 30), 'arquivo HTML enviado')
+            i_html, d_html = por_nome('pagina.html')
+            id_html = i_html
+            ok(d_html.get('casoId') == '' and d_html.get('pasta') == 'Documentos novos' and d_html['chave'].startswith('c/c1/geral/outros/'), 'vai para a pasta nova, sem processo', d_html)
             r = w('POST', '/link', tok_ana, json={'k': d_html['chave']}).json()
             c = requests.get(r['url'])
             ok(c.headers.get('Content-Type') == 'application/octet-stream' and c.headers.get('Content-Disposition', '').startswith('attachment')
                and c.headers.get('X-Content-Type-Options') == 'nosniff', 'HTML vai como anexo (não roda no navegador)', c.headers)
-            ok(d_html.get('casoId') == '' and d_html['chave'].startswith('c/c1/geral/pessoais/'), 'sem caso fica em c1/geral')
 
-            # mover / editar
-            pg.wait_for_timeout(800)
-            pg.click('[data-p="todos"]')
-            pg.click('.arq:has-text("print conversa.jpg") [data-acao="editar"]')
-            pg.select_option('#m-caso', 'k2'); pg.select_option('#m-cat', 'decisoes'); pg.click('#m-ok')
-            ok(F.ate(lambda: [d for _, d in fichas() if d['nome'] == 'print conversa.jpg'][0].get('casoId') == 'k2'), 'mover para outro caso/categoria grava na ficha')
-            d_jpg = [d for _, d in fichas() if d['nome'] == 'print conversa.jpg'][0]
-            ok(d_jpg.get('categoria') == 'decisoes' and 'Cas-6' in d_jpg.get('casoTitulo', '') and d_jpg.get('alteradoPor') == U['ana'], 'categoria, título do caso e quem alterou', d_jpg)
+            # arrastar uma PASTA inteira para dentro de um processo (Cas-6)
+            pg.click('.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+            ok(F.esperar(pg, "document.querySelector('.pasta[data-pasta=\"PROVAS\"]') !== null && document.querySelectorAll('.pasta[data-processo]').length === 2"), 'de volta na raiz')
+            pg.drag_and_drop('.pasta[data-pasta="PROVAS"]', '.pasta[data-caso="k2"][data-processo]')
+            ok(F.ate(lambda: por_nome('conversa.txt')[1].get('casoId') == 'k2' and por_nome('conversa.txt')[1].get('pasta') == 'PROVAS'),
+               'arrastar a pasta para o processo leva os arquivos dela', por_nome('conversa.txt')[1])
+            ok('Cas-6' in por_nome('conversa.txt')[1].get('casoTitulo', '') and por_nome('conversa.txt')[1].get('alteradoPor') == U['ana'], 'título do caso e quem alterou')
+
+            # Mover para… pelo menu (processo + subpasta digitada)
+            pg.click('.pasta[data-caso="k1"][data-processo]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3"), 'no processo')
+            menu(pg, '.arq:has-text("print conversa.jpg")', 'Mover para')
+            pg.wait_for_selector('#mv-caso')
+            ok(pg.query_selector('#mv-cli') is None, 'membro não vê a troca de cliente')
+            pg.select_option('#mv-caso', 'k2'); pg.fill('#mv-pasta', 'PROVAS/Prints'); pg.click('#mv-ok')
+            ok(F.ate(lambda: por_nome('print conversa.jpg')[1].get('casoId') == 'k2' and por_nome('print conversa.jpg')[1].get('pasta') == 'PROVAS/Prints'),
+               'Mover para… grava processo e pasta', por_nome('print conversa.jpg')[1])
+
+            # busca dentro da cliente
+            pg.fill('#f-busca', 'convers')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 2"), 'busca na cliente acha em todas as pastas', textos(pg, '.arq'))
+            pg.fill('#f-busca', '')
 
             # lixeira pelo membro
-            pg.click('.arq:has-text("pagina.html") [data-acao="lixeira"]')
-            ok(F.ate(lambda: [d for _, d in fichas() if d['nome'] == 'pagina.html'][0].get('excluido') is True), 'membro manda para a lixeira')
-            ok(F.esperar(pg, "!document.querySelector('#principal').innerText.includes('pagina.html')", 8000), 'arquivo some da pasta do cliente')
-            ok(pg.evaluate("document.querySelector('[data-v=\"lixeira\"]') === null"), 'membro não vê a Lixeira')
-            id_html = [i for i, d in fichas() if d['nome'] == 'pagina.html'][0]
+            pg.click('.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+            pg.click('.pasta[data-pasta="Documentos novos"]')
+            menu(pg, '.arq:has-text("pagina.html")', 'Excluir')
+            ok(F.ate(lambda: por_nome('pagina.html')[1].get('excluido') is True), 'membro manda para a lixeira')
+            ok(F.esperar(pg, "!document.querySelector('#principal').innerText.includes('pagina.html')", 8000), 'arquivo some da pasta')
+            ok(pg.evaluate("getComputedStyle(document.getElementById('item-lixeira')).display === 'none'"), 'membro não vê a Lixeira')
             res = pg.evaluate("""(id) => firebase.firestore().collection('arquivos').doc(id).update({excluido:false, excluidoPor:null}).then(()=>'gravou', e=>e.code)""", id_html)
             ok(res == 'permission-denied', 'membro não consegue restaurar pela regra', res)
             res = pg.evaluate("""(u) => firebase.firestore().collection('arquivos').add({chave:'c/c1/geral/outros/x', nome:'x', tamanho:1, clienteId:'c1', enviadoPor:u,
@@ -233,22 +310,29 @@ def main():
             res = pg.evaluate("""(u) => firebase.firestore().collection('arquivos').add({chave:'c/c2/geral/outros/x', nome:'x', tamanho:1, clienteId:'c1', enviadoPor:u,
                 enviadoEm: firebase.firestore.FieldValue.serverTimestamp(), excluido:false}).then(()=>'gravou', e=>e.code)""", U['ana'])
             ok(res == 'permission-denied', 'ficha com chave de outro cliente é recusada', res)
-            id_pdf = [i for i, d in fichas() if d['nome'] == 'Procuração assinada.pdf'][0]
+            id_pdf = fs['Procuração assinada.pdf'][0]
             res = pg.evaluate("""(id) => firebase.firestore().collection('arquivos').doc(id).update({chave:'c/c2/geral/outros/y'}).then(()=>'gravou', e=>e.code)""", id_pdf)
             ok(res == 'permission-denied', 'não dá para trocar a chave de uma ficha', res)
+            res = pg.evaluate("""(id) => firebase.firestore().collection('arquivos').doc(id).update({pasta:'x'.repeat(500)}).then(()=>'gravou', e=>e.code)""", id_pdf)
+            ok(res == 'permission-denied', 'pasta com nome gigante é recusada', res)
+            res = pg.evaluate("""(id) => firebase.firestore().collection('arquivos').doc(id).update({pasta:'Provas/Novas'}).then(()=>'gravou', e=>e.code)""", id_pdf)
+            ok(res == 'gravou', '(controle) membro muda a pasta', res)
+            res = pg.evaluate("""() => firebase.firestore().collection('arquivosIndice').doc('clientes').set({c:{}}).then(()=>'gravou', e=>e.code)""")
+            ok(res == 'permission-denied', 'membro não grava a contagem por cliente', res)
             res = pg.evaluate("""(id) => firebase.firestore().collection('arquivos').doc(id).delete().then(()=>'apagou', e=>e.code)""", id_pdf)
             ok(res == 'permission-denied', 'membro não apaga ficha', res)
             r = w('POST', '/apagar', tok_ana, json={'k': d_pdf['chave']})
             ok(r.status_code == 403, 'membro não apaga do armazenamento', r.text)
 
             # Recentes
-            pg.click('[data-v="recentes"]')
-            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3", 10000), 'Recentes mostra os 3 arquivos (sem o da lixeira)')
+            pg.click('.lado .item[data-v="recentes"]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 7", 10000), 'Recentes mostra os 7 arquivos (sem o da lixeira)', pg.evaluate("document.querySelectorAll('.arq').length"))
             ok('Maria Fictícia da Silva' in pg.inner_text('#principal'), 'Recentes mostra de qual cliente é')
+            menu(pg, '.arq:has-text("sentenca.txt")', 'Ir para a pasta')
+            ok(F.esperar(pg, "document.querySelector('.caminho').innerText.includes('DECISOES')"), '"Ir para a pasta" abre a pasta do arquivo', pg.inner_text('.caminho'))
 
             # celular
             pg.set_viewport_size({'width': 390, 'height': 800})
-            pg.click('[data-c="c1"]') if pg.query_selector('[data-c="c1"]') else (pg.fill('#busca-cli', 'maria'), pg.click('[data-c="c1"]'))
             pg.wait_for_timeout(800)
             ok(pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'celular: sem rolagem lateral', pg.evaluate("document.documentElement.scrollWidth"))
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-3-celular.png'), full_page=True)
@@ -260,31 +344,61 @@ def main():
             ok(F.esperar(pb, "document.getElementById('gate').innerText.includes('não está liberada')", 15000), 'Beto (sem a aba) não entra', pb.inner_text('#gate'))
             res = pb.evaluate("firebase.firestore().collection('arquivos').get().then(s=>'leu '+s.size, e=>e.code)")
             ok(res == 'permission-denied', 'Beto não lê as fichas', res)
-            res = pb.evaluate("firebase.firestore().collection('agTeste_casos').get().then(s=>'leu', e=>e.code)")
-            ok(res == 'leu', '(controle) Beto lê os processos, como já é hoje', res)
+            res = pb.evaluate("firebase.firestore().collection('arquivosIndice').doc('clientes').get().then(s=>'leu', e=>e.code)")
+            ok(res == 'permission-denied', 'Beto não lê a contagem por cliente', res)
             cb.close()
 
             # admin: lixeira, restaurar, apagar de vez
             ca = F.novo_contexto(b); F.entrar(ca, 'chefe@exemplo.test').close()
             pa = ca.new_page(); pa.on('dialog', F.aceitar)
+            pa.set_viewport_size({'width': 1366, 'height': 900})
             pa.goto(F.BASE + '/tools/arquivos/index.html')
-            ok(F.esperar(pa, "document.querySelector('[data-v=\"lixeira\"]') !== null", 15000), 'admin vê a Lixeira')
+            ok(F.esperar(pa, "getComputedStyle(document.getElementById('item-lixeira')).display !== 'none'", 15000), 'admin vê a Lixeira')
             ok(F.esperar(pa, "getComputedStyle(document.getElementById('b-aba')).display !== 'none'", 10000), 'admin vê "Registrar aba no menu" (aba ainda não registrada)')
             pa.click('#b-aba')
             ok(F.ate(lambda: (F.ler('tabs/arquivos') or {}).get('url') == 'tools/arquivos/index.html'), 'registrar aba grava tabs/arquivos')
-            pa.click('[data-v="lixeira"]')
-            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 1", 10000), 'lixeira mostra o arquivo excluído')
-            ok('Ana Fictícia' in pa.inner_text('#principal'), 'lixeira mostra quem excluiu')
-            pa.click('.arq [data-acao="restaurar"]')
-            ok(F.ate(lambda: [d for _, d in fichas() if d['nome'] == 'pagina.html'][0].get('excluido') is False), 'admin restaura')
-            # manda de novo e apaga de vez
-            F.gravar(f'arquivos/{id_html}', dict([(k, v) for k, v in F.ler(f'arquivos/{id_html}').items() if k not in ('enviadoEm', 'excluidoEm')], excluido=True))
-            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 1", 10000), 'volta para a lixeira')
-            pa.click('.arq [data-acao="apagar"]')
+            pa.click('.lado .item[data-v="lixeira"]')
+            ok(F.esperar(pa, "document.querySelectorAll('.lixo').length === 1", 10000), 'lixeira mostra o arquivo excluído')
+            ok('Ana Fictícia' in pa.inner_text('#principal') and 'Documentos novos' in pa.inner_text('#principal'), 'lixeira mostra quem excluiu e de que pasta')
+            pa.click('.lixo [data-acao="restaurar"]')
+            ok(F.ate(lambda: por_nome('pagina.html')[1].get('excluido') is False), 'admin restaura')
+            F.gravar(f'arquivos/{id_html}', dict([(k, v) for k, v in F.ler(f'arquivos/{id_html}').items() if k not in ('enviadoEm', 'excluidoEm', 'alteradoEm')], excluido=True))
+            ok(F.esperar(pa, "document.querySelectorAll('.lixo').length === 1", 10000), 'volta para a lixeira')
+            pa.click('.lixo [data-acao="apagar"]')
             ok(F.ate(lambda: F.ler(f'arquivos/{id_html}') is None), 'apagar de vez remove a ficha')
             r = w('POST', '/link', tok_chefe, json={'k': d_html['chave']})
             ok(r.status_code == 404, 'e o arquivo sai do armazenamento', r.text)
             if FOTOS: pa.screenshot(path=os.path.join(FOTOS, 'arq-4-lixeira.png'))
+
+            # admin: Organizar arquivos (ligar pastas do Drive aos processos, separar soltos, contagem)
+            po = ca.new_page(); po.on('dialog', F.aceitar)
+            po.goto(F.BASE + '/tools/arquivos/organizar.html')
+            ok(F.esperar(po, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000), 'admin abre Organizar arquivos', po.inner_text('#gate'))
+            po.click('#b-ler')
+            ok(F.esperar(po, "getComputedStyle(document.getElementById('passo2')).display !== 'none'", 20000), 'lê as fichas', po.inner_text('#resumo'))
+            linhas = po.evaluate("[...document.querySelectorAll('#tabela tr')].map(t => [t.children[2].innerText, t.querySelector('.c').value, t.querySelector('.m').checked, t.children[5].innerText])")
+            ok(len(linhas) == 2 and all(l[1] == 'k1' and l[2] for l in linhas)
+               and any('PROCESSO 5001234' in l[0] and 'forte' in l[3] for l in linhas) and any('BANCO' in l[0] and 'média' in l[3] for l in linhas),
+               'sugere as 2 pastas do Drive para o Prc-5 (nº do processo = forte; partes = média), já marcadas', linhas)
+            if FOTOS: po.screenshot(path=os.path.join(FOTOS, 'arq-5-organizar.png'), full_page=True)
+            po.click('#b-aplicar')
+            ok(F.esperar(po, "document.getElementById('log').innerText.includes('Contagem por cliente atualizada')", 30000), 'aplica e grava a contagem', po.inner_text('#log'))
+            d1, d3, d4 = F.ler('arquivos/d1'), F.ler('arquivos/d3'), F.ler('arquivos/d4')
+            ok(d1.get('casoId') == 'k1' and d1.get('pasta') == 'DECISOES' and 'Prc-5' in d1.get('casoTitulo', ''), 'pasta do Drive com o nº vira o processo (subpasta preservada)', d1)
+            ok(d4.get('casoId') == 'k1' and d4.get('pasta') == '', 'pasta "MARIA X BANCO" vira o processo', d4)
+            ok(d3.get('casoId') == '' and d3.get('pasta') == 'Documentos pessoais', 'solto na raiz vai para a pasta do tipo', d3)
+            ok(F.ler(f'arquivos/{id_pdf}').get('pasta') == 'Provas/Novas', 'arquivos enviados pela tela não mudam')
+            idx = (F.ler('arquivosIndice/clientes') or {}).get('c', {})
+            ok(idx.get('c1', [0])[0] == 7, 'contagem: 7 arquivos da Maria', idx)
+            po.close()
+            pa.reload()
+            ok(F.esperar(pa, "document.querySelector('.lista-cli [data-c=\"c1\"]') && document.querySelector('.lista-cli [data-c=\"c1\"]').innerText.includes('7 arquivos')", 15000),
+               'lateral mostra quantos arquivos cada cliente tem', pa.inner_text('#lista-cli'))
+            ok(pa.query_selector('.lista-cli [data-c="c2"]') is None, 'lateral mostra só quem tem arquivos (o resto pelo filtro)')
+            pa.click('.lista-cli [data-c="c1"]')
+            ok(F.esperar(pa, "document.querySelectorAll('.pasta[data-processo]').length === 2 && document.querySelector('.pasta[data-pasta=\"Documentos pessoais\"]') !== null"),
+               'depois de organizar: processos com arquivos e pasta de documentos pessoais', textos(pa, '.pasta'))
+            if FOTOS: pa.screenshot(path=os.path.join(FOTOS, 'arq-6-organizado.png'))
             ca.close()
             b.close()
     finally:

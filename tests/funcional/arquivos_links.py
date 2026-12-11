@@ -145,20 +145,33 @@ def main():
         ok(r.ok, 'admin desliga link de qualquer pessoa', r.text)
 
         print('\n[Tela]')
+
+        def menu(pg, alvo, texto):
+            pg.click(alvo, button='right')
+            pg.click('.menu-ctx button:has-text("%s")' % texto)
+
+        def raiz(pg):
+            pg.click('.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+
         with sync_playwright() as p:
             b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR)
             ctx = F.novo_contexto(b)
             ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=F.BASE)
             F.entrar(ctx, 'ana@exemplo.test').close()
             pg = ctx.new_page(); pg.on('dialog', F.aceitar)
+            pg.set_viewport_size({'width': 1366, 'height': 900})
             pg.goto(F.BASE + '/tools/arquivos/index.html')
-            ok(F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000), 'Ana entra na aba', pg.inner_text('#gate'))
-            pg.fill('#busca-cli', 'maria'); pg.click('[data-c="c1"]')
-            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 4", 15000), 'os 4 arquivos da Maria aparecem')
-            ok(pg.evaluate("document.querySelectorAll('.arq input.sel').length") == 4, 'cada arquivo tem a caixinha de marcar')
+            ok(F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'flex'", 20000), 'Ana entra na aba', pg.inner_text('#gate'))
+            pg.fill('#filtro-cli', 'maria')
+            pg.wait_for_selector('.lista-cli [data-c="c1"]'); pg.click('.lista-cli [data-c="c1"]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 2 && document.querySelectorAll('.pasta[data-processo]').length === 1", 15000),
+               'raiz da Maria: 2 arquivos soltos e o processo com arquivos')
+            ok(pg.evaluate("document.querySelectorAll('.arq input.sel').length") == 2, 'cada arquivo tem a caixinha de marcar')
 
-            # link público de UM arquivo
-            pg.click('.arq:has-text("Contrato de locação.pdf") [data-acao="link"]')
+            # link público de UM arquivo (menu do botão direito)
+            pg.click('.pasta[data-caso="k1"][data-processo]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 2"), 'dentro do processo: 2 arquivos')
+            menu(pg, '.arq:has-text("Contrato de locação.pdf")', 'Copiar link para o ChatGPT')
             pg.wait_for_selector('#lk-dias')
             ok(pg.input_value('#lk-dias') == '7' and pg.evaluate("[...document.querySelectorAll('#lk-dias option')].every(o => o.value !== '0')"),
                'validade padrão 7 dias; membro não tem "sem prazo"')
@@ -168,71 +181,82 @@ def main():
             url_arq = pg.input_value('#lp-url')
             ok(re.search(r'/p/[A-Za-z0-9_-]{22}/a1/Contrato%20de%20loca%C3%A7%C3%A3o\.pdf$', url_arq), 'link do arquivo termina no nome do arquivo', url_arq)
             ok(requests.get(url_arq).content == F.PDF_FALSO, 'o link copiado abre o PDF sem login')
-            pg.click('#lp-gpt')
             txt = pg.evaluate("navigator.clipboard.readText()")
-            ok(url_arq in txt and 'Leia' in txt, '"Copiar para o ChatGPT" leva o link pronto', txt[:200])
+            ok(url_arq in txt and 'Leia' in txt, 'já copia o texto pronto para o ChatGPT (um clique)', txt[:200])
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'links-1-arquivo.png'))
             pg.click('#lp-fechar')
             ok(F.esperar(pg, "document.querySelector('.arq:has(.tag-link)') && document.querySelector('.arq:has(.tag-link)').innerText.includes('Contrato')", 8000),
-               'o arquivo ganha a marca "link público"')
-            pg.click('.arq:has-text("Contrato de locação.pdf") [data-acao="link"]')
+               'o arquivo ganha a marca "link"')
+            menu(pg, '.arq:has-text("Contrato de locação.pdf")', 'Copiar link para o ChatGPT')
             ok(F.esperar(pg, "document.querySelector('.janela h2') && document.querySelector('.janela h2').innerText.includes('já tem')", 5000),
-               'segundo clique mostra o link que já existe (não duplica)')
+               'segundo pedido mostra o link que já existe (não duplica)')
             pg.click('#lp-fechar')
 
-            # link público da PASTA do processo (atualiza sozinho)
-            pg.click('[data-p="k1"]')
-            pg.click('#b-link-pasta'); pg.wait_for_selector('#lk-ok')
-            ok('Prc-5' in pg.input_value('#lk-tit') and 'Maria' in pg.input_value('#lk-tit'), 'título sugerido: cliente e processo', pg.input_value('#lk-tit'))
+            # link público do PROCESSO (atualiza sozinho), pelo menu do cartão
+            raiz(pg)
+            menu(pg, '.pasta[data-caso="k1"][data-processo]', 'Copiar link para o ChatGPT')
+            pg.wait_for_selector('#lk-ok')
+            dest = pg.inner_text('.janela .destino')
+            ok('Prc-5' in dest and 'Maria' in dest, 'título do link: cliente e processo', dest)
             pg.click('#lk-ok'); pg.wait_for_selector('#lp-url')
             url_pasta = pg.input_value('#lp-url')
             pg.click('#lp-fechar')
             pag = requests.get(url_pasta).text
-            ok('Contrato de locação.pdf' in pag and 'print conversa.jpg' in pag and 'RG e CPF' not in pag, 'página da pasta lista só os 2 arquivos do processo')
+            ok('Contrato de locação.pdf' in pag and 'print conversa.jpg' in pag and 'RG e CPF' not in pag, 'página do processo lista só os 2 arquivos dele')
 
-            # marcar vários e mover em lote para o processo -> o link da pasta acompanha
-            pg.click('[data-p="todos"]')
+            # marcar e mover para o processo -> o link acompanha
             pg.check('.arq:has-text("RG e CPF.docx") input.sel')
-            ok(F.esperar(pg, "document.getElementById('barra-sel') && document.getElementById('barra-sel').innerText.includes('1 arquivo')", 5000), 'barra de marcados aparece')
+            ok(F.esperar(pg, "document.getElementById('barra-sel') && document.getElementById('barra-sel').innerText.includes('1 marcado')", 5000), 'barra de marcados aparece')
             pg.click('[data-sel-acao="mover"]'); pg.wait_for_selector('#mv-caso')
             ok(pg.query_selector('#mv-cli') is None, 'membro não vê a troca de cliente')
-            pg.select_option('#mv-caso', 'k1'); pg.select_option('#mv-cat', 'provas'); pg.click('#mv-ok')
-            ok(F.ate(lambda: ficha('a3').get('casoId') == 'k1' and ficha('a3').get('categoria') == 'provas'), 'mover em lote grava pasta e categoria')
-            ok(F.ate(lambda: 'RG e CPF.docx' in requests.get(url_pasta).text, 15), 'link da pasta passa a ter o arquivo que entrou (sozinho)')
+            pg.select_option('#mv-caso', 'k1'); pg.click('#mv-ok')
+            ok(F.ate(lambda: ficha('a3').get('casoId') == 'k1'), 'Mover para… grava o processo')
+            ok(F.ate(lambda: 'RG e CPF.docx' in requests.get(url_pasta).text, 15), 'link do processo passa a ter o arquivo que entrou (sozinho)')
 
-            # arrastar para a pasta "Geral" tira do processo (e do link da pasta)
-            pg.wait_for_timeout(500)
-            pg.drag_and_drop('.arq:has-text("RG e CPF.docx")', '[data-p="geral"]')
-            ok(F.ate(lambda: ficha('a3').get('casoId') == ''), 'arrastar o arquivo até a pasta Geral move')
-            ok(ficha('a3').get('categoria') == 'provas', 'arrastar mantém a categoria')
-            ok(F.ate(lambda: 'RG e CPF.docx' not in requests.get(url_pasta).text, 15), 'e ele sai do link da pasta do processo')
+            # arrastar até o nome da cliente no caminho tira do processo (e do link)
+            pg.click('.pasta[data-caso="k1"][data-processo]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3"), 'processo com 3 arquivos')
+            pg.drag_and_drop('.arq:has-text("RG e CPF.docx")', '.caminho button[data-ir-caso=""][data-ir-pasta=""]')
+            ok(F.ate(lambda: ficha('a3').get('casoId') == ''), 'arrastar o arquivo até a cliente no caminho move')
+            ok(ficha('a3').get('categoria') == 'pessoais', 'mover mantém a categoria')
+            ok(F.ate(lambda: 'RG e CPF.docx' not in requests.get(url_pasta).text, 15), 'e ele sai do link do processo')
 
-            # marcar todos -> arrastar vários de uma vez para Notificação (k2)
-            pg.check('#sel-todos')
-            ok(F.esperar(pg, "document.getElementById('barra-sel').innerText.includes('4 arquivo')", 5000), '"marcar todos" marca os 4')
-            pg.uncheck('.arq:has-text("pagina.html") input.sel')
-            pg.uncheck('.arq:has-text("RG e CPF.docx") input.sel')
-            pg.drag_and_drop('.arq:has-text("print conversa.jpg")', '[data-p="k2"]')
-            ok(F.ate(lambda: ficha('a1').get('casoId') == 'k2' and ficha('a2').get('casoId') == 'k2'), 'arrastar um marcado leva todos os marcados')
-            ok(ficha('a3').get('casoId') == '' and ficha('a4').get('casoId') == '', 'os desmarcados ficam onde estavam')
-            ok(F.ate(lambda: 'Contrato de locação.pdf' not in requests.get(url_pasta).text, 15), 'link da pasta do processo esvazia')
+            # marcar todos daqui -> arrastar vários de uma vez para Notificação (k2)
+            pg.check('.arq:has-text("print conversa.jpg") input.sel')
+            pg.click('[data-sel-acao="todos"]')
+            ok(F.esperar(pg, "document.getElementById('barra-sel').innerText.includes('2 marcados')", 5000), '"Marcar todos daqui" marca os 2')
+            raiz(pg)
+            ok(F.esperar(pg, "document.querySelector('#b-todos-proc') !== null"), 'raiz com o botão dos processos vazios')
+            pg.click('#b-todos-proc')
+            pg.wait_for_selector('.pasta[data-caso="k2"][data-processo]')
+            # a seleção de dentro do processo foi limpa ao sair; marcar os 2 soltos e arrastar um deles
+            pg.check('.arq:has-text("RG e CPF.docx") input.sel'); pg.check('.arq:has-text("pagina.html") input.sel')
+            pg.drag_and_drop('.arq:has-text("pagina.html")', '.pasta[data-caso="k2"][data-processo]')
+            ok(F.ate(lambda: ficha('a3').get('casoId') == 'k2' and ficha('a4').get('casoId') == 'k2'), 'arrastar um marcado leva todos os marcados')
+            ok(ficha('a1').get('casoId') == 'k1' and ficha('a2').get('casoId') == 'k1', 'os de outra pasta ficam onde estavam')
+            # Mover para… os 2 do processo k1 para k2 -> link do processo esvazia
+            pg.click('.pasta[data-caso="k1"][data-processo]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 2"), 'no processo k1')
+            pg.check('.arq:has-text("print conversa.jpg") input.sel'); pg.click('[data-sel-acao="todos"]')
+            pg.click('[data-sel-acao="mover"]'); pg.wait_for_selector('#mv-caso'); pg.select_option('#mv-caso', 'k2'); pg.click('#mv-ok')
+            ok(F.ate(lambda: ficha('a1').get('casoId') == 'k2' and ficha('a2').get('casoId') == 'k2'), 'mover vários marcados de uma vez')
+            ok(F.ate(lambda: 'Contrato de locação.pdf' not in requests.get(url_pasta).text, 15), 'link do processo esvazia')
             ok(requests.get(url_arq).content == F.PDF_FALSO, 'link do arquivo continua valendo depois de mover')
 
             # link de vários marcados + exclusão em lote tira dos links
-            pg.click('[data-p="todos"]')
-            pg.wait_for_timeout(400)
+            raiz(pg)
+            pg.click('.pasta[data-caso="k2"][data-processo]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 4"), 'Cas-6 com os 4 arquivos')
             pg.check('.arq:has-text("pagina.html") input.sel'); pg.check('.arq:has-text("RG e CPF.docx") input.sel')
-            pg.click('[data-sel-acao="link"]'); pg.wait_for_selector('#lk-ok'); pg.select_option('#lk-dias', '30'); pg.click('#lk-ok')
+            pg.click('[data-sel-acao="gpt"]'); pg.wait_for_selector('#lk-ok'); pg.select_option('#lk-dias', '30'); pg.click('#lk-ok')
             pg.wait_for_selector('#lp-url')
             url_sel = pg.input_value('#lp-url')
-            pg.click('#lp-gpt')
             txt = pg.evaluate("navigator.clipboard.readText()")
             ok(txt.count('/p/') >= 3 and '?formato=texto' in txt, 'texto para o ChatGPT traz a lista e o link de cada arquivo', txt[:300])
             pg.click('#lp-fechar')
-            pg.check('.arq:has-text("pagina.html") input.sel') if not pg.is_checked('.arq:has-text("pagina.html") input.sel') else None
             pg.uncheck('.arq:has-text("RG e CPF.docx") input.sel')
             pg.click('[data-sel-acao="excluir"]')
-            ok(F.ate(lambda: ficha('a4').get('excluido') is True), 'excluir em lote manda para a lixeira')
+            ok(F.ate(lambda: ficha('a4').get('excluido') is True), 'excluir os marcados manda para a lixeira')
             ok(F.ate(lambda: 'pagina.html' not in requests.get(url_sel).text, 15), 'arquivo excluído sai do link dos marcados')
 
             # janela "Links públicos"
@@ -242,7 +266,7 @@ def main():
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'links-2-lista.png'))
             pg.click('#ls-lista .lnk:has-text("Prc-5") [data-l="desligar"]')
             ok(F.esperar(pg, "document.querySelectorAll('#ls-lista .lnk').length === 2", 8000), 'desligar tira da lista')
-            ok(requests.get(url_pasta).status_code == 404, 'e o link da pasta para de abrir')
+            ok(requests.get(url_pasta).status_code == 404, 'e o link do processo para de abrir')
             pg.click('#ls-fechar')
 
             # celular sem rolagem lateral com a barra de marcados
@@ -251,7 +275,7 @@ def main():
             pg.wait_for_timeout(300)
             ok(pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'celular: sem rolagem lateral', pg.evaluate("document.documentElement.scrollWidth"))
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'links-3-celular.png'), full_page=True)
-            pg.set_viewport_size({'width': 1280, 'height': 900})
+            pg.set_viewport_size({'width': 1366, 'height': 900})
 
             # regra: membro não troca o arquivo de cliente
             res = pg.evaluate("""() => firebase.firestore().collection('arquivos').doc('a3').update({clienteId:'c2', clienteNome:'Empresa Exemplo Ltda'}).then(()=>'gravou', e=>e.code)""")
@@ -261,28 +285,35 @@ def main():
             # admin: mover para OUTRO cliente
             ca = F.novo_contexto(b); F.entrar(ca, 'chefe@exemplo.test').close()
             pa = ca.new_page(); pa.on('dialog', F.aceitar)
+            pa.set_viewport_size({'width': 1366, 'height': 900})
             pa.goto(F.BASE + '/tools/arquivos/index.html')
-            ok(F.esperar(pa, "getComputedStyle(document.getElementById('app')).display === 'block'", 20000), 'admin entra')
-            pa.fill('#busca-cli', 'maria'); pa.click('[data-c="c1"]')
-            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 3", 15000), 'Maria com 3 arquivos (1 na lixeira)')
+            ok(F.esperar(pa, "getComputedStyle(document.getElementById('app')).display === 'flex'", 20000), 'admin entra')
+            pa.fill('#filtro-cli', 'maria'); pa.wait_for_selector('.lista-cli [data-c="c1"]'); pa.click('.lista-cli [data-c="c1"]')
+            pa.wait_for_selector('.pasta[data-caso="k2"][data-processo]'); pa.click('.pasta[data-caso="k2"][data-processo]')
+            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 3", 15000), 'Cas-6 com 3 arquivos (1 na lixeira)')
             pa.check('.arq:has-text("RG e CPF.docx") input.sel')
             pa.click('[data-sel-acao="mover"]'); pa.wait_for_selector('#mv-cli-busca')
             pa.fill('#mv-cli-busca', 'empresa')
             ok(pa.input_value('#mv-cli') == 'c2', 'busca de cliente acha a Empresa e já escolhe')
-            ok(pa.evaluate("[...document.querySelectorAll('#mv-caso option')].map(o=>o.value).join(',')") == ',k3', 'pastas do cliente de destino (Geral e o caso dele)',
+            ok(pa.evaluate("[...document.querySelectorAll('#mv-caso option')].map(o=>o.value).join(',')") == ',k3', 'processos do cliente de destino',
                pa.evaluate("[...document.querySelectorAll('#mv-caso option')].map(o=>o.value).join(',')"))
             pa.select_option('#mv-caso', 'k3'); pa.click('#mv-ok')
             ok(F.ate(lambda: ficha('a3').get('clienteId') == 'c2' and ficha('a3').get('casoId') == 'k3' and ficha('a3').get('clienteNome') == 'Empresa Exemplo Ltda'),
                'admin move o arquivo para outro cliente', ficha('a3'))
-            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 2", 8000), 'sai da lista da Maria')
+            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 2", 8000), 'sai da pasta da Maria')
             lk = A.w('POST', '/link', tok_chefe, json={'k': ficha('a3')['chave']}).json()
             ok(requests.get(lk['url']).content == DOCX, 'o arquivo continua abrindo no cliente novo (mesmo endereço no armazenamento)')
-            pa.fill('#busca-cli', 'empresa'); pa.click('[data-c="c2"]')
-            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 2", 10000), 'aparece na Empresa')
+            # admin: arrastar arquivo até outro cliente na lateral
+            pa.fill('#filtro-cli', 'empresa'); pa.wait_for_selector('.lista-cli [data-c="c2"]')
+            pa.drag_and_drop('.arq:has-text("print conversa.jpg")', '.lista-cli [data-c="c2"]')
+            ok(F.ate(lambda: ficha('a2').get('clienteId') == 'c2' and ficha('a2').get('casoId') == ''), 'admin arrasta o arquivo até outro cliente na lista', ficha('a2'))
+            pa.click('.lista-cli [data-c="c2"]')
+            ok(F.esperar(pa, "document.querySelectorAll('.arq').length === 2 && document.querySelectorAll('.pasta[data-processo]').length === 1", 10000),
+               'na Empresa: 2 soltos e o processo com o arquivo movido')
             # admin cria link sem prazo
-            pa.click('.arq:has-text("Boleto.pdf") [data-acao="link"]'); pa.wait_for_selector('#lk-dias')
+            menu(pa, '.arq:has-text("Boleto.pdf")', 'Copiar link para o ChatGPT'); pa.wait_for_selector('#lk-dias')
             ok(pa.evaluate("[...document.querySelectorAll('#lk-dias option')].some(o => o.value === '0')"), 'admin tem a opção "sem prazo"')
-            pa.click('.janela .btn.sec')
+            pa.click('#lk-fechar')
             ca.close()
             b.close()
     finally:

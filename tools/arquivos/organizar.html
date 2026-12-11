@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Organizar arquivos — Fonseca e Braga</title>
+<link rel="icon" type="image/png" href="../../assets/favicon.png">
+<style>
+  :root{--ink:#161010;--panel:#211918;--panel-2:#2a1f1e;--paper:#ece6e1;--muted:#a89b95;--red:#b8362e;--red-bright:#c9463c;--gold:#d8b25a;--green:#4caf6e;--line:rgba(236,230,225,.10);--line-strong:rgba(236,230,225,.18);}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--ink);color:var(--paper);font-family:"Segoe UI",system-ui,sans-serif;}
+  #gate{padding:80px 20px;text-align:center;color:var(--muted);}
+  #app{display:none;max-width:1180px;margin:0 auto;padding:24px 20px 80px;}
+  h1{font-family:Georgia,serif;font-weight:600;font-size:1.5rem;margin:0 0 4px;}
+  h2{font-size:1rem;margin:26px 0 8px;}
+  p,li{line-height:1.55;color:var(--muted);font-size:.9rem;}
+  .btn{background:var(--red);color:#fff;border:0;border-radius:10px;height:40px;padding:0 16px;font:inherit;font-weight:600;font-size:.88rem;cursor:pointer;}
+  .btn:hover{background:var(--red-bright);}
+  .btn:disabled{opacity:.5;cursor:default;}
+  .btn.sec{background:transparent;border:1px solid var(--line-strong);color:var(--paper);}
+  .cartao{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0;}
+  .numeros{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;}
+  .numeros div{background:var(--panel-2);border-radius:10px;padding:10px 12px;font-size:.8rem;color:var(--muted);}
+  .numeros b{display:block;font-size:1.3rem;color:var(--paper);}
+  .barra{height:8px;background:var(--line-strong);border-radius:4px;overflow:hidden;margin:8px 0;}
+  .barra i{display:block;height:100%;width:0;background:var(--red);transition:width .2s;}
+  .linha{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0;}
+  input[type=search],select{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;font-size:.85rem;padding:7px 9px;}
+  table{width:100%;border-collapse:collapse;font-size:.83rem;}
+  th{text-align:left;color:var(--muted);font-weight:600;font-size:.74rem;padding:8px 6px;border-bottom:1px solid var(--line-strong);position:sticky;top:0;background:var(--ink);}
+  td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top;}
+  td select{width:100%;max-width:420px;}
+  .forca{font-size:.68rem;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap;}
+  .forca.f3{background:rgba(76,175,110,.2);color:#7fd39b;}
+  .forca.f2{background:rgba(216,178,90,.2);color:var(--gold);}
+  .forca.f1{background:rgba(236,230,225,.1);color:var(--muted);}
+  .pasta{word-break:break-word;}
+  .pasta small{display:block;color:var(--muted);}
+  label.ck{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;line-height:1.45;margin:8px 0;cursor:pointer;}
+  .log{font-family:Consolas,monospace;font-size:.78rem;color:var(--muted);white-space:pre-wrap;max-height:200px;overflow:auto;}
+  .aviso{background:rgba(216,178,90,.12);border:1px solid rgba(216,178,90,.45);border-radius:10px;padding:10px 14px;font-size:.85rem;line-height:1.5;}
+</style>
+</head>
+<body>
+<div id="gate">Carregando…</div>
+<div id="app">
+  <h1>Organizar arquivos dos clientes</h1>
+  <p>Monta as pastas do Drive dentro de cada cliente, liga as pastas aos processos do Astrea e separa os arquivos que ficaram soltos.
+     Nada é apagado e o arquivo guardado não sai do lugar: muda só onde ele aparece na aba <b>Arquivos dos clientes</b>. Pode rodar quantas vezes quiser.</p>
+
+  <div class="cartao">
+    <b>1. Ler as fichas</b>
+    <p style="margin:4px 0 8px">Lê todas as fichas de arquivo (pode levar uns minutos com 100 mil arquivos).</p>
+    <button class="btn" id="b-ler">Ler os arquivos</button>
+    <div class="barra"><i id="barra-ler"></i></div>
+    <div id="resumo"></div>
+  </div>
+
+  <div class="cartao" id="passo2" style="display:none">
+    <b>2. Ligar pastas do Drive aos processos</b>
+    <p style="margin:4px 0 8px">Cada linha é uma pasta do Drive que parece ser de um processo do cliente. As sugestões <b>fortes</b> (nº do processo no nome da pasta, ou as partes batendo) já vêm marcadas; confira as demais e marque só as certas.
+       O que ficar desmarcado continua como pasta comum dentro do cliente, e dá para arrastar depois para dentro do processo na própria aba.</p>
+    <div class="linha">
+      <input type="search" id="f-cli" placeholder="Filtrar pelo cliente ou pasta" style="width:280px">
+      <select id="f-forca"><option value="">Todas as sugestões</option><option value="3">Só fortes</option><option value="2">Só médias</option><option value="1">Só fracas</option><option value="0">Pastas sem sugestão</option></select>
+      <button class="btn sec" id="b-marcar">Marcar as visíveis</button><button class="btn sec" id="b-desmarcar">Desmarcar as visíveis</button>
+      <span id="conta" style="color:var(--muted);font-size:.85rem"></span>
+    </div>
+    <div style="max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px">
+      <table><thead><tr><th style="width:30px"></th><th>Cliente</th><th>Pasta do Drive</th><th>Arquivos</th><th>Processo</th><th>Por quê</th></tr></thead><tbody id="tabela"></tbody></table>
+    </div>
+  </div>
+
+  <div class="cartao" id="passo3" style="display:none">
+    <b>3. Aplicar</b>
+    <label class="ck"><input type="checkbox" id="o-soltos" checked> <span>Arquivos do Drive soltos direto no cliente (sem pasta e sem processo): separar em pastas pelo tipo — Documentos pessoais, Procurações e declarações, Petições, Decisões e intimações, Financeiro, Outros documentos…</span></label>
+    <label class="ck"><input type="checkbox" id="o-dentro" checked> <span>Arquivos que já estavam ligados a um processo: tirar do caminho a pasta do próprio processo (para não aparecer a pasta do processo dentro dele mesmo)</span></label>
+    <div class="linha"><button class="btn" id="b-aplicar">Aplicar</button><button class="btn sec" id="b-indice">Só recalcular a contagem por cliente</button></div>
+    <div class="barra"><i id="barra-ap"></i></div>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
+<script src="../../firebase-config.js"></script>
+<script>
+(function(){
+  "use strict";
+  const $ = function(id){ return document.getElementById(id); };
+  if (typeof firebaseConfig === 'undefined') { $('gate').textContent = 'Configuração do Firebase ausente.'; return; }
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth(), db = firebase.firestore();
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function soDig(s){ return String(s || '').replace(/\D/g, ''); }
+  function fmtCnj(n){ const d = soDig(n); return d.length === 20 ? d.replace(/^(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})$/, '$1-$2.$3.$4.$5.$6') : (n || ''); }
+  function codCaso(k){ return k && k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : ''; }
+  function idOk(s){ return /^[A-Za-z0-9_-]{1,80}$/.test(s || ''); }
+  function n(x){ return Number(x).toLocaleString('pt-BR'); }
+  function log(t){ $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; }
+
+  const RE_OBS = /^Do Drive: (.*?)(?: · alterado em .*)?$/;
+  function limparSeg(s){ return String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
+  // caminho do arquivo dentro do cliente, como estava no Drive (sem a pasta do cliente e sem o nome do arquivo)
+  function caminhoDrive(a){
+    if (a.origem !== 'drive' || !a.obs) return null;
+    const m = String(a.obs).match(RE_OBS);
+    return m ? m[1].split('/').slice(1, -1).map(limparSeg).filter(Boolean) : null;
+  }
+  function pastaAtual(a){
+    if (typeof a.pasta === 'string') return a.pasta;
+    const c = caminhoDrive(a); return c ? c.join('/') : '';
+  }
+  const NOME_CAT = { pessoais: 'Documentos pessoais', representacao: 'Procurações e declarações', provas: 'Provas e documentos', decisoes: 'Decisões e intimações',
+    peticoes: 'Petições', protocolados: 'Protocolados', financeiro: 'Financeiro', outros: 'Outros documentos' };
+
+  // ---------- comparação pasta × processo ----------
+  const VAZIAS = new Set(('ltda eireli epp condominio condominios residencial edificio edif cond acao acoes processo processos contra outros outras ' +
+    'sobre junto para pela pelo com sem dos das de do da e em no na nos nas uma um the and juridico juridica juridicos documentos documento ' +
+    'pasta pastas arquivo arquivos copia copias novo nova velho antigo antigos geral gerais diversos cliente clientes empresa empresas ' +
+    'trabalhista trabalhistas civel civeis criminal execucao cobranca recurso recursos peticao peticoes inicial janeiro fevereiro marco abril ' +
+    'maio junho julho agosto setembro outubro novembro dezembro silva santos souza oliveira pereira costa ferreira rodrigues alves lima gomes ' +
+    'ribeiro martins carvalho almeida lopes soares fernandes vieira barbosa rocha dias nascimento andrade moreira nunes marques machado mendes ' +
+    'freitas cardoso ramos goncalves santana teixeira junior filho neto sobrinho').split(/\s+/));
+  function tokens(s){ return norm(s).split(/[^a-z0-9]+/).filter(function(w){ return w.length >= 4 && !VAZIAS.has(w) && !/^\d+$/.test(w); }); }
+  const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
+  function rotuloCaso(id){
+    const k = CASOS[id]; if (!k) return '';
+    return [codCaso(k), fmtCnj(k.numero), k.titulo, k.contraria ? 'x ' + k.contraria : ''].filter(Boolean).join(' · ') || 'Caso sem título';
+  }
+  function curtoCaso(id){ const k = CASOS[id] || {}; return [codCaso(k), k.titulo || (k.contraria ? 'x ' + k.contraria : '') || fmtCnj(k.numero)].filter(Boolean).join(' · '); }
+  const TK = {};   // tokens de cada processo
+  function tkCaso(id){
+    if (TK[id]) return TK[id];
+    const k = CASOS[id] || {};
+    return (TK[id] = { dig: soDig(k.numero), contra: new Set(tokens(k.contraria)), tudo: new Set(tokens([k.titulo, k.contraria].join(' '))) });
+  }
+  // melhor processo do cliente para o nome de uma pasta: {caso, forca 3|2|1, motivo}; empate entre processos = sem sugestão marcada
+  function casar(seg, cli){
+    const ids = CASOS_DO_CLI[cli] || [];
+    if (!ids.length) return null;
+    const dig = soDig(seg), tks = tokens(seg);
+    let achou = [];
+    if (dig.length >= 13) achou = ids.filter(function(id){ const d = tkCaso(id).dig; return d.length >= 13 && (dig.indexOf(d) >= 0 || (d.length === 20 && dig.indexOf(d.slice(0, 13)) >= 0)); });
+    if (achou.length === 1) return { caso: achou[0], forca: 3, motivo: 'nº do processo no nome da pasta' };
+    if (!tks.length) return null;
+    const ehPartes = /\s(x|vs\.?|versus|contra)\s/i.test(' ' + seg + ' ');
+    if (ehPartes) {
+      const lados = norm(seg).split(/\s(?:x|vs\.?|versus|contra)\s/);
+      const outros = new Set(); lados.forEach(function(l){ tokens(l).forEach(function(w){ outros.add(w); }); });
+      achou = ids.filter(function(id){ const c = tkCaso(id).contra; return c.size && Array.from(c).some(function(w){ return outros.has(w); }); });
+      if (achou.length === 1) return { caso: achou[0], forca: 2, motivo: 'parte contrária no nome da pasta' };
+    }
+    let melhor = 0; achou = [];
+    ids.forEach(function(id){
+      const t = tkCaso(id).tudo; let q = 0;
+      tks.forEach(function(w){ if (t.has(w)) q++; });
+      if (q > melhor) { melhor = q; achou = [id]; } else if (q && q === melhor) achou.push(id);
+    });
+    if (melhor && achou.length === 1) return { caso: achou[0], forca: 1, motivo: 'nome parecido' };
+    return null;
+  }
+
+  // ---------- leitura ----------
+  let ARQS = [], SUG = [];
+  $('b-ler').onclick = async function(){
+    this.disabled = true; $('resumo').innerHTML = '';
+    try {
+      const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
+      const r = await Promise.all([ler('agTeste_clientes'), ler('agTeste_casos')]);
+      r[0].forEach(function(d){ CLI[d.id] = d.data(); });
+      r[1].forEach(function(d){ const k = d.data(); CASOS[d.id] = k; (k.clientes || []).forEach(function(c){ (CASOS_DO_CLI[c] = CASOS_DO_CLI[c] || []).push(d.id); }); });
+      ARQS = []; let ultimo = null;
+      for (;;) {
+        let q = db.collection('arquivos').orderBy(firebase.firestore.FieldPath.documentId()).limit(2000);
+        if (ultimo) q = q.startAfter(ultimo);
+        const s = await q.get();
+        s.docs.forEach(function(d){ ARQS.push(Object.assign({ id: d.id }, d.data())); });
+        $('barra-ler').style.width = Math.min(98, ARQS.length / 1200) + '%';
+        $('resumo').textContent = n(ARQS.length) + ' fichas lidas…';
+        if (s.docs.length < 2000) break;
+        ultimo = s.docs[s.docs.length - 1];
+      }
+      $('barra-ler').style.width = '100%';
+      montarSugestoes();
+      resumo();
+      $('passo2').style.display = ''; $('passo3').style.display = '';
+      pintarTabela();
+    } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; }
+    this.disabled = false;
+  };
+  function vivos(){ return ARQS.filter(function(a){ return !a.excluido; }); }
+  function resumo(){
+    const v = vivos();
+    const comCaso = v.filter(function(a){ return a.casoId; }).length;
+    const soltos = v.filter(function(a){ return !a.casoId && !pastaAtual(a); }).length;
+    const clis = new Set(v.map(function(a){ return a.clienteId; })).size;
+    const fortes = SUG.filter(function(s){ return s.forca >= 2; }).reduce(function(t, s){ return t + s.ids.length; }, 0);
+    $('resumo').innerHTML = '<div class="numeros" style="margin-top:10px">' +
+      '<div><b>' + n(v.length) + '</b>arquivos (fora a lixeira)</div><div><b>' + n(clis) + '</b>clientes com arquivos</div>' +
+      '<div><b>' + n(comCaso) + '</b>já dentro de um processo</div><div><b>' + n(soltos) + '</b>soltos direto no cliente</div>' +
+      '<div><b>' + n(SUG.filter(function(s){ return s.forca; }).length) + '</b>pastas com processo sugerido</div><div><b>' + n(fortes) + '</b>arquivos nas sugestões fortes/médias</div></div>';
+  }
+  // agrupa os arquivos sem processo pela pasta (do primeiro ao quarto nível) que bate com um processo do cliente
+  function montarSugestoes(){
+    const mapa = {};
+    vivos().forEach(function(a){
+      if (a.casoId || !idOk(a.clienteId)) return;
+      const segs = pastaAtual(a).split('/').filter(Boolean);
+      if (!segs.length) return;
+      let s = null, ate = 0;
+      for (let i = 0; i < Math.min(segs.length, 4); i++) { s = casar(segs[i], a.clienteId); if (s) { ate = i + 1; break; } }
+      const pref = s ? segs.slice(0, ate).join('/') : segs[0];
+      const chave = a.clienteId + '|' + pref;
+      const g = mapa[chave] || (mapa[chave] = { cli: a.clienteId, pasta: pref, ids: [], caso: s ? s.caso : '', forca: s ? s.forca : 0, motivo: s ? s.motivo : '', marcado: !!(s && s.forca >= 2) });
+      g.ids.push(a.id);
+    });
+    SUG = Object.keys(mapa).map(function(k){ return mapa[k]; })
+      .filter(function(g){ return g.forca || (CASOS_DO_CLI[g.cli] || []).length; })
+      .sort(function(a, b){ return b.forca - a.forca || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR'); });
+  }
+  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || id) : id; }
+  function visiveis(){
+    const q = norm($('f-cli').value.trim()), f = $('f-forca').value;
+    return SUG.filter(function(s){
+      if (f !== '' && String(s.forca) !== f) return false;
+      if (f === '' && !s.forca) return false;
+      return !q || norm(nomeCli(s.cli) + ' ' + s.pasta).indexOf(q) >= 0;
+    });
+  }
+  function pintarTabela(){
+    const l = visiveis(), parte = l.slice(0, 600);
+    $('conta').textContent = n(l.length) + ' pastas' + (l.length > parte.length ? ' (mostrando 600; filtre para ver as outras)' : '') + ' · ' + n(SUG.filter(function(s){ return s.marcado && s.caso; }).length) + ' marcadas no total';
+    $('tabela').innerHTML = parte.map(function(s){
+      const i = SUG.indexOf(s);
+      return '<tr data-i="' + i + '"><td><input type="checkbox" class="m"' + (s.marcado ? ' checked' : '') + ' aria-label="Ligar"></td><td>' + esc(nomeCli(s.cli)) + '</td>' +
+        '<td class="pasta">' + esc(s.pasta) + '</td><td>' + n(s.ids.length) + '</td>' +
+        '<td><select class="c"><option value="">— não ligar —</option>' + (CASOS_DO_CLI[s.cli] || []).map(function(id){ return '<option value="' + esc(id) + '"' + (id === s.caso ? ' selected' : '') + '>' + esc(curtoCaso(id) + (CASOS[id].numero ? ' · ' + fmtCnj(CASOS[id].numero) : '')) + '</option>'; }).join('') + '</select></td>' +
+        '<td>' + (s.forca ? '<span class="forca f' + s.forca + '">' + (s.forca === 3 ? 'forte' : s.forca === 2 ? 'média' : 'fraca') + '</span> <small style="color:var(--muted)">' + esc(s.motivo) + '</small>' : '<small style="color:var(--muted)">sem sugestão</small>') + '</td></tr>';
+    }).join('');
+    $('tabela').querySelectorAll('tr').forEach(function(tr){
+      const s = SUG[+tr.dataset.i];
+      tr.querySelector('.m').onchange = function(){ s.marcado = this.checked; pintarConta(); };
+      tr.querySelector('.c').onchange = function(){ s.caso = this.value; s.marcado = !!this.value; tr.querySelector('.m').checked = s.marcado; pintarConta(); };
+    });
+  }
+  function pintarConta(){ $('conta').textContent = $('conta').textContent.replace(/[\d.]+ marcadas no total/, n(SUG.filter(function(s){ return s.marcado && s.caso; }).length) + ' marcadas no total'); }
+  $('f-cli').oninput = pintarTabela; $('f-forca').onchange = pintarTabela;
+  $('b-marcar').onclick = function(){ visiveis().forEach(function(s){ if (s.caso) s.marcado = true; }); pintarTabela(); };
+  $('b-desmarcar').onclick = function(){ visiveis().forEach(function(s){ s.marcado = false; }); pintarTabela(); };
+
+  // ---------- aplicar ----------
+  function planejar(){
+    const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
+    const novo = {};   // id -> {casoId, pasta}
+    ARQS.forEach(function(a){ novo[a.id] = { casoId: a.casoId || '', pasta: pastaAtual(a) }; });
+    // 2. pastas ligadas a processos
+    SUG.forEach(function(s){
+      if (!s.marcado || !s.caso || !CASOS[s.caso] || !idOk(s.caso)) return;
+      s.ids.forEach(function(id){
+        const x = novo[id], p = x.pasta;
+        x.casoId = s.caso;
+        x.pasta = p === s.pasta ? '' : p.slice(s.pasta.length + 1);
+      });
+    });
+    // 3a. já ligados a um processo: tirar do caminho até a pasta do próprio processo
+    if ($('o-dentro').checked) ARQS.forEach(function(a){
+      if (!a.casoId || typeof a.pasta === 'string') return;
+      const x = novo[a.id], segs = x.pasta.split('/').filter(Boolean);
+      for (let i = 0; i < Math.min(segs.length, 4); i++) {
+        const s = casar(segs[i], a.clienteId);
+        if (s && s.caso === a.casoId) { x.pasta = segs.slice(i + 1).join('/'); break; }
+      }
+    });
+    // 3b. soltos na raiz do cliente: pasta pelo tipo
+    if ($('o-soltos').checked) ARQS.forEach(function(a){
+      const x = novo[a.id];
+      if (a.excluido || a.origem !== 'drive' || x.casoId || x.pasta) return;
+      x.pasta = NOME_CAT[a.categoria] || NOME_CAT.outros;
+    });
+    const mudar = [];
+    ARQS.forEach(function(a){
+      const x = novo[a.id], up = {};
+      if (x.casoId !== (a.casoId || '')) { up.casoId = x.casoId; up.casoTitulo = x.casoId ? rotuloCaso(x.casoId).slice(0, 300) : ''; }
+      if (typeof a.pasta !== 'string' || x.pasta !== a.pasta) {
+        // ficha do Drive sem "pasta" gravada e que não muda: a aba já mostra a mesma pasta lendo a observação, não precisa gravar
+        if (typeof a.pasta === 'string' || x.pasta !== pastaAtual(a) || Object.keys(up).length) up.pasta = x.pasta.slice(0, 400);
+      }
+      if (Object.keys(up).length) mudar.push({ a: a, up: up });
+    });
+    return mudar;
+  }
+  let rodando = false;
+  $('b-aplicar').onclick = async function(){
+    if (rodando) return;
+    const mudar = planejar();
+    if (!mudar.length) { log('Nada para mudar.'); return gravarIndice(); }
+    const ligar = mudar.filter(function(m){ return 'casoId' in m.up; }).length;
+    if (!confirm('Vão ser atualizadas ' + n(mudar.length) + ' fichas (' + n(ligar) + ' passam para dentro de um processo).\n\nOs arquivos guardados não mudam. Continuar?')) return;
+    rodando = true; this.disabled = true; $('b-indice').disabled = true;
+    const uid = auth.currentUser.uid, ts = firebase.firestore.FieldValue.serverTimestamp();
+    let feitos = 0, erros = 0;
+    const LOTE = 300, lotes = [];
+    for (let i = 0; i < mudar.length; i += LOTE) lotes.push(mudar.slice(i, i + LOTE));
+    log('Gravando ' + n(mudar.length) + ' fichas em ' + lotes.length + ' lotes…');
+    let prox = 0;
+    async function trabalhador(){
+      while (prox < lotes.length) {
+        const l = lotes[prox++];
+        for (let tent = 0; tent < 3; tent++) {
+          try {
+            const b = db.batch();
+            l.forEach(function(m){ b.update(db.collection('arquivos').doc(m.a.id), Object.assign({ alteradoPor: uid, alteradoEm: ts }, m.up)); });
+            await b.commit();
+            l.forEach(function(m){ Object.assign(m.a, m.up); });
+            feitos += l.length; break;
+          } catch (e) {
+            if (tent === 2) { erros += l.length; log('Lote com erro: ' + (e.code || e.message)); }
+            else await new Promise(function(r){ setTimeout(r, 2000 * (tent + 1)); });
+          }
+        }
+        $('barra-ap').style.width = Math.round((feitos + erros) / mudar.length * 100) + '%';
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    log('Pronto: ' + n(feitos) + ' fichas atualizadas' + (erros ? ', ' + n(erros) + ' com erro (rode de novo para tentar)' : '') + '.');
+    await gravarIndice();
+    montarSugestoes(); resumo(); pintarTabela();
+    rodando = false; this.disabled = false; $('b-indice').disabled = false;
+  };
+  async function gravarIndice(){
+    const c = {};
+    vivos().forEach(function(a){ if (!idOk(a.clienteId)) return; const x = c[a.clienteId] || (c[a.clienteId] = [0, 0]); x[0]++; x[1] += Number(a.tamanho) || 0; });
+    try {
+      await db.collection('arquivosIndice').doc('clientes').set({ c: c, em: firebase.firestore.FieldValue.serverTimestamp(), por: auth.currentUser.uid });
+      log('Contagem por cliente atualizada (' + n(Object.keys(c).length) + ' clientes).');
+    } catch (e) { log('Não foi possível gravar a contagem: ' + (e.code === 'permission-denied' ? 'sem permissão (publicar as regras v370)' : e.message)); }
+  }
+  $('b-indice').onclick = function(){ if (!ARQS.length) return log('Leia os arquivos primeiro.'); gravarIndice(); };
+
+  auth.onAuthStateChanged(async function(u){
+    if (!u) { $('gate').textContent = 'Faça login no portal como administrador.'; return; }
+    try {
+      const p = (await db.collection('users').doc(u.uid).get()).data() || {};
+      if (!(p.role === 'admin' && p.acesso === 'ativo')) { $('gate').textContent = 'Só o administrador organiza os arquivos.'; return; }
+      $('gate').style.display = 'none'; $('app').style.display = 'block';
+    } catch (e) { $('gate').textContent = 'Não foi possível conferir seu acesso: ' + e.message; }
+  });
+})();
+</script>
+</body>
+</html>

@@ -383,11 +383,14 @@ service cloud.firestore {
                     && request.resource.data.nome is string && request.resource.data.nome.size() <= 200
                     && request.resource.data.tamanho is int
                     && request.resource.data.keys().hasOnly(['chave', 'nome', 'tamanho', 'tipo', 'clienteId', 'clienteNome', 'casoId',
-                         'casoTitulo', 'categoria', 'obs', 'enviadoPor', 'enviadoPorNome', 'enviadoEm', 'excluido', 'origem']);
+                         'casoTitulo', 'categoria', 'obs', 'enviadoPor', 'enviadoPorNome', 'enviadoEm', 'excluido', 'origem', 'pasta'])
+                    // v370: pasta = caminho dentro do cliente/processo (ex.: "PROVAS/WHATSAPP"), como no Drive
+                    && (!('pasta' in request.resource.data) || (request.resource.data.pasta is string && request.resource.data.pasta.size() <= 400));
       allow update: if temArquivos()
                     && (resource.data.excluido == false || isAdmin())
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['casoId', 'casoTitulo', 'categoria', 'obs',
-                         'excluido', 'excluidoPor', 'excluidoPorNome', 'excluidoEm', 'alteradoPor', 'alteradoEm', 'clienteId', 'clienteNome'])
+                         'excluido', 'excluidoPor', 'excluidoPorNome', 'excluidoEm', 'alteradoPor', 'alteradoEm', 'clienteId', 'clienteNome', 'pasta'])
+                    && (!('pasta' in request.resource.data) || (request.resource.data.pasta is string && request.resource.data.pasta.size() <= 400))
                     // v369: trocar o arquivo de cliente (mover para a pasta de outro cliente) só o admin; a chave no R2 não muda
                     && (isAdmin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['clienteId', 'clienteNome']))
                     && request.resource.data.clienteId is string && request.resource.data.clienteId.matches('[A-Za-z0-9_-]{1,80}')
@@ -395,6 +398,11 @@ service cloud.firestore {
                     && (!('excluidoPor' in request.resource.data.diff(resource.data).affectedKeys())
                         || request.resource.data.excluidoPor == request.auth.uid || request.resource.data.excluidoPor == null);
       allow delete: if isAdmin();
+    }
+    // v370: contagem de arquivos por cliente (lista lateral da aba Arquivos), recalculada pelo admin em "Organizar arquivos"
+    match /arquivosIndice/{doc} {
+      allow read: if temArquivos();
+      allow write: if isAdmin();
     }
     // Petições (aba "Petições", tools/redacao, v340): editor com várias pessoas ao mesmo tempo.
     // O texto fica em mudancas/estado (atualizações Yjs em bytes); cursores em presenca; comentários e versões à parte.
