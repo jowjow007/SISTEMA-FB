@@ -131,7 +131,9 @@
     const k = CASOS[id]; if (!k) return '';
     return [codCaso(k), fmtCnj(k.numero), k.titulo, k.contraria ? 'x ' + k.contraria : ''].filter(Boolean).join(' · ') || 'Caso sem título';
   }
-  function curtoCaso(id){ const k = CASOS[id] || {}; return [codCaso(k), k.titulo || (k.contraria ? 'x ' + k.contraria : '') || fmtCnj(k.numero)].filter(Boolean).join(' · '); }
+  function curtoCaso(id){ const k = CASOS[id] || {}; return [codCaso(k), k.contraria ? 'x ' + k.contraria : (k.titulo || 'sem parte contrária'), fmtCnj(k.numero)].filter(Boolean).join(' · '); }
+  const TKC = {};
+  function tkCli(id){ if (!TKC[id]) { const c = CLI[id] || {}; TKC[id] = new Set(tokens([c.nome, c.razaoSocial, c.nomeFantasia].join(' '))); } return TKC[id]; }
   const TK = {};   // tokens de cada processo
   function tkCaso(id){
     if (TK[id]) return TK[id];
@@ -142,7 +144,7 @@
   function casar(seg, cli){
     const ids = CASOS_DO_CLI[cli] || [];
     if (!ids.length) return null;
-    const dig = soDig(seg), tks = tokens(seg);
+    const dig = soDig(seg), doCli = tkCli(cli), tks = tokens(seg).filter(function(w){ return !doCli.has(w); });
     let achou = [];
     if (dig.length >= 13) achou = ids.filter(function(id){ const d = tkCaso(id).dig; return d.length >= 13 && (dig.indexOf(d) >= 0 || (d.length === 20 && dig.indexOf(d.slice(0, 13)) >= 0)); });
     if (achou.length === 1) return { caso: achou[0], forca: 3, motivo: 'nº do processo no nome da pasta' };
@@ -150,17 +152,19 @@
     const ehPartes = /\s(x|vs\.?|versus|contra)\s/i.test(' ' + seg + ' ');
     if (ehPartes) {
       const lados = norm(seg).split(/\s(?:x|vs\.?|versus|contra)\s/);
-      const outros = new Set(); lados.forEach(function(l){ tokens(l).forEach(function(w){ outros.add(w); }); });
-      achou = ids.filter(function(id){ const c = tkCaso(id).contra; return c.size && Array.from(c).some(function(w){ return outros.has(w); }); });
-      if (achou.length === 1) return { caso: achou[0], forca: 2, motivo: 'parte contrária no nome da pasta' };
+      const outros = new Set(); lados.forEach(function(l){ tokens(l).forEach(function(w){ if (!doCli.has(w)) outros.add(w); }); });
+      const bate = function(id){ return Array.from(tkCaso(id).contra).filter(function(w){ return outros.has(w) && !doCli.has(w); }); };
+      achou = ids.filter(function(id){ return bate(id).length; });
+      if (achou.length === 1) return { caso: achou[0], forca: 2, motivo: 'parte contrária: "' + bate(achou[0]).join('", "') + '"' };
     }
-    let melhor = 0; achou = [];
+    let melhor = 0; achou = []; const palavras = {};
     ids.forEach(function(id){
       const t = tkCaso(id).tudo; let q = 0;
       tks.forEach(function(w){ if (t.has(w)) q++; });
+      if (q) palavras[id] = tks.filter(function(w){ return t.has(w); });
       if (q > melhor) { melhor = q; achou = [id]; } else if (q && q === melhor) achou.push(id);
     });
-    if (melhor && achou.length === 1) return { caso: achou[0], forca: 1, motivo: 'nome parecido' };
+    if (melhor && achou.length === 1) return { caso: achou[0], forca: 1, motivo: 'palavra: "' + palavras[achou[0]].join('", "') + '"' };
     return null;
   }
 
@@ -238,13 +242,13 @@
       const i = SUG.indexOf(s);
       return '<tr data-i="' + i + '"><td><input type="checkbox" class="m"' + (s.marcado ? ' checked' : '') + ' aria-label="Ligar"></td><td>' + esc(nomeCli(s.cli)) + '</td>' +
         '<td class="pasta">' + esc(s.pasta) + '</td><td>' + n(s.ids.length) + '</td>' +
-        '<td><select class="c"><option value="">— não ligar —</option>' + (CASOS_DO_CLI[s.cli] || []).map(function(id){ return '<option value="' + esc(id) + '"' + (id === s.caso ? ' selected' : '') + '>' + esc(curtoCaso(id) + (CASOS[id].numero ? ' · ' + fmtCnj(CASOS[id].numero) : '')) + '</option>'; }).join('') + '</select></td>' +
+        '<td><select class="c"><option value="">— não ligar —</option>' + (CASOS_DO_CLI[s.cli] || []).map(function(id){ return '<option value="' + esc(id) + '"' + (id === s.caso ? ' selected' : '') + '>' + esc(curtoCaso(id) + (CASOS[id].numero ? ' · ' + fmtCnj(CASOS[id].numero) : '')) + '</option>'; }).join('') + '</select><small class="ext" style="display:block;color:var(--muted);margin-top:4px">' + esc(s.caso ? rotuloCaso(s.caso) : '') + '</small></td>' +
         '<td>' + (s.forca ? '<span class="forca f' + s.forca + '">' + (s.forca === 3 ? 'forte' : s.forca === 2 ? 'média' : 'fraca') + '</span> <small style="color:var(--muted)">' + esc(s.motivo) + '</small>' : '<small style="color:var(--muted)">sem sugestão</small>') + '</td></tr>';
     }).join('');
     $('tabela').querySelectorAll('tr').forEach(function(tr){
       const s = SUG[+tr.dataset.i];
       tr.querySelector('.m').onchange = function(){ s.marcado = this.checked; pintarConta(); };
-      tr.querySelector('.c').onchange = function(){ s.caso = this.value; s.marcado = !!this.value; tr.querySelector('.m').checked = s.marcado; pintarConta(); };
+      tr.querySelector('.c').onchange = function(){ s.caso = this.value; tr.querySelector('.ext').textContent = s.caso ? rotuloCaso(s.caso) : ''; s.marcado = !!this.value; tr.querySelector('.m').checked = s.marcado; pintarConta(); };
     });
   }
   function pintarConta(){ $('conta').textContent = $('conta').textContent.replace(/[\d.]+ marcadas no total/, n(SUG.filter(function(s){ return s.marcado && s.caso; }).length) + ' marcadas no total'); }
