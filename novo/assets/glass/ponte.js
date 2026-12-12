@@ -96,6 +96,44 @@
       ocultar: '.panel.active > .frame-toolbar'
     }
   };
+  // ícone de cada sub-aba (modelo G, 11/12/2026): pelo nome da aba; aba sem ícone conhecido fica só com o texto
+  var ICONE_ABA = {
+    'agenda': 'calendar-days', 'clientes': 'users-round', 'processos e casos': 'briefcase-business', 'publicacoes': 'newspaper',
+    'relatorios': 'chart-column', 'relatorio': 'chart-column', 'relatorios condominiais': 'chart-column',
+    'todos': 'inbox', 'todas': 'inbox', 'nao lidas': 'mail', 'arquivadas': 'archive',
+    'lista': 'list', 'kanban': 'square-kanban', 'enviadas': 'send', 'enviados': 'send',
+    'direito geral': 'scale', 'direito condominial': 'building-2',
+    'atividade': 'list-checks', 'responsavel': 'user-round', 'revisor/orientador': 'user-check', 'calculadora de prazo': 'calculator',
+    'prazo por tribunal': 'landmark', 'como usar': 'circle-help', 'calendario': 'calendar-days',
+    'formatar peticao': 'file-text', 'formatar parecer': 'file-pen-line', 'formatar notificacao': 'megaphone', 'formatar termo': 'file-signature', 'nomenclatura': 'tags',
+    'procuracao': 'file-signature', 'substabelecimento': 'arrow-left-right', 'declaracao de hipossuficiencia': 'file-check', 'termo de repasse': 'hand-coins',
+    'recibo': 'receipt-text', 'carta de preposicao': 'id-card', 'peticao de ciencia': 'eye', 'relatorio de cobrancas': 'file-chart-column',
+    'informativo (whatsapp)': 'messages-square', 'historico': 'history',
+    'contrato - pessoa fisica': 'user-round', 'contrato - pessoa juridica': 'building-2', 'contrato - condominio': 'building',
+    'proposta - pessoa fisica/juridica': 'handshake', 'proposta - condominio': 'clipboard-list', 'contrato de associacao': 'users',
+    'calculadora': 'calculator', 'calculadoras': 'calculator', 'parcelas (price)': 'list-ordered', 'descobrir os juros': 'percent', 'debito em atraso': 'clock-alert',
+    'simples x compostos': 'trending-up', 'converter taxa': 'arrow-left-right',
+    'clientes/calculadoras': 'users-round', 'comece por aqui': 'flag', 'pops': 'book-open', 'astrea': 'scale', 'brcondos': 'building-2', 'almahcondos': 'building-2',
+    'almahcondo': 'building-2', 'notificacoes': 'bell', 'gerar notificacao': 'file-plus', 'fluxos': 'workflow',
+    'colaboradores': 'users', 'patrimonio': 'package', 'controle de compras': 'shopping-cart', 'senhas diversas': 'key-round', 'senhas restritas': 'lock',
+    'pagamentos': 'wallet', 'holerites e guias': 'receipt-text', 'lista de compras': 'clipboard-list', 'compras recebidas': 'package-check',
+    'manual': 'book-open', 'videos': 'video', 'documentos': 'files', 'e-mail': 'mail', 'digisac': 'messages-square', 'zapsign': 'file-signature',
+    'tribunais': 'landmark', 'contatos uteis': 'contact-round',
+    'visao geral': 'layout-grid', 'qualidade de cadastro': 'badge-check', 'agenda - astrea': 'calendar-days',
+    'abertas': 'lightbulb', 'implantadas e excluidas': 'circle-check',
+    'conferencia': 'mail-check', 'lancamento do mes': 'calendar-clock', 'pessoas e cargos': 'users', 'cargos e percentuais': 'percent',
+    'resumo': 'file-text', 'provas': 'paperclip', 'alegacoes do morador': 'message-square-text', 'decisao': 'gavel',
+    'dados': 'info', 'fatos e fundamentos': 'scale', 'arquivos': 'paperclip', 'decisao e ementa': 'gavel',
+    'usuarios': 'users', 'abas': 'panels-top-left'
+  };
+  function chaveAba(t) {
+    return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[—–]/g, '-').replace(/×/g, 'x')
+      .replace(/^\s*\d+\s*/, '').replace(/\s+/g, ' ').trim();
+  }
+  function icAba(el, rot) {
+    var n = ICONE_ABA[chaveAba(rot)] || (el && el.hasAttribute && el.hasAttribute('data-condo') ? 'building-2' : '');
+    return n && window.FB_ICONES && window.FB_ICONES[n] ? IC(n) : '';
+  }
   // Administração (mesma página da casca)
   var ADMIN = { abas: ['#admin-view .admin-subtabs > button'] };
 
@@ -173,9 +211,9 @@
     if (it.sel) h += '<label class="gl-ext-sel"><span class="gl-sr">' + esc(((it.sel.labels && it.sel.labels[0]) || {}).textContent || 'Escolher') + '</span><select>' + it.sel.innerHTML + '</select></label>';
     if (it.abas.length || it.extras.length) {
       h += '<div class="gl-ext-abas" role="tablist" aria-label="Seções desta página">' + it.abas.map(function (a, i) {
-        return '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '">' + esc(rotulo(a.el)) + '</button>';
+        return '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '">' + icAba(a.el, rotulo(a.el)) + '<span>' + esc(rotulo(a.el)) + '</span></button>';
       }).join('') + it.extras.map(function (x, i) {
-        return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + esc(x.rot) + (x.icone ? IC(x.icone) : '') + '</a>';
+        return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + icAba(null, x.rot) + '<span>' + esc(x.rot) + '</span>' + (x.icone ? IC(x.icone, 'gl-ext-seta') : '') + '</a>';
       }).join('') + '</div>';
     }
     if (it.acoes.length) h += '<div class="gl-ext-acoes">' + it.acoes.map(function (a, i) {
@@ -191,7 +229,26 @@
     Array.prototype.forEach.call(cx.querySelectorAll('.gl-ext-link'), function (l) {
       try { l.href = new URL(it.extras[+l.dataset.x].href, it.ctx.doc.location.href).href; } catch (e) {}
     });
+    modoAbas();
   }
+  // modelo G: as abas de pasta ficam à direita do título; se não couberem numa linha, espremerem a descrição ou dividirem
+  // o espaço com busca e botões,
+  // descem para uma linha só delas, embaixo da descrição. Mede sempre a partir da posição à direita (sem vaivém).
+  var DESK_ABAS = window.matchMedia('(min-width:861px)');
+  function modoAbas() {
+    var cab = $('gl-cab'); if (!cab) return;
+    var ab = cab.querySelector('.gl-ext-abas'), linha = false;
+    if (DESK_ABAS.matches && ab && ab.children.length) {
+      cab.classList.remove('gl-abas-linha');
+      var t = ab.children, topo = function (x) { return x.getBoundingClientRect().top; };
+      var intro = $('gl-cab-intro'), alt = intro ? intro.getBoundingClientRect().height : 0;
+      var lh = intro ? (parseFloat(getComputedStyle(intro).lineHeight) || 21) : 21;
+      linha = ab.parentNode.children.length > 1 || topo(t[t.length - 1]) > topo(t[0]) + 4 || (!!intro && !!intro.textContent.trim() && alt > lh * 1.5);
+    }
+    if (cab.classList.contains('gl-abas-linha') !== linha) cab.classList.toggle('gl-abas-linha', linha);
+  }
+  var modoPendente = 0;
+  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); }); }
   function agendar(ms) { clearTimeout(E.timer); E.timer = setTimeout(sincronizar, ms == null ? 120 : ms); }
   function sincronizar() {
     var it = ler(), q = it.ctx;
@@ -254,6 +311,8 @@
   }, true);
 
   function iniciar() {
+    window.addEventListener('resize', pedirModo);
+    (function vigiarCab() { var cab = $('gl-cab'); if (!cab) return setTimeout(vigiarCab, 500); if (window.ResizeObserver) new ResizeObserver(pedirModo).observe(cab); })();
     var n = 0; (function vigiar() { sincronizar(); if (++n < 3) setTimeout(vigiar, 1500); })();
     setInterval(function () { if (!document.hidden) sincronizar(); }, 2500);   // rede de segurança (quadros que trocam de página sozinhos)
   }
