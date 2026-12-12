@@ -50,7 +50,7 @@ F.Site.do_GET = do_GET
 # ---------------------------------------------------------------- Worker local (R2 simulado)
 def subir_worker(pasta_estado):
     cmd = ['npx.cmd' if os.name == 'nt' else 'npx', 'wrangler', 'dev', '--config', 'worker-arquivos/wrangler.toml', '--port', PORTA,
-           '--local', '--persist-to', pasta_estado, '--log-level', 'warn']
+           '--local', '--persist-to', pasta_estado, '--log-level', 'warn', '--var', 'FIRESTORE_EMULADOR:' + F.FS]
     log = open(os.path.join(pasta_estado, 'wrangler.log'), 'w')
     proc = subprocess.Popen(cmd, cwd=TESTES, stdout=log, stderr=subprocess.STDOUT)
     if not F.ate(lambda: requests.get(WORKER + '/saude', timeout=2).json().get('ok'), 90):
@@ -246,11 +246,36 @@ def main():
             # tela: cartões e abrir com um clique
             ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3", 15000), 'os 3 arquivos aparecem no processo')
             pg.click('.arq:has-text("Procuração assinada.pdf")')
-            ok(F.esperar(pg, "document.querySelector('.visor iframe') && document.querySelector('.visor iframe').src.indexOf('/f?k=') > 0", 10000), 'clique no cartão abre o PDF no visor')
+            ok(F.esperar(pg, "document.querySelector('#painel iframe') && document.querySelector('#painel iframe').src.indexOf('/f?k=') > 0", 10000), 'clique no cartão abre o PDF no visor')
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-2-visor.png'))
+            # v376: painel ao lado, setas, ficha do processo, filtros
+            ok(F.esperar(pg, "document.getElementById('painel').classList.contains('aberto') && document.querySelector('#painel .pos').innerText === '2 de 3'"), 'abre no painel ao lado, com a posição na lista', pg.inner_text('#painel'))
+            ok(pg.evaluate("document.querySelector('.arq.aberto') && document.querySelector('.arq.aberto').innerText.includes('Procuração')"), 'o cartão aberto fica destacado')
+            pg.keyboard.press('ArrowRight')
+            ok(F.esperar(pg, "document.querySelector('#painel .tit b').innerText.includes('video audiencia') && document.querySelector('#painel video') !== null"), 'seta → passa para o próximo (vídeo)', pg.inner_text('#painel .tit'))
+            pg.click('#painel [data-p="ant"]'); pg.click('#painel [data-p="ant"]')
+            ok(F.esperar(pg, "document.querySelector('#painel .tit b').innerText.includes('print conversa') && document.querySelector('#painel img') !== null && document.querySelector('#painel [data-p=ant]').disabled"), 'botão ‹ volta até o primeiro (imagem)')
+            pg.click('#painel [data-p="cheio"]')
+            ok(F.esperar(pg, "document.getElementById('painel').classList.contains('cheio')"), 'tela cheia')
             pg.keyboard.press('Escape')
+            ok(F.esperar(pg, "!document.getElementById('painel').classList.contains('cheio') && document.getElementById('painel').classList.contains('aberto')"), 'Esc sai da tela cheia')
+            pg.keyboard.press('Escape')
+            ok(F.esperar(pg, "!document.getElementById('painel').classList.contains('aberto')"), 'Esc fecha o painel')
+            ficha = pg.inner_text('.ficha-proc')
+            ok('Banco Fictício' in ficha and '5001234-56.2026.8.13.0702' in ficha and 'Prc-5' in ficha, 'ficha do processo no topo (Prc, parte contrária, nº)', ficha)
+            ok(pg.evaluate("document.querySelectorAll('.ultimos [data-abrir]').length") == 3, 'últimos arquivos do processo')
+            pg.click('.filtros [data-tipo="pdf"]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 1 && document.querySelector('.arq').innerText.includes('Procuração')"), 'filtro PDF mostra só o PDF')
+            pg.click('.filtros [data-tipo="todos"]')
+            ok(F.esperar(pg, "document.querySelectorAll('.arq').length === 3"), 'Todos volta a mostrar os 3')
+            pg.select_option('#f-ordem', 'tamanho')
+            ok(F.esperar(pg, "document.querySelector('.arq .rod b').innerText.includes('video audiencia')"), 'ordem por tamanho: o vídeo de 100 MB primeiro')
+            pg.check('#f-ano')
+            ok(F.esperar(pg, "document.querySelectorAll('h3.ano').length >= 1 && document.querySelector('h3.ano').innerText.includes('2026')"), 'separar por ano', textos(pg, 'h3.ano'))
+            if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-2b-filtros.png'))
+            pg.uncheck('#f-ano'); pg.select_option('#f-ordem', 'nome')
             menu(pg, '.arq:has-text("video audiencia.mp4")', 'Abrir')
-            ok(F.esperar(pg, "document.querySelector('.visor video') !== null", 10000), 'menu do botão direito › Abrir (vídeo)')
+            ok(F.esperar(pg, "document.querySelector('#painel video') !== null", 10000), 'menu do botão direito › Abrir (vídeo)')
             pg.keyboard.press('Escape')
             pg.click('.modo [data-modo="lista"]')
             ok(F.esperar(pg, "document.querySelector('.lista-arqs') && document.querySelector('.lista-arqs').innerText.includes('Ana Fictícia')"), 'modo lista mostra quem enviou')
