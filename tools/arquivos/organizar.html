@@ -38,6 +38,11 @@
   .pasta small{display:block;color:var(--muted);}
   label.ck{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;line-height:1.45;margin:8px 0;cursor:pointer;}
   .log{font-family:Consolas,monospace;font-size:.78rem;color:var(--muted);white-space:pre-wrap;max-height:200px;overflow:auto;}
+  .grupo{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:.84rem;}
+  .grupo .cab{color:var(--muted);font-size:.76rem;margin-bottom:4px;}
+  .grupo label{display:flex;gap:8px;align-items:flex-start;padding:3px 0;cursor:pointer;line-height:1.4;}
+  .grupo label small{color:var(--muted);}
+  .grupo .fica{color:var(--green);font-weight:600;font-size:.72rem;}
   .aviso{background:rgba(216,178,90,.12);border:1px solid rgba(216,178,90,.45);border-radius:10px;padding:10px 14px;font-size:.85rem;line-height:1.5;}
 </style>
 </head>
@@ -89,12 +94,35 @@
     <div class="barra"><i id="barra-ap"></i></div>
     <div class="log" id="log"></div>
   </div>
+
+  <div class="cartao" id="passo4" style="display:none">
+    <b>4. Ler o texto dos PDFs (para a busca "dentro dos arquivos")</b>
+    <p style="margin:4px 0 8px">Abre cada PDF neste computador, tira o texto e guarda para a busca. Leva horas com muitos arquivos: deixe esta página aberta.
+       Pode pausar ou fechar e continuar depois, ele pula os que já leu. PDF digitalizado (só imagem) fica como "sem texto". Os arquivos enviados pela aba a partir de agora já entram sozinhos.</p>
+    <div id="tx-resumo" style="font-size:.88rem;margin-bottom:8px"></div>
+    <div class="linha"><button class="btn" id="b-tx">Começar a ler</button><button class="btn sec" id="b-tx-pausa" disabled>Pausar</button></div>
+    <div class="barra"><i id="barra-tx"></i></div>
+    <div class="log" id="log-tx"></div>
+  </div>
+
+  <div class="cartao" id="passo5" style="display:none">
+    <b>5. Arquivos repetidos</b>
+    <p style="margin:4px 0 8px">Procura arquivos com o mesmo conteúdo (mesmo tamanho e mesma "impressão digital" do armazenamento), mesmo com nomes diferentes.
+       Em cada grupo fica um (o que está dentro de um processo, senão o mais antigo) e as cópias <b>do mesmo cliente</b> já vêm marcadas. Cópias em clientes diferentes vêm desmarcadas. As marcadas vão para a <b>lixeira</b> (dá para restaurar).</p>
+    <div class="linha"><button class="btn" id="b-dup">Procurar repetidos</button>
+      <input type="search" id="f-dup" placeholder="Filtrar pelo cliente ou nome" style="width:260px;display:none">
+      <button class="btn sec" id="b-dup-lixo" style="display:none">Mandar as marcadas para a lixeira</button><span id="conta-dup" style="color:var(--muted);font-size:.85rem"></span></div>
+    <div class="barra"><i id="barra-dup"></i></div>
+    <div id="dup-lista" style="max-height:62vh;overflow:auto"></div>
+    <div class="log" id="log-dup"></div>
+  </div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
+<script src="texto.js"></script>
 <script>
 (function(){
   "use strict";
@@ -206,7 +234,8 @@
       $('barra-ler').style.width = '100%';
       montarSugestoes();
       resumo();
-      $('passo2').style.display = ''; $('passo3').style.display = '';
+      $('passo2').style.display = ''; $('passo3').style.display = ''; $('passo4').style.display = ''; $('passo5').style.display = '';
+      resumoTexto();
       pintarTabela();
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; bt.disabled = false; return false; }
     bt.disabled = false; return true;
@@ -358,6 +387,145 @@
     montarSugestoes(); resumo(); pintarTabela();
     rodando = false; this.disabled = false; $('b-indice').disabled = false;
     mostrarDesfazer();
+  };
+
+  // ---------- v380: Worker dos arquivos ----------
+  const ARQ_WORKER_URL = 'https://portal-fb-arquivos.jowjow07.workers.dev';
+  async function api(caminho, corpo){
+    const t = await auth.currentUser.getIdToken();
+    let r;
+    try { r = await fetch(ARQ_WORKER_URL + caminho, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo || {}) }); }
+    catch (e) { throw new Error('Sem conexão com o armazenamento.'); }
+    let d = null; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw Object.assign(new Error((d && d.error) || ('Erro ' + r.status)), { status: r.status });
+    return d;
+  }
+  function logT(id, t){ const l = $(id); l.textContent += t + '\n'; l.scrollTop = 1e9; }
+
+  // ---------- 4. texto dos PDFs ----------
+  let LIDOS = null, TX = { rodando: false, pausar: false };
+  function paraLer(){ return vivos().filter(function(a){ return window.FBTexto && FBTexto.legivel(a) && (Number(a.tamanho) || 0) <= 150 * 1048576 && a.chave; }); }
+  async function resumoTexto(){
+    $('tx-resumo').textContent = 'Conferindo o que já foi lido…';
+    try {
+      const ids = new Set(); let depois = '';
+      for (;;) { const r = await api('/textos/lidos', { depois: depois }); r.ids.forEach(function(i){ ids.add(i); }); if (r.ids.length < 20000) break; depois = r.ids[r.ids.length - 1]; }
+      LIDOS = ids;
+      const todos = paraLer(), faltam = todos.filter(function(a){ return !LIDOS.has(a.id); }).length;
+      const rs = await api('/textos/resumo', {});
+      $('tx-resumo').innerHTML = '<b>' + n(todos.length) + '</b> PDFs/textos · <b>' + n(todos.length - faltam) + '</b> já lidos (' + n(rs.comTexto) + ' com texto) · <b>' + n(faltam) + '</b> faltam';
+      $('b-tx').disabled = !faltam;
+    } catch (e) {
+      $('tx-resumo').innerHTML = '<div class="aviso">' + esc(e.status === 501 ? 'A busca no texto ainda não está ligada no Worker: falta criar o banco D1 e ligar como "TXT" (passo a passo no README, seção 14).' : 'Não foi possível conferir: ' + e.message) + '</div>';
+      $('b-tx').disabled = true;
+    }
+  }
+  $('b-tx').onclick = async function(){
+    if (TX.rodando || !LIDOS) return;
+    const fila = paraLer().filter(function(a){ return !LIDOS.has(a.id); });
+    if (!fila.length) return logT('log-tx', 'Nada para ler.');
+    TX.rodando = true; TX.pausar = false; this.disabled = true; $('b-tx-pausa').disabled = false;
+    let feitos = 0, vazios = 0, erros = 0, prox = 0;
+    const t0 = Date.now();
+    logT('log-tx', 'Lendo ' + n(fila.length) + ' arquivos…');
+    async function trabalhador(){
+      while (prox < fila.length && !TX.pausar) {
+        const a = fila[prox++];
+        try {
+          const l = await api('/link', { k: a.chave });
+          const texto = await Promise.race([FBTexto.extrair(a, l.url), new Promise(function(_, nao){ setTimeout(function(){ nao(new Error('demorou mais de 3 min')); }, 180000); })]);
+          await api('/textos/gravar', { id: a.id, k: a.chave, nome: a.nome, texto: texto });
+          LIDOS.add(a.id); feitos++; if (texto.trim().length < 50) vazios++;
+        } catch (e) {
+          erros++;
+          if (erros <= 30) logT('log-tx', 'Erro em ' + a.nome + ': ' + e.message);
+          // PDF que não abre fica marcado como lido (sem texto) para não travar a fila nas próximas vezes
+          else if (erros === 31) logT('log-tx', '(mais erros não serão listados)');
+          try { await api('/textos/gravar', { id: a.id, k: a.chave, nome: a.nome, texto: '' }); LIDOS.add(a.id); } catch (x) {}
+        }
+        const feitosTot = feitos + erros, seg = (Date.now() - t0) / 1000;
+        $('barra-tx').style.width = Math.round(feitosTot / fila.length * 100) + '%';
+        const resta = feitosTot ? Math.round((fila.length - feitosTot) * seg / feitosTot / 60) : 0;
+        $('tx-resumo').textContent = n(feitosTot) + ' de ' + n(fila.length) + ' · sem texto (digitalizados): ' + n(vazios) + ' · erros: ' + n(erros) + (resta ? ' · faltam uns ' + (resta > 90 ? Math.round(resta / 60) + ' h' : resta + ' min') : '');
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+    logT('log-tx', (TX.pausar ? 'Pausado: ' : 'Pronto: ') + n(feitos) + ' lidos (' + n(vazios) + ' sem texto), ' + n(erros) + ' com erro.');
+    TX.rodando = false; $('b-tx-pausa').disabled = true;
+    resumoTexto();
+  };
+  $('b-tx-pausa').onclick = function(){ TX.pausar = true; this.disabled = true; logT('log-tx', 'Pausando (termina os que estão abertos)…'); };
+
+  // ---------- 5. repetidos ----------
+  let GRUPOS = [];
+  function tamH(b){ b = Number(b) || 0; return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+  function ondeArq(a){ return [nomeCli(a.clienteId), a.casoId ? curtoCaso(a.casoId) : '', pastaAtual(a)].filter(Boolean).join(' › '); }
+  function msData(t){ return t && t.toMillis ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : 0); }
+  $('b-dup').onclick = async function(){
+    this.disabled = true; $('dup-lista').innerHTML = ''; $('log-dup').textContent = '';
+    try {
+      const obj = {}; let cursor = '', lidos = 0;
+      do {
+        const r = await api('/admin/objetos', { cursor: cursor });
+        r.itens.forEach(function(o){ obj[o.k] = o; }); lidos += r.itens.length; cursor = r.cursor;
+        $('barra-dup').style.width = Math.min(98, lidos / Math.max(1, ARQS.length) * 100) + '%';
+        $('conta-dup').textContent = n(lidos) + ' arquivos do armazenamento conferidos…';
+      } while (cursor);
+      $('barra-dup').style.width = '100%';
+      const grupos = {};
+      vivos().forEach(function(a){
+        const o = obj[a.chave]; if (!o || !o.e || !(o.t > 0)) return;
+        const g = o.t + '|' + o.e; (grupos[g] = grupos[g] || []).push(a);
+      });
+      GRUPOS = Object.keys(grupos).filter(function(g){ return grupos[g].length > 1; }).map(function(g){
+        const l = grupos[g].slice().sort(function(a, b){ return (b.casoId ? 1 : 0) - (a.casoId ? 1 : 0) || msData(a.enviadoEm) - msData(b.enviadoEm) || String(a.id).localeCompare(String(b.id)); });
+        const fica = l[0];
+        return { tam: Number(g.split('|')[0]), itens: l.map(function(a, i){ return { a: a, fica: i === 0, marcado: i > 0 && a.clienteId === fica.clienteId }; }) };
+      }).sort(function(x, y){ return y.tam * (y.itens.length - 1) - x.tam * (x.itens.length - 1); });
+      $('f-dup').style.display = ''; $('b-dup-lixo').style.display = '';
+      pintarDup();
+      const copias = GRUPOS.reduce(function(t, g){ return t + g.itens.length - 1; }, 0), bytes = GRUPOS.reduce(function(t, g){ return t + g.tam * (g.itens.length - 1); }, 0);
+      logT('log-dup', n(GRUPOS.length) + ' grupos de arquivos iguais · ' + n(copias) + ' cópias a mais · ' + tamH(bytes) + ' repetidos.');
+    } catch (e) { logT('log-dup', 'Não foi possível: ' + e.message); }
+    this.disabled = false;
+  };
+  function pintarDup(){
+    const f = norm($('f-dup').value.trim());
+    const vis = GRUPOS.filter(function(g){ return !f || g.itens.some(function(x){ return norm(x.a.nome + ' ' + nomeCli(x.a.clienteId)).indexOf(f) >= 0; }); });
+    $('dup-lista').innerHTML = vis.slice(0, 300).map(function(g, gi){
+      return '<div class="grupo"><div class="cab">' + g.itens.length + ' iguais · ' + tamH(g.tam) + ' cada</div>' + g.itens.map(function(x, i){
+        return '<label><input type="checkbox" data-g="' + GRUPOS.indexOf(g) + '" data-i="' + i + '"' + (x.marcado ? ' checked' : '') + (x.fica ? ' disabled' : '') + '><span>' +
+          (x.fica ? '<span class="fica">FICA</span> ' : '') + esc(x.a.nome) + '<br><small>' + esc(ondeArq(x.a)) + '</small></span></label>';
+      }).join('') + '</div>';
+    }).join('') + (vis.length > 300 ? '<p class="dica">Mostrando 300 de ' + n(vis.length) + ' grupos (os que ocupam mais espaço primeiro). Use o filtro para achar outros.</p>' : '') +
+      (!GRUPOS.length ? '<p>Nenhum arquivo repetido.</p>' : '');
+    $('dup-lista').querySelectorAll('input[data-g]').forEach(function(c){ c.onchange = function(){ GRUPOS[+c.dataset.g].itens[+c.dataset.i].marcado = c.checked; contaDup(); }; });
+    contaDup();
+  }
+  function marcadosDup(){ const l = []; GRUPOS.forEach(function(g){ g.itens.forEach(function(x){ if (x.marcado && !x.fica) l.push(x.a); }); }); return l; }
+  function contaDup(){ $('conta-dup').textContent = n(marcadosDup().length) + ' marcadas'; }
+  $('f-dup').oninput = pintarDup;
+  $('b-dup-lixo').onclick = async function(){
+    const l = marcadosDup();
+    if (!l.length) return;
+    if (!confirm('Mandar ' + n(l.length) + ' cópias para a lixeira?\n\nEm cada grupo fica o arquivo marcado como FICA. Dá para restaurar pela Lixeira da aba Arquivos.')) return;
+    this.disabled = true;
+    const uid = auth.currentUser.uid, nome = auth.currentUser.displayName || auth.currentUser.email || 'Administrador', ts = firebase.firestore.FieldValue.serverTimestamp();
+    let feitos = 0;
+    try {
+      for (let i = 0; i < l.length; i += 400) {
+        const b = db.batch();
+        l.slice(i, i + 400).forEach(function(a){ b.update(db.collection('arquivos').doc(a.id), { excluido: true, excluidoPor: uid, excluidoPorNome: String(nome).slice(0, 120), excluidoEm: ts }); });
+        await b.commit();
+        l.slice(i, i + 400).forEach(function(a){ a.excluido = true; }); feitos = Math.min(l.length, i + 400);
+        logT('log-dup', n(feitos) + ' de ' + n(l.length) + ' na lixeira…');
+      }
+      for (let i = 0; i < l.length; i += 4000) { try { await api('/publico/sem', { ks: l.slice(i, i + 4000).map(function(a){ return a.chave; }) }); } catch (e) {} }
+      logT('log-dup', 'Pronto: ' + n(feitos) + ' cópias na lixeira.');
+      GRUPOS = GRUPOS.map(function(g){ g.itens = g.itens.filter(function(x){ return !x.a.excluido; }); return g; }).filter(function(g){ return g.itens.length > 1; });
+      pintarDup(); resumo(); await gravarIndice();
+    } catch (e) { logT('log-dup', 'Parou com erro depois de ' + n(feitos) + ': ' + e.message); }
+    this.disabled = false;
   };
 
   // ---------- desfazer (v375) ----------

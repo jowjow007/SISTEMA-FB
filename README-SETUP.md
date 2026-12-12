@@ -1333,6 +1333,22 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
 - **Organizar arquivos** (`tools/arquivos/organizar.html`, só admin, link na lateral): lê todas as fichas, sugere qual pasta do Drive é de qual processo (forte = nº do processo no nome da pasta; média = parte contrária no nome; fraca = nome parecido, desmarcada), separa os soltos do Drive em pastas pelo tipo e grava a contagem por cliente em `arquivosIndice/clientes`. Pode rodar de novo quando quiser; não apaga nada e o arquivo no R2 não muda.
 - Regras: `pasta` em `arquivos` (criar e editar) e a coleção `arquivosIndice` (leitura de quem tem a aba, escrita só do admin). Testes: `tests/funcional/arquivos.py` e `arquivos_links.py` (`ARQ_PORTA=8797` se a 8787 estiver ocupada).
 
+**Painel, ficha do processo, filtros (v378), botão Arquivos na Agenda (v379):**
+- Clicar num arquivo abre no painel à direita (setas ← → para o próximo, tela cheia, Esc fecha). Dentro do processo, ficha com os dados do Astrea e os 5 últimos arquivos. Filtros por tipo, ordem, separar por ano e "ver tudo junto".
+- Agenda: ícone de pasta na ficha do processo e do cliente (só para quem tem a aba `arquivos`); abre a aba já no processo. A aba aceita `?cli=&caso=`.
+
+**Busca dentro dos arquivos e repetidos (v380):**
+- O texto dos PDFs (e .txt) fica num banco **D1** do Cloudflare com busca de texto (FTS5, sem acento). O texto é tirado no navegador (pdf.js, `tools/arquivos/texto.js`): na hora do envio pela aba, e para os antigos pelo **Organizar arquivos › 4. Ler o texto dos PDFs** (deixar a página aberta; pausa e continua de onde parou). PDF digitalizado (só imagem) fica "sem texto" — não entra na busca.
+- Na aba: buscar dentro do cliente mostra também **Dentro dos arquivos** com o trecho; a busca do topo oferece **Procurar "…" dentro dos arquivos** (todos os clientes, os 60 mais relevantes). "Apagar de vez" tira o texto também.
+- **Organizar › 5. Arquivos repetidos** (admin): compara tamanho + etag do R2 de todos os arquivos; em cada grupo fica o que está num processo (senão o mais antigo); cópias do mesmo cliente vêm marcadas, de clientes diferentes desmarcadas; as marcadas vão para a lixeira.
+- **Para ligar (uma vez):**
+  1. Cloudflare › **Storage & Databases › D1 › Create database**, nome **`portal-fb-textos`** (localização automática).
+  2. Worker `portal-fb-arquivos` › **Settings › Bindings › Add › D1 database**, Variable name **`TXT`**, banco `portal-fb-textos` › Deploy.
+  3. Worker › **Edit code** › colar o `tools/arquivos/worker.js` novo › **Deploy** (as tabelas são criadas sozinhas no primeiro uso).
+  4. Conferir `https://portal-fb-arquivos.jowjow07.workers.dev/saude` → `"textos":true`.
+  Sem o D1 tudo continua funcionando; só a busca no texto fica desligada (o Organizar avisa). Nenhuma regra nova do Firestore.
+- Testes: `tests/funcional/arquivos_texto.py` (D1 local pelo wrangler). Se a porta 8080 estiver ocupada: `FS_PORTA=8089` e `--config` de um firebase.json com o Firestore na 8089.
+
 ## 15. Petições — editor com várias pessoas ao mesmo tempo (`tools/redacao/`, desde v340)
 
 Editor de petições no estilo Google Docs. Fase 1 (v340–v341): edição conjunta; fase 2 (v343): modo sugestão + aprovação; fase 3 (v345): PDF para protocolo + guardar no processo + protocolada.

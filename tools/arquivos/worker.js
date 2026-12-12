@@ -39,6 +39,14 @@
 //   GET  /p/{token}                           -> página com a lista (?formato=texto = texto puro); 1 arquivo só = o arquivo
 //   GET  /p/{token}/{id}/{nome}               -> um arquivo do link (aceita Range)
 // O link fica guardado no próprio bucket, em _pub/{token} (fora do padrão c/..., então /f nunca serve isso).
+//
+// Busca no texto (v380) — precisa do binding D1 "TXT" (banco portal-fb-textos); sem ele as rotas avisam e o resto funciona:
+//   POST /textos/gravar {id,k,nome,texto}   -> guarda o texto tirado do PDF (o portal extrai no navegador)
+//   POST /textos/lidos  {depois}            -> ids já lidos (de 20 mil em 20 mil), para o indexador pular
+//   POST /textos/buscar {q,cli}             -> até 60 arquivos com o trecho onde a palavra aparece
+//   POST /textos/resumo {}                  -> quantos arquivos têm texto
+// Repetidos (v380, só admin):
+//   POST /admin/objetos {cursor}            -> 1000 objetos do bucket por vez (chave, tamanho, etag) para achar cópias iguais
 // O código do link tem 128 bits aleatórios; os buscadores são avisados para não indexar (X-Robots-Tag).
 // ============================================================
 
@@ -72,6 +80,65 @@ const RE_TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const RE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const PUB_MAX_ITENS = 3000;
 const PUB_DIAS = [1, 7, 30, 0];
+const TEXTO_MAX = 200000;          // caracteres guardados por arquivo
+
+// ---------- busca no texto (D1 com FTS5) ----------
+let TXT_PRONTO = false;
+async function txt(env) {
+  if (!env.TXT) throw erro('A busca no texto ainda não está ligada (falta o banco D1 "TXT" no Worker).', 501);
+  if (!TXT_PRONTO) {
+    await env.TXT.batch([
+      env.TXT.prepare("CREATE VIRTUAL TABLE IF NOT EXISTS textos USING fts5(id UNINDEXED, cli UNINDEXED, nome, texto, tokenize = 'unicode61 remove_diacritics 2')"),
+      env.TXT.prepare('CREATE TABLE IF NOT EXISTS lidos (id TEXT PRIMARY KEY, k TEXT NOT NULL, chars INTEGER NOT NULL, em INTEGER NOT NULL)'),
+      env.TXT.prepare('CREATE INDEX IF NOT EXISTS lidos_k ON lidos (k)')
+    ]);
+    TXT_PRONTO = true;
+  }
+  return env.TXT;
+}
+// "contrato de locação" -> "contrato" "de" "locacao"* (todas as palavras, a última pode estar pela metade)
+function consultaFts(q) {
+  const ps = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 2; }).slice(0, 8);
+  if (!ps.length) return '';
+  return ps.map(function (w, i) { return '"' + w + '"' + (i === ps.length - 1 && w.length >= 3 ? '*' : ''); }).join(' ');
+}
+async function rotasTexto(p, request, env, origin, quem) {
+  const b = await lerJson(request);
+  const db = await txt(env);
+  if (p === '/textos/gravar') {
+    const id = String(b.id || '');
+    if (!RE_ID.test(id)) throw erro('Ficha inválida.');
+    const k = chaveValida(b.k);
+    if (!(await env.ARQ.head(k))) throw erro('Arquivo não encontrado no armazenamento.', 404);
+    const texto = String(b.texto == null ? '' : b.texto).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ').replace(/[ \t]+/g, ' ').slice(0, TEXTO_MAX);
+    const cli = k.split('/')[1];
+    await db.batch([
+      db.prepare('DELETE FROM textos WHERE id = ?').bind(id),
+      db.prepare('INSERT INTO textos (id, cli, nome, texto) VALUES (?, ?, ?, ?)').bind(id, cli, limpar(b.nome, 200), texto),
+      db.prepare('INSERT OR REPLACE INTO lidos (id, k, chars, em) VALUES (?, ?, ?, ?)').bind(id, k, texto.trim().length, Date.now())
+    ]);
+    return json({ ok: true, chars: texto.trim().length }, 200, origin, env);
+  }
+  if (p === '/textos/lidos') {
+    const r = await db.prepare('SELECT id FROM lidos WHERE id > ? ORDER BY id LIMIT 20000').bind(String(b.depois || '')).all();
+    return json({ ids: (r.results || []).map(function (x) { return x.id; }) }, 200, origin, env);
+  }
+  if (p === '/textos/resumo') {
+    const r = await db.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN chars >= 50 THEN 1 ELSE 0 END) AS comTexto FROM lidos').first();
+    return json({ lidos: (r && r.n) || 0, comTexto: (r && r.comTexto) || 0 }, 200, origin, env);
+  }
+  if (p === '/textos/buscar') {
+    const q = consultaFts(b.q);
+    if (!q) return json({ itens: [] }, 200, origin, env);
+    const cli = b.cli ? String(b.cli) : '';
+    if (cli && !/^[A-Za-z0-9_-]{1,80}$/.test(cli)) throw erro('Cliente inválido.');
+    const sql = "SELECT id, cli, snippet(textos, 3, '[[', ']]', '…', 16) AS trecho FROM textos WHERE textos MATCH ?" + (cli ? ' AND cli = ?' : '') + ' ORDER BY rank LIMIT 60';
+    const st = cli ? db.prepare(sql).bind(q, cli) : db.prepare(sql).bind(q);
+    const r = await st.all();
+    return json({ itens: (r.results || []).map(function (x) { return { id: x.id, cli: x.cli, trecho: String(x.trecho || '').slice(0, 400) }; }) }, 200, origin, env);
+  }
+  throw erro('Rota não encontrada.', 404);
+}
 
 function erro(msg, status) { return Object.assign(new Error(msg), { status: status || 400 }); }
 
@@ -465,7 +532,7 @@ async function rotear(request, env, url, origin) {
   const m = request.method;
 
   if (m === 'GET' && p === '/saude') {
-    return json({ ok: !!env.ARQ && String(env.CHAVE_LINKS || '').length >= 32, bucket: !!env.ARQ, chaveLinks: String(env.CHAVE_LINKS || '').length >= 32 }, 200, origin, env);
+    return json({ ok: !!env.ARQ && String(env.CHAVE_LINKS || '').length >= 32, bucket: !!env.ARQ, chaveLinks: String(env.CHAVE_LINKS || '').length >= 32, textos: !!env.TXT }, 200, origin, env);
   }
   if ((m === 'GET' || m === 'HEAD') && p === '/f') return servirArquivo(request, env, url);
   if (!env.ARQ) throw erro('O Worker ainda não está ligado ao bucket R2 (binding ARQ).', 500);
@@ -474,6 +541,14 @@ async function rotear(request, env, url, origin) {
   const quem = await exigirEquipe(request, env);
 
   if (m === 'POST' && p.indexOf('/publico/') === 0) return rotasPublico(p, request, env, url, origin, quem);
+  if (m === 'POST' && p.indexOf('/textos/') === 0) return rotasTexto(p, request, env, origin, quem);
+
+  if (m === 'POST' && p === '/admin/objetos') {
+    if (!quem.admin) throw erro('Só o administrador.', 403);
+    const b = await lerJson(request);
+    const r = await env.ARQ.list({ prefix: 'c/', limit: 1000, cursor: b.cursor ? String(b.cursor) : undefined });
+    return json({ itens: r.objects.map(function (o) { return { k: o.key, t: o.size, e: o.etag }; }), cursor: r.truncated ? r.cursor : '' }, 200, origin, env);
+  }
 
   if (m === 'POST' && p === '/enviar') {
     const k = chaveValida(url.searchParams.get('k'));
@@ -543,6 +618,8 @@ async function rotear(request, env, url, origin) {
     const b = await lerJson(request);
     const k = chaveValida(b.k);
     await env.ARQ.delete(k);
+    if (env.TXT) { try { const db = await txt(env); const r = await db.prepare('SELECT id FROM lidos WHERE k = ?').bind(k).all();
+      for (const x of (r.results || [])) await db.batch([db.prepare('DELETE FROM textos WHERE id = ?').bind(x.id), db.prepare('DELETE FROM lidos WHERE id = ?').bind(x.id)]); } catch (e) {} }
     return json({ ok: true }, 200, origin, env);
   }
 

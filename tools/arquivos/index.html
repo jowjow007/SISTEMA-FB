@@ -197,6 +197,16 @@
   .lixo .tx small{display:block;color:var(--muted);font-size:.74rem;margin-top:2px;}
   .toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--line-strong);padding:10px 16px;border-radius:10px;font-size:.85rem;z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:90vw;}
   #arrastar{position:fixed;inset:0;z-index:15;background:rgba(184,54,46,.10);border:3px dashed var(--red);display:none;align-items:center;justify-content:center;font-size:1.1rem;font-weight:600;pointer-events:none;}
+  /* v380: resultados dentro do texto dos arquivos */
+  .res-txt{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;cursor:pointer;}
+  .res-txt:hover{border-color:var(--line-strong);}
+  .res-txt.aberto{outline:2px solid var(--gold);outline-offset:-2px;}
+  .res-txt .tx{flex:1;min-width:0;font-size:.86rem;}
+  .res-txt .tx b{font-weight:600;word-break:break-word;}
+  .res-txt .tx small{display:block;color:var(--muted);font-size:.74rem;margin:2px 0 4px;}
+  .res-txt .trecho{font-size:.8rem;color:var(--muted);line-height:1.5;word-break:break-word;}
+  .res-txt mark{background:rgba(216,178,90,.35);color:var(--paper);border-radius:3px;padding:0 2px;}
+  .sugest button.conteudo{border-top:1px solid var(--line);margin-top:4px;color:var(--gold);}
   /* v376: painel de visualização ao lado */
   #painel{display:none;width:clamp(380px,44vw,820px);flex:none;border-left:1px solid var(--line);background:var(--side);flex-direction:column;min-height:0;}
   #painel.aberto{display:flex;}
@@ -313,6 +323,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
+<script src="texto.js"></script>
 <script>
 (function(){
   "use strict";
@@ -511,6 +522,7 @@
     tipo: 'todos', junto: false, ordem: 'nome', porAno: false };
   try { const o = localStorage.getItem('fb-arquivos-ordem'); if (/^(nome|recentes|antigos|tamanho)$/.test(o || '')) estado.ordem = o; estado.porAno = localStorage.getItem('fb-arquivos-ano') === '1'; } catch (e) {}
   let ARQS = [], cancelarEscuta = null, carregandoCli = false;
+  let TEXTO_LIGADO = false;   // v380: o Worker tem o banco da busca no texto
   const SEL = new Set();
   const VIRTUAIS = {};   // pastas criadas e ainda vazias, nesta visita: "cli|caso" -> Set(caminhos)
   let LINKS = null, LINK_POR_ID = {};
@@ -620,6 +632,12 @@
     let html = '';
     if (clis.length) html += '<h4>Clientes</h4>' + clis.map(function(c, i){ return '<button data-i="' + i + '"' + (i === 0 ? ' class="foco"' : '') + '>' + esc(sugestoes[i].t) + '<small>' + esc(sugestoes[i].s) + '</small></button>'; }).join('');
     if (procs.length) html += '<h4>Processos e casos</h4>' + procs.map(function(id, j){ const i = clis.length + j; return '<button data-i="' + i + '"' + (i === 0 ? ' class="foco"' : '') + '>' + esc(sugestoes[i].t) + '<small>' + esc(sugestoes[i].s) + '</small></button>'; }).join('');
+    if (TEXTO_LIGADO && q.replace(/[^a-z0-9]/g, '').length >= 3) {
+      const i = sugestoes.length;
+      sugestoes.push({ conteudo: $('busca-geral').value.trim() });
+      if (focoSug < 0) focoSug = i;
+      html += '<button data-i="' + i + '" class="conteudo' + (focoSug === i ? ' foco' : '') + '">Procurar “' + esc($('busca-geral').value.trim()) + '” dentro dos arquivos<small>no texto dos PDFs de todos os clientes</small></button>';
+    }
     caixa.innerHTML = html || '<div class="dica">Nada encontrado.</div>';
     caixa.classList.add('aberta');
     caixa.querySelectorAll('[data-i]').forEach(function(b){ b.onmousedown = function(e){ e.preventDefault(); irSugestao(+b.dataset.i); }; });
@@ -627,6 +645,7 @@
   function irSugestao(i){
     const s = sugestoes[i]; if (!s) return;
     $('busca-geral').value = ''; $('sugest').classList.remove('aberta');
+    if (s.conteudo) return abrirConteudo(s.conteudo);
     abrirCliente(s.cli, s.caso, '');
   }
   $('busca-geral').addEventListener('input', buscarGeral);
@@ -639,6 +658,76 @@
     } else if (e.key === 'Enter') { e.preventDefault(); irSugestao(focoSug); }
     else if (e.key === 'Escape') $('sugest').classList.remove('aberta');
   });
+
+  // ---------- v380: texto dos arquivos ----------
+  let filaTexto = Promise.resolve();
+  function guardarTexto(id, k, file){
+    const a = { nome: file.name, tipo: file.type };
+    if (!TEXTO_LIGADO || !id || !window.FBTexto || !FBTexto.legivel(a) || file.size > 150 * 1048576) return;
+    // um de cada vez, depois do envio (não atrasa o envio dos outros)
+    filaTexto = filaTexto.then(async function(){
+      try { const texto = await FBTexto.extrair(a, file); await api('POST', '/textos/gravar', { id: id, k: k, nome: file.name, texto: texto }); }
+      catch (e) { console.warn('texto não guardado:', file.name, e.message); }
+    });
+  }
+  function trechoHtml(t){ return esc(t).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>').replace(/\n+/g, ' '); }
+  function linhaResultado(a, trecho, mostrarOnde){
+    const ic = tipoIcone(a);
+    const onde = [mostrarOnde ? (a.clienteNome || nomeCli(a.clienteId)) : '', a.casoId ? tituloCaso(a.casoId) : '', pastaDe(a)].filter(Boolean).join(' › ');
+    return '<div class="res-txt' + (PAINEL.id === a.id ? ' aberto' : '') + '" data-res="' + esc(a.id) + '"><span class="tipo ' + ic[0] + '">' + esc(ic[1]) + '</span><div class="tx"><b>' + esc(a.nome) + '</b>' +
+      (onde ? '<small>' + esc(onde) + '</small>' : '') + '<div class="trecho">' + trechoHtml(trecho) + '</div></div></div>';
+  }
+  function ligarResultados(el, lista){
+    el.querySelectorAll('[data-res]').forEach(function(d){
+      d.onclick = function(){ const a = lista.find(function(x){ return x.id === d.dataset.res; }); if (!a) return; LISTA = lista; abrir(a);
+        el.querySelectorAll('[data-res]').forEach(function(z){ z.classList.toggle('aberto', z.dataset.res === a.id); }); };
+    });
+  }
+  const CACHE_TXT = {};
+  async function buscarTexto(q, cli){
+    const ch = (cli || '*') + '|' + norm(q);
+    if (!CACHE_TXT[ch]) CACHE_TXT[ch] = api('POST', '/textos/buscar', { q: q, cli: cli || '' }).then(function(r){ return r.itens || []; }).catch(function(e){ delete CACHE_TXT[ch]; throw e; });
+    return CACHE_TXT[ch];
+  }
+  // dentro do cliente: depois dos nomes, o que aparece no texto dos arquivos
+  let timerTxt = null;
+  function conteudoNoCliente(q){
+    clearTimeout(timerTxt);
+    const box = $('res-conteudo'); if (!box) return;
+    if (!TEXTO_LIGADO) { box.innerHTML = ''; return; }
+    if (norm(q).replace(/[^a-z0-9]/g, '').length < 3) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="dica">Procurando dentro dos arquivos…</div>';
+    const cli = estado.cli;
+    timerTxt = setTimeout(async function(){
+      try {
+        const itens = await buscarTexto(q, cli);
+        if (estado.busca !== q || estado.cli !== cli || !$('res-conteudo')) return;
+        const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
+        const achados = itens.map(function(x){ const a = porId[x.id]; return a && !a.excluido ? { a: a, t: x.trecho } : null; }).filter(Boolean);
+        const lista = achados.map(function(x){ return x.a; });
+        $('res-conteudo').innerHTML = '<h2 class="secao">Dentro dos arquivos (' + achados.length + (itens.length >= 60 ? '+' : '') + ')</h2>' +
+          (achados.length ? achados.map(function(x){ return linhaResultado(x.a, x.t, false); }).join('') : '<div class="dica">Nenhum PDF deste cliente tem essas palavras no texto.</div>');
+        ligarResultados($('res-conteudo'), lista);
+      } catch (e) { if ($('res-conteudo')) $('res-conteudo').innerHTML = '<div class="aviso erro">' + esc(e.message) + '</div>'; }
+    }, 400);
+  }
+  // todos os clientes: vista própria com os resultados
+  async function abrirConteudo(q){
+    if (cancelarEscuta) { cancelarEscuta(); cancelarEscuta = null; }
+    estado.vista = 'conteudo'; estado.cli = ''; estado.caso = ''; estado.pasta = ''; estado.busca = ''; estado.q = q; SEL.clear(); fecharPainel();
+    ARQS = []; TRECHOS = {}; carregandoCli = true; pintarLateral(); pintar();
+    try {
+      const itens = await buscarTexto(q, '');
+      const docs = await Promise.all(itens.map(function(x){ return db.collection('arquivos').doc(x.id).get().catch(function(){ return null; }); }));
+      if (estado.vista !== 'conteudo' || estado.q !== q) return;
+      itens.forEach(function(x, i){ const d = docs[i]; if (d && d.exists && !d.data().excluido) { ARQS.push(Object.assign({ id: d.id }, d.data())); TRECHOS[d.id] = x.trecho; } });
+      carregandoCli = false; pintar();
+    } catch (e) {
+      carregandoCli = false;
+      $('principal').innerHTML = '<div class="aviso erro">' + esc(e.message) + '</div>';
+    }
+  }
+  let TRECHOS = {};
 
   // ---------- vistas ----------
   function escutar(consulta, filtro){
@@ -780,6 +869,16 @@
     const el = $('principal');
     $('b-novo').disabled = estado.vista !== 'cliente';
     if (estado.vista === 'lixeira') return pintarLixeira(el);
+    if (estado.vista === 'conteudo') {
+      el.innerHTML = '<div class="caminho"><button data-v="recentes">Clientes</button><span class="sep" aria-hidden="true">›</span><button class="atual">Dentro dos arquivos: “' + esc(estado.q) + '”</button></div>' +
+        (carregandoCli ? '<div class="dica">Procurando dentro dos arquivos de todos os clientes…</div>'
+          : ARQS.length ? '<p class="dica" style="padding:0 0 12px">' + plural(ARQS.length, 'arquivo tem', 'arquivos têm') + ' essas palavras no texto' + (ARQS.length >= 55 ? ' (mostrando os 60 mais relevantes; use mais palavras para afinar)' : '') + '.</p>' +
+            ARQS.map(function(a){ return linhaResultado(a, TRECHOS[a.id] || '', true); }).join('')
+          : '<div class="vazio">Nenhum arquivo tem essas palavras no texto.<br><small>Só os PDFs com texto (não os digitalizados) entram nesta busca.</small></div>');
+      el.querySelectorAll('.caminho [data-v]').forEach(function(b){ b.onclick = function(){ abrirVista(b.dataset.v); }; });
+      VISIVEIS = []; LISTA = ARQS.slice();
+      return ligarResultados(el, ARQS);
+    }
     if (estado.vista === 'recentes') {
       el.innerHTML = '<div class="caminho"><button class="atual">Recentes</button></div>' + ferramentas('Os últimos arquivos enviados, de todos os clientes. Escolha um cliente à esquerda para ver as pastas dele.') +
         (carregandoCli ? '<div class="dica">Carregando…</div>' : ARQS.length ? blocoArquivos(ARQS, true) : '<div class="vazio">Nenhum arquivo enviado ainda.</div>');
@@ -805,8 +904,9 @@
       html += ferramentas(plural(achados.length, 'arquivo encontrado', 'arquivos encontrados') + ' em ' + nomeCli(cli), 'Buscar neste cliente');
       if (achados.length) html += filtrosHtml(achados);
       html += lista.length ? blocoArquivos(lista, true) : '<div class="vazio">Nada com esse nome neste cliente' + (achados.length ? ' neste tipo' : '') + '.</div>';
+      html += '<div id="res-conteudo"></div>';
       VISIVEIS = lista.slice(0, estado.limite);
-      el.innerHTML = html; return ligarTudo(el);
+      el.innerHTML = html; ligarTudo(el); conteudoNoCliente(estado.busca); return;
     }
     const c = conteudo(caso, pasta);
     const abaixo = caso || pasta ? tudoSob(caso, pasta) : ARQS.filter(function(a){ return !a.excluido; });
@@ -1190,6 +1290,7 @@
     return t.cv;
   }
   function carregarPdfjs(){
+    if (window.FBTexto) return window.FBTexto.pdfjs();
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     return MINI.pdf || (MINI.pdf = new Promise(function(ok, nao){
       const sc = document.createElement('script');
@@ -1410,7 +1511,7 @@
             });
             x.guardado = true;
           }
-          await comRetentativa(function(){
+          const ref = await comRetentativa(function(){
             return db.collection('arquivos').add({
               chave: k, nome: x.file.name.slice(0, 200), tamanho: Math.round(Number(x.tamanho) || x.file.size), tipo: (x.file.type || '').slice(0, 120),
               clienteId: cli, clienteNome: nomeCli(cli).slice(0, 200), casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '', pasta: pasta.slice(0, 400),
@@ -1419,6 +1520,7 @@
             });
           }, 3);
           x.estado = 'ok'; x.pct = 100; x.msg = 'enviado'; ok++;
+          guardarTexto(ref && ref.id, k, x.file);
         } catch (e) {
           x.estado = 'falhou'; x.msg = x.guardado ? 'guardado, mas a ficha não foi gravada: tente de novo' : e.message; falhas++;
         }
@@ -1763,7 +1865,7 @@
       pintarLateral();
       PRONTA = true;
       if (PEDIDO) { abrirCliente(PEDIDO.cli, PEDIDO.caso); PEDIDO = null; } else abrirVista('recentes');
-      fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ if (!s.ok) throw new Error(); })
+      fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ TEXTO_LIGADO = !!s.textos; if (!s.ok) throw new Error(); })
         .catch(function(){ toast('O armazenamento (Cloudflare R2) não respondeu: enviar e abrir arquivos pode não funcionar.'); });
       carregarCadastros().then(function(){ pintarLateral(); pintar(); if (document.activeElement === $('busca-geral')) buscarGeral(); }).catch(function(e){
         $('lista-cli').innerHTML = '<div class="aviso erro">Não foi possível ler os clientes: ' + esc(e.message) + '</div>';
