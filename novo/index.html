@@ -3386,6 +3386,17 @@
       if (w && w.__agenda && typeof w.__agenda.abrirPorId === 'function') { w.__agenda.abrirPorId(id); return; }
       if (n < 80) setTimeout(function(){ tentar(n + 1); }, 250); })(0);
   }
+  // v379: botão "Arquivos" da Agenda abre a pasta do cliente/processo na aba Arquivos dos clientes (só para quem tem a aba)
+  window.addEventListener('message', function(ev){
+    if (ev.origin !== location.origin || !ev.data || !ev.data.fbAbrirArquivos || typeof ev.data.fbAbrirArquivos.cli !== 'string') return;
+    const cli = ev.data.fbAbrirArquivos.cli.slice(0, 80), caso = String(ev.data.fbAbrirArquivos.caso || '').slice(0, 80);
+    const t = tabsCatalog.find(function(x){ return x.id === 'arquivos' && (currentProfile.role === 'admin' || (currentProfile.tabs || []).indexOf(x.id) !== -1); });
+    if (!t) { alert('Você não tem acesso à aba Arquivos dos clientes. Peça ao administrador para liberar.'); return; }
+    selectTab(t.id);
+    (function tentar(n){ let w = null; try { w = iframes[t.id] && iframes[t.id].contentWindow; } catch(e) {}
+      if (w && w.__arquivos && typeof w.__arquivos.abrir === 'function') { w.__arquivos.abrir(cli, caso); return; }
+      if (n < 80) setTimeout(function(){ tentar(n + 1); }, 250); })(0);
+  });
   let agendaDoLinkTratada = false;
   function abrirAgendaDoLink(){
     if (agendaDoLinkTratada) return;

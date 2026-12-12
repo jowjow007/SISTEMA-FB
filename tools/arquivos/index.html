@@ -496,6 +496,15 @@
 
   // ---------- dados ----------
   const eu = { uid: '', nome: '', admin: false };
+  // v379: abrir direto a pasta de um cliente/processo (botão "Arquivos" da Agenda, ou ?cli=&caso= no endereço)
+  let PRONTA = false, PEDIDO = null;
+  function pedirAbrir(cli, caso){
+    cli = String(cli || ''); caso = String(caso || '');
+    if (!idOk(cli) || (caso && !idOk(caso))) return;
+    if (PRONTA) abrirCliente(cli, caso); else PEDIDO = { cli: cli, caso: caso };
+  }
+  window.__arquivos = { abrir: pedirAbrir };
+  try { const q = new URLSearchParams(location.search); if (q.get('cli')) pedirAbrir(q.get('cli'), q.get('caso')); } catch (e) {}
   const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
   let LISTA_CLI = [], INDICE = null, dadosProntos = false;
   const estado = { vista: 'recentes', cli: '', caso: '', pasta: '', busca: '', modo: 'grade', limite: POR_VEZ, todosProc: false, filtroCli: '', abaCli: 'todos',
@@ -1752,7 +1761,8 @@
         db.collection('tabs').doc(TAB_ID).get().then(function(s){ if (!s.exists) { $('b-aba').style.display = ''; $('b-aba').onclick = registrarAba; } }).catch(function(){});
       }
       pintarLateral();
-      abrirVista('recentes');
+      PRONTA = true;
+      if (PEDIDO) { abrirCliente(PEDIDO.cli, PEDIDO.caso); PEDIDO = null; } else abrirVista('recentes');
       fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ if (!s.ok) throw new Error(); })
         .catch(function(){ toast('O armazenamento (Cloudflare R2) não respondeu: enviar e abrir arquivos pode não funcionar.'); });
       carregarCadastros().then(function(){ pintarLateral(); pintar(); if (document.activeElement === $('busca-geral')) buscarGeral(); }).catch(function(e){
