@@ -78,6 +78,7 @@ def main():
         subir(2, 'c1', 'k1', 'representacao', 'procuracao.pdf', dup, 'application/pdf', 2)
         subir(3, 'c1', '', 'representacao', 'procuracao (1).pdf', dup, 'application/pdf', 3)
         subir(4, 'c2', '', 'representacao', 'procuracao copia.pdf', dup, 'application/pdf', 4)
+        subir(5, 'c2', '', 'outros', 'danificado.pdf', b'%PDF-1.4 ' + b'lixo sem estrutura ' * 40, 'application/pdf', 5)
 
         with sync_playwright() as p:
             b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR)
@@ -125,7 +126,7 @@ def main():
             F.esperar(po, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000)
             po.click('#b-ler')
             ok(F.esperar(po, "document.getElementById('tx-resumo').innerText.includes('faltam')", 20000), 'mostra quantos PDFs faltam ler', po.inner_text('#tx-resumo'))
-            ok('4' in po.inner_text('#tx-resumo').split('faltam')[0].split('·')[-1], 'faltam os 4 antigos (os 2 enviados pela tela já foram)', po.inner_text('#tx-resumo'))
+            ok('5' in po.inner_text('#tx-resumo').split('faltam')[0].split('·')[-1], 'faltam os 5 antigos (os 2 enviados pela tela já foram)', po.inner_text('#tx-resumo'))
             ctx.set_offline(True)
             po.click('#b-tx')
             ok(F.esperar(po, "document.getElementById('log-tx').innerText.includes('esperando a internet')", 20000), 'sem internet: avisa e espera', po.inner_text('#log-tx'))
@@ -133,6 +134,7 @@ def main():
             ctx.set_offline(False)
             ok(F.esperar(po, "document.getElementById('log-tx').innerText.includes('Pronto')", 90000), 'internet volta: continua e lê os PDFs antigos', po.inner_text('#log-tx'))
             ok('4 lidos' in po.inner_text('#log-tx') and '0 com erro' in po.inner_text('#log-tx'), 'nenhum ficou perdido por causa da queda', po.inner_text('#log-tx'))
+            ok('1 que não abrem' in po.inner_text('#log-tx'), 'PDF danificado conta como "não abre" (não como erro) e não volta para a fila', po.inner_text('#log-tx'))
             ok(len(achou('usucapiao')) == 1, 'PDF antigo agora aparece na busca')
             ok(F.esperar(po, "document.getElementById('b-tx').disabled", 10000), 'sem mais nada para ler')
             po.click('#b-dup')
@@ -148,8 +150,12 @@ def main():
             ctx.close()
             b.close()
 
+        r = A.w('POST', '/textos/gravar', tok['chefe'], json={'id': 'v1', 'k': k_ant, 'nome': 'sentenca.pdf', 'texto': 'Texto relido com embargos de terceiro'})
+        ok(r.ok and len(achou('usucapiao')) == 0 and len(achou('embargos')) == 1, 'reler o mesmo arquivo troca o texto antigo (sem duplicar)', r.text)
+        r = A.w('POST', '/textos/gravar', tok['chefe'], json={'id': 'v1', 'k': k_ant, 'nome': 'sentenca.pdf', 'texto': 'Terceira leitura com agravo'})
+        ok(r.ok and len(achou('embargos')) == 0 and len(achou('agravo')) == 1, 'e de novo (apaga pelo número interno guardado)', r.text)
         r = A.w('POST', '/apagar', tok['chefe'], json={'k': k_ant})
-        ok(r.ok and len(achou('usucapiao')) == 0, 'apagar de vez tira o texto da busca', r.text)
+        ok(r.ok and len(achou('agravo')) == 0, 'apagar de vez tira o texto da busca', r.text)
     finally:
         A.parar(proc)
         srv.shutdown()

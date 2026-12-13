@@ -92,9 +92,23 @@ async function txt(env) {
       env.TXT.prepare('CREATE TABLE IF NOT EXISTS lidos (id TEXT PRIMARY KEY, k TEXT NOT NULL, chars INTEGER NOT NULL, em INTEGER NOT NULL)'),
       env.TXT.prepare('CREATE INDEX IF NOT EXISTS lidos_k ON lidos (k)')
     ]);
+    // v382: r = rowid do texto na tabela textos (apagar por rowid é instantâneo; "WHERE id = ?" varre a tabela inteira)
+    try { await env.TXT.prepare('ALTER TABLE lidos ADD COLUMN r INTEGER').run(); } catch (e) { /* já existe */ }
     TXT_PRONTO = true;
   }
   return env.TXT;
+}
+// D1 sobrecarregado ("overloaded"/"Too many resources"): espera um pouco e tenta de novo; se continuar, devolve 503 (o portal espera e repete)
+async function comFolego(fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) {
+      const m = String(e && e.message || e);
+      if (!/overloaded|Too many resources|busy|locked/i.test(m)) throw e;
+      if (i >= 2) throw erro('Banco de textos ocupado, tente em instantes.', 503);
+      await new Promise(function (r) { setTimeout(r, 1500 * (i + 1)); });
+    }
+  }
 }
 // "contrato de locação" -> "contrato" "de" "locacao"* (todas as palavras, a última pode estar pela metade)
 function consultaFts(q) {
@@ -112,11 +126,12 @@ async function rotasTexto(p, request, env, origin, quem) {
     if (!(await env.ARQ.head(k))) throw erro('Arquivo não encontrado no armazenamento.', 404);
     const texto = String(b.texto == null ? '' : b.texto).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ').replace(/[ \t]+/g, ' ').slice(0, TEXTO_MAX);
     const cli = k.split('/')[1];
-    await db.batch([
-      db.prepare('DELETE FROM textos WHERE id = ?').bind(id),
-      db.prepare('INSERT INTO textos (id, cli, nome, texto) VALUES (?, ?, ?, ?)').bind(id, cli, limpar(b.nome, 200), texto),
-      db.prepare('INSERT OR REPLACE INTO lidos (id, k, chars, em) VALUES (?, ?, ?, ?)').bind(id, k, texto.trim().length, Date.now())
-    ]);
+    const ant = await db.prepare('SELECT r FROM lidos WHERE id = ?').bind(id).first();
+    const passos = [];
+    if (ant) passos.push(ant.r != null ? db.prepare('DELETE FROM textos WHERE rowid = ?').bind(ant.r) : db.prepare('DELETE FROM textos WHERE id = ?').bind(id));
+    passos.push(db.prepare('INSERT INTO textos (id, cli, nome, texto) VALUES (?, ?, ?, ?)').bind(id, cli, limpar(b.nome, 200), texto));
+    passos.push(db.prepare('INSERT OR REPLACE INTO lidos (id, k, chars, em, r) VALUES (?, ?, ?, ?, last_insert_rowid())').bind(id, k, texto.trim().length, Date.now()));
+    await comFolego(function () { return db.batch(passos); });
     return json({ ok: true, chars: texto.trim().length }, 200, origin, env);
   }
   if (p === '/textos/lidos') {
@@ -618,8 +633,8 @@ async function rotear(request, env, url, origin) {
     const b = await lerJson(request);
     const k = chaveValida(b.k);
     await env.ARQ.delete(k);
-    if (env.TXT) { try { const db = await txt(env); const r = await db.prepare('SELECT id FROM lidos WHERE k = ?').bind(k).all();
-      for (const x of (r.results || [])) await db.batch([db.prepare('DELETE FROM textos WHERE id = ?').bind(x.id), db.prepare('DELETE FROM lidos WHERE id = ?').bind(x.id)]); } catch (e) {} }
+    if (env.TXT) { try { const db = await txt(env); const r = await db.prepare('SELECT id, r FROM lidos WHERE k = ?').bind(k).all();
+      for (const x of (r.results || [])) await db.batch([x.r != null ? db.prepare('DELETE FROM textos WHERE rowid = ?').bind(x.r) : db.prepare('DELETE FROM textos WHERE id = ?').bind(x.id), db.prepare('DELETE FROM lidos WHERE id = ?').bind(x.id)]); } catch (e) {} }
     return json({ ok: true }, 200, origin, env);
   }
 

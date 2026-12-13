@@ -426,7 +426,8 @@
     const total = fila.length;
     if (!fila.length) return logT('log-tx', 'Nada para ler.');
     TX.rodando = true; TX.pausar = false; this.disabled = true; $('b-tx-pausa').disabled = false;
-    let feitos = 0, vazios = 0, erros = 0, prox = 0;
+    let feitos = 0, vazios = 0, erros = 0, ruins = 0, prox = 0;
+    const tent = {};
     const t0 = Date.now();
     logT('log-tx', 'Lendo ' + n(fila.length) + ' arquivos…');
     async function trabalhador(){
@@ -438,28 +439,42 @@
           await api('/textos/gravar', { id: a.id, k: a.chave, nome: a.nome, texto: texto });
           LIDOS.add(a.id); feitos++; if (texto.trim().length < 50) vazios++;
         } catch (e) {
-          // sem internet (ou o armazenamento fora do ar): devolve o arquivo para a fila e espera a conexão voltar
-          if (!navigator.onLine || /conex|Failed to fetch|NetworkError|network|Erro 5\d\d|status 0|server response \(0\)|Load failed/i.test(String(e && (e.message || e.name) || ''))) {
+          const msg = String(e && (e.message || e.name) || '');
+          // sem internet: devolve o arquivo para a fila e espera a conexão voltar (não conta como erro)
+          if (!navigator.onLine || /conex|Failed to fetch|NetworkError|network|status 0|server response \(0\)|Load failed/i.test(msg)) {
             fila.push(a);
             if (!TX.semRede) { TX.semRede = true; logT('log-tx', 'Sem conexão: esperando a internet voltar para continuar…'); }
             await new Promise(function(r){ setTimeout(r, 15000); });
             continue;
           }
           if (TX.semRede) { TX.semRede = false; logT('log-tx', 'Conexão de volta, continuando.'); }
-          // PDF com defeito, protegido ou que demorou demais: fica para a próxima vez (não marca como lido)
-          erros++;
-          if (erros <= 30) logT('log-tx', 'Erro em ' + a.nome + ': ' + e.message);
-          else if (erros === 31) logT('log-tx', '(mais erros não serão listados)');
+          // banco de textos ocupado / falha passageira do servidor: espera e tenta o mesmo arquivo de novo (até 6 vezes)
+          if ((e.status >= 500 || /overloaded|Too many resources|ocupado/i.test(msg)) && (tent[a.id] = (tent[a.id] || 0) + 1) <= 6) {
+            fila.push(a);
+            if (!TX.ocupado) { TX.ocupado = true; logT('log-tx', 'Servidor ocupado: esperando um pouco e repetindo (não é erro)…'); setTimeout(function(){ TX.ocupado = false; }, 120000); }
+            await new Promise(function(r){ setTimeout(r, 10000 * tent[a.id]); });
+            continue;
+          }
+          // PDF danificado ou protegido por senha: nunca vai abrir; marca como lido "sem texto" para não tentar sempre
+          if (/Invalid PDF|password|Bad encoding|FormatError|Invalid XRef|Bad FCHECK|Bad FDICT|Unknown compression/i.test(msg)) {
+            try { await api('/textos/gravar', { id: a.id, k: a.chave, nome: a.nome, texto: '' }); LIDOS.add(a.id); ruins++; }
+            catch (e2) { erros++; }
+          } else {
+            // demorou demais ou outro problema: fica para a próxima vez (não marca como lido)
+            erros++;
+            if (erros <= 30) logT('log-tx', 'Erro em ' + a.nome + ': ' + msg);
+            else if (erros === 31) logT('log-tx', '(mais erros não serão listados)');
+          }
         }
         if (TX.semRede) { TX.semRede = false; logT('log-tx', 'Conexão de volta, continuando.'); }
-        const feitosTot = feitos + erros, seg = (Date.now() - t0) / 1000;
+        const feitosTot = feitos + erros + ruins, seg = (Date.now() - t0) / 1000;
         $('barra-tx').style.width = Math.round(Math.min(1, feitosTot / total) * 100) + '%';
         const resta = feitosTot ? Math.round(Math.max(0, total - feitosTot) * seg / feitosTot / 60) : 0;
-        $('tx-resumo').textContent = n(feitosTot) + ' de ' + n(total) + ' · sem texto (digitalizados): ' + n(vazios) + ' · erros: ' + n(erros) + (resta ? ' · faltam uns ' + (resta > 90 ? Math.round(resta / 60) + ' h' : resta + ' min') : '');
+        $('tx-resumo').textContent = n(feitosTot) + ' de ' + n(total) + ' · sem texto (digitalizados): ' + n(vazios) + ' · não abrem (danificados/com senha): ' + n(ruins) + ' · erros: ' + n(erros) + (resta ? ' · faltam uns ' + (resta > 90 ? Math.round(resta / 60) + ' h' : resta + ' min') : '');
       }
     }
     await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
-    logT('log-tx', (TX.pausar ? 'Pausado: ' : 'Pronto: ') + n(feitos) + ' lidos (' + n(vazios) + ' sem texto), ' + n(erros) + ' com erro.');
+    logT('log-tx', (TX.pausar ? 'Pausado: ' : 'Pronto: ') + n(feitos) + ' lidos (' + n(vazios) + ' sem texto), ' + n(ruins) + ' que não abrem (danificados ou com senha), ' + n(erros) + ' com erro' + (erros ? ' (clique em Começar a ler de novo para tentar só esses)' : '') + '.');
     TX.rodando = false; $('b-tx-pausa').disabled = true;
     resumoTexto();
   };

@@ -1348,6 +1348,7 @@ Como funciona: clientes e casos vêm da base única (`agTeste_clientes` / `agTes
   4. Conferir `https://portal-fb-arquivos.jowjow07.workers.dev/saude` → `"textos":true`.
   Sem o D1 tudo continua funcionando; só a busca no texto fica desligada (o Organizar avisa). Nenhuma regra nova do Firestore.
 - Testes: `tests/funcional/arquivos_texto.py` (D1 local pelo wrangler). Se a porta 8080 estiver ocupada: `FS_PORTA=8089` e `--config` de um firebase.json com o Firestore na 8089.
+- **v382:** o Worker apaga o texto antigo pela posição interna (coluna `r` de `lidos`, criada sozinha) em vez de procurar pelo id — antes cada gravação percorria a tabela inteira e o D1 respondia "overloaded" com ~30 mil textos. Banco ocupado: o Worker repete 3 vezes e devolve 503; o Organizar espera e repete o mesmo arquivo (não conta como erro). PDF danificado ou com senha ("Invalid PDF structure", "No password given", "Bad encoding") fica marcado como lido sem texto e aparece em "não abrem". **Precisa colar o worker.js novo no Cloudflare.**
 
 ## 15. Petições — editor com várias pessoas ao mesmo tempo (`tools/redacao/`, desde v340)
 
