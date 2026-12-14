@@ -194,7 +194,18 @@ var GOOGLE_CLIENT_ID = "433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googl
     line-height:1.45;
   }
 
-  .doc-bg{position:absolute;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;user-select:none;}  /* área de conteúdo texto — margens ajustadas ao timbrado */
+  .doc-bg{position:absolute;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;user-select:none;}
+  /* timbrado do parceiro Fonseca, Braga e Oliveira (14/12/2026, igual ao Criador de Documentos e à aba Contratos) */
+  .doc-header-fbo{position:absolute;top:7mm;left:0;right:0;text-align:center;z-index:1;pointer-events:none;}
+  .doc-header-fbo img{height:24mm;}
+  .doc-advs-fbo{position:absolute;top:9mm;right:12mm;width:50mm;z-index:1;pointer-events:none;}
+  .doc-page.fbo .doc-content{top:38mm;}
+  .doc-footer-fbo{position:absolute;left:18mm;right:18mm;bottom:10mm;z-index:1;font-family:'Century Gothic','Futura','Trebuchet MS',sans-serif;font-size:7.6pt;line-height:1.3;color:#1a1a1a;text-align:center;border-top:1.4pt solid #8a1f1a;padding-top:2.4mm;}
+  .doc-footer-fbo .l1{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:1mm;font-weight:600;}
+  .doc-footer-fbo .l2{display:flex;align-items:center;justify-content:center;gap:5px;color:#333;}
+  .doc-footer-fbo svg{width:9px;height:9px;flex:0 0 auto;overflow:visible;}
+  .timbrado-op{display:flex;flex-direction:column;gap:6px;font-size:.82rem;}
+  .timbrado-op label{display:flex;gap:8px;align-items:center;cursor:pointer;}  /* área de conteúdo texto — margens ajustadas ao timbrado */
   .doc-content{
     z-index:1;
     position:absolute;
@@ -326,6 +337,16 @@ var GOOGLE_CLIENT_ID = "433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googl
       </div>
       <button class="btn secondary" id="btn-importar" style="width:100%;margin-top:2px;">Detectar e preencher campos</button>
       <p id="import-status" style="font-size:.74rem;margin-top:8px;display:none;"></p>
+    </div>
+
+    <!-- timbrado -->
+    <div class="card">
+      <h2>Timbrado</h2>
+      <div class="timbrado-op">
+        <label><input type="radio" name="pet-timbrado" value="fb" checked> Fonseca e Braga</label>
+        <label><input type="radio" name="pet-timbrado" value="fbo"> Fonseca, Braga e Oliveira (parceiro)</label>
+      </div>
+      <p class="desc" id="timbrado-hint" style="display:none;margin-top:8px;">Timbrado FBO na prévia, no PDF e no Google Docs (logo, advogados e rodapé). Confira os assinantes: o Dr. Eliseu e quem mais assinar podem ser incluídos em "Outra pessoa (digitar)".</p>
     </div>
 
     <!-- tipo -->
@@ -972,6 +993,7 @@ function aplicarOpcoes(d){
   document.getElementById('apos-assinatura').value = d.aposAssinatura || '';
   document.getElementById('partes-rotulo').value = d.rotulos || '';
   document.getElementById('opt-data-branco').checked = !!d.dataEmBranco;
+  if(d.timbrado) setTimbrado(d.timbrado);
 }
 
 // ══ COLETAR DADOS ═════════════════════════════════════════════
@@ -1008,7 +1030,8 @@ function coletar(){
     rotulos: document.getElementById('partes-rotulo').value.trim(),
     numerar: document.getElementById('opt-num').checked,
     romanos: document.getElementById('opt-rom').checked,
-    dataEmBranco: document.getElementById('opt-data-branco').checked
+    dataEmBranco: document.getElementById('opt-data-branco').checked,
+    timbrado: TIMBRADO
   };
 }
 
@@ -1022,23 +1045,43 @@ function _render(){
   document.getElementById('nom-out').textContent = nomeArquivo(d);
   var temConteudo = d.titulo||d.enderecamento||d.requerentes.length||d.topicos.length||d.pedidos.length;
   var wrap = document.getElementById('doc-pages');
-  var BG = '<img class="doc-bg" src="../../assets/timbrado-bg.png" alt="">';
   if(!temConteudo){
-    wrap.innerHTML = '<div class="doc-page">'+BG+'<div class="doc-content"><div class="dc-empty">Preencha os campos ao lado para ver a petição.</div></div></div>';
+    wrap.innerHTML = paginaHtml('<div class="dc-empty">Preencha os campos ao lado para ver a petição.</div>');
     return;
   }
   var pags = paginar(buildBody(d));
-  wrap.innerHTML = pags.map(function(html){
-    return '<div class="doc-page">'+BG+'<div class="doc-content">'+html+'</div></div>';
-  }).join('');
+  wrap.innerHTML = pags.map(paginaHtml).join('');
 }
+
+// ── timbrado: 'fb' (Fonseca e Braga, imagem única) ou 'fbo' (parceiro Fonseca, Braga e Oliveira) ──
+var TIMBRADO = 'fb';
+var RODAPE_FBO = '<div class="doc-footer-fbo">'
+  + '<div class="l1"><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.5.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.3 21 3 13.7 3 4.9 3 4.4 3.4 4 4 4h3.2c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.5.1.3 0 .7-.2 1L6.6 10.8z"/></svg><span>+55 34 3225-2737</span>'
+  + '<span style="display:inline-block;width:6px;flex:0 0 6px;"></span><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6H15.7a15.9 15.9 0 00-1.3-4A8 8 0 0118.9 8zM12 4c.8 1.2 1.6 3 2 4H10c.4-1 1.2-2.8 2-4zM4.3 14a8 8 0 010-4h3.1a17 17 0 000 4H4.3zm.8 2h3.2c.3 1.5.8 2.9 1.3 4a8 8 0 01-4.5-4zm3.2-8H5.1a8 8 0 014.5-4c-.5 1.1-1 2.5-1.3 4zM12 20c-.8-1.2-1.6-3-2-4h4c-.4 1-1.2 2.8-2 4zm2.4-6H9.6a14 14 0 010-4h4.8a14 14 0 010 4zm.3 6c.5-1.1 1-2.5 1.3-4h3.2a8 8 0 01-4.5 4zm1.7-6a17 17 0 000-4h3.1a8 8 0 010 4h-3.1z"/></svg><span>www.FONSECAEBRAGA.com.br</span></div>'
+  + '<div class="l2"><svg viewBox="0 0 24 24" fill="#333"><path d="M12 2C7.6 2 4 5.6 4 10c0 5.4 7 11.5 7.3 11.7.2.2.5.3.7.3s.5-.1.7-.3C13 21.5 20 15.4 20 10c0-4.4-3.6-8-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg><span>Rua Senador Salgado Filho, 426, B. Tabajaras | UBERLÂNDIA / MG | CEP 38400-236</span></div>'
+  + '</div>';
+function paginaHtml(html){
+  if(TIMBRADO === 'fbo') return '<div class="doc-page fbo"><img class="doc-bg" src="../../assets/timbre-fbo/fundo.jpg" alt="">'
+    + '<img class="doc-advs-fbo" src="../../assets/timbre-fbo/advogados.png" alt="">'
+    + '<div class="doc-header-fbo"><img src="../../assets/timbre-fbo/logo-light.png" alt="Fonseca, Braga e Oliveira"></div>' + RODAPE_FBO
+    + '<div class="doc-content">'+html+'</div></div>';
+  return '<div class="doc-page"><img class="doc-bg" src="../../assets/timbrado-bg.png" alt=""><div class="doc-content">'+html+'</div></div>';
+}
+function setTimbrado(t){
+  TIMBRADO = t === 'fbo' ? 'fbo' : 'fb';
+  document.querySelectorAll('input[name="pet-timbrado"]').forEach(function(r){ r.checked = r.value === TIMBRADO; });
+  document.getElementById('timbrado-hint').style.display = TIMBRADO === 'fbo' ? '' : 'none';
+}
+document.querySelectorAll('input[name="pet-timbrado"]').forEach(function(r){
+  r.addEventListener('change', function(){ if(r.checked){ setTimbrado(r.value); render(); } });
+});
 
 function paginar(html){
   // determina largura real da área de conteúdo a partir da página renderizada
   var pageEl = document.querySelector('.doc-page');
   var pageW  = pageEl ? pageEl.offsetWidth : 794;          // largura A4 em px
   var contentW = Math.round(pageW * 160 / 210);            // 160mm de conteúdo
-  var maxH     = Math.round(pageW * 229 / 210 * 0.96);     // 229mm de altura útil, com folga
+  var maxH     = Math.round(pageW * (TIMBRADO === 'fbo' ? 227 : 229) / 210 * 0.96);     // 229mm (FBO: 227mm) de altura útil, com folga
 
   var med = document.createElement('div');
   med.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;'
@@ -1455,8 +1498,12 @@ function itemPedido(p, ultimo){
 }
 // separa nome (negrito) do restante; não repete "vem, respeitosamente" se já existir
 function qualifParts(p){
-  var nome = (p.nome||'').trim(), resto = (p.qual||'').trim();
-  if(nome && resto) resto = ', ' + resto;
+  var nome = (p.nome||'').replace(/\*\*/g, '').trim(), resto = (p.qual||'').trim();
+  // **NOME DA PARTE** do Markdown (texto copiado do chat) vira o nome em negrito, sem os asteriscos
+  var mMd = !nome && resto.match(/^\*\*([^*\n]+?)\*\*\s*/);
+  if(mMd){ nome = mMd[1].trim(); resto = resto.slice(mMd[0].length); }
+  resto = resto.replace(/\*\*/g, '');
+  if(nome && resto && !/^[,;]/.test(resto)) resto = ', ' + resto;
   if(!nome && resto){
     var m = resto.match(/^([A-ZÀ-Ý0-9][A-ZÀ-Ý0-9\s.&\-\/]{2,}?)(?=,)/);
     if(m){ nome = m[1].trim(); resto = resto.slice(m[1].length); }
@@ -1628,7 +1675,7 @@ async function gFetch(url, opts){
   return r.json();
 }
 
-var modeloDocxBlob = null;
+var modeloDocxBlob = {};
 // sobe o .docx gerado ao Drive convertendo em Google Docs (mantém cabeçalho/rodapé com o timbrado)
 async function criarDocTimbrado(titulo, docxBlob){
   var boundary = 'fbpet' + Date.now();
@@ -1834,12 +1881,13 @@ function docxBody(d){
 
 async function gerarDocx(d){
   if(typeof JSZip === 'undefined') throw new Error('Biblioteca de geração do Word não carregou. Recarregue a página.');
-  if(!modeloDocxBlob){
-    var mr = await fetch('../../assets/modelo-timbrado.docx');
+  var tim = d.timbrado === 'fbo' ? 'fbo' : 'fb';
+  if(!modeloDocxBlob[tim]){
+    var mr = await fetch(tim === 'fbo' ? '../../assets/modelo-timbrado-fbo.docx' : '../../assets/modelo-timbrado.docx');
     if(!mr.ok) throw new Error('Modelo timbrado não encontrado no portal.');
-    modeloDocxBlob = await mr.blob();
+    modeloDocxBlob[tim] = await mr.blob();
   }
-  var zip = await JSZip.loadAsync(await modeloDocxBlob.arrayBuffer());
+  var zip = await JSZip.loadAsync(await modeloDocxBlob[tim].arrayBuffer());
   // async('string') do JSZip trava com este modelo; bytes + TextDecoder funciona
   var docXml = new TextDecoder('utf-8').decode(await zip.file('word/document.xml').async('uint8array'));
   var sect = (docXml.match(/<w:sectPr[\s\S]*<\/w:sectPr>/) || [''])[0];
@@ -2387,8 +2435,8 @@ function parsearPeticao(raw, opts){
   // complemento do título: "com pedido de...", "em face de ...", "contra o acórdão..."
   var APOS_TIT_RE = /^(em\s+face|contra\b|em\s+desfavor|nos\s+autos|pel[oa]s\s+(fundamentos|raz[õo]es|motivos))/i;
   var QUALIF_RE = /\bvem\b|\bCPF\b|\bCNPJ\b|inscrit|residente|qualificad/i;
-  var LUGAR_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}),\s+(\d{1,2})\s+de\s+([a-zà-ÿç]+)\s+de\s+(\d{4})/i;
-  var LUGAR_SO_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}),/;
+  var LUGAR_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}(?:\s+para\s+[A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2})?),\s+(\d{1,2})\s+de\s+([a-zà-ÿç]+)\s+de\s+(\d{4})/i;
+  var LUGAR_SO_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}(?:\s+para\s+[A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2})?),/;
   // continuação do endereçamento num parágrafo separado: "DA 4ª VARA...", "COMARCA DE..."
   var ENDER_CONT_RE = /^(D[AOE]S?|NA|NO|EM|COMARCA|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O|TRIBUNAL|JU[ÍI]Z|VARA|\d+[ªº])\b/;
 
