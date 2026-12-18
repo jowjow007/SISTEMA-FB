@@ -237,6 +237,18 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
 #docs-notif .notif-title{font-weight:600;font-size:.88rem;margin:0 0 6px;}
 #docs-notif a{display:inline-block;margin-top:8px;color:var(--ok);font-size:.8rem;word-break:break-all;}
 #docs-notif .close{float:right;background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.1rem;padding:0;margin-left:8px;}
+  /* trazido do portal atual (sincronização 17/12/2026) */
+  /* timbrado do parceiro Fonseca, Braga e Oliveira (14/12/2026, igual ao Criador de Documentos e à aba Contratos) */
+  .doc-header-fbo{position:absolute;top:7mm;left:0;right:0;text-align:center;z-index:1;pointer-events:none;}
+  .doc-header-fbo img{height:24mm;}
+  .doc-advs-fbo{position:absolute;top:9mm;right:12mm;width:50mm;z-index:1;pointer-events:none;}
+  .doc-page.fbo .doc-content{top:38mm;}
+  .doc-footer-fbo{position:absolute;left:18mm;right:18mm;bottom:10mm;z-index:1;font-family:'Century Gothic','Futura','Trebuchet MS',sans-serif;font-size:7.6pt;line-height:1.3;color:#1a1a1a;text-align:center;border-top:1.4pt solid 
+  .doc-footer-fbo .l1{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:1mm;font-weight:600;}
+  .doc-footer-fbo .l2{display:flex;align-items:center;justify-content:center;gap:5px;color:#333;}
+  .doc-footer-fbo svg{width:9px;height:9px;flex:0 0 auto;overflow:visible;}
+  .timbrado-op{display:flex;flex-direction:column;gap:6px;font-size:.82rem;}
+  .timbrado-op label{display:flex;gap:8px;align-items:center;cursor:pointer;}  /* área de conteúdo texto — margens ajustadas ao timbrado */
 </style>
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
 <script src="../../assets/ds-teste.js?v=35" defer></script>
@@ -251,7 +263,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
     <button type="button" class="active" data-view="formatar">Formatar petição</button>
     <button type="button" data-view="parecer">Formatar parecer</button>
     <button type="button" data-view="notificacao">Formatar notificação</button>
-    <button type="button" data-view="termo">Formatar termo</button>
+    <button type="button" data-view="termo">Formatar termo/contrato</button>
     <button type="button" data-view="nomenclatura">Nomenclatura</button>
   </div>
 </header>
@@ -289,6 +301,16 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
       </div>
       <button class="btn secondary" id="btn-importar" style="width:100%;margin-top:2px;">Detectar e preencher campos</button>
       <p id="import-status" style="font-size:.74rem;margin-top:8px;display:none;"></p>
+    </div>
+
+    <!-- timbrado -->
+    <div class="card">
+      <h2>Timbrado</h2>
+      <div class="timbrado-op">
+        <label><input type="radio" name="pet-timbrado" value="fb" checked> Fonseca e Braga</label>
+        <label><input type="radio" name="pet-timbrado" value="fbo"> Fonseca, Braga e Oliveira (parceiro)</label>
+      </div>
+      <p class="desc" id="timbrado-hint" style="display:none;margin-top:8px;">Timbrado FBO na prévia, no PDF e no Google Docs (logo, advogados e rodapé). Confira os assinantes: o Dr. Eliseu e quem mais assinar podem ser incluídos em "Outra pessoa (digitar)".</p>
     </div>
 
     <!-- tipo -->
@@ -540,8 +562,9 @@ function tipoDoTitulo(t){
   if(TERMO_TITULO_RE.test(t)) return 'termo';
   return 'peticao';
 }
-// "TERMO DE COMODATO…", "MODELO 01 | TERMO DE…"
-var TERMO_TITULO_RE = /^(?:MODELO\s*\d*\s*[|:\-–—]\s*)?TERMO\b/i;
+// "TERMO DE COMODATO…", "MODELO 01 | TERMO DE…"; contratos e aditivos (07/12/2026) usam o mesmo formato:
+// "CONTRATO DE PRESTAÇÃO…", "INSTRUMENTO PARTICULAR DE…", "PRIMEIRO TERMO ADITIVO…", "ADITIVO…", "DISTRATO…"
+var TERMO_TITULO_RE = /^(?:MODELO\s*\d*\s*[|:\-–—]\s*)?(?:TERMO|CONTRATO|INSTRUMENTO\s+PARTICULAR|(?:PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|\d{1,2}\s*[ºª°]?)\s+(?:TERMO\s+)?ADITIVO|ADITIVO|ADITAMENTO|DISTRATO|CONFISS[ÃA]O\s+DE\s+D[ÍI]VIDA)\b/i;
 function modoAtual(){ var c = document.body.classList; return c.contains('modo-parecer') ? 'parecer' : c.contains('modo-notificacao') ? 'notificacao' : c.contains('modo-termo') ? 'termo' : 'peticao'; }
 var TITULO_PADRAO = { parecer:'PARECER JURÍDICO', notificacao:'NOTIFICAÇÃO EXTRAJUDICIAL', termo:'TERMO' };
 var NOME_DOC = { peticao:'petição', parecer:'parecer', notificacao:'notificação', termo:'termo' };
@@ -554,7 +577,7 @@ function definirModo(modo){
   var atual = sel.value === 'outro' ? tipoDoTitulo(livre.value) : 'peticao';
   if(modo !== 'peticao' && atual !== modo){ sel.value = 'outro'; livre.value = TITULO_PADRAO[modo]; sel.dispatchEvent(new Event('change')); }
   if(modo === 'peticao' && atual !== 'peticao'){ sel.value = 'PETIÇÃO INICIAL'; livre.value = ''; sel.dispatchEvent(new Event('change')); }
-  document.getElementById('import-txt').placeholder = 'Cole aqui (Ctrl+V) o texto completo d' + (modo === 'parecer' ? 'o parecer...' : modo === 'notificacao' ? 'a notificação...' : modo === 'termo' ? 'o termo...' : 'a petição...');
+  document.getElementById('import-txt').placeholder = 'Cole aqui (Ctrl+V) o texto completo d' + (modo === 'parecer' ? 'o parecer...' : modo === 'notificacao' ? 'a notificação...' : modo === 'termo' ? 'o termo, contrato ou aditivo...' : 'a petição...');
   document.getElementById('partes-rotulo').placeholder = modo === 'parecer' ? 'Interessado: NOME\nAssunto: ...'
     : modo === 'termo' ? 'COMODANTE: EMPRESA X, CNPJ nº ..., com sede em ...\nCOMODATÁRIO: Razão social ____, CNPJ nº ____'
     : modo === 'notificacao' ? 'ASSUNTO: ...\nNOTIFICANTE: NOME, qualificação...\nNOTIFICADO: NOME...' : 'Embargante: NOME\nEmbargado: NOME';
@@ -688,6 +711,8 @@ function sincronizarAssinantes(lista){
     if(n) return b.commit();
   }).catch(function(e){ console.warn('assinantes: sincronização não feita (regras publicadas?)', e && e.code); });
 }
+// "Fulano de Tal | Sócio-administrador": cada parte numa linha abaixo do nome
+function linhasFuncao(s){ return String(s.funcao||'').split(/\s+\|\s+/).map(function(x){ return x.trim(); }).filter(Boolean); }
 function rotuloDoc(s){ return s.oab ? 'OAB/'+(s.uf||'MG')+' nº '+s.oab : (s.cpf ? 'CPF nº '+s.cpf : ''); }
 function montarSelectAssinantes(){
   var sel = document.getElementById('sig-add');
@@ -717,7 +742,7 @@ function addSig(s, focar){
     + '<input class="s-nome" placeholder="NOME COMPLETO">'
     + '<div class="sig-doc'+(temCpf?' cpf':'')+'"><select class="s-tipo"><option value="oab">OAB</option><option value="cpf">CPF</option></select>'
     + '<input class="s-uf" maxlength="2" placeholder="UF"><input class="s-num" placeholder="nº"></div>'
-    + '<input class="s-funcao" placeholder="Linha abaixo (opcional) — ex.: Procurador de Fulana"></div>'
+    + '<input class="s-funcao" placeholder="Linha abaixo (opcional) — ex.: Procurador de Fulana; use | para mais linhas"></div>'
     + '<div class="sig-acoes"><button type="button" class="btn-rem s-sobe" title="Subir">▲</button><button type="button" class="btn-rem s-desce" title="Descer">▼</button><button type="button" class="btn-rem s-rem" title="Tirar">✕</button></div>';
   row.querySelector('.s-nome').value = s.nome || '';
   row.querySelector('.s-tipo').value = temCpf ? 'cpf' : 'oab';
@@ -932,6 +957,7 @@ function aplicarOpcoes(d){
   document.getElementById('apos-assinatura').value = d.aposAssinatura || '';
   document.getElementById('partes-rotulo').value = d.rotulos || '';
   document.getElementById('opt-data-branco').checked = !!d.dataEmBranco;
+  if(d.timbrado) setTimbrado(d.timbrado);
 }
 
 // ══ COLETAR DADOS ═════════════════════════════════════════════
@@ -968,7 +994,8 @@ function coletar(){
     rotulos: document.getElementById('partes-rotulo').value.trim(),
     numerar: document.getElementById('opt-num').checked,
     romanos: document.getElementById('opt-rom').checked,
-    dataEmBranco: document.getElementById('opt-data-branco').checked
+    dataEmBranco: document.getElementById('opt-data-branco').checked,
+    timbrado: TIMBRADO
   };
 }
 
@@ -982,23 +1009,43 @@ function _render(){
   document.getElementById('nom-out').textContent = nomeArquivo(d);
   var temConteudo = d.titulo||d.enderecamento||d.requerentes.length||d.topicos.length||d.pedidos.length;
   var wrap = document.getElementById('doc-pages');
-  var BG = '<img class="doc-bg" src="../../assets/timbrado-bg.png" alt="">';
   if(!temConteudo){
-    wrap.innerHTML = '<div class="doc-page">'+BG+'<div class="doc-content"><div class="dc-empty">Preencha os campos ao lado para ver a petição.</div></div></div>';
+    wrap.innerHTML = paginaHtml('<div class="dc-empty">Preencha os campos ao lado para ver a petição.</div>');
     return;
   }
   var pags = paginar(buildBody(d));
-  wrap.innerHTML = pags.map(function(html){
-    return '<div class="doc-page">'+BG+'<div class="doc-content">'+html+'</div></div>';
-  }).join('');
+  wrap.innerHTML = pags.map(paginaHtml).join('');
 }
+
+// ── timbrado: 'fb' (Fonseca e Braga, imagem única) ou 'fbo' (parceiro Fonseca, Braga e Oliveira) ──
+var TIMBRADO = 'fb';
+var RODAPE_FBO = '<div class="doc-footer-fbo">'
+  + '<div class="l1"><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.5.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.3 21 3 13.7 3 4.9 3 4.4 3.4 4 4 4h3.2c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.5.1.3 0 .7-.2 1L6.6 10.8z"/></svg><span>+55 34 3225-2737</span>'
+  + '<span style="display:inline-block;width:6px;flex:0 0 6px;"></span><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6H15.7a15.9 15.9 0 00-1.3-4A8 8 0 0118.9 8zM12 4c.8 1.2 1.6 3 2 4H10c.4-1 1.2-2.8 2-4zM4.3 14a8 8 0 010-4h3.1a17 17 0 000 4H4.3zm.8 2h3.2c.3 1.5.8 2.9 1.3 4a8 8 0 01-4.5-4zm3.2-8H5.1a8 8 0 014.5-4c-.5 1.1-1 2.5-1.3 4zM12 20c-.8-1.2-1.6-3-2-4h4c-.4 1-1.2 2.8-2 4zm2.4-6H9.6a14 14 0 010-4h4.8a14 14 0 010 4zm.3 6c.5-1.1 1-2.5 1.3-4h3.2a8 8 0 01-4.5 4zm1.7-6a17 17 0 000-4h3.1a8 8 0 010 4h-3.1z"/></svg><span>www.FONSECAEBRAGA.com.br</span></div>'
+  + '<div class="l2"><svg viewBox="0 0 24 24" fill="#333"><path d="M12 2C7.6 2 4 5.6 4 10c0 5.4 7 11.5 7.3 11.7.2.2.5.3.7.3s.5-.1.7-.3C13 21.5 20 15.4 20 10c0-4.4-3.6-8-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg><span>Rua Senador Salgado Filho, 426, B. Tabajaras | UBERLÂNDIA / MG | CEP 38400-236</span></div>'
+  + '</div>';
+function paginaHtml(html){
+  if(TIMBRADO === 'fbo') return '<div class="doc-page fbo"><img class="doc-bg" src="../../assets/timbre-fbo/fundo.jpg" alt="">'
+    + '<img class="doc-advs-fbo" src="../../assets/timbre-fbo/advogados.png" alt="">'
+    + '<div class="doc-header-fbo"><img src="../../assets/timbre-fbo/logo-light.png" alt="Fonseca, Braga e Oliveira"></div>' + RODAPE_FBO
+    + '<div class="doc-content">'+html+'</div></div>';
+  return '<div class="doc-page"><img class="doc-bg" src="../../assets/timbrado-bg.png" alt=""><div class="doc-content">'+html+'</div></div>';
+}
+function setTimbrado(t){
+  TIMBRADO = t === 'fbo' ? 'fbo' : 'fb';
+  document.querySelectorAll('input[name="pet-timbrado"]').forEach(function(r){ r.checked = r.value === TIMBRADO; });
+  document.getElementById('timbrado-hint').style.display = TIMBRADO === 'fbo' ? '' : 'none';
+}
+document.querySelectorAll('input[name="pet-timbrado"]').forEach(function(r){
+  r.addEventListener('change', function(){ if(r.checked){ setTimbrado(r.value); render(); } });
+});
 
 function paginar(html){
   // determina largura real da área de conteúdo a partir da página renderizada
   var pageEl = document.querySelector('.doc-page');
   var pageW  = pageEl ? pageEl.offsetWidth : 794;          // largura A4 em px
   var contentW = Math.round(pageW * 160 / 210);            // 160mm de conteúdo
-  var maxH     = Math.round(pageW * 229 / 210 * 0.96);     // 229mm de altura útil, com folga
+  var maxH     = Math.round(pageW * (TIMBRADO === 'fbo' ? 227 : 229) / 210 * 0.96);     // 229mm (FBO: 227mm) de altura útil, com folga
 
   var med = document.createElement('div');
   med.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;'
@@ -1009,14 +1056,19 @@ function paginar(html){
   document.body.appendChild(med);
 
   var paginas = [], currentH = 0, currentItems = [];
+  function alturaDe(el){
+    var cs = getComputedStyle(el);
+    var h = el.offsetHeight + (parseFloat(cs.marginTop)||0) + (parseFloat(cs.marginBottom)||0);
+    return h < 2 ? 4 : h;
+  }
   Array.from(med.children).forEach(function(child){
-    var cs = getComputedStyle(child);
-    var h = child.offsetHeight
-          + (parseFloat(cs.marginTop)||0)
-          + (parseFloat(cs.marginBottom)||0);
-    if(h < 2) h = 4;
+    var h = alturaDe(child);
     var quebra = child.classList.contains('dc-quebra');
-    if((quebra || currentH + h > maxH) && currentItems.length){
+    // título de seção/cláusula não fica sozinho no pé da página: desce junto com as primeiras linhas do parágrafo seguinte
+    var titulo = child.classList.contains('dc-secao') || child.classList.contains('dc-subsecao');
+    var prox = titulo && child.nextElementSibling;
+    var junto = prox ? Math.min(alturaDe(prox), 60) : 0;
+    if((quebra || currentH + h + junto > maxH) && currentItems.length){
       paginas.push(currentItems.join(''));
       currentItems = [];
       currentH = 0;
@@ -1178,6 +1230,7 @@ var LINHA_DATA_BRANCO = '________________________, _____ de _______________ de _
 var PARTE_RE = /^([A-ZÀ-Ý][A-ZÀ-Ý\s\/()º°.-]{1,48}?)\s*:\s*(.*)$/;
 var CLAUSULA_RE = /^(\d{1,2}(?:\.\d{1,2})*)[.)]\s+(.*)$/;
 var PARAGRAFO_RE = /^(Par[áa]grafo\s+(?:[úu]nico|primeiro|segundo|terceiro|quarto|quinto|sexto|\d{1,2}\s*[º°o]?))\s*[.:\-–—]\s*(.*)$/i;
+var CLAUSULA_TIT_RE = /^((?:CL[ÁA]USULA|Cl[áa]usula)\s+(?:[A-ZÀ-Ýa-zà-ý]+(?:\s+[A-ZÀ-Ýa-zà-ý]+)?|\d{1,2}\s*[ªº°]?)(?:\s*[—–-]\s*[A-ZÀ-Ý][A-ZÀ-Ý\s,\/]{1,80}?)?\s*[:.\-–—]\s*)([A-ZÀ-Ýa-zà-ý“"(].*)$/;
 function partirClausula(resto){
   // nome curto da cláusula até o primeiro ponto: "Entrega. Nos termos…" (no máximo 8 palavras, começa com maiúscula)
   var m = resto.match(/^([A-ZÀ-Ý][^.;:!?]{1,70}?[.:])\s+(\S.*)$/);
@@ -1195,8 +1248,11 @@ function montarTermo(d){
     if((tp.titulo||'').trim()) B.push({t:'secao', texto:tp.titulo.trim().toUpperCase()});
     var ps = paragrafos(tp.texto);
     ps.forEach(function(p){
-      var m = p.match(CLAUSULA_RE), mp = p.match(PARAGRAFO_RE), ma = p.match(/^([a-z])[.)]\s+(.*)$/);
-      if(m){ var c = partirClausula(m[2]); B.push({t:'clausula', n:m[1]+'.', tit:c[0], texto:c[1]}); return; }
+      var m = p.match(CLAUSULA_RE), mp = p.match(PARAGRAFO_RE), ma = p.match(/^([a-z])[.)]\s+(.*)$/), mc = p.match(CLAUSULA_TIT_RE);
+      // subitem "1.1." não tem nome curto: a primeira frase curta ("O valor é fixo.") não vira negrito
+      if(m){ var c = /\./.test(m[1]) ? ['', m[2]] : partirClausula(m[2]); B.push({t:'clausula', n:m[1]+'.', tit:c[0], texto:c[1]}); return; }
+      // "CLÁUSULA PRIMEIRA – DO OBJETO: O presente contrato…" → cabeçalho em negrito e o texto na mesma linha
+      if(mc && !ehMaiusculas(p)){ B.push({t:'clausula', n:'', tit:mc[1].trim(), texto:mc[2]}); return; }
       if(mp){ B.push({t:'clausula', n:'', tit:mp[1].replace(/^./, function(x){ return x.toUpperCase(); })+'.', texto:mp[2]}); return; }
       if(ma){ B.push({t:'alinea', letra:ma[1]+')', texto:ma[2]}); return; }
       if(BULLET_RE.test(p)){ B.push({t:'alinea', letra:'•', texto:p.replace(BULLET_RE, '')}); return; }
@@ -1231,7 +1287,13 @@ function montarBlocos(d){
     });
     paragrafos(d.aposTitulo).forEach(function(s){ B.push({t:'p', texto:s}); });
   }
-  if(d.enderecamento && !parecer && !notif) B.push({t:'ender', linhas: paragrafos(d.enderecamento).map(function(l){ return l.toUpperCase(); })});
+  if(d.enderecamento && !parecer && !notif){
+    // cada destinatário ("AO SENHOR PRESIDENTE…" / "À Coordenação-Geral…") começa linha própria; a quebra no meio de um continua emendada
+    var enderTxt = String(d.enderecamento), enderBranco = /\n\s*\n/.test(enderTxt);
+    var enderLs = paragrafos(enderTxt.replace(/\n[ \t]*(?=(?:AOS?|ÀS?)\s+\S)/gi, '\n\n'));
+    if(!enderBranco) enderLs = enderLs.filter(Boolean);
+    B.push({t:'ender', linhas: enderLs.map(function(l){ return l.toUpperCase(); })});
+  }
   if(d.processo && !parecer && !notif) B.push({t:'processo', texto:d.processo});
   var rotulos = notif ? [] : (d.rotulos||'').split('\n').map(function(l){ return l.trim(); }).filter(Boolean);
   rotulos.forEach(function(l){
@@ -1400,8 +1462,12 @@ function itemPedido(p, ultimo){
 }
 // separa nome (negrito) do restante; não repete "vem, respeitosamente" se já existir
 function qualifParts(p){
-  var nome = (p.nome||'').trim(), resto = (p.qual||'').trim();
-  if(nome && resto) resto = ', ' + resto;
+  var nome = (p.nome||'').replace(/\*\*/g, '').trim(), resto = (p.qual||'').trim();
+  // **NOME DA PARTE** do Markdown (texto copiado do chat) vira o nome em negrito, sem os asteriscos
+  var mMd = !nome && resto.match(/^\*\*([^*\n]+?)\*\*\s*/);
+  if(mMd){ nome = mMd[1].trim(); resto = resto.slice(mMd[0].length); }
+  resto = resto.replace(/\*\*/g, '');
+  if(nome && resto && !/^[,;]/.test(resto)) resto = ', ' + resto;
   if(!nome && resto){
     var m = resto.match(/^([A-ZÀ-Ý0-9][A-ZÀ-Ý0-9\s.&\-\/]{2,}?)(?=,)/);
     if(m){ nome = m[1].trim(); resto = resto.slice(m[1].length); }
@@ -1434,6 +1500,8 @@ function sugerirNomenclatura(d){
     var ps = String(d.rotulos||'').split('\n').map(function(l){ return l.match(PARTE_RE); }).filter(Boolean);
     var nomeParte = function(m){ if(!m) return ''; var n = m[2].replace(/\*\*/g, '').split(',')[0].replace(/_+/g, '').trim(); return (!n || /^raz[ãa]o social$/i.test(n)) ? m[1].trim() : n; };
     autor = nomeParte(ps[0]); reu = nomeParte(ps[1]);
+    // contrato/aditivo com as partes no preâmbulo ("Pelo presente instrumento, de um lado, X…"): nomes de quem assina
+    if(!ps.length){ var as = assinaturas(d); autor = as[0] ? as[0].nome : ''; reu = as[1] ? as[1].nome : ''; }
   }
   if(ehParecer(d)){
     var mi = (d.rotulos||'').match(/^\s*(?:Interessad[oa]s?|Consulente)\s*:\s*(.+)$/im);
@@ -1498,12 +1566,12 @@ function buildBody(d){
       case 'clausula': return '<div class="dc-clausula"'+(/_{4,}/.test(b.texto)?' style="text-align:left"':'')+'>'+(b.n||b.tit ? '<strong>'+esc((b.n ? b.n+' ' : '')+b.tit)+'</strong> ' : '')+rico(b.texto)+'</div>';
       case 'sigTermo': return '<div class="dc-sigs-termo'+(b.lista.length === 1 ? ' um' : '')+'">'+b.lista.map(function(s){
                          return '<div class="ass"><div class="nome">'+esc(s.nome.toUpperCase())+'</div>'
-                           +(rotuloDoc(s)?'<div>'+esc(rotuloDoc(s))+'</div>':'')+(s.funcao?'<div>'+esc(s.funcao)+'</div>':'')+'</div>';
+                           +(rotuloDoc(s)?'<div>'+esc(rotuloDoc(s))+'</div>':'')+linhasFuncao(s).map(function(f){ return '<div>'+esc(f)+'</div>'; }).join('')+'</div>';
                        }).join('')+'</div>';
       case 'sig':      return '<div class="dc-sigs">'+b.lista.map(function(s){
                          return '<div class="dc-assinatura"><div class="nome">'+esc(s.nome.toUpperCase())+'</div>'
                            +(rotuloDoc(s)?'<div class="oab">'+esc(rotuloDoc(s))+'</div>':'')
-                           +(s.funcao?'<div class="funcao">'+esc(s.funcao)+'</div>':'')+'</div>';
+                           +linhasFuncao(s).map(function(f){ return '<div class="funcao">'+esc(f)+'</div>'; }).join('')+'</div>';
                        }).join('')+'</div>';
     }
     return '';
@@ -1571,7 +1639,7 @@ async function gFetch(url, opts){
   return r.json();
 }
 
-var modeloDocxBlob = null;
+var modeloDocxBlob = {};
 // sobe o .docx gerado ao Drive convertendo em Google Docs (mantém cabeçalho/rodapé com o timbrado)
 async function criarDocTimbrado(titulo, docxBlob){
   var boundary = 'fbpet' + Date.now();
@@ -1701,7 +1769,7 @@ function wSigsTermo(lista){
         if(i) cel += wVazio() + wVazio() + wVazio();
         cel += wP(wRun(s.nome.toUpperCase(),{b:1, sz:22}), {jc:'center', after:0, line:260, topo:1});
         if(rotuloDoc(s)) cel += wP(wRun(rotuloDoc(s),{sz:22}), {jc:'center', after:0, line:260});
-        if(s.funcao) cel += wP(wRun(s.funcao,{sz:22}), {jc:'center', after:0, line:260});
+        linhasFuncao(s).forEach(function(f){ cel += wP(wRun(f,{sz:22}), {jc:'center', after:0, line:260}); });
       } else cel = wP('', {after:0});
       x += '<w:tc><w:tcPr><w:tcW w:w="'+larg+'" w:type="dxa"/></w:tcPr>' + cel + '</w:tc>';
     }
@@ -1767,7 +1835,7 @@ function docxBody(d){
           x += wVazio() + wVazio();
           x += wP(wRun(s.nome.toUpperCase(),{b:1}), {jc:'center', after:0, line:276});
           if(rotuloDoc(s)) x += wP(wRun(rotuloDoc(s),{b:1}), {jc:'center', after:0, line:276});
-          if(s.funcao) x += wP(wRun(s.funcao), {jc:'center', after:0, line:276});
+          linhasFuncao(s).forEach(function(f){ x += wP(wRun(f), {jc:'center', after:0, line:276}); });
         });
         break;
     }
@@ -1777,12 +1845,13 @@ function docxBody(d){
 
 async function gerarDocx(d){
   if(typeof JSZip === 'undefined') throw new Error('Biblioteca de geração do Word não carregou. Recarregue a página.');
-  if(!modeloDocxBlob){
-    var mr = await fetch('../../assets/modelo-timbrado.docx');
+  var tim = d.timbrado === 'fbo' ? 'fbo' : 'fb';
+  if(!modeloDocxBlob[tim]){
+    var mr = await fetch(tim === 'fbo' ? '../../assets/modelo-timbrado-fbo.docx' : '../../assets/modelo-timbrado.docx');
     if(!mr.ok) throw new Error('Modelo timbrado não encontrado no portal.');
-    modeloDocxBlob = await mr.blob();
+    modeloDocxBlob[tim] = await mr.blob();
   }
-  var zip = await JSZip.loadAsync(await modeloDocxBlob.arrayBuffer());
+  var zip = await JSZip.loadAsync(await modeloDocxBlob[tim].arrayBuffer());
   // async('string') do JSZip trava com este modelo; bytes + TextDecoder funciona
   var docXml = new TextDecoder('utf-8').decode(await zip.file('word/document.xml').async('uint8array'));
   var sect = (docXml.match(/<w:sectPr[\s\S]*<\/w:sectPr>/) || [''])[0];
@@ -2142,10 +2211,13 @@ function ehTituloNumerado(l){
   return !!m && ehMaiusculas(m[1]) && l.length <= 180 && !/[.;:,]$/.test(l);
 }
 // termo colado: título, partes, corpo das cláusulas, local/data e as assinaturas (traços + nomes)
+var TRACOS_RE = /^\[\[TRACOS (\d+)(?: \d+)?\]\]$/;
+// marcador de volta para traços: linha em branco de preencher (endereço) mantém a largura que tinha (30 a 70)
+function tracosDeVolta(t){ return t.replace(/\[\[TRACOS \d+(?: (\d+))?\]\]/g, function(_, n){ return new Array(Math.min(70, Math.max(30, +n || 30)) + 1).join('_'); }); }
 function parsearTermo(raw){
   // linha só de traços (assinaturas) sumiria no desmarkdown como "linha horizontal": vira um marcador com o nº de traços
   var cru = String(raw||'').replace(/\r\n?/g,'\n').split('\n').map(function(l){
-    return /^[_\s]+$/.test(l) && /_{5,}/.test(l) ? '[[TRACOS ' + l.split(/[^_]+/).filter(function(x){ return x.length >= 5; }).length + ']]' : l;
+    return /^[_\s]+$/.test(l) && /_{5,}/.test(l) ? '[[TRACOS ' + l.split(/[^_]+/).filter(function(x){ return x.length >= 5; }).length + ' ' + l.replace(/[^_]/g, '').length + ']]' : l;
   }).join('\n');
   var linhas = desmarkdown(cru).replace(/\u00a0/g,' ').split('\n').map(function(l){ return l.replace(/\s+$/, '').replace(/^\s+/, ''); });
   var res = { processo:'', vara:'', enderecamento:'', titulo:'', requerentes:[], requeridos:[], topicos:[], pedidos:[],
@@ -2177,11 +2249,19 @@ function parsearTermo(raw){
   res.rotulos = partes.join('\n');
   // fecho: a última linha de local/data (com linhas em branco ou "Cidade, 26 de novembro de 2026")
   var DATA_RE = /^(.{0,60}?),?\s*(_{2,}|\d{1,2})\s+de\s+(_{2,}|[a-zç]+)\s+de\s+(_{2,}|\d{4})\.?$/i, kData = -1;
-  for(var k = linhas.length - 1; k >= i; k--){ if(linhas[k] && linhas[k].length <= 140 && DATA_RE.test(linhas[k])){ kData = k; break; } }
+  for(var k = linhas.length - 1; k >= i; k--){
+    // data em negrito ("**Uberaba/MG, 07 de dezembro de 2026.**"): o desmarkdown mantém o ** quando termina em ponto
+    var semNeg = linhas[k].replace(/^(\*\*|__)(.+)\1$/, '$2').trim();
+    if(semNeg && semNeg.length <= 140 && DATA_RE.test(semNeg)){ linhas[k] = semNeg; kData = k; break; }
+  }
   var fim = kData >= 0 ? kData : linhas.length;
   // sem data: as assinaturas começam na primeira linha só de traços depois da última cláusula
-  if(kData < 0){ for(var k2 = linhas.length - 1; k2 >= i; k2--){ if(/^\[\[TRACOS \d+\]\]$/.test(linhas[k2])) fim = k2; else if(linhas[k2] && fim !== linhas.length && k2 < fim - 2) break; } }
-  res.topicos = [{titulo:'', texto:linhas.slice(i, fim).join('\n').replace(/\[\[TRACOS \d+\]\]/g, '______________________________').replace(/\n{3,}/g, '\n\n').trim()}];
+  // (nome, representante, cargo e CPF logo abaixo de uma linha de traços fazem parte da assinatura)
+  function abaixoDeTracos(k){ for(var j = k - 1; j >= Math.max(i, k - 5); j--){ if(TRACOS_RE.test(linhas[j])) return true; if(!linhas[j]) return false; } return false; }
+  // bloco de testemunhas no fim ("Testemunhas:", "1. ______", "Nome:", "CPF:") fica depois das assinaturas
+  var TESTEMUNHA_RE = /^(?:testemunhas?\s*:?|\d[.)]?\s*_{3,}.*|(?:nome|cpf|rg)\s*:.*)$/i;
+  if(kData < 0){ for(var k2 = linhas.length - 1; k2 >= i; k2--){ if(TRACOS_RE.test(linhas[k2])) fim = k2; else if(linhas[k2] && !abaixoDeTracos(k2) && !(fim === linhas.length && TESTEMUNHA_RE.test(linhas[k2]))) break; } }
+  res.topicos = [{titulo:'', texto:tracosDeVolta(linhas.slice(i, fim).join('\n')).replace(/\n{3,}/g, '\n\n').trim()}];
   if(kData >= 0){
     var md = linhas[kData].match(DATA_RE);
     if(/_{2,}/.test(md[2] + md[3] + md[4])){ res.dataEmBranco = true; }
@@ -2206,23 +2286,33 @@ function parsearTermo(raw){
   for(var c = 0; c < cauda.length; c++){
     var lc = cauda[c];
     if(!lc) continue;
-    var mT = lc.match(/^\[\[TRACOS (\d+)\]\]$/);
+    var mT = lc.match(TRACOS_RE);
     if(mT){
-      var n = +mT[1], nomes = [], funcoes = [];
+      var n = +mT[1], nomes = [], funcoes = [], cpfs = [];
       var c2 = c + 1; while(c2 < cauda.length && !cauda[c2]) c2++;
       if(c2 < cauda.length && !/^\[\[TRACOS/.test(cauda[c2])){ nomes = dividir(cauda[c2], n); c = c2; }
       var c3 = c + 1;
       if(c3 < cauda.length && cauda[c3] && !/^\[\[TRACOS/.test(cauda[c3]) && !/:$/.test(cauda[c3])){
         var f = dividir(cauda[c3], n);
         if(f.length === nomes.length && nomes.length > 1){ funcoes = f; c = c3; }
+        else if(nomes.length === 1){
+          // assinatura numa coluna só (contratos): representante, cargo e CPF/CNPJ abaixo do nome, uma linha cada
+          var extras = [];
+          while(c3 < cauda.length && cauda[c3] && !/^\[\[TRACOS/.test(cauda[c3]) && !/:$/.test(cauda[c3]) && extras.length < 4){
+            var mc = cauda[c3].match(/^CPF(?:\/MF)?\s*(?:n[º°o.]*)?\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\.?$/i);
+            if(mc && !cpfs[0]) cpfs[0] = fmtCpfSig(mc[1]); else extras.push(cauda[c3]);
+            c3++;
+          }
+          funcoes = [extras.join(' | ')]; c = c3 - 1;
+        }
       }
-      nomes.forEach(function(nm, z){ sigs.push({nome:nm, oab:'', uf:'', cpf:'', funcao:funcoes[z] || ''}); });
+      nomes.forEach(function(nm, z){ sigs.push({nome:nm, oab:'', uf:'', cpf:cpfs[z] || '', funcao:funcoes[z] || ''}); });
       continue;
     }
     resto.push(lc);
   }
-  if(sigs.length){ res.sigNome = sigs[0].nome; res.sigFuncao = sigs[0].funcao; res.sigExtra = sigs.slice(1); }
-  res.aposAssinatura = resto.join('\n').replace(/\[\[TRACOS \d+\]\]/g, '______________________________');
+  if(sigs.length){ res.sigNome = sigs[0].nome; res.sigCpf = sigs[0].cpf; res.sigFuncao = sigs[0].funcao; res.sigExtra = sigs.slice(1); }
+  res.aposAssinatura = tracosDeVolta(resto.join('\n'));
   return res;
 }
 
@@ -2309,8 +2399,8 @@ function parsearPeticao(raw, opts){
   // complemento do título: "com pedido de...", "em face de ...", "contra o acórdão..."
   var APOS_TIT_RE = /^(em\s+face|contra\b|em\s+desfavor|nos\s+autos|pel[oa]s\s+(fundamentos|raz[õo]es|motivos))/i;
   var QUALIF_RE = /\bvem\b|\bCPF\b|\bCNPJ\b|inscrit|residente|qualificad/i;
-  var LUGAR_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}),\s+(\d{1,2})\s+de\s+([a-zà-ÿç]+)\s+de\s+(\d{4})/i;
-  var LUGAR_SO_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}),/;
+  var LUGAR_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}(?:\s+para\s+[A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2})?),\s+(\d{1,2})\s+de\s+([a-zà-ÿç]+)\s+de\s+(\d{4})/i;
+  var LUGAR_SO_RE = /([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2}(?:\s+para\s+[A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]+\/[A-Z]{2})?),/;
   // continuação do endereçamento num parágrafo separado: "DA 4ª VARA...", "COMARCA DE..."
   var ENDER_CONT_RE = /^(D[AOE]S?|NA|NO|EM|COMARCA|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O|TRIBUNAL|JU[ÍI]Z|VARA|\d+[ªº])\b/;
 
@@ -2326,7 +2416,8 @@ function parsearPeticao(raw, opts){
   function tituloDe(k){
     var l = linhas[k];
     if(!l || l.length > 180 || ehMarcaImagem(l) || l.indexOf('\t') >= 0) return null;
-    var continua = /^[a-zà-ÿ]/.test(proxima(k));   // a linha seguinte continua a frase: não é título
+    // a linha seguinte continua a frase: não é título (a não ser que seja alínea: "11. Pedidos" / "a) Conhecer...")
+    var px = proxima(k), continua = /^[a-zà-ÿ]/.test(px) && !/^[a-z](?:\.\d{1,2})?[.)\-–]\s/.test(px);
     var m = l.match(NUMHEAD_RE);
     if(m && !continua && !/[.,:]$/.test(l) && !/\.\s+[A-ZÀ-Ý]/.test(m[2])) return {nivel:1, texto:m[2].trim(), num:m[1]};
     var s = ehSubsecao(l);
@@ -2350,14 +2441,17 @@ function parsearPeticao(raw, opts){
   var i = 0;
   while(i < linhas.length && !linhas[i]) i++;
   var ender = [];
+  // "À Coordenação-Geral de ..." em letra comum abaixo do 1º destinatário (órgãos administrativos, INPI), mesmo após linha em branco
+  function enderOrgao(x){ return /^(?:AOS?|Aos?|ÀS?|Às?)\s+[A-ZÀ-Ý]/.test(x) && x.length <= 160 && !/[.;:]$/.test(x); }
   while(i < linhas.length && !opts.semEnder){
     var le = linhas[i];
     if(!le){
       var pe = proxima(i);
-      if(ender.length && pe && ehMaiusculas(pe) && (ENDER_CONT_RE.test(pe) || ENDER_KW.test(pe)) && !PROC_RE.test(pe)){ i++; continue; }
+      if(ender.length && pe && ((ehMaiusculas(pe) && (ENDER_CONT_RE.test(pe) || ENDER_KW.test(pe))) || enderOrgao(pe)) && !PROC_RE.test(pe)){ i++; continue; }
       break;
     }
-    if(!(ehMaiusculas(le) || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
+    // "À Coordenação-Geral de ..." em minúsculas logo abaixo do 1º destinatário (órgãos administrativos, INPI)
+    if(!(ehMaiusculas(le) || (ender.length && enderOrgao(le)) || (!ender.length && ENDER_KW.test(le))) || PROC_RE.test(le) || /^PARECER\b/i.test(le)) break;
     ender.push(le); i++;
   }
   resultado.enderecamento = ender.join('\n');
@@ -2601,6 +2695,15 @@ function parsearPeticao(raw, opts){
   if(ultimaSig < 0 && jLocal >= 0){
     var jTit = cauda.findIndex(function(x, j){ return j > jLocal && x && x[0] !== '[' && ehMaiusculas(x) && x.length <= 120 && !FECH_RE.test(x); });
     if(jTit >= 0) ultimaSig = jTit - 1;
+    else {
+      // assinatura com campos em branco ("____", "[NOME DO PROCURADOR]", "[OAB/UF ...]"): o resto é texto após a assinatura
+      var jPh = -1;
+      for(var jp = jLocal + 1, vistosPh = 0; jp < cauda.length && vistosPh < 6; jp++){
+        var xp = cauda[jp]; if(!xp) continue; vistosPh++;
+        if(/^_{5,}$/.test(xp) || /^\[[^\]]{2,80}\]$/.test(xp)) jPh = jp; else break;
+      }
+      if(jPh >= 0) ultimaSig = jPh;
+    }
   }
   if(ultimaSig >= 0){
     resultado.aposAssinatura = cauda.slice(ultimaSig + 1).map(function(x, j){

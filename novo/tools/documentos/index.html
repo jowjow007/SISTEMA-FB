@@ -175,10 +175,30 @@ body.modo-cobrancas #pag-status{display:none}
     }
     .doc-page:last-child{page-break-after:auto;break-after:auto;}
   }
+  /* trazido do portal atual (sincronização 17/12/2026) */
+  /* ---- timbrado do parceiro: Fonseca, Braga e Oliveira (10/12/2026, mesmo desenho da aba Contratos) ---- */
+  .doc-fundo-fbo{position:absolute;inset:0;width:210mm;height:297mm;z-index:0;pointer-events:none;user-select:none;}
+  .doc-header-fbo{position:absolute;top:7mm;left:0;right:0;text-align:center;z-index:1;pointer-events:none;}
+  .doc-header-fbo img{height:24mm;}
+  .doc-advs-fbo{position:absolute;top:9mm;right:12mm;width:50mm;z-index:1;pointer-events:none;}
+  .doc-page.fbo .doc-pagenum{right:18mm;bottom:22mm;background:transparent;}
+  .doc-page.fbo .doc-content{top:38mm;}
+  .doc-footer{position:absolute;left:18mm;right:18mm;bottom:10mm;z-index:1;font-size:7.6pt;color:#1a1a1a;text-align:center;border-top:1.4pt solid #8a1f1a;padding-top:2.4mm;}
+  .doc-footer .l1{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:1mm;font-weight:600;}
+  .doc-footer .l2{display:flex;align-items:center;justify-content:center;gap:5px;color:#333;}
+  .doc-footer svg{width:9px;height:9px;flex:0 0 auto;overflow:visible;}
+  .timbre-esc{display:flex;gap:6px;}
+  .timbre-esc label{flex:1;display:flex;align-items:center;gap:6px;font-size:.8rem;border:1px solid var(--line-strong);border-radius:8px;padding:7px 9px;cursor:pointer;}
+  .timbre-esc label:has(input:checked){border-color:var(--red,#a3262a);background:rgba(163,38,42,.12);}
+  .end-grid{display:grid;grid-template-columns:3fr 1fr;gap:0 8px;}
+  .cep-linha{display:grid;grid-template-columns:150px 1fr;gap:0 10px;align-items:center;}
+  .cep-status{font-size:.72rem;color:var(--muted);line-height:1.3;}
+  .cep-status.ok{color:var(--ok,#4caf6e);}
+  .cep-status.erro{color:var(--err,#e0614f);}
 </style>
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=38">
 <script src="../../assets/ds-teste.js?v=35" defer></script>
-<script src="../../assets/pessoas-base.js?v=1"></script>
+<script src="../../assets/pessoas-base.js?v=2"></script>
 </head>
 <body>
 <header>
@@ -195,6 +215,15 @@ body.modo-cobrancas #pag-status{display:none}
         <h2>Tipo de documento</h2>
         <p class="desc">Escolha o modelo desejado.</p>
         <div class="segmented" id="tipo-seg"></div>
+      </div>
+
+      <div class="card" id="card-timbrado">
+        <h2>Timbrado</h2>
+        <div class="timbre-esc" id="doc-timbrado">
+          <label><input type="radio" name="doc-timbrado" value="fb" checked> Fonseca e Braga</label>
+          <label><input type="radio" name="doc-timbrado" value="fbo"> Fonseca, Braga e Oliveira (parceiro)</label>
+        </div>
+        <p class="hint" id="timbrado-hint" style="display:none;margin-top:8px;">Na procuração, o Dr. Eliseu Marques de Oliveira entra entre os outorgados.</p>
       </div>
 
       <div class="card tipo-hidden" id="card-cobrancas" data-tipo-only="cobrancas">
@@ -783,7 +812,9 @@ const ESCRITORIO_ENDERECO='Rua Senador Salgado Filho, nº. 426, Bairro Tabajaras
 function novaPessoa(){
   return {tipo:'pf',
     nome:'', nacionalidade:'', estadoCivil:'', profissao:'', cpf:'', endereco:'',
+    logradouro:'', numero:'', complemento:'', bairro:'', cidadeUf:'', cep:'',
     razaoSocial:'', cnpj:'', sedeCidade:'Uberlândia', sedeEstado:'Minas Gerais', sedeEndereco:'',
+    sedeLogradouro:'', sedeNumero:'', sedeComplemento:'', sedeBairro:'', sedeCep:'',
     repCargo:'sócio(a)', repNome:'', repNacionalidade:'', repProfissao:'', repCpf:''};
 }
 (function(){
@@ -800,7 +831,54 @@ function novaPessoa(){
     }});
   });
 })();
+/* Endereço em campos separados (10/12/2026): rua, número, complemento, bairro, cidade/UF e CEP. O texto montado vai
+   para o.endereco (e o.sedeEndereco na PJ), que é o que o documento, o histórico e a base de pessoas já usam.
+   Documento antigo (endereço numa linha só) aparece inteiro no campo da rua. */
+function montarEndereco(log, num, compl, bairro, cidUf, cep){
+  const t=x=>String(x||'').trim();
+  const b=t(bairro), c=t(cep);
+  const rua = t(log) ? t(log)+(t(num)?', nº '+t(num):'') : (t(num)?'nº '+t(num):'');
+  return [rua, t(compl), b ? (/^(bairro|b\.)\s/i.test(b) ? b : 'Bairro '+b) : '', t(cidUf), c ? (/^cep\b/i.test(c) ? c : 'CEP '+c) : ''].filter(Boolean).join(', ');
+}
+const END_PF=['logradouro','numero','complemento','bairro','cidadeUf','cep'];
+const END_PJ=['sedeLogradouro','sedeNumero','sedeComplemento','sedeBairro','sedeCep'];
+function prepararEndereco(o){
+  if(!END_PF.some(k=>o[k]) && o.endereco) o.logradouro=o.endereco;
+  if(!END_PJ.some(k=>o[k]) && o.sedeEndereco) o.sedeLogradouro=o.sedeEndereco;
+}
+function recomporEndereco(o, campo){
+  if(END_PF.indexOf(campo)>=0) o.endereco=montarEndereco(o.logradouro,o.numero,o.complemento,o.bairro,o.cidadeUf,o.cep);
+  if(END_PJ.indexOf(campo)>=0) o.sedeEndereco=montarEndereco(o.sedeLogradouro,o.sedeNumero,o.sedeComplemento,o.sedeBairro,'',o.sedeCep);
+}
+/* CEP → endereço (10/12/2026, mesmo serviço da Agenda): ViaCEP e, se falhar, BrasilAPI. Só o CEP sai do navegador.
+   Preenche rua, bairro e cidade (PF: Cidade/UF; PJ: cidade e estado da sede) e leva o cursor ao número. */
+const UF_NOME={AC:'Acre',AL:'Alagoas',AP:'Amapá',AM:'Amazonas',BA:'Bahia',CE:'Ceará',DF:'Distrito Federal',ES:'Espírito Santo',GO:'Goiás',MA:'Maranhão',MT:'Mato Grosso',MS:'Mato Grosso do Sul',MG:'Minas Gerais',PA:'Pará',PB:'Paraíba',PR:'Paraná',PE:'Pernambuco',PI:'Piauí',RJ:'Rio de Janeiro',RN:'Rio Grande do Norte',RS:'Rio Grande do Sul',RO:'Rondônia',RR:'Roraima',SC:'Santa Catarina',SP:'São Paulo',SE:'Sergipe',TO:'Tocantins'};
+function buscarCep(cep){
+  return fetch('https://viacep.com.br/ws/'+cep+'/json/').then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); })
+    .then(j=>j.erro ? null : {logradouro:j.logradouro||'', bairro:j.bairro||'', cidade:j.localidade||'', uf:j.uf||''})
+    .catch(()=>fetch('https://brasilapi.com.br/api/cep/v1/'+cep).then(r=>{ if(r.status===404) return null; if(!r.ok) throw new Error('serviço de CEP indisponível');
+      return r.json().then(j=>({logradouro:j.street||'', bairro:j.neighborhood||'', cidade:j.city||'', uf:j.state||''})); }));
+}
+function cepPreenche(div, o, inp){
+  const cep=inp.value.replace(/\D/g,''), pj=inp.dataset.f==='sedeCep';
+  const st=inp.closest('.cep-linha').querySelector('[data-cep-status]');
+  if(cep.length!==8){ inp.dataset.ultimo=''; return; }
+  if(inp.dataset.ultimo===cep) return;
+  inp.dataset.ultimo=cep; st.textContent='Buscando o CEP…'; st.className='cep-status';
+  buscarCep(cep).then(r=>{
+    if(inp.value.replace(/\D/g,'')!==cep) return;   // digitou outro CEP enquanto buscava
+    if(!r){ st.textContent='CEP não encontrado — preencha o endereço à mão.'; st.className='cep-status erro'; return; }
+    const por=(campo,v)=>{ if(!v) return; o[campo]=v; const el=div.querySelector('[data-f="'+campo+'"]'); if(el) el.value=v; };
+    if(pj){ por('sedeLogradouro',r.logradouro); por('sedeBairro',r.bairro); por('sedeCidade',r.cidade); por('sedeEstado',UF_NOME[r.uf]||r.uf); recomporEndereco(o,'sedeCep'); }
+    else { por('logradouro',r.logradouro); por('bairro',r.bairro); por('cidadeUf',[r.cidade,r.uf].filter(Boolean).join('/')); recomporEndereco(o,'cep'); }
+    st.textContent = r.logradouro ? '✓ Endereço encontrado — complete o número.' : '✓ Cidade encontrada (CEP geral) — complete a rua e o número.';
+    st.className='cep-status ok';
+    const num=div.querySelector('[data-f="'+(pj?(r.logradouro?'sedeNumero':'sedeLogradouro'):(r.logradouro?'numero':'logradouro'))+'"]'); if(num) num.focus();
+    scheduleRender();
+  }).catch(()=>{ inp.dataset.ultimo=''; st.textContent='Não consegui consultar o CEP agora — preencha à mão.'; st.className='cep-status erro'; });
+}
 function pessoaFieldsHtml(o){
+  prepararEndereco(o);
   return `
     <div data-bp></div>
     <div class="segmented" style="margin-bottom:10px;">
@@ -815,7 +893,20 @@ function pessoaFieldsHtml(o){
         <div class="field"><label>Profissão</label><input data-f="profissao" value="${esc(o.profissao)}"></div>
       </div>
       <div class="field"><label>CPF</label><input data-f="cpf" value="${esc(o.cpf)}" data-mask="cpf" inputmode="numeric"></div>
-      <div class="field"><label>Endereço completo (residente e domiciliado à...)</label><input data-f="endereco" value="${esc(o.endereco)}" placeholder="Rua..., nº..., Bairro..., Cidade/UF, CEP"></div>
+      <label style="display:block;font-size:.72rem;color:var(--muted);margin:8px 0 4px;">Endereço (residente e domiciliado à...)</label>
+      <div class="cep-linha">
+        <div class="field"><label>CEP</label><input data-f="cep" value="${esc(o.cep)}" data-mask="cep" inputmode="numeric" placeholder="38400-000"></div>
+        <span class="cep-status" data-cep-status>Digite o CEP: rua, bairro e cidade vêm sozinhos.</span>
+      </div>
+      <div class="end-grid">
+        <div class="field"><label>Rua / Avenida</label><input data-f="logradouro" value="${esc(o.logradouro)}" placeholder="Rua das Flores"></div>
+        <div class="field"><label>Número</label><input data-f="numero" value="${esc(o.numero)}" placeholder="123"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Complemento</label><input data-f="complemento" value="${esc(o.complemento)}" placeholder="Apto 101, Bloco B (opcional)"></div>
+        <div class="field"><label>Bairro</label><input data-f="bairro" value="${esc(o.bairro)}" placeholder="Centro"></div>
+      </div>
+      <div class="field"><label>Cidade/UF</label><input data-f="cidadeUf" value="${esc(o.cidadeUf)}" placeholder="Uberlândia/MG"></div>
     </div>
     <div class="pessoa-pj" style="${o.tipo!=='pj'?'display:none':''}">
       <div class="field"><label>Razão social</label><input data-f="razaoSocial" value="${esc(o.razaoSocial)}"></div>
@@ -824,7 +915,18 @@ function pessoaFieldsHtml(o){
         <div class="field"><label>Cidade da sede</label><input data-f="sedeCidade" value="${esc(o.sedeCidade)}"></div>
         <div class="field"><label>Estado da sede</label><input data-f="sedeEstado" value="${esc(o.sedeEstado)}"></div>
       </div>
-      <div class="field"><label>Endereço da sede</label><input data-f="sedeEndereco" value="${esc(o.sedeEndereco)}" placeholder="Av..., nº..., Bairro..., CEP"></div>
+      <div class="cep-linha">
+        <div class="field"><label>CEP da sede</label><input data-f="sedeCep" value="${esc(o.sedeCep)}" data-mask="cep" inputmode="numeric" placeholder="38400-000"></div>
+        <span class="cep-status" data-cep-status>Digite o CEP: rua, bairro, cidade e estado vêm sozinhos.</span>
+      </div>
+      <div class="end-grid">
+        <div class="field"><label>Rua / Avenida da sede</label><input data-f="sedeLogradouro" value="${esc(o.sedeLogradouro)}" placeholder="Avenida Rondon Pacheco"></div>
+        <div class="field"><label>Número</label><input data-f="sedeNumero" value="${esc(o.sedeNumero)}" placeholder="123"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Complemento</label><input data-f="sedeComplemento" value="${esc(o.sedeComplemento)}" placeholder="Sala 2 (opcional)"></div>
+        <div class="field"><label>Bairro</label><input data-f="sedeBairro" value="${esc(o.sedeBairro)}"></div>
+      </div>
       <label style="display:block;font-size:.72rem;color:var(--muted);margin:8px 0 4px;">Representante legal (assina pela empresa)</label>
       <div class="grid2">
         <div class="field"><label>Cargo</label><input data-f="repCargo" value="${esc(o.repCargo)}" placeholder="sócio / diretor / procurador"></div>
@@ -842,7 +944,9 @@ function wirePessoaBlock(div,o,rerender){
   const bp=div.querySelector('[data-bp]');
   if(bp && window.BasePessoas) BasePessoas.campoBusca(bp,{aoEscolher:c=>{ Object.assign(o, BasePessoas.paraDocPessoa(c)); rerender(); scheduleRender(); }});
   div.querySelectorAll('[data-f]').forEach(inp=>{
-    inp.addEventListener('input',()=>{ o[inp.dataset.f]=inp.value; scheduleRender(); });
+    inp.addEventListener('input',()=>{ o[inp.dataset.f]=inp.value; recomporEndereco(o, inp.dataset.f); scheduleRender();
+      if(inp.dataset.f==='cep' || inp.dataset.f==='sedeCep') cepPreenche(div, o, inp);
+    });
   });
   div.querySelectorAll('[data-settipo]').forEach(btn=>{
     btn.addEventListener('click',()=>{ o.tipo=btn.dataset.settipo; rerender(); scheduleRender(); });
@@ -852,7 +956,9 @@ function pessoaTexto(o){
   if(o.tipo==='pj'){
     return `<strong>${esc(o.razaoSocial)}</strong>, pessoa jurídica de direito privado, inscrita no CNPJ sob o n.º ${esc(o.cnpj)}, com sede na cidade de ${esc(o.sedeCidade)}, ${esc(o.sedeEstado)}, à ${esc(o.sedeEndereco)}, representado(a) por seu(sua) ${esc(o.repCargo)} <strong>${esc(o.repNome)}</strong>, ${esc(o.repNacionalidade)}, ${esc(o.repProfissao)}, inscrito(a) no CPF sob o n.º ${esc(o.repCpf)}`;
   }
-  return `<strong>${esc(o.nome)}</strong>, ${esc(o.nacionalidade)}, ${esc(o.estadoCivil)}, ${esc(o.profissao)}, inscrito(a) no CPF sob o n.º ${esc(o.cpf)}${o.endereco?`, residente e domiciliado(a) à ${esc(o.endereco)}`:''}`;
+  // campo em branco (ex.: profissão) não deixa ", ," no texto
+  const qualif=[o.nacionalidade,o.estadoCivil,o.profissao].map(x=>String(x||'').trim()).filter(Boolean).map(x=>esc(x)+', ').join('');
+  return `<strong>${esc(o.nome)}</strong>, ${qualif}inscrito(a) no CPF sob o n.º ${esc(o.cpf)}${o.endereco?`, residente e domiciliado(a) à ${esc(o.endereco)}`:''}`;
 }
 function assinaturaPessoa(o){
   if(o.tipo==='pj') return {nome:o.razaoSocial, doc:'CNPJ sob o nº. '+o.cnpj};
@@ -932,9 +1038,35 @@ document.getElementById('btn-add-procurador').addEventListener('click',()=>{
 procuradores.push(novoProcurador('HECY BRAGA DE OLIVEIRA','casado','95.948'));
 procuradores.push(novoProcurador('JONATHAN SILVA FONSECA','casado','163.443'));
 renderProcuradores();
+/* ---------- timbrado (Fonseca e Braga × parceiro Fonseca, Braga e Oliveira) ---------- */
+// no timbrado do parceiro o Dr. Eliseu entra entre os outorgados da procuração; voltar ao Fonseca e Braga tira
+const ELISEU_RE=/^\s*ELISEU\s+MARQUES\s+DE\s+OLIVEIRA\s*$/i;
+function ajustarOutorgadosAoTimbrado(){
+  const tem = procuradores.some(p=>ELISEU_RE.test(p.nome));
+  if(TIMBRADO==='fbo' && !tem) procuradores.push(novoProcurador('ELISEU MARQUES DE OLIVEIRA','','30.327'));
+  if(TIMBRADO==='fb' && tem) procuradores = procuradores.filter(p=>!ELISEU_RE.test(p.nome));
+  renderProcuradores();
+}
+function avisarTimbradoCobrancas(){
+  const fr=document.getElementById('frame-cobrancas');
+  if(fr && fr.getAttribute('src') && fr.contentWindow) fr.contentWindow.postMessage({type:'cobrancas-timbrado', timbrado:TIMBRADO}, '*');
+}
+function definirTimbrado(t, ajustar){
+  TIMBRADO = t==='fbo' ? 'fbo' : 'fb';
+  const r=document.querySelector('input[name="doc-timbrado"][value="'+TIMBRADO+'"]'); if(r) r.checked=true;
+  document.getElementById('timbrado-hint').style.display = TIMBRADO==='fbo' ? '' : 'none';
+  if(ajustar) ajustarOutorgadosAoTimbrado();
+  avisarTimbradoCobrancas();
+}
+document.querySelectorAll('input[name="doc-timbrado"]').forEach(r=>r.addEventListener('change',()=>{
+  definirTimbrado(r.value, true);
+  setTipo(currentTipo);   // botão do Docs e prévia no timbrado novo
+}));
+document.getElementById('frame-cobrancas').addEventListener('load', avisarTimbradoCobrancas);
+
 function outorgadosTexto(list){
   if(list.length===0) return '';
-  const partes = list.map(a=>`<strong>${esc(a.nome)}</strong>, brasileiro, ${esc(a.estadoCivil)}, advogado, inscrito na OAB/MG sob o nº. ${esc(a.oab)}`);
+  const partes = list.map(a=>`<strong>${esc(a.nome)}</strong>, brasileiro, ${a.estadoCivil?esc(a.estadoCivil)+', ':''}advogado, inscrito na OAB/MG sob o nº. ${esc(a.oab)}`);
   let join;
   if(partes.length===1) join=partes[0];
   else if(partes.length===2) join=partes[0]+' e '+partes[1];
@@ -1261,7 +1393,7 @@ function coletarDados(){
   document.getElementById('tr-resumo-honorarios').value = trHonValorNum>0 ? fmtMoedaBr(trHonValorNum) : '';
   document.getElementById('tr-valor-liquido').value = trValorLiquido>0 ? fmtMoedaBr(trValorLiquido) : '';
   return {
-    tipo: currentTipo,
+    tipo: currentTipo, timbrado: TIMBRADO,
     cidadeUf: val('doc-cidade-uf'),
     // data em ISO (yyyy-mm-dd) guardada à parte só para conseguir repopular o
     // campo <input type="date"> ao reabrir um documento do histórico —
@@ -1612,10 +1744,22 @@ function buildDocumento(d){
 }
 
 /* ---------- montagem visual da página (timbrado + conteúdo) ---------- */
+// timbrado em uso: 'fb' (Fonseca e Braga, imagem única) ou 'fbo' (parceiro Fonseca, Braga e Oliveira: fundo + logo +
+// lista de advogados + rodapé com os contatos do escritório, como na aba Contratos)
+let TIMBRADO='fb';
+const RODAPE_FBO = `<div class="doc-footer">
+    <div class="l1"><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.5.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.3 21 3 13.7 3 4.9 3 4.4 3.4 4 4 4h3.2c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.5.1.3 0 .7-.2 1L6.6 10.8z"/></svg><span>+55 34 3225-2737</span>
+      <span style="display:inline-block;width:6px;flex:0 0 6px;"></span><svg viewBox="0 0 24 24" fill="#8a1f1a"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6H15.7a15.9 15.9 0 00-1.3-4A8 8 0 0118.9 8zM12 4c.8 1.2 1.6 3 2 4H10c.4-1 1.2-2.8 2-4zM4.3 14a8 8 0 010-4h3.1a17 17 0 000 4H4.3zm.8 2h3.2c.3 1.5.8 2.9 1.3 4a8 8 0 01-4.5-4zm3.2-8H5.1a8 8 0 014.5-4c-.5 1.1-1 2.5-1.3 4zM12 20c-.8-1.2-1.6-3-2-4h4c-.4 1-1.2 2.8-2 4zm2.4-6H9.6a14 14 0 010-4h4.8a14 14 0 010 4zm.3 6c.5-1.1 1-2.5 1.3-4h3.2a8 8 0 01-4.5 4zm1.7-6a17 17 0 000-4h3.1a8 8 0 010 4h-3.1z"/></svg><span>www.FONSECAEBRAGA.com.br</span></div>
+    <div class="l2"><svg viewBox="0 0 24 24" fill="#333"><path d="M12 2C7.6 2 4 5.6 4 10c0 5.4 7 11.5 7.3 11.7.2.2.5.3.7.3s.5-.1.7-.3C13 21.5 20 15.4 20 10c0-4.4-3.6-8-8-8zm0 11a3 3 0 110-6 3 3 0 010 6z"/></svg><span>Rua Senador Salgado Filho, 426, B. Tabajaras | UBERLÂNDIA / MG | CEP 38400-236</span></div>
+  </div>`;
 function makePageShell(){
   const page=document.createElement('div');
-  page.className='doc-page';
-  page.innerHTML = `<img class="doc-bg" src="../../assets/timbrado-bg.png" alt="">`
+  page.className='doc-page'+(TIMBRADO==='fbo'?' fbo':'');
+  page.innerHTML = (TIMBRADO==='fbo'
+      ? `<img class="doc-bg doc-fundo-fbo" src="../../assets/timbre-fbo/fundo.jpg" alt="">`
+        + `<img class="doc-advs-fbo" src="../../assets/timbre-fbo/advogados.png" alt="">`
+        + `<div class="doc-header-fbo"><img src="../../assets/timbre-fbo/logo-light.png" alt="Fonseca, Braga e Oliveira"></div>` + RODAPE_FBO
+      : `<img class="doc-bg" src="../../assets/timbrado-bg.png" alt="">`)
     + `<div class="doc-pagenum"></div>`
     + `<div class="doc-autor"></div>`
     + `<div class="doc-content"></div>`;
@@ -1776,6 +1920,8 @@ function montarInformativo(){
     t.push('✍️ *Solicitação de Autorização Expressa*\n\n'+(vocativo?vocativo+', s':'S')+'olicitamos a gentileza de responder a esta mensagem confirmando expressamente:\n\n"Autorizo '+a+'."\n\nou\n\n"Não desejo '+n+'."');
   }
   t.push('Estamos à total disposição para esclarecer qualquer dúvida referente ao informativo ou aos próximos passos!');
+  // a mensagem não tem papel timbrado: no timbrado do parceiro sai assinada pelo escritório em conjunto
+  if(TIMBRADO==='fbo') t.push('*Fonseca, Braga e Oliveira Sociedade de Advogados*');
   return t.join('\n\n');
 }
 function zapParaHtml(txt){
@@ -1832,7 +1978,8 @@ function setTipo(id){
     el.classList.toggle('tipo-hidden', !tipos.includes(id));
   });
   // botão Docs (gerador docx no modelo timbrado) para o Termo de Repasse e a Petição de Ciência
-  const comDocs = id==='termo_repasse' || id==='peticao_ciencia';
+  // (o modelo .docx é o timbrado Fonseca e Braga: no timbrado do parceiro só o PDF)
+  const comDocs = (id==='termo_repasse' || id==='peticao_ciencia') && TIMBRADO==='fb';
   const btnDocs=document.getElementById('btn-docs');
   const descDocs=document.getElementById('desc-exportar-docs');
   if(btnDocs){ btnDocs.style.display=comDocs?'':'none'; }
@@ -1951,6 +2098,7 @@ document.querySelector('.form-col').addEventListener('input', e=>{
   if(mask==='cpf') e.target.value = maskCPF(e.target.value);
   else if(mask==='money') e.target.value = maskMoneyBr(e.target.value);
   else if(mask==='cnpj') e.target.value = maskCNPJ(e.target.value);
+  else if(mask==='cep'){ const d=e.target.value.replace(/\D/g,'').slice(0,8); e.target.value = d.length>5 ? d.slice(0,5)+'-'+d.slice(5) : d; }
 }, true);
 
 /* ---------- delegação: qualquer campo estático dispara novo render ---------- */
@@ -1990,7 +2138,7 @@ async function aguardarImagensDeFundo(pageEls){
   // a página sai sem o fundo — garante que cada <img class="doc-bg"> terminou de carregar.
   // (sem usar img.decode(): em alguns navegadores/modos ela nunca resolve para imagens já
   // completas fora do viewport, travando a geração do PDF; img.complete já é suficiente aqui.)
-  const imgs = pageEls.map(p=>p.querySelector('.doc-bg')).filter(Boolean);
+  const imgs = [].concat.apply([], pageEls.map(p=>Array.from(p.querySelectorAll('img'))));   // fundo e, no timbrado do parceiro, logo e advogados
   await Promise.all(imgs.map(img=>{
     if(img.complete && img.naturalWidth>0) return Promise.resolve();
     return new Promise(res=>{ img.addEventListener('load',res,{once:true}); img.addEventListener('error',res,{once:true}); });
@@ -2310,6 +2458,7 @@ document.getElementById('docs-notif-close').addEventListener('click',function(){
 const OAB_CONHECIDOS = {
   'HECY BRAGA DE OLIVEIRA': {nacionalidade:'brasileiro'},
   'JONATHAN SILVA FONSECA': {nacionalidade:'brasileiro'},
+  'ELISEU MARQUES DE OLIVEIRA': {nacionalidade:'brasileiro'},
   'MICAELA LINO COSTA': {nacionalidade:'brasileira'}
 };
 const ESTADO_CIVIL_CODES = { solteiro:'solteiro(a)', casado:'casado(a)', uniao_estavel:'em união estável' };
@@ -2388,6 +2537,7 @@ function salvarHistorico(d){
   if(window.BasePessoas) BasePessoas.guardar(BasePessoas.pessoasDeDocumento(d));
 }
 function preencherFormulario(d){
+  definirTimbrado(d.timbrado, false);   // documento antigo (sem o campo) abre no Fonseca e Braga
   setTipo(d.tipo);
   document.getElementById('doc-cidade-uf').value = d.cidadeUf || 'Uberlândia/MG';
   // documento reaberto do histórico sai com a data de hoje, não a da geração antiga
