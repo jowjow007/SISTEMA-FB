@@ -647,6 +647,8 @@ function ix(){
   var X = IX = {atividades:new Map(), clientes:new Map(), casos:new Map(), publicacoes:new Map(), filhas:new Map(), porCaso:new Map(), procsCli:new Map(), casoNum:new Map()};
   function por(m, chave, o){ var l = m.get(chave); if (!l) m.set(chave, l = []); l.push(o); }
   ['atividades', 'clientes', 'casos', 'publicacoes'].forEach(function(l){ D[l].forEach(function(o){ X[l].set(o.id, o); }); });
+  // v391: id de um cadastro que foi juntado a outro (Juntar repetidos) abre o que ficou
+  ['clientes', 'casos'].forEach(function(l){ D[l].forEach(function(o){ (o.idsAntigos || []).forEach(function(v){ if (!X[l].has(v)) X[l].set(v, o); }); }); });
   D.casos.forEach(function(k){ (k.clientes || []).forEach(function(c){ por(X.procsCli, c, k); }); var n = soDig(k.numero); if (n && !X.casoNum.has(n)) X.casoNum.set(n, k); });
   D.atividades.forEach(function(a){ if (a.paiId) por(X.filhas, a.paiId, a); });
   D.atividades.forEach(function(a){ var k = casoDe(a); if (k) por(X.porCaso, k.id, a); });
@@ -2284,7 +2286,7 @@ function prepararAstrea(ag, ct){
     var extra = []; if (docBruto && !doc) extra.push('CPF/CNPJ no Astrea: ' + docBruto);
     Object.keys(r).forEach(function(k){ var v = txtAst(r[k]); if (!BASECT[k] && v) extra.push(k + ': ' + v); });
     if (txtAst(r['Comentários'])) extra.push(txtAst(r['Comentários']));
-    var id = 'astc_' + (soDig(r['Código']) || hashAst(nome + '|' + doc)), ja = (doc && porDoc[doc]) || (cliente(id) ? id : '');
+    var id = 'astc_' + (soDig(r['Código']) || hashAst(nome + '|' + doc)), ja = (doc && porDoc[doc]) || (cliente(id) ? cliente(id).id : '');
     if (doc && !porDoc[doc]) porDoc[doc] = id;
     P.clientes.push({id:ja || id, novo:!ja, dados:{tipo:pj ? 'PJ' : 'PF', nome:nome, doc:doc, fone:txtAst(r['Telefone']), email:txtAst(r['Email']), endereco:txtAst(r['Endereço']), obs:extra.join('\n'),
       astreaTipo:/cliente/i.test(tipoA) ? 'Cliente' : 'Contato', astrea:true, criadoPor:EU, criadoEm:quandoAst(r['Data de cadastro']) || agora()}});
@@ -2309,7 +2311,8 @@ function prepararAstrea(ag, ct){
     var base = 'ast_' + hashAst([r['Data'], r['Hora'], r['Tipo'], resp, r['Título'], tits, num, r['Data de criação'], txtAst(r['Observação da atividade']).slice(0, 300)].join('|'));
     cont[base] = (cont[base] || 0) + 1; var id = cont[base] > 1 ? base + '_' + cont[base] : base;
     var pr = norm(r['Prioridade']);
-    var jaBkp = doBkp[tipo + '|' + (dt ? dt.d : '') + '|' + norm(txtAst(r['Título']) || TIPOS[tipo]).replace(/\s+/g, ' ').trim() + '|' + (kch ? 'astk_' + hashAst(kch) : '')];
+    var kAt = kch ? caso('astk_' + hashAst(kch)) : null;
+    var jaBkp = doBkp[tipo + '|' + (dt ? dt.d : '') + '|' + norm(txtAst(r['Título']) || TIPOS[tipo]).replace(/\s+/g, ' ').trim() + '|' + (kch ? (kAt ? kAt.id : 'astk_' + hashAst(kch)) : '')];
     P.atividades.push({id:id, novo:!atv(id) && !jaBkp, kch:kch, resp:resp, etqs:etqs, cancel:cancel, temCriacao:!!dataAst(r['Data de criação']), dados:{tipo:tipo, titulo:txtAst(r['Título']) || TIPOS[tipo], data:dt ? dt.d : '', hora:hora,
       prioridade:/urg/.test(pr) ? 'Urgente' : /alta/.test(pr) ? 'Alta' : /media/.test(pr) ? 'Média' : 'Baixa', descricao:String(r['Observação da atividade'] || ''),
       concluida:!aberta, concluidaEm:aberta ? null : (quandoAst(r['Data de conclusão']) || (dt ? dt.d + 'T12:00:00-03:00' : agora())), coluna:aberta ? 'A Fazer' : 'Concluído',
@@ -2323,7 +2326,7 @@ function prepararAstrea(ag, ct){
   P.listaCasos = Object.keys(P.casos).map(function(ch){ var k = P.casos[ch], tn = nomeBusca(k.titulo);
     var ach = nomes.filter(function(x){ return tn.indexOf(x.n) >= 0; }).sort(function(a, b){ return (b.cli - a.cli) || (b.n.length - a.n.length); });
     var ids = []; ach.forEach(function(x){ if (ids.indexOf(x.id) < 0 && ids.length < 4) ids.push(x.id); });
-    k.id = 'astk_' + hashAst(ch); k.novo = !caso(k.id); k.clientes = ids; k.status = k.aberta || k.ultima >= corte ? 'ativo' : 'arquivado'; return k; });
+    k.id = 'astk_' + hashAst(ch); var kj = caso(k.id); if (kj) k.id = kj.id; k.novo = !kj; k.clientes = ids; k.status = k.aberta || k.ultima >= corte ? 'ativo' : 'arquivado'; return k; });
   return P;
 }
 // ---------- atualização (28/11/2026): ao importar de novo, além do que é novo, acha o que MUDOU no Astrea ----------
@@ -2363,7 +2366,8 @@ function conciliarAstrea(P){
   existentes.forEach(function(x){ if (usados[x.id] || noArquivo[x.id]) return; var k = chave(x.criadoEm, x.tipo, x.casoId); if (k) (grupos[k] = grupos[k] || []).push(x); });
   var pares = [];
   P.atividades.forEach(function(a){ if (!a.novo || !a.temCriacao) return;
-    var g = grupos[chave(a.dados.criadoEm, a.dados.tipo, a.kch ? 'astk_' + hashAst(a.kch) : '')] || [];
+    var kg = a.kch ? caso('astk_' + hashAst(a.kch)) : null;
+    var g = grupos[chave(a.dados.criadoEm, a.dados.tipo, a.kch ? (kg ? kg.id : 'astk_' + hashAst(a.kch)) : '')] || [];
     g.forEach(function(x){ var s = notaAstrea(a, x); if (s >= 2 || (g.length === 1 && s >= 1)) pares.push([s, a, x]); }); });
   pares.sort(function(p, q){ return q[0] - p[0]; });
   var feitos = {};

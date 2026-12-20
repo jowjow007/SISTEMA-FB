@@ -98,6 +98,8 @@
 
     // ---- contatos → clientes ----
     var exCli = {porId:{}, porDoc:{}, porNome:{}};
+    // v391: cadastro juntado (Arquivos › Juntar repetidos) guarda os ids que absorveu: o código antigo do Astrea cai nele
+    X.clientes.forEach(function(c){ (c.idsAntigos || []).forEach(function(v){ exCli.porId[v] = c; }); });
     X.clientes.forEach(function(c){ exCli.porId[c.id] = c; if (c.doc) exCli.porDoc[soDig(c.doc)] = c; var k = chaveTit(c.nome); (exCli.porNome[k] = exCli.porNome[k] || []).push(c); });
     var cliDe = {};   // código do contato → id do cliente na Agenda
     (T['Contatos'] || []).forEach(function(r){
@@ -125,6 +127,7 @@
 
     // ---- processos → casos ----
     var exCaso = {porId:{}, porNum:{}, porTit:{}};
+    X.casos.forEach(function(k){ (k.idsAntigos || []).forEach(function(v){ exCaso.porId[v] = k; }); });
     X.casos.forEach(function(k){ exCaso.porId[k.id] = k; var n = soDig(k.numero); if (n) exCaso.porNum[n] = k; if (!n){ var t = chaveTit(k.titulo); (exCaso.porTit[t] = exCaso.porTit[t] || []).push(k); } });
     var casoDe = {};   // código do processo → id do caso na Agenda
     var docsPorCaso = {};
