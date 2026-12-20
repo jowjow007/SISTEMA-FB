@@ -35,7 +35,7 @@ const PER_PAG = [PER_VENC[0], { id: 'pay_f3', customer: 'cus_A', value: 300, net
 const vencidas = [];
 for (let i = 0; i < 230; i++) vencidas.push({ id: 'pay_v' + i, customer: i % 2 ? 'cus_A' : 'cus_B', value: 1100 + i, originalValue: i === 0 ? null : 1000 + i, dueDate: '2026-11-10', originalDueDate: i === 1 ? '2026-10-05' : null, status: 'OVERDUE', billingType: 'BOLETO', invoiceNumber: '000' + i, invoiceUrl: 'https://www.asaas.com/i/' + i, deleted: false });
 const aVencer = [{ id: 'pay_p1', customer: 'cus_C', value: 500, dueDate: '2026-12-20', status: 'PENDING', billingType: 'PIX', invoiceUrl: 'https://evil.example/x' }, { id: 'pay_p2', customer: 'cus_A', value: 700, dueDate: '2026-12-25', status: 'PENDING', billingType: 'UNDEFINED', deleted: true }];
-const CLIENTES = { cus_A: { name: 'Condomínio Teste A', cpfCnpj: '12.345.678/0001-90' }, cus_B: { name: 'Fulano de Tal', cpfCnpj: '12345678901' } };
+const CLIENTES = { cus_A: { name: 'Condomínio Teste A', cpfCnpj: '12.345.678/0001-90', email: 'contato@teste.invalid', mobilePhone: '(34) 99999-0000', phone: '3433330000' }, cus_B: { name: 'Fulano de Tal', cpfCnpj: '12345678901', email: 'nao-e-email', phone: '34 3333-1111' } };
 
 let chamadasAsaas = [], metodoNaoGet = false, modoAsaas = 'normal';
 globalThis.fetch = async (url, opts) => {
@@ -187,6 +187,31 @@ confere('fim antes do início recusado', r.status === 400, r);
 r = await chamar('/cobrancas', ENV_TESTE, { uid: 'finGestor' });
 confere('liberação do Financeiro não abre a rota do admin', r.status === 403, r);
 confere('nunca usou método diferente de GET (Financeiro)', !metodoNaoGet);
+
+console.log('Financeiro (inadimplentes)');
+chamadasAsaas = [];
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, { uid: 'dono', tokenExtra: DONO_TOK });
+const I = r.body.vencidas || [];
+confere('dono vê as 230 vencidas (sem as a vencer)', r.status === 200 && I.length === 230 && I.every(x => x.id.startsWith('pay_v')), { st: r.status, n: I.length, e: r.body.error });
+confere('só pediu OVERDUE ao Asaas', chamadasAsaas.filter(c => c.url.includes('/payments')).every(c => c.url.includes('status=OVERDUE')));
+confere('2 clientes buscados', chamadasAsaas.filter(c => c.url.includes('/customers/')).length === 2 && r.body.clientes === 2, r.body.clientes);
+const iA = I.find(x => x.id === 'pay_v1'), iB = I.find(x => x.id === 'pay_v0');
+confere('celular tem preferência e vira só dígitos', iA.telefone === '34999990000' && iB.telefone === '3433331111', [iA.telefone, iB.telefone]);
+confere('e-mail inválido sai em branco', iA.email === 'contato@teste.invalid' && iB.email === '', [iA.email, iB.email]);
+confere('campos da cobrança', iA.fatura === '0001' && iA.forma === 'Boleto Bancário' && iA.tipoCobranca === 'Avulsa' && iA.vencimento === '2026-10-05' && iA.valor === 1001 && iA.link === 'https://www.asaas.com/i/1', iA);
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, { uid: 'finGestor' });
+confere('gestor liberado vê os inadimplentes', r.status === 200 && r.body.vencidas.length === 230, r.status);
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, { uid: 'finAud' });
+confere('auditor NÃO vê os inadimplentes', r.status === 403, r);
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, { uid: 'membroSem' });
+confere('equipe sem liberação: 403', r.status === 403, r);
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, { uid: 'clienteFin' });
+confere('cliente do portal: 403', r.status === 403, r);
+r = await chamar('/financeiro/inadimplentes', ENV_TESTE, {});
+confere('sem login: 401', r.status === 401, r);
+r = await chamar('/cobrancas', ENV_TESTE, { uid: 'admin1' });
+confere('rota do admin continua sem e-mail/telefone', r.status === 200 && r.body.cobrancas.every(c => !('email' in c) && !('telefone' in c)));
+confere('nunca usou método diferente de GET (inadimplentes)', !metodoNaoGet);
 
 console.log('\n' + ok + ' ok, ' + falhas + ' falha(s)');
 process.exit(falhas ? 1 : 0);

@@ -22,6 +22,8 @@ export const MENU = [
     ['clientes', 'Clientes'], ['contratos', 'Contratos de assessoria'], ['honorarios-avulsos', 'Honorários avulsos'], ['honorarios-exito', 'Honorários de êxito'],
     ['sucumbenciais', 'Honorários sucumbenciais'], ['parcelamentos', 'Parcelamentos'], ['reembolsos', 'Reembolsos'], ['inadimplencia', 'Cobranças e inadimplência'],
     ['repasses', 'Repasses de parceiros'], ['resultados-cliente', 'Resultados por cliente']] },
+  { g: 'Inadimplência', ic: 'alert', itens: [
+    ['inadimplentes-asaas', 'Inadimplentes (Asaas)']] },
   { g: 'Importar lançamentos', ic: 'plug', itens: [
     ['importacoes', 'Central de importações'], ['importar-asaas', 'Importar dados do Asaas'], ['importar-extratos', 'Importar extratos bancários'], ['importar-meudinheiro', 'Migrar do Meu Dinheiro'],
     ['extrato-asaas', 'Extrato Asaas'], ['cobrancas-asaas', 'Cobranças Asaas'], ['nao-conciliadas', 'Movimentações não conciliadas'], ['regras', 'Regras de preenchimento'],
@@ -51,7 +53,7 @@ export const ROTAS = {
   'sucumbenciais': ['honorarios', 'porCategoria', { codigos: 'rec.sucumbencia', titulo: 'Honorários sucumbenciais' }],
   'reembolsos': ['honorarios', 'porCategoria', { codigos: 'rec.reembolso,desp.reembolsaveis', titulo: 'Reembolsos e despesas reembolsáveis' }],
   'honorarios-exito': ['honorarios', 'exito'], 'parcelamentos': ['honorarios', 'parcelamentos'], 'inadimplencia': ['honorarios', 'inadimplencia'],
-  'repasses': ['honorarios', 'repasses'], 'resultados-cliente': ['honorarios', 'resultadosCliente'],
+  'inadimplentes-asaas': ['inadimplentes', 'inadimplentesAsaas'], 'repasses': ['honorarios', 'repasses'], 'resultados-cliente': ['honorarios', 'resultadosCliente'],
   'importacoes': ['importacao', 'central', {}], 'importar-asaas': ['importacao', 'central', { fonte: 'asaas' }], 'importar-extratos': ['importacao', 'central', { fonte: 'banco' }], 'importar-meudinheiro': ['importacao', 'central', { fonte: 'meudinheiro' }],
   'extrato-asaas': ['importacao', 'extratoImportado', { fonte: 'asaas' }], 'nao-conciliadas': ['importacao', 'extratoImportado', { status: 'pendente' }],
   'cobrancas-asaas': ['importacao', 'cobrancas'], 'historico-importacoes': ['importacao', 'historico'], 'config-integracoes': ['importacao', 'integracoes'], 'integracoes': ['importacao', 'integracoes'],
@@ -76,6 +78,6 @@ export const MODULOS = {
   dashboard: () => import('./views/dashboard.js'), lancamentos: () => import('./views/lancamentos.js'), contas: () => import('./views/contas.js'),
   conciliacao: () => import('./views/conciliacao.js'), honorarios: () => import('./views/honorarios.js'), importacao: () => import('./views/importacao.js'),
   gestao: () => import('./views/gestao.js'), metas: () => import('./views/metas.js'), relatorios: () => import('./views/relatorios.js'),
-  cadastros: () => import('./views/cadastros.js'), admin: () => import('./views/admin.js'),
+  cadastros: () => import('./views/cadastros.js'), admin: () => import('./views/admin.js'), inadimplentes: () => import('./views/inadimplentes.js'),
 };
 

@@ -129,7 +129,7 @@ def main():
             pd = abrir(cd, DONO_EMAIL)
             ok(F.esperar(pd, "document.getElementById('app').innerText.includes('Primeiro acesso ao Financeiro')", 30000), 'dono vê o primeiro acesso', texto(pd)[:300])
             pd.click('#f button')
-            ok(F.esperar(pd, "!!document.getElementById('ptabs') && document.querySelectorAll('#ptabs button').length === 9", 30000), 'abriu com as 9 abas no topo', texto(pd)[:300])
+            ok(F.esperar(pd, "!!document.getElementById('ptabs') && document.querySelectorAll('#ptabs button').length === 10", 30000), 'abriu com as 10 abas no topo', texto(pd)[:300])
             ok(pd.evaluate("!document.querySelector('.sidebar')"), 'sem menu lateral')
             abas = pd.evaluate("Array.from(document.querySelectorAll('#ptabs button')).map(b => b.innerText.trim())")
             ok(abas[:3] == ['Visão geral', 'Gestão do negócio', 'Movimentações e caixa'], 'ordem das abas', abas)
