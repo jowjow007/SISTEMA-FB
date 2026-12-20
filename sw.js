@@ -169,6 +169,10 @@ self.addEventListener('notificationclick', (event) => {
   const dados = event.notification.data || {};
   const conversaId = dados.conversaId || '';
   const link = new URL(dados.link || './', self.location.href).href;
+  // fecha também as outras notificações da mesma conversa (20/12/2026: no Android ficavam na barra depois do toque)
+  self.registration.getNotifications().then((ns) => ns.forEach((n) => {
+    if (!conversaId || (n.data && n.data.conversaId) === conversaId) n.close();
+  })).catch(() => null);
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lista) => {
     // cada ferramenta do portal é um quadro (iframe) que também aparece aqui: a mensagem tem de ir para a janela
     // principal, senão ela só volta para a frente na tela em que estava (era o caso: abria na página inicial)

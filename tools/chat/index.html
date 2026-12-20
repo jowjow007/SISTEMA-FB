@@ -3682,6 +3682,24 @@
 
   // ---------------- boot ----------------
 
+  // Notificações do celular (push) e da página: somem quando a conversa fica lida, aqui ou em outro aparelho (20/12/2026)
+  function fecharNotificacoesLidas(lista){
+    try {
+      var lidas = {};
+      lista.forEach(function(c){ if (!((c.naoLidoPor && c.naoLidoPor[myUid]) > 0)) lidas[c.id] = true; });
+      if (!('serviceWorker' in navigator) || !navigator.serviceWorker.getRegistration) return;
+      navigator.serviceWorker.getRegistration().then(function(reg){
+        if (!reg || !reg.getNotifications) return;
+        return reg.getNotifications().then(function(ns){
+          ns.forEach(function(n){
+            var id = (n.data && n.data.conversaId) || String(n.tag || '').replace(/^(fb-)?chat-/, '');
+            if (id && lidas[id]) n.close();
+          });
+        });
+      }).catch(function(){});
+    } catch (e) {}
+  }
+
   var naoLidoAnterior = null; // null = ainda não recebeu a primeira carga desta sessão
 
   function iniciarListeners(){
@@ -3725,6 +3743,7 @@
       naoLidoAnterior = {};
       conversas.forEach(function(c){ naoLidoAnterior[c.id] = (c.naoLidoPor && c.naoLidoPor[myUid]) || 0; });
       atualizarBadgeApp(conversas);
+      fecharNotificacoesLidas(conversas);
 
       renderConvList();
       if (activeId){
