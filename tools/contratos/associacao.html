@@ -473,7 +473,9 @@
       const d = desligados[uid], est = d.tipoColaborador === 'estagiario', tid = est ? 'rescisao-estagio' : 'distrato';
       const dis = contratos.filter(function(x){ return x.associadoUid === uid && x.termoId === tid && x.status !== 'cancelado'; })
         .sort(function(a, b){ return (b.criadoEmISO || '').localeCompare(a.criadoEmISO || ''); })[0];
-      const sit = !dis ? '<span class="pill none">' + (est ? 'Sem rescisão do estágio' : 'Sem distrato') + '</span>'
+      const st0 = !dis && d.encerradoSemTermo;   // encerrado sem contrato/termo, por decisão registrada pelo admin (20/12/2026)
+      const sit = st0 ? '<span class="pill ok">Encerrado sem contrato</span><span style="font-size:.72rem;color:var(--muted);"> · ' + esc(st0.motivo || '') + (st0.emISO ? ' (' + esc(isoParaBR(st0.emISO.slice(0, 10))) + ')' : '') + '</span>'
+        : !dis ? '<span class="pill none">' + (est ? 'Sem rescisão do estágio' : 'Sem distrato') + '</span>'
         : dis.status === 'assinado' ? '<span class="pill ok">Assinado</span>'
         : '<span class="pill wait">Assinado pela sociedade</span><span style="font-size:.72rem;color:var(--muted);"> · ' + (!dis.assinaturaFora ? 'assinatura da pessoa por fora (PDF)'
           : linkValido(dis.id) ? 'link enviado, vale até ' + dataLink(links[dis.id].expiraEm) : 'falta a assinatura da pessoa (gere o link)') + '</span>';
@@ -481,7 +483,9 @@
       const btns = (dis ? '<button class="btn secondary small" data-ver="' + esc(dis.id) + '">Abrir</button>' : '') +
         (dis && dis.status === 'aguardando_associado' && dis.assinaturaFora ? '<button class="btn small" data-link="' + esc(dis.id) + '">🔗 ' + (linkValido(dis.id) ? 'Ver link' : 'Link para assinar') + '</button>' : '') +
         (dis && dis.status === 'aguardando_associado' ? '<button class="btn ghost small" data-cancelar="' + esc(dis.id) + '">Cancelar</button>' : '') +
-        '<button class="btn ' + (dis ? 'secondary ' : '') + 'small" data-termo-avulso="' + esc(uid) + '">' + (est ? '+ Rescisão do estágio' : '+ Distrato') + '</button>';
+        (st0 ? '<button class="btn ghost small" data-desfazer-sem-termo="' + esc(uid) + '">Desfazer</button>'
+          : '<button class="btn ' + (dis ? 'secondary ' : '') + 'small" data-termo-avulso="' + esc(uid) + '">' + (est ? '+ Rescisão do estágio' : '+ Distrato') + '</button>' +
+            (dis ? '' : '<button class="btn ghost small" data-sem-termo="' + esc(uid) + '">Encerrado sem contrato</button>'));
       const cargo = d.tipoColaborador === 'associado' ? '' : ' <span class="pill none">' + esc(est ? 'estagiário(a)' : (d.tipoColaborador || 'cargo não definido')) + '</span>';
       return '<tr><td><b>' + esc(d.displayName || d.email || uid) + '</b>' + cargo + '</td><td>' + esc(isoParaBR(d.dataSaida)) + '</td><td>' + sit + faltaDir + '</td>' +
         '<td><div class="acoes" style="justify-content:flex-end;">' + btns + '</div></td></tr>';
@@ -1050,9 +1054,26 @@
     $(id).addEventListener('click', function(e){
       const b = e.target.closest('button'); if (!b) return;
       e.stopPropagation();
+      if (b.dataset.semTermo || b.dataset.desfazerSemTermo) return marcarSemTermo(b.dataset.semTermo || b.dataset.desfazerSemTermo, !!b.dataset.semTermo);
       $('lista').dispatchEvent(new CustomEvent('acao', { detail: b.dataset }));
     });
   });
+
+  // Desligado sem contrato nem termo (ex.: estágio encerrado sem termo de compromisso): o admin registra o motivo
+  function marcarSemTermo(uid, marcar){
+    const d = desligados[uid]; if (!d) return;
+    const nome = d.displayName || d.email || uid;
+    let val = firebase.firestore.FieldValue.delete();
+    if (marcar){
+      const motivo = prompt('Encerramento de ' + nome + ' sem contrato nem termo.\n\nMotivo que fica registrado na lista:', 'Encerrado sem contrato por decisão da diretoria.');
+      if (motivo === null || !motivo.trim()) return;
+      val = { motivo: motivo.trim().slice(0, 300), porUid: firebase.auth().currentUser.uid, emISO: new Date().toISOString() };
+    } else if (!confirm('Tirar a marcação "Encerrado sem contrato" de ' + nome + '?')) return;
+    db.collection('colaboradoresDesligados').doc(uid).update({ encerradoSemTermo: val }).then(function(){
+      if (marcar) d.encerradoSemTermo = val; else delete d.encerradoSemTermo;
+      renderDesligados();
+    }).catch(function(e){ alert('Não foi possível gravar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
+  }
 
   /* ---------- dados ---------- */
   function carregarConfig(){
