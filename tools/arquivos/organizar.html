@@ -116,6 +116,24 @@
     <div id="dup-lista" style="max-height:62vh;overflow:auto"></div>
     <div class="log" id="log-dup"></div>
   </div>
+
+  <div class="cartao" id="passo6" style="display:none">
+    <b>6. Ligar arquivos aos processos pelo número no texto</b>
+    <p style="margin:4px 0 8px">Procura o número de cada processo do Astrea (com ou sem pontos) dentro do texto lido no passo 4, só nos arquivos <b>do mesmo cliente</b> que ainda não estão dentro de um processo.
+       Quando o arquivo cita <b>um</b> processo do cliente, a linha já vem marcada. Quando cita <b>mais de um</b>, vem desmarcada para você escolher. O arquivo entra no processo mantendo a pasta em que estava. Dá para desfazer pelo botão no alto.</p>
+    <div class="linha"><button class="btn" id="b-num">Procurar números</button>
+      <input type="search" id="f-num" placeholder="Filtrar pelo cliente, processo ou pasta" style="width:280px;display:none">
+      <select id="f-num-tipo" style="display:none"><option value="">Todas</option><option value="1">Só um processo citado</option><option value="2">Vários processos citados</option></select>
+      <button class="btn sec" id="b-num-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-num-desmarcar" style="display:none">Desmarcar as visíveis</button>
+      <span id="conta-num" style="color:var(--muted);font-size:.85rem"></span></div>
+    <div class="barra"><i id="barra-num"></i></div>
+    <div id="num-tab" style="display:none;max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px">
+      <table><thead><tr><th style="width:30px"></th><th>Cliente</th><th>Pasta atual</th><th>Arquivos</th><th>Processo</th><th>Por quê</th></tr></thead><tbody id="num-linhas"></tbody></table>
+    </div>
+    <div class="linha" style="margin-top:10px"><button class="btn" id="b-num-aplicar" style="display:none">Ligar os marcados</button></div>
+    <div class="barra"><i id="barra-num-ap"></i></div>
+    <div class="log" id="log-num"></div>
+  </div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
@@ -234,7 +252,7 @@
       $('barra-ler').style.width = '100%';
       montarSugestoes();
       resumo();
-      $('passo2').style.display = ''; $('passo3').style.display = ''; $('passo4').style.display = ''; $('passo5').style.display = '';
+      $('passo2').style.display = ''; $('passo3').style.display = ''; $('passo4').style.display = ''; $('passo5').style.display = ''; $('passo6').style.display = '';
       resumoTexto();
       pintarTabela();
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; bt.disabled = false; return false; }
@@ -649,6 +667,158 @@
       desfazer({ em: Number(j.em) || Date.now(), itens: itens }, false);
     } catch (e) { logD('Arquivo inválido: ' + e.message); }
   };
+  // ---------- 6. ligar arquivo → processo pelo nº do processo no texto (v388) ----------
+  let NUMG = [];
+  function espera(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  $('b-num').onclick = async function(){
+    if (rodando) return;
+    const bt = this; bt.disabled = true; $('log-num').textContent = ''; NUMG = [];
+    const porNum = {};   // nº (20 dígitos) -> cadastros de processo com esse número
+    Object.keys(CASOS).forEach(function(id){
+      const d = soDig(CASOS[id].numero);
+      if (d.length === 20 && idOk(id) && (CASOS[id].clientes || []).length) (porNum[d] = porNum[d] || []).push(id);
+    });
+    const nums = Object.keys(porNum);
+    if (!nums.length) { logT('log-num', 'Nenhum processo com número completo (20 dígitos) no cadastro.'); bt.disabled = false; return; }
+    const porId = {}; vivos().forEach(function(a){ porId[a.id] = a; });
+    const cand = {}, citou = new Set();
+    const lotes = []; for (let i = 0; i < nums.length; i += 40) lotes.push(nums.slice(i, i + 40));
+    logT('log-num', 'Procurando ' + n(nums.length) + ' números de processo no texto dos arquivos…');
+    let prox = 0, feitos = 0, falha = null;
+    async function trabalhador(){
+      while (prox < lotes.length && !falha) {
+        const l = lotes[prox++]; let r = null;
+        for (let t = 0; t < 6 && !r; t++) {
+          try { r = await api('/textos/numeros', { numeros: l }); }
+          catch (e) { if (e.status === 403 || e.status === 501 || e.status === 404 || t === 5) { falha = e; return; } await espera(5000 * (t + 1)); }
+        }
+        r.itens.forEach(function(it){
+          (porNum[it.n] || []).forEach(function(caso){
+            const clis = CASOS[caso].clientes || [];
+            it.ids.forEach(function(id){
+              const a = porId[id]; if (!a) return;
+              citou.add(id);
+              if (clis.indexOf(a.clienteId) >= 0) (cand[id] = cand[id] || new Set()).add(caso);
+            });
+          });
+        });
+        feitos += l.length;
+        $('barra-num').style.width = Math.round(feitos / nums.length * 100) + '%';
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+    bt.disabled = false;
+    if (falha) {
+      logT('log-num', falha.status === 404 ? 'O Worker ainda está na versão antiga: cole o worker.js da v388 no Cloudflare (passo a passo no README, seção 14).'
+        : falha.status === 501 ? 'A busca no texto não está ligada no Worker (falta o banco D1 "TXT").' : 'Não foi possível procurar: ' + falha.message);
+      return;
+    }
+    const grupos = {}; let jaCerto = 0, jaOutro = 0, outroCli = 0;
+    citou.forEach(function(id){ if (!cand[id]) outroCli++; });
+    Object.keys(cand).forEach(function(id){
+      const a = porId[id], cs = Array.from(cand[id]).sort();
+      if (a.casoId) { if (cs.indexOf(a.casoId) >= 0) jaCerto++; else jaOutro++; return; }
+      const pasta = pastaAtual(a), chave = a.clienteId + '|' + pasta + '|' + cs.join(',');
+      const g = grupos[chave] || (grupos[chave] = { cli: a.clienteId, pasta: pasta, casos: cs, caso: cs.length === 1 ? cs[0] : '', ids: [], nomes: [], marcado: cs.length === 1 });
+      g.ids.push(id); if (g.nomes.length < 3) g.nomes.push(a.nome);
+    });
+    NUMG = Object.keys(grupos).map(function(k){ return grupos[k]; }).sort(function(a, b){
+      return (a.casos.length === 1 ? 0 : 1) - (b.casos.length === 1 ? 0 : 1) || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR');
+    });
+    const um = NUMG.filter(function(g){ return g.casos.length === 1; }).reduce(function(t, g){ return t + g.ids.length; }, 0);
+    const varios = NUMG.filter(function(g){ return g.casos.length > 1; }).reduce(function(t, g){ return t + g.ids.length; }, 0);
+    logT('log-num', 'Pronto: ' + n(um) + ' arquivos citam um processo do próprio cliente (já marcados) e ' + n(varios) + ' citam mais de um (escolha).' +
+      (jaCerto ? ' ' + n(jaCerto) + ' já estavam no processo certo.' : '') +
+      (jaOutro ? ' ' + n(jaOutro) + ' já estão em outro processo e não mudam.' : '') +
+      (outroCli ? ' ' + n(outroCli) + ' citam só processos de outro cliente e não mudam.' : ''));
+    ['f-num', 'f-num-tipo', 'b-num-marcar', 'b-num-desmarcar', 'b-num-aplicar'].forEach(function(i){ $(i).style.display = NUMG.length ? '' : 'none'; });
+    $('num-tab').style.display = NUMG.length ? '' : 'none';
+    pintarNum();
+  };
+  function numVisiveis(){
+    const q = norm($('f-num').value.trim()), f = $('f-num-tipo').value;
+    return NUMG.filter(function(g){
+      if (f === '1' && g.casos.length !== 1) return false;
+      if (f === '2' && g.casos.length === 1) return false;
+      return !q || norm(nomeCli(g.cli) + ' ' + g.pasta + ' ' + g.casos.map(rotuloCaso).join(' ')).indexOf(q) >= 0;
+    });
+  }
+  function contaNum(){
+    const m = NUMG.filter(function(g){ return g.marcado && g.caso; });
+    return n(m.reduce(function(t, g){ return t + g.ids.length; }, 0)) + ' arquivos marcados';
+  }
+  function pintarNum(){
+    const l = numVisiveis(), parte = l.slice(0, 600);
+    $('conta-num').textContent = n(l.length) + ' linhas' + (l.length > parte.length ? ' (mostrando 600; filtre para ver as outras)' : '') + ' · ' + contaNum();
+    $('num-linhas').innerHTML = parte.map(function(g){
+      const i = NUMG.indexOf(g);
+      return '<tr data-i="' + i + '"><td><input type="checkbox" class="m"' + (g.marcado ? ' checked' : '') + ' aria-label="Ligar"></td><td>' + esc(nomeCli(g.cli)) + '</td>' +
+        '<td class="pasta">' + esc(g.pasta || '(direto no cliente)') + '<small style="display:block;color:var(--muted)">' + esc(g.nomes.join(' · ') + (g.ids.length > g.nomes.length ? ' …' : '')) + '</small></td><td>' + n(g.ids.length) + '</td>' +
+        '<td><select class="c"><option value="">— não ligar —</option>' + g.casos.map(function(id){ return '<option value="' + esc(id) + '"' + (id === g.caso ? ' selected' : '') + '>' + esc(curtoCaso(id)) + '</option>'; }).join('') + '</select>' +
+        '<small class="ext" style="display:block;color:var(--muted);margin-top:4px">' + esc(g.caso ? rotuloCaso(g.caso) : '') + '</small></td>' +
+        '<td>' + (g.casos.length === 1 ? '<span class="forca f3">forte</span> <small style="color:var(--muted)">o texto cita o nº deste processo</small>'
+          : '<span class="forca f2">escolha</span> <small style="color:var(--muted)">o texto cita ' + g.casos.length + ' processos do cliente</small>') + '</td></tr>';
+    }).join('');
+    $('num-linhas').querySelectorAll('tr').forEach(function(tr){
+      const g = NUMG[+tr.dataset.i];
+      tr.querySelector('.m').onchange = function(){ g.marcado = this.checked; $('conta-num').textContent = $('conta-num').textContent.replace(/[\d.]+ arquivos marcados/, contaNum()); };
+      tr.querySelector('.c').onchange = function(){ g.caso = this.value; tr.querySelector('.ext').textContent = g.caso ? rotuloCaso(g.caso) : ''; g.marcado = !!g.caso; tr.querySelector('.m').checked = g.marcado; $('conta-num').textContent = $('conta-num').textContent.replace(/[\d.]+ arquivos marcados/, contaNum()); };
+    });
+  }
+  $('f-num').oninput = pintarNum; $('f-num-tipo').onchange = pintarNum;
+  $('b-num-marcar').onclick = function(){ numVisiveis().forEach(function(g){ if (g.caso) g.marcado = true; }); pintarNum(); };
+  $('b-num-desmarcar').onclick = function(){ numVisiveis().forEach(function(g){ g.marcado = false; }); pintarNum(); };
+  $('b-num-aplicar').onclick = async function(){
+    if (rodando) return;
+    const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
+    const mudar = [], usados = [];
+    NUMG.forEach(function(g){
+      if (!g.marcado || !g.caso || !CASOS[g.caso]) return;
+      usados.push(g);
+      g.ids.forEach(function(id){
+        const a = porId[id]; if (!a || a.excluido || a.casoId) return;
+        mudar.push({ a: a, up: { casoId: g.caso, casoTitulo: rotuloCaso(g.caso).slice(0, 300), pasta: pastaAtual(a).slice(0, 400) } });
+      });
+    });
+    if (!mudar.length) return logT('log-num', 'Nada marcado.');
+    if (!confirm(n(mudar.length) + ' arquivos vão para dentro do processo indicado (mantendo a pasta em que estão).\n\nOs arquivos guardados não mudam e dá para desfazer. Continuar?')) return;
+    rodando = true; this.disabled = true;
+    const reg = { em: Date.now(), itens: mudar.map(function(m){
+      const antes = {}, depois = {};
+      Object.keys(m.up).forEach(function(k){ antes[k] = m.a[k] === undefined ? null : m.a[k]; depois[k] = m.up[k]; });
+      return [m.a.id, antes, depois];
+    }) };
+    try { await guardarDesfazer(reg); logT('log-num', 'Cópia do estado anterior guardada (botão Desfazer no alto da página).'); }
+    catch (e) { if (!confirm('Não deu para guardar a cópia para o Desfazer (' + e.message + '). Ligar mesmo assim?')) { rodando = false; this.disabled = false; return; } }
+    const uid = auth.currentUser.uid, ts = firebase.firestore.FieldValue.serverTimestamp();
+    const lotes = []; for (let i = 0; i < mudar.length; i += 300) lotes.push(mudar.slice(i, i + 300));
+    let feitos = 0, erros = 0, prox = 0;
+    async function trabalhador(){
+      while (prox < lotes.length) {
+        const l = lotes[prox++];
+        for (let t = 0; t < 3; t++) {
+          try {
+            const b = db.batch();
+            l.forEach(function(m){ b.update(db.collection('arquivos').doc(m.a.id), Object.assign({ alteradoPor: uid, alteradoEm: ts }, m.up)); });
+            await b.commit();
+            l.forEach(function(m){ Object.assign(m.a, m.up); });
+            feitos += l.length; break;
+          } catch (e) {
+            if (t === 2) { erros += l.length; logT('log-num', 'Lote com erro: ' + (e.code || e.message)); }
+            else await espera(2000 * (t + 1));
+          }
+        }
+        $('barra-num-ap').style.width = Math.round((feitos + erros) / mudar.length * 100) + '%';
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    logT('log-num', 'Pronto: ' + n(feitos) + ' arquivos ligados ao processo' + (erros ? ', ' + n(erros) + ' com erro (clique em Ligar de novo para tentar)' : '') + '.');
+    NUMG = NUMG.filter(function(g){ return usados.indexOf(g) < 0 || g.ids.some(function(id){ return porId[id] && !porId[id].casoId; }); });
+    pintarNum(); montarSugestoes(); resumo(); pintarTabela();
+    rodando = false; this.disabled = false;
+    mostrarDesfazer();
+  };
+
   async function gravarIndice(){
     const c = {};
     vivos().forEach(function(a){ if (!idOk(a.clienteId)) return; const x = c[a.clienteId] || (c[a.clienteId] = [0, 0]); x[0]++; x[1] += Number(a.tamanho) || 0; });

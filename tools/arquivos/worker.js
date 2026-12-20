@@ -45,6 +45,7 @@
 //   POST /textos/lidos  {depois}            -> ids já lidos (de 20 mil em 20 mil), para o indexador pular
 //   POST /textos/buscar {q,cli}             -> até 60 arquivos com o trecho onde a palavra aparece
 //   POST /textos/resumo {}                  -> quantos arquivos têm texto
+//   POST /textos/numeros {numeros:[...]}    -> (só admin, v388) arquivos em cujo texto aparece cada nº de processo (até 40 por vez)
 // Repetidos (v380, só admin):
 //   POST /admin/objetos {cursor}            -> 1000 objetos do bucket por vez (chave, tamanho, etag) para achar cópias iguais
 // O código do link tem 128 bits aleatórios; os buscadores são avisados para não indexar (X-Robots-Tag).
@@ -151,6 +152,19 @@ async function rotasTexto(p, request, env, origin, quem) {
     const st = cli ? db.prepare(sql).bind(q, cli) : db.prepare(sql).bind(q);
     const r = await st.all();
     return json({ itens: (r.results || []).map(function (x) { return { id: x.id, cli: x.cli, trecho: String(x.trecho || '').slice(0, 400) }; }) }, 200, origin, env);
+  }
+  if (p === '/textos/numeros') {
+    // v388: em quais arquivos aparece o nº de cada processo (CNJ, com ou sem pontuação) — para o Organizar ligar arquivo → processo
+    if (!quem.admin) throw erro('Só o administrador.', 403);
+    const nums = (Array.isArray(b.numeros) ? b.numeros : []).map(function (x) { return String(x || '').replace(/\D/g, ''); })
+      .filter(function (d) { return d.length === 20; }).slice(0, 40);
+    const res = [];
+    for (const d of nums) {
+      const frase = [d.slice(0, 7), d.slice(7, 9), d.slice(9, 13), d.slice(13, 14), d.slice(14, 16), d.slice(16)].join(' ');
+      const r = await comFolego(function () { return db.prepare('SELECT id FROM textos WHERE textos MATCH ? LIMIT 3000').bind('"' + frase + '" OR "' + d + '"').all(); });
+      res.push({ n: d, ids: (r.results || []).map(function (x) { return x.id; }) });
+    }
+    return json({ itens: res }, 200, origin, env);
   }
   throw erro('Rota não encontrada.', 404);
 }
