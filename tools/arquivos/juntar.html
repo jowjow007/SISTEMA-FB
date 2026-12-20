@@ -45,7 +45,7 @@
 <div id="gate">Carregando…</div>
 <div id="app">
   <h1>Juntar repetidos</h1>
-  <p>Clientes, processos e pastas que aparecem duas vezes viram um só. O que fica recebe os dados que faltavam nele (telefone, CPF, endereço, número, vara…),
+  <p>Clientes e processos que aparecem duas vezes viram um só. O que fica recebe os dados que faltavam nele (telefone, CPF, endereço, número, vara…),
      e tudo o que apontava para o repetido passa a apontar para ele: processos, atividades, publicações, andamentos, arquivos e petições.
      A importação do Astrea reconhece o cadastro juntado e não cria de novo. Dá para desfazer.</p>
 
@@ -92,19 +92,6 @@
     <div class="linha"><button class="btn" id="b-proc">Juntar os processos marcados</button></div>
     <div class="barra"><i id="barra-proc"></i></div>
     <div class="log" id="log-proc"></div>
-  </div>
-
-  <div class="cartao" id="passo-pas" style="display:none">
-    <b>4. Pastas repetidas</b>
-    <p style="margin:4px 0 8px">No mesmo lugar (mesmo cliente, mesmo processo, mesma pasta de cima), pastas cujo nome só muda em acento, maiúsculas, plural ou numeração na frente
-       ("PROCURAÇÃO", "Procurações", "1. PROCURACAO"). Os arquivos vão para a que tem mais arquivos. Pastas de dentro também se juntam quando o nome bate. Rode de novo depois para pegar as de dentro.</p>
-    <div class="linha"><input type="search" id="f-pas" placeholder="Filtrar pelo cliente ou pasta" style="width:260px">
-      <button class="btn sec" data-marcar="pas">Marcar os visíveis</button><button class="btn sec" data-desmarcar="pas">Desmarcar os visíveis</button>
-      <span id="conta-pas" style="color:var(--muted);font-size:.85rem"></span></div>
-    <div class="lista" id="lista-pas"></div>
-    <div class="linha"><button class="btn" id="b-pas">Juntar as pastas marcadas</button></div>
-    <div class="barra"><i id="barra-pas"></i></div>
-    <div class="log" id="log-pas"></div>
   </div>
 </div>
 
@@ -172,12 +159,12 @@
       }
       $('barra-ler').style.width = '100%';
       contar();
-      gruposCli(); gruposProc(); gruposPas();
+      gruposCli(); gruposProc();
       $('resumo').innerHTML = '<div class="numeros"><div><b>' + n(Object.keys(CLI).length) + '</b>clientes e contatos</div><div><b>' + n(Object.keys(CASOS).length) + '</b>processos e casos</div>' +
         '<div><b>' + n(vivos().length) + '</b>arquivos</div><div><b>' + n(GC.length) + '</b>grupos de clientes repetidos</div><div><b>' + n(GP.length) + '</b>grupos de processos repetidos</div>' +
-        '<div><b>' + n(GA.length) + '</b>grupos de pastas repetidas</div></div>';
-      ['passo-cli', 'passo-proc', 'passo-pas'].forEach(function(i){ $(i).style.display = ''; });
-      pintar('cli'); pintar('proc'); pintar('pas');
+        '</div>';
+      ['passo-cli', 'passo-proc'].forEach(function(i){ $(i).style.display = ''; });
+      pintar('cli'); pintar('proc');
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.message) + '</div>'; bt.disabled = false; return false; }
     bt.disabled = false; return true;
   }
@@ -260,55 +247,22 @@
       n(ARQ_CASO[id] || 0) + ' arquivos', k.astreaId ? 'Astrea' : ''].filter(Boolean).join(' · ');
   }
 
-  // ---------- 4. pastas ----------
-  function chavePasta(s){
-    return norm(s).replace(/^[\s\d.ºª°)\-–_]+(?=[a-z])/, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
-      .map(function(w){ return w.length > 3 ? w.replace(/(oes|aes)$/, 'ao').replace(/is$/, 'l').replace(/s$/, '') : w; }).join(' ');
-  }
-  let GA = [];
-  function gruposPas(){
-    // por lugar (cliente + processo + pasta de cima): os nomes das pastas filhas e quantos arquivos há debaixo de cada uma
-    const lugares = {};
-    vivos().forEach(function(a){
-      if (!idOk(a.clienteId)) return;
-      const segs = pastaAtual(a).split('/').filter(Boolean);
-      for (let i = 0; i < segs.length; i++) {
-        const lugar = a.clienteId + '|' + (a.casoId || '') + '|' + segs.slice(0, i).join('/');
-        const L = lugares[lugar] || (lugares[lugar] = {});
-        L[segs[i]] = (L[segs[i]] || 0) + 1;
-      }
-    });
-    GA = [];
-    Object.keys(lugares).forEach(function(lugar){
-      const L = lugares[lugar], por = {};
-      Object.keys(L).forEach(function(nm){ const k = chavePasta(nm); if (k) (por[k] = por[k] || []).push(nm); });
-      Object.keys(por).forEach(function(k){
-        const l = por[k]; if (l.length < 2) return;
-        l.sort(function(a, b){ return L[b] - L[a] || a.localeCompare(b, 'pt-BR'); });
-        const p = lugar.split('|');
-        GA.push({ cli: p[0], caso: p[1], base: p.slice(2).join('|'), nomes: l, qtd: l.map(function(x){ return L[x]; }), fica: l[0], marcado: true });
-      });
-    });
-    GA.sort(function(a, b){ return nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.base.localeCompare(b.base, 'pt-BR'); });
-  }
-
   // ---------- desenho das listas ----------
-  const LISTAS = { cli: function(){ return GC; }, proc: function(){ return GP; }, pas: function(){ return GA; } };
+  const LISTAS = { cli: function(){ return GC; }, proc: function(){ return GP; } };
   function visiveis(t){
     const q = norm(($('f-' + t).value || '').trim()), f = $('f-' + t + '-tipo') ? $('f-' + t + '-tipo').value : '';
     return LISTAS[t]().filter(function(g){
       if (f && g.tipo !== f) return false;
       if (!q) return true;
       const txt = t === 'cli' ? g.ids.map(function(i){ return nomeCli(i) + ' ' + (CLI[i].doc || ''); }).join(' ')
-        : t === 'proc' ? g.ids.map(function(i){ return rotuloCaso(i) + ' ' + (CASOS[i].clientes || []).map(nomeCli).join(' '); }).join(' ')
-        : nomeCli(g.cli) + ' ' + g.base + ' ' + g.nomes.join(' ');
+        : g.ids.map(function(i){ return rotuloCaso(i) + ' ' + (CASOS[i].clientes || []).map(nomeCli).join(' '); }).join(' ');
       return norm(txt).indexOf(q) >= 0;
     });
   }
   function conta(t){
     const l = LISTAS[t]().filter(function(g){ return g.marcado; });
-    const tirar = l.reduce(function(s, g){ return s + (t === 'pas' ? g.nomes.length - 1 : g.ids.length - 1); }, 0);
-    return n(l.length) + ' grupos marcados (' + n(tirar) + (t === 'pas' ? ' pastas somem' : ' cadastros somem') + ')';
+    const tirar = l.reduce(function(s, g){ return s + g.ids.length - 1; }, 0);
+    return n(l.length) + ' grupos marcados (' + n(tirar) + ' cadastros somem' + ')';
   }
   function pintar(t){
     const l = visiveis(t), parte = l.slice(0, 300), todos = LISTAS[t]();
@@ -316,19 +270,11 @@
     $('lista-' + t).innerHTML = parte.length ? parte.map(function(g){
       const i = todos.indexOf(g);
       let cab, membros;
-      if (t === 'pas') {
-        cab = '<b>' + esc(nomeCli(g.cli)) + '</b> › ' + esc([g.caso ? rotuloCaso(g.caso) : '', g.base].filter(Boolean).join(' › ') || 'raiz do cliente');
-        membros = g.nomes.map(function(nm, j){
-          return '<label class="m"><input type="radio" name="fica-' + t + i + '" value="' + esc(nm) + '"' + (nm === g.fica ? ' checked' : '') + '><span>' + esc(nm) +
-            ' <span class="' + (nm === g.fica ? 'fica">FICA' : 'vai">vai para a que fica') + '</span><small>' + n(g.qtd[j]) + ' arquivos</small></span></label>';
-        }).join('');
-      } else {
-        cab = '<span class="forca ' + (g.tipo === 'doc' || g.tipo === 'num' || g.tipo === 'nome1' ? 'f3' : 'f2') + '">' + esc(g.tipo === 'doc' ? 'CPF/CNPJ' : g.tipo === 'num' ? 'número' : g.tipo === 'nome1' ? 'nome' : 'conferir') + '</span> ' + esc(g.motivo);
-        membros = g.ids.map(function(id){
-          return '<label class="m"><input type="radio" name="fica-' + t + i + '" value="' + esc(id) + '"' + (id === g.fica ? ' checked' : '') + '><span>' +
-            esc(t === 'cli' ? nomeCli(id) : (CASOS[id].titulo || rotuloCaso(id))) + ' <span class="' + (id === g.fica ? 'fica">FICA' : 'vai">junta no que fica') + '</span><small>' + esc(t === 'cli' ? linhaCli(id) : linhaCaso(id)) + '</small></span></label>';
-        }).join('');
-      }
+      cab = '<span class="forca ' + (g.tipo === 'doc' || g.tipo === 'num' || g.tipo === 'nome1' ? 'f3' : 'f2') + '">' + esc(g.tipo === 'doc' ? 'CPF/CNPJ' : g.tipo === 'num' ? 'número' : g.tipo === 'nome1' ? 'nome' : 'conferir') + '</span> ' + esc(g.motivo);
+      membros = g.ids.map(function(id){
+        return '<label class="m"><input type="radio" name="fica-' + t + i + '" value="' + esc(id) + '"' + (id === g.fica ? ' checked' : '') + '><span>' +
+          esc(t === 'cli' ? nomeCli(id) : (CASOS[id].titulo || rotuloCaso(id))) + ' <span class="' + (id === g.fica ? 'fica">FICA' : 'vai">junta no que fica') + '</span><small>' + esc(t === 'cli' ? linhaCli(id) : linhaCaso(id)) + '</small></span></label>';
+      }).join('');
       return '<div class="grupo" data-i="' + i + '"><div class="cab"><input type="checkbox" class="g"' + (g.marcado ? ' checked' : '') + ' aria-label="Juntar este grupo"> ' + cab + '</div>' + membros + '</div>';
     }).join('') : '<p>Nenhum grupo.</p>';
     $('lista-' + t).querySelectorAll('.grupo').forEach(function(el){
@@ -337,7 +283,7 @@
       el.querySelectorAll('input[type=radio]').forEach(function(r){ r.onchange = function(){ g.fica = this.value; pintar(t); }; });
     });
   }
-  ['cli', 'proc', 'pas'].forEach(function(t){
+  ['cli', 'proc'].forEach(function(t){
     $('f-' + t).oninput = function(){ pintar(t); };
     if ($('f-' + t + '-tipo')) $('f-' + t + '-tipo').onchange = function(){ pintar(t); };
   });
@@ -517,29 +463,6 @@
     }
     if (!confirm('Juntar ' + n(gs.length) + ' grupos: ' + n(velhos.length) + ' cadastros de processo somem e ' + n(ops.length - velhos.length - gs.length) + ' atividades, andamentos, publicações, arquivos e petições passam a apontar para o que fica.\n\nDá para desfazer. Continuar?')) { rodando = false; this.disabled = false; return; }
     await aplicar('processos', ops, 'barra-proc', 'log-proc');
-    rodando = false; this.disabled = false;
-  };
-
-  // ---------- aplicar: pastas ----------
-  $('b-pas').onclick = async function(){
-    if (rodando) return;
-    const gs = GA.filter(function(g){ return g.marcado; });
-    if (!gs.length) return log('log-pas', 'Nada marcado.');
-    const ops = [], ja = {};
-    gs.forEach(function(g){
-      const troca = {}; g.nomes.forEach(function(nm){ if (nm !== g.fica) troca[nm] = g.fica; });
-      const prof = g.base ? g.base.split('/').length : 0;
-      vivos().forEach(function(a){
-        if (a.clienteId !== g.cli || (a.casoId || '') !== g.caso || ja[a.id]) return;
-        const segs = pastaAtual(a).split('/').filter(Boolean);
-        if (segs.length <= prof || segs.slice(0, prof).join('/') !== g.base || !troca[segs[prof]]) return;
-        segs[prof] = troca[segs[prof]]; ja[a.id] = 1;
-        ops.push(opUpd('arquivos', a.id, a, { pasta: segs.join('/').slice(0, 400) }));
-      });
-    });
-    if (!confirm(n(ops.length) + ' arquivos mudam de pasta (' + n(gs.length) + ' grupos de pastas).\n\nDá para desfazer. Continuar?')) return;
-    rodando = true; this.disabled = true;
-    await aplicar('pastas', ops, 'barra-pas', 'log-pas');
     rodando = false; this.disabled = false;
   };
 

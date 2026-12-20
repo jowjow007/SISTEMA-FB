@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v391: Arquivos › Juntar repetidos — clientes, processos e pastas. Pessoas e dados fictícios, regras reais.
+"""v391/v392: Arquivos › Juntar repetidos — clientes e processos (a etapa de pastas saiu na v392). Pessoas e dados fictícios, regras reais.
 Uso (de dentro de tests/): firebase emulators:exec --only auth,firestore --project demo-portal-func "py funcional/juntar.py"
 """
 import io, os, sys
@@ -109,15 +109,9 @@ with sync_playwright() as p:
        'atividade, andamento, publicação, petição e arquivo passam para o processo que ficou')
     ok('Prc-5' in F.ler('arquivos/a1').get('casoTitulo', ''), 'título do processo no arquivo atualizado')
 
-    print('\n[Pastas]')
-    F.esperar(j, "document.querySelectorAll('#lista-pas .grupo').length > 0", 15000)
-    g = j.evaluate("[...document.querySelectorAll('#lista-pas .grupo')].map(e => [e.innerText.replace(/\\s+/g,' '), e.querySelector('input[type=radio]:checked').value])")
-    ok(len(g) == 2, '2 grupos: procurações no processo e documentos na raiz', g)
-    ok(any(x[1] == 'Procurações' and 'PROCURAÇÃO' in x[0] and 'procuracao' in x[0] for x in g), 'fica a pasta com mais arquivos (Procurações)', g)
-    j.click('#b-pas')
-    ok(F.esperar(j, "document.getElementById('log-pas').innerText.includes('Pronto')", 30000), 'junta', j.inner_text('#log-pas'))
-    ok(F.ler('arquivos/a1')['pasta'] == 'Procurações' and F.ler('arquivos/a4')['pasta'] == 'Procurações/2024', 'arquivos e subpastas vão para a pasta que ficou', [F.ler('arquivos/a1')['pasta'], F.ler('arquivos/a4')['pasta']])
-    ok({F.ler('arquivos/a5')['pasta'], F.ler('arquivos/a6')['pasta']} in ({'1. DOCUMENTOS'}, {'Documentos'}), 'documentos juntos numa pasta só')
+    print('\n[Sem etapa de pastas]')
+    ok(j.query_selector('#passo-pas') is None and j.query_selector('#b-pas') is None, 'a página não oferece juntar pastas')
+    ok(F.ler('arquivos/a1')['pasta'] == 'PROCURAÇÃO' and F.ler('arquivos/a5')['pasta'] == '1. DOCUMENTOS', 'pastas dos arquivos não mudam')
 
     print('\n[Agenda reconhece o id antigo]')
     pg = ctx.new_page(); pg.on('dialog', F.aceitar); pg.on('pageerror', lambda e: erros.append('agenda: ' + str(e) + ' @ ' + str(getattr(e, 'stack', ''))[:600]))
@@ -128,9 +122,9 @@ with sync_playwright() as p:
     pg.close()
 
     print('\n[Desfazer]')
-    for etapa in ('pastas', 'processos', 'clientes'):
+    for etapa in ('processos', 'clientes'):
         j.click('#b-desfazer')
-        ok(F.esperar(j, "document.getElementById('log-desf').innerText.split('Desfeito').length > %d" % ({'pastas': 1, 'processos': 2, 'clientes': 3}[etapa]), 40000), 'desfaz ' + etapa, j.inner_text('#log-desf'))
+        ok(F.esperar(j, "document.getElementById('log-desf').innerText.split('Desfeito').length > %d" % ({'processos': 1, 'clientes': 2}[etapa]), 40000), 'desfaz ' + etapa, j.inner_text('#log-desf'))
         F.esperar(j, "!document.getElementById('b-desfazer').disabled || document.getElementById('desf-txt').innerText.includes('Nenhuma')", 30000)
     c1 = F.ler('agTeste_clientes/c1')
     ok(F.ler('agTeste_clientes/c1b') and F.ler('agTeste_clientes/c1b').get('email') == 'maria@exemplo.test' and F.ler('agTeste_clientes/c2b') is not None, 'clientes apagados voltam com os dados')
