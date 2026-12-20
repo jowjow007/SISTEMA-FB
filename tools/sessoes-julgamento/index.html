@@ -441,6 +441,7 @@
     h += '<div class="barra"><h2>Ocorrências' + (state.condo ? ' — ' + esc(nomeCondo(state.condo)) : '') + '</h2><span class="espaco"></span>'
       + '<button type="button" class="btn sec peq" data-ir="ementario">📚 Ementário</button>'
       + (equipe ? '<button type="button" class="btn sec peq" id="rel-sem-ementa" title="Lista para imprimir: ocorrências já julgadas que ainda não têm a ementa em PDF">🖨️ Julgadas sem ementa</button>' : '')
+      + (equipe ? '<label class="btn sec peq" style="cursor:pointer;" title="Escolha vários PDFs de ementa de uma vez: cada um vai para a ocorrência pelo número (#000000) no nome do arquivo">📄 Ementas em lote<input type="file" id="ementas-lote" accept="application/pdf,.pdf" multiple style="display:none;"></label>' : '')
       + (admin ? '<button type="button" class="btn sec peq" data-ir="conselheiros">👥 Conselheiros</button>' : '')
       + (equipe && state.condo ? '<button type="button" class="btn peq" id="nova-ocorrencia">+ Nova ocorrência</button>' : '')
       + (admin ? '<label class="btn sec peq" style="cursor:pointer;">⬆ Importar pacote<input type="file" id="importar" webkitdirectory multiple style="display:none;"></label>' : '')
@@ -907,17 +908,96 @@
     if (!f || !r) return;
     if (!(f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) { if (st) st.innerHTML = '<span class="err">Envie um arquivo PDF.</span>'; return; }
     if (f.size > 60 * 1024 * 1024) { if (st) st.innerHTML = '<span class="err">PDF grande demais (máximo 60 MB).</span>'; return; }
-    var caminho = 'julgamentos/' + r.condominioSlug + '/' + r.id + '/ementa-' + Date.now() + '.pdf', antigo = r.ementaPdf && r.ementaPdf.caminho;
     if (st) st.textContent = 'Enviando a ementa…';
-    storage.ref(caminho).put(f, { contentType:'application/pdf' }).then(function(){
+    subirEmenta(f, r).then(function(){
+        mostrar(true);
+        var st2 = document.getElementById('ementa-pdf-st'); if (st2) st2.innerHTML = '<span class="ok">✔ Ementa em PDF enviada.</span>';
+    }).catch(function(e){ var st3 = document.getElementById('ementa-pdf-st'); if (st3) st3.innerHTML = '<span class="err">Não foi possível enviar: ' + esc(e.message) + '</span>'; });
+  }
+  function subirEmenta(f, r){
+    var caminho = 'julgamentos/' + r.condominioSlug + '/' + r.id + '/ementa-' + Date.now() + '.pdf', antigo = r.ementaPdf && r.ementaPdf.caminho;
+    return storage.ref(caminho).put(f, { contentType:'application/pdf' }).then(function(){
       var info = { nome:f.name, caminho:caminho, tamanho:f.size, enviadoEm:Date.now(), enviadoPor:me.uid };
       return db.collection('recursosJulgamento').doc(r.id).update({ ementaPdf:info, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid }).then(function(){
         r.ementaPdf = info; if (rascunho && rascunho.id === r.id) rascunho.ementaPdf = info;
         if (antigo) storage.ref(antigo).delete().catch(function(){});
-        mostrar(true);
-        var st2 = document.getElementById('ementa-pdf-st'); if (st2) st2.innerHTML = '<span class="ok">✔ Ementa em PDF enviada.</span>';
       });
-    }).catch(function(e){ var st3 = document.getElementById('ementa-pdf-st'); if (st3) st3.innerHTML = '<span class="err">Não foi possível enviar: ' + esc(e.message) + '</span>'; });
+    });
+  }
+  // ementas em lote (20/12/2026): vários PDFs de uma vez; cada um vai para a ocorrência pelo nº no nome do arquivo
+  // ("#298298" ou "Ocorrência nº 298298"). Mostra a lista para conferir antes; quem já tem PDF fica desmarcado.
+  function numeroDoArquivo(nome){
+    var m = String(nome).match(/#\s*(\d{4,})/) || String(nome).match(/ocorr[êe]ncia\s*n?\s*[º°o.]?\s*(\d{4,})/i);
+    return m ? m[1] : '';
+  }
+  function semAcento(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+  function ementasEmLote(files){
+    if (!files.length) return;
+    var porNum = {};
+    Object.values(recursos).forEach(function(r){ var n = String(r.ocorrencia || '').replace(/\D/g, ''); if (n) (porNum[n] = porNum[n] || []).push(r); });
+    var usados = {};
+    var linhas = files.map(function(f){
+      var num = numeroDoArquivo(f.name), cand = (porNum[num] || []).slice();
+      if (cand.length > 1) {   // mesmo número em condomínios diferentes: o nome do condomínio no arquivo desempata
+        var nomeArq = semAcento(f.name);
+        var pontos = function(r){ return semAcento(r.condominioNome || nomeCondo(r.condominioSlug)).split(/[^A-Z0-9]+/)
+          .filter(function(w){ return w.length >= 4 && !/^(COND|CONDOMINIO|RESIDENCIAL|EDIFICIO)$/.test(w) && nomeArq.indexOf(w) >= 0; }).length; };
+        var melhor = Math.max.apply(null, cand.map(pontos));
+        if (melhor > 0) cand = cand.filter(function(r){ return pontos(r) === melhor; });
+      }
+      var l = { f:f, num:num, cand:cand, r:cand.length === 1 ? cand[0] : null, pdf:f.type === 'application/pdf' || /\.pdf$/i.test(f.name) };
+      l.marcar = !!(l.r && l.pdf && f.size <= 60 * 1024 * 1024 && !(l.r.ementaPdf && l.r.ementaPdf.caminho) && !usados[l.r.id]);
+      if (l.r) usados[l.r.id] = (usados[l.r.id] || 0) + 1;
+      return l;
+    });
+    var fundo = document.createElement('div');
+    fundo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:flex;align-items:center;justify-content:center;padding:16px;';
+    var situ = function(l){
+      if (!l.pdf) return '<span style="color:#ffb4ae;">Não é PDF</span>';
+      if (l.f.size > 60 * 1024 * 1024) return '<span style="color:#ffb4ae;">Maior que 60 MB</span>';
+      if (!l.num) return '<span style="color:#ffb4ae;">Sem nº de ocorrência no nome</span>';
+      if (!l.cand.length) return '<span style="color:#ffb4ae;">Ocorrência #' + esc(l.num) + ' não está no portal</span>';
+      if (!l.r) return '<span style="color:#ffb4ae;">#' + esc(l.num) + ' existe em mais de um condomínio — envie pela ocorrência</span>';
+      var r = l.r, onde = esc(r.condominioNome || nomeCondo(r.condominioSlug)) + (r.unidade ? ' · ' + esc(r.unidade) : '');
+      var obs = usados[r.id] > 1 ? ' · <span style="color:#ffb4ae;">mais de um arquivo para esta ocorrência</span>'
+        : (r.ementaPdf && r.ementaPdf.caminho) ? ' · <span class="muted">já tem PDF (marque para trocar)</span>'
+        : (realizadaOc(r) ? '' : ' · <span class="muted">ainda não marcada como julgada</span>');
+      return '#' + esc(r.ocorrencia) + ' — ' + onde + obs;
+    };
+    fundo.innerHTML = '<div style="background:var(--panel,#1b1414);border:1px solid var(--line-strong,#444);border-radius:12px;padding:18px;max-width:860px;width:100%;max-height:88vh;display:flex;flex-direction:column;">'
+      + '<h3 style="margin:0 0 6px;">Ementas em lote</h3><p class="small muted" style="margin:0 0 10px;">Cada arquivo vai para a ocorrência com o número que está no nome (#000000). Confira e desmarque o que não quiser enviar.</p>'
+      + '<div style="overflow:auto;flex:1;border:1px solid var(--line,#333);border-radius:8px;">' + linhas.map(function(l, i){
+          return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid var(--line,#333);' + (l.r && l.pdf ? 'cursor:pointer;' : 'opacity:.75;') + '">'
+            + '<input type="checkbox" data-lote="' + i + '"' + (l.marcar ? ' checked' : '') + (l.r && l.pdf && l.f.size <= 60 * 1024 * 1024 ? '' : ' disabled') + ' style="margin-top:3px;">'
+            + '<span style="flex:1;min-width:0;"><span class="small" style="display:block;word-break:break-word;">' + esc(l.f.name) + '</span><span class="small" data-sit="' + i + '">' + situ(l) + '</span></span></label>';
+        }).join('') + '</div>'
+      + '<div id="lote-st" class="small" style="min-height:1.3em;margin-top:8px;"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"><button type="button" class="btn sec peq" id="lote-fechar">Fechar</button><button type="button" class="btn peq" id="lote-ok">Enviar marcadas</button></div></div>';
+    document.body.appendChild(fundo);
+    var st = fundo.querySelector('#lote-st'), bOk = fundo.querySelector('#lote-ok'), rodando = false;
+    function contar(){ var n = fundo.querySelectorAll('[data-lote]:checked').length; bOk.textContent = n ? 'Enviar ' + n + (n === 1 ? ' marcada' : ' marcadas') : 'Enviar marcadas'; bOk.disabled = !n || rodando; }
+    contar();
+    fundo.addEventListener('change', contar);
+    fundo.querySelector('#lote-fechar').addEventListener('click', function(){ if (!rodando) { fundo.remove(); mostrar(true); } });
+    bOk.addEventListener('click', function(){
+      var fila = Array.prototype.map.call(fundo.querySelectorAll('[data-lote]:checked'), function(c){ return parseInt(c.getAttribute('data-lote'), 10); });
+      var vistos = {};
+      if (fila.some(function(i){ var id = linhas[i].r.id; var rep = vistos[id]; vistos[id] = 1; return rep; })) { st.innerHTML = '<span style="color:#ffb4ae;">Há dois arquivos marcados para a mesma ocorrência. Deixe só um.</span>'; return; }
+      rodando = true; contar(); fundo.querySelectorAll('[data-lote]').forEach(function(c){ c.disabled = true; });
+      var ok = 0, erros = 0, cadeia = Promise.resolve();
+      fila.forEach(function(i, k){
+        cadeia = cadeia.then(function(){
+          st.textContent = 'Enviando ' + (k + 1) + ' de ' + fila.length + '…';
+          var sit = fundo.querySelector('[data-sit="' + i + '"]');
+          return subirEmenta(linhas[i].f, linhas[i].r).then(function(){ ok++; sit.innerHTML = '<span class="ok">✔ Enviada</span> — ' + situ(linhas[i]).replace(/ · <span class="muted">já tem PDF.*$/, ''); })
+            .catch(function(e){ erros++; sit.innerHTML = '<span style="color:#ffb4ae;">Não foi possível: ' + esc(e.message) + '</span>'; });
+        });
+      });
+      cadeia.then(function(){
+        rodando = false; bOk.style.display = 'none';
+        st.innerHTML = '<b>' + ok + (ok === 1 ? ' ementa enviada' : ' ementas enviadas') + '</b>' + (erros ? ' · <span style="color:#ffb4ae;">' + erros + ' com erro</span>' : '') + '. Pode fechar.';
+      });
+    });
   }
   function abrirEmentaPdf(id){
     var r = recursos[id]; if (!r || !r.ementaPdf) return;
@@ -1845,6 +1925,7 @@
     if (t.id === 'ed-categoria') state.categoriaUp = t.value;
     if (t.id === 'ler-ementa-pdf' || t.id === 'dec-ementa-pdf') { enviarEmentaPdf(t.files[0], t.id === 'dec-ementa-pdf' ? rascunho.id : state.recursoId); t.value = ''; }
     if (t.id === 'importar') { importarPacote(t.files); t.value = ''; }
+    if (t.id === 'ementas-lote') { ementasEmLote(Array.prototype.slice.call(t.files || [])); t.value = ''; }
     if (t.id === 'sel-condo') { state.condo = t.value; mostrar(true); }
   });
   app.addEventListener('click', function(e){
