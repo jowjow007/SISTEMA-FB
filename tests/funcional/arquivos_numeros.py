@@ -43,9 +43,9 @@ def main():
     try:
         tok = {k: A.id_token(f'{k}@exemplo.test') for k in ('chefe', 'ana')}
 
-        def arq(i, cli, texto, pasta=None, caso='', drive=False):
-            nome = 'doc%d.pdf' % i
-            k = 'c/%s/%s/outros/20261201-1000%02d-abcde%d-%s' % (cli, caso or 'geral', i, i % 10, nome)
+        def arq(i, cli, texto, pasta=None, caso='', drive=False, nome=None):
+            k = 'c/%s/%s/outros/20261201-1000%02d-abcde%d-%s' % (cli, caso or 'geral', i, i % 10, 'doc%d.pdf' % i)
+            nome = nome or 'doc%d.pdf' % i
             rr = A.w('POST', '/enviar?k=' + urllib.parse.quote(k), tok['chefe'], data=b'%PDF-1.4 ficticio ' + str(i).encode(), headers={'Content-Type': 'application/pdf'}); assert rr.ok, rr.text
             d = {'chave': k, 'nome': nome, 'tamanho': 20, 'tipo': 'application/pdf', 'clienteId': cli, 'clienteNome': 'x', 'casoId': caso, 'casoTitulo': '',
                  'categoria': 'outros', 'obs': ('Do Drive: CLIENTE/%s/%s' % (pasta, nome)) if drive else '', 'enviadoPor': U['chefe'], 'enviadoPorNome': 'Chefe Fictício',
@@ -62,14 +62,20 @@ def main():
         arq(6, 'c2', 'Peticao da Empresa no 5001234-56.2026.8.13.0702 como assistente.', 'Petições')
         arq(7, 'c1', 'Numero quase igual 5001234-56.2026.8.13.0703 nao deve ligar.', 'DOCUMENTOS')
         arq(8, 'c1', 'Texto sem numero de processo nenhum.', 'DOCUMENTOS')
+        # v389: citam dois processos, mas dá para decidir
+        arq(9, 'c1', 'Embargos 5009988-77.2025.8.13.0702 pag 1. Ref. ao principal 5001234-56.2026.8.13.0702. Pag 2 5009988-77.2025.8.13.0702 pag 3 5009988-77.2025.8.13.0702 pag 4 50099887720258130702', 'Decisões')
+        arq(10, 'c1', 'Cita 5001234-56.2026.8.13.0702 e 5009988-77.2025.8.13.0702 uma vez cada.', 'Diversos', nome='5009988-77.2025.8.13.0702 - decisao.pdf')
 
         print('\n[Worker]')
         r = A.w('POST', '/textos/numeros', tok['ana'], json={'numeros': [NA]})
         ok(r.status_code == 403, 'membro não usa a procura por número (só o administrador)', r.text)
         r = A.w('POST', '/textos/numeros', tok['chefe'], json={'numeros': [NA, NB, NC, '123']})
         it = {x['n']: sorted(x['ids']) for x in r.json().get('itens', [])}
-        ok(it.get(NA) == ['f1', 'f2', 'f3', 'f4', 'f6'], 'acha o nº com e sem pontuação (e não o quase igual)', it)
-        ok(it.get(NB) == ['f3', 'f5'] and it.get(NC) == [] and '123' not in it, 'outros números; número incompleto é ignorado', it)
+        ok(set(it.get(NA) or []) == {'f1', 'f2', 'f3', 'f4', 'f6', 'f9', 'f10'}, 'acha o nº com e sem pontuação (e não o quase igual)', it)
+        ok(set(it.get(NB) or []) == {'f3', 'f5', 'f9', 'f10'} and it.get(NC) == [] and '123' not in it, 'outros números; número incompleto é ignorado', it)
+        r = A.w('POST', '/textos/contar', tok['chefe'], json={'itens': [{'id': 'f9', 'numeros': [NA, NB]}]})
+        ok(r.ok and r.json()['contagens'].get('f9') == {NA: 1, NB: 4}, 'conta as vezes de cada nº no texto (com e sem pontos)', r.text)
+        ok(A.w('POST', '/textos/contar', tok['ana'], json={'itens': []}).status_code == 403, 'contagem só para o administrador')
 
         with sync_playwright() as p:
             b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR)
@@ -84,10 +90,12 @@ def main():
             po.click('#b-num')
             ok(F.esperar(po, "document.getElementById('log-num').innerText.includes('Pronto')", 30000), 'procura e termina', po.inner_text('#log-num'))
             lg = po.inner_text('#log-num')
-            ok('3 arquivos citam um processo' in lg and '1 citam mais de um' in lg, 'conta: 3 com um processo, 1 com vários', lg)
+            ok('3 arquivos citam um processo' in lg and ', 2 tiveram o processo escolhido' in lg and ' e 1 ficaram para você escolher' in lg, 'conta: 3 com um processo, 2 decididos, 1 para escolher', lg)
             ok('1 já estão em outro processo' in lg and '1 citam só processos de outro cliente' in lg, 'não mexe no já ligado nem cruza clientes', lg)
             linhas = po.evaluate("[...document.querySelectorAll('#num-linhas tr')].map(t => [t.innerText.replace(/\\s+/g,' '), t.querySelector('.m').checked, t.querySelector('.c').value])")
-            ok(len(linhas) == 3, '3 linhas (Maria/DOCUMENTOS, Empresa/Petições, Maria com dois processos)', linhas)
+            ok(len(linhas) == 5, '5 linhas', linhas)
+            ok(any('Decisões' in l[0] and l[1] and l[2] == 'k2' and 'provável' in l[0] and '4 vezes' in l[0] for l in linhas), 'o nº mais citado no texto decide (Embargos, 4 vezes contra 1)', linhas)
+            ok(any('Diversos' in l[0] and 'Maria' in l[0] and l[1] and l[2] == 'k2' and 'nome do arquivo' in l[0] for l in linhas), 'o nº no nome do arquivo decide', linhas)
             ok(any('DOCUMENTOS' in l[0] and l[1] and l[2] == 'k1' and ' 2 ' in l[0] for l in linhas), 'Maria/DOCUMENTOS → Prc-5, 2 arquivos, marcada', linhas)
             ok(any('Empresa' in l[0] and l[1] and l[2] == 'k4' for l in linhas), 'na Empresa o mesmo nº vai para o cadastro da Empresa (Prc-8)', linhas)
             ok(any('escolha' in l[0] and not l[1] and l[2] == '' for l in linhas), 'citando dois processos: desmarcada, para escolher', linhas)
@@ -97,10 +105,11 @@ def main():
             po.select_option('#num-linhas tr:nth-child(%d) .c' % (i + 1), 'k2')
             ok(po.is_checked('#num-linhas tr:nth-child(%d) .m' % (i + 1)), 'escolher o processo marca a linha')
             po.click('#b-num-aplicar')
-            ok(F.esperar(po, "document.getElementById('log-num').innerText.includes('4 arquivos ligados')", 20000), 'liga os 4', po.inner_text('#log-num'))
+            ok(F.esperar(po, "document.getElementById('log-num').innerText.includes('6 arquivos ligados')", 20000), 'liga os 6', po.inner_text('#log-num'))
             f = {i: F.ler('arquivos/f%d' % i) for i in range(1, 9)}
             ok(f[1].get('casoId') == 'k1' and f[1].get('pasta') == 'DOCUMENTOS' and f[2].get('casoId') == 'k1', 'f1/f2 no processo, mantendo a pasta', [f[1], f[2]])
             ok(f[3].get('casoId') == 'k2' and f[6].get('casoId') == 'k4' and 'Prc-8' in f[6].get('casoTitulo', ''), 'f3 no escolhido, f6 no da Empresa', [f[3].get('casoId'), f[6].get('casoTitulo')])
+            ok(F.ler('arquivos/f9').get('casoId') == 'k2' and F.ler('arquivos/f10').get('casoId') == 'k2', 'f9 e f10 no processo decidido')
             ok(f[4].get('casoId') == 'k2' and not f[5].get('casoId') and not f[7].get('casoId') and not f[8].get('casoId'), 'os outros não mudam')
             ok(F.esperar(po, "document.querySelectorAll('#num-linhas tr').length === 0", 5000), 'linhas aplicadas saem da lista')
 

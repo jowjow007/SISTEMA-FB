@@ -120,10 +120,10 @@
   <div class="cartao" id="passo6" style="display:none">
     <b>6. Ligar arquivos aos processos pelo número no texto</b>
     <p style="margin:4px 0 8px">Procura o número de cada processo do Astrea (com ou sem pontos) dentro do texto lido no passo 4, só nos arquivos <b>do mesmo cliente</b> que ainda não estão dentro de um processo.
-       Quando o arquivo cita <b>um</b> processo do cliente, a linha já vem marcada. Quando cita <b>mais de um</b>, vem desmarcada para você escolher. O arquivo entra no processo mantendo a pasta em que estava. Dá para desfazer pelo botão no alto.</p>
+       Quando o arquivo cita <b>um</b> processo do cliente, a linha já vem marcada. Quando cita <b>mais de um</b>, ele escolhe pelo nº no nome do arquivo ou da pasta, ou pelo nº que aparece muito mais vezes no texto (marcada como "provável"); se nada decide, vem desmarcada para você escolher. O arquivo entra no processo mantendo a pasta em que estava. Dá para desfazer pelo botão no alto.</p>
     <div class="linha"><button class="btn" id="b-num">Procurar números</button>
       <input type="search" id="f-num" placeholder="Filtrar pelo cliente, processo ou pasta" style="width:280px;display:none">
-      <select id="f-num-tipo" style="display:none"><option value="">Todas</option><option value="1">Só um processo citado</option><option value="2">Vários processos citados</option></select>
+      <select id="f-num-tipo" style="display:none"><option value="">Todas</option><option value="1">Só um processo citado</option><option value="3">Escolhidos pelo nome ou pelas vezes no texto</option><option value="2">Para você escolher</option></select>
       <button class="btn sec" id="b-num-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-num-desmarcar" style="display:none">Desmarcar as visíveis</button>
       <span id="conta-num" style="color:var(--muted);font-size:.85rem"></span></div>
     <div class="barra"><i id="barra-num"></i></div>
@@ -715,19 +715,58 @@
     }
     const grupos = {}; let jaCerto = 0, jaOutro = 0, outroCli = 0;
     citou.forEach(function(id){ if (!cand[id]) outroCli++; });
+    const decide = {}, ambiguos = [];   // id -> {caso, tipo: um|nome|pasta|vezes|escolha, motivo}
     Object.keys(cand).forEach(function(id){
       const a = porId[id], cs = Array.from(cand[id]).sort();
       if (a.casoId) { if (cs.indexOf(a.casoId) >= 0) jaCerto++; else jaOutro++; return; }
-      const pasta = pastaAtual(a), chave = a.clienteId + '|' + pasta + '|' + cs.join(',');
-      const g = grupos[chave] || (grupos[chave] = { cli: a.clienteId, pasta: pasta, casos: cs, caso: cs.length === 1 ? cs[0] : '', ids: [], nomes: [], marcado: cs.length === 1 });
+      if (cs.length === 1) { decide[id] = { caso: cs[0], tipo: 'um', motivo: '' }; return; }
+      // v389: vários processos citados — 1º o nº no nome do arquivo, depois no nome da pasta
+      const dig = function(s){ return soDig(s); }, dn = dig(a.nome), dp = dig(pastaAtual(a));
+      const noNome = cs.filter(function(c){ return dn.indexOf(soDig(CASOS[c].numero)) >= 0; });
+      const naPasta = cs.filter(function(c){ return dp.indexOf(soDig(CASOS[c].numero)) >= 0; });
+      if (noNome.length === 1) decide[id] = { caso: noNome[0], tipo: 'nome', motivo: 'o nº deste processo está no nome do arquivo' };
+      else if (naPasta.length === 1) decide[id] = { caso: naPasta[0], tipo: 'pasta', motivo: 'o nº deste processo está no nome da pasta' };
+      else { decide[id] = { caso: '', tipo: 'escolha', motivo: '' }; ambiguos.push(id); }
+    });
+    // depois, quantas vezes cada nº aparece no texto: o do próprio documento costuma vir em toda página
+    if (ambiguos.length) {
+      logT('log-num', 'Contando quantas vezes cada número aparece em ' + n(ambiguos.length) + ' arquivos que citam mais de um processo…');
+      const lotesC = []; for (let i = 0; i < ambiguos.length; i += 10) lotesC.push(ambiguos.slice(i, i + 10));
+      let pc = 0, fc = 0, falhaC = null;
+      async function contador(){
+        while (pc < lotesC.length && !falhaC) {
+          const l = lotesC[pc++]; let r = null;
+          const itens = l.map(function(id){ return { id: id, numeros: Array.from(cand[id]).map(function(c){ return soDig(CASOS[c].numero); }) }; });
+          for (let t = 0; t < 6 && !r; t++) {
+            try { r = await api('/textos/contar', { itens: itens }); }
+            catch (e) { if (e.status === 403 || e.status === 404 || t === 5) { falhaC = e; return; } await espera(5000 * (t + 1)); }
+          }
+          l.forEach(function(id){
+            const c = r.contagens[id]; if (!c) return;
+            const v = Array.from(cand[id]).map(function(k){ return [k, c[soDig(CASOS[k].numero)] || 0]; }).sort(function(x, y){ return y[1] - x[1]; });
+            const top = v[0][1], seg = v[1][1];
+            if (top >= 3 && top >= 2 * seg) decide[id] = { caso: v[0][0], tipo: 'vezes', motivo: 'aparece ' + top + ' vezes no texto (o outro mais citado: ' + seg + ')' };
+          });
+          fc += l.length; $('barra-num').style.width = Math.round(fc / ambiguos.length * 100) + '%';
+        }
+      }
+      await Promise.all([contador(), contador(), contador()]);
+      if (falhaC) logT('log-num', falhaC.status === 404 ? 'A contagem precisa do worker.js da v389 no Cloudflare; por enquanto só usei o nº no nome do arquivo/pasta.' : 'Não deu para contar: ' + falhaC.message);
+    }
+    Object.keys(decide).forEach(function(id){
+      const a = porId[id], d = decide[id], cs = Array.from(cand[id]).sort();
+      const pasta = pastaAtual(a), chave = a.clienteId + '|' + pasta + '|' + cs.join(',') + '|' + d.tipo + '|' + d.caso + '|' + (d.tipo === 'vezes' ? '' : d.motivo);
+      const g = grupos[chave] || (grupos[chave] = { cli: a.clienteId, pasta: pasta, casos: cs, caso: d.caso, tipo: d.tipo, motivo: d.motivo, ids: [], nomes: [], marcado: !!d.caso });
+      if (d.tipo === 'vezes' && g.ids.length) g.motivo = 'o nº deste processo é o mais citado no texto de cada arquivo';
       g.ids.push(id); if (g.nomes.length < 3) g.nomes.push(a.nome);
     });
+    const ORD = { um: 0, nome: 1, pasta: 1, vezes: 1, escolha: 2 };
     NUMG = Object.keys(grupos).map(function(k){ return grupos[k]; }).sort(function(a, b){
-      return (a.casos.length === 1 ? 0 : 1) - (b.casos.length === 1 ? 0 : 1) || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR');
+      return ORD[a.tipo] - ORD[b.tipo] || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR');
     });
-    const um = NUMG.filter(function(g){ return g.casos.length === 1; }).reduce(function(t, g){ return t + g.ids.length; }, 0);
-    const varios = NUMG.filter(function(g){ return g.casos.length > 1; }).reduce(function(t, g){ return t + g.ids.length; }, 0);
-    logT('log-num', 'Pronto: ' + n(um) + ' arquivos citam um processo do próprio cliente (já marcados) e ' + n(varios) + ' citam mais de um (escolha).' +
+    const soma = function(f){ return NUMG.filter(f).reduce(function(t, g){ return t + g.ids.length; }, 0); };
+    const um = soma(function(g){ return g.tipo === 'um'; }), auto = soma(function(g){ return g.tipo !== 'um' && g.tipo !== 'escolha'; }), varios = soma(function(g){ return g.tipo === 'escolha'; });
+    logT('log-num', 'Pronto: ' + n(um) + ' arquivos citam um processo do próprio cliente (já marcados); dos que citam mais de um, ' + n(auto) + ' tiveram o processo escolhido pelo nome ou pela quantidade de vezes no texto (já marcados) e ' + n(varios) + ' ficaram para você escolher.' +
       (jaCerto ? ' ' + n(jaCerto) + ' já estavam no processo certo.' : '') +
       (jaOutro ? ' ' + n(jaOutro) + ' já estão em outro processo e não mudam.' : '') +
       (outroCli ? ' ' + n(outroCli) + ' citam só processos de outro cliente e não mudam.' : ''));
@@ -738,8 +777,9 @@
   function numVisiveis(){
     const q = norm($('f-num').value.trim()), f = $('f-num-tipo').value;
     return NUMG.filter(function(g){
-      if (f === '1' && g.casos.length !== 1) return false;
-      if (f === '2' && g.casos.length === 1) return false;
+      if (f === '1' && g.tipo !== 'um') return false;
+      if (f === '2' && g.tipo !== 'escolha') return false;
+      if (f === '3' && (g.tipo === 'um' || g.tipo === 'escolha')) return false;
       return !q || norm(nomeCli(g.cli) + ' ' + g.pasta + ' ' + g.casos.map(rotuloCaso).join(' ')).indexOf(q) >= 0;
     });
   }
@@ -756,8 +796,9 @@
         '<td class="pasta">' + esc(g.pasta || '(direto no cliente)') + '<small style="display:block;color:var(--muted)">' + esc(g.nomes.join(' · ') + (g.ids.length > g.nomes.length ? ' …' : '')) + '</small></td><td>' + n(g.ids.length) + '</td>' +
         '<td><select class="c"><option value="">— não ligar —</option>' + g.casos.map(function(id){ return '<option value="' + esc(id) + '"' + (id === g.caso ? ' selected' : '') + '>' + esc(curtoCaso(id)) + '</option>'; }).join('') + '</select>' +
         '<small class="ext" style="display:block;color:var(--muted);margin-top:4px">' + esc(g.caso ? rotuloCaso(g.caso) : '') + '</small></td>' +
-        '<td>' + (g.casos.length === 1 ? '<span class="forca f3">forte</span> <small style="color:var(--muted)">o texto cita o nº deste processo</small>'
-          : '<span class="forca f2">escolha</span> <small style="color:var(--muted)">o texto cita ' + g.casos.length + ' processos do cliente</small>') + '</td></tr>';
+        '<td>' + (g.tipo === 'um' ? '<span class="forca f3">forte</span> <small style="color:var(--muted)">o texto cita o nº deste processo</small>'
+          : g.tipo === 'escolha' ? '<span class="forca f2">escolha</span> <small style="color:var(--muted)">o texto cita ' + g.casos.length + ' processos do cliente</small>'
+          : '<span class="forca f3">provável</span> <small style="color:var(--muted)">cita ' + g.casos.length + ' processos; ' + esc(g.motivo) + '</small>') + '</td></tr>';
     }).join('');
     $('num-linhas').querySelectorAll('tr').forEach(function(tr){
       const g = NUMG[+tr.dataset.i];

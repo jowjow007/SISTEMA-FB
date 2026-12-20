@@ -46,6 +46,7 @@
 //   POST /textos/buscar {q,cli}             -> até 60 arquivos com o trecho onde a palavra aparece
 //   POST /textos/resumo {}                  -> quantos arquivos têm texto
 //   POST /textos/numeros {numeros:[...]}    -> (só admin, v388) arquivos em cujo texto aparece cada nº de processo (até 40 por vez)
+//   POST /textos/contar {itens:[{id,numeros}]} -> (só admin, v389) quantas vezes cada nº aparece no texto de cada arquivo (até 10 arquivos)
 // Repetidos (v380, só admin):
 //   POST /admin/objetos {cursor}            -> 1000 objetos do bucket por vez (chave, tamanho, etag) para achar cópias iguais
 // O código do link tem 128 bits aleatórios; os buscadores são avisados para não indexar (X-Robots-Tag).
@@ -165,6 +166,29 @@ async function rotasTexto(p, request, env, origin, quem) {
       res.push({ n: d, ids: (r.results || []).map(function (x) { return x.id; }) });
     }
     return json({ itens: res }, 200, origin, env);
+  }
+  if (p === '/textos/contar') {
+    // v389: quantas vezes cada nº aparece no texto de cada arquivo (para escolher entre vários processos citados)
+    if (!quem.admin) throw erro('Só o administrador.', 403);
+    const pedidos = (Array.isArray(b.itens) ? b.itens : []).slice(0, 10);
+    const res = {};
+    for (const it of pedidos) {
+      const id = String(it && it.id || '');
+      if (!RE_ID.test(id)) continue;
+      const nums = (Array.isArray(it.numeros) ? it.numeros : []).map(function (x) { return String(x || '').replace(/\D/g, ''); }).filter(function (d) { return d.length === 20; }).slice(0, 30);
+      if (!nums.length) continue;
+      // acha a linha pelo próprio índice (MATCH dos números) e só então filtra pelo id: "WHERE id = ?" sozinho varreria a tabela
+      const q = nums.map(function (d) { return '"' + [d.slice(0, 7), d.slice(7, 9), d.slice(9, 13), d.slice(13, 14), d.slice(14, 16), d.slice(16)].join(' ') + '" OR "' + d + '"'; }).join(' OR ');
+      const ant = await db.prepare('SELECT r FROM lidos WHERE id = ?').bind(id).first();
+      const row = await comFolego(function () { return db.prepare('SELECT rowid AS r, texto FROM textos WHERE textos MATCH ? AND id = ? LIMIT 1').bind(q, id).first(); });
+      if (!row) continue;
+      if (ant && ant.r == null) { try { await db.prepare('UPDATE lidos SET r = ? WHERE id = ?').bind(row.r, id).run(); } catch (e) { /* fica para depois */ } }
+      const dig = String(row.texto || '').replace(/\D/g, '');
+      const c = {};
+      nums.forEach(function (d) { let k = 0, i = dig.indexOf(d); while (i >= 0) { k++; i = dig.indexOf(d, i + 20); } c[d] = k; });
+      res[id] = c;
+    }
+    return json({ contagens: res }, 200, origin, env);
   }
   throw erro('Rota não encontrada.', 404);
 }
