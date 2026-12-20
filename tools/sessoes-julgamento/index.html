@@ -931,6 +931,54 @@
     return m ? m[1] : '';
   }
   function semAcento(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+  // condomínio pelo nome do arquivo: o que tiver mais palavras do nome (fora "Condomínio", "Residencial"…) no arquivo
+  function condoDoArquivo(nome){
+    var arq = semAcento(nome), melhor = 0, achados = [];
+    condos.forEach(function(c){
+      var p = semAcento(c.nome).split(/[^A-Z0-9]+/).filter(function(w){ return w.length >= 4 && !/^(COND|CONDOMINIO|RESIDENCIAL|EDIFICIO)$/.test(w) && arq.indexOf(w) >= 0; }).length;
+      if (p > melhor) { melhor = p; achados = [c]; } else if (p && p === melhor) achados.push(c);
+    });
+    return achados.length === 1 ? { slug:achados[0].slug, nome:achados[0].nome } : null;
+  }
+  // dados do cabeçalho da ementa: "Unidade Recorrente : Nome - Bloco X, Apto Y" e "Data da Sessão de Julgamento Colegiado: 05 de Maio de 2026 - 15h00"
+  var MESES = { JANEIRO:1, FEVEREIRO:2, MARCO:3, ABRIL:4, MAIO:5, JUNHO:6, JULHO:7, AGOSTO:8, SETEMBRO:9, OUTUBRO:10, NOVEMBRO:11, DEZEMBRO:12 };
+  function dadosDaEmenta(txt, nomeArq){
+    var d = { unidade:'', morador:'', dataJulgamento:'' }, t = String(txt || '').replace(/\s+/g, ' ');   // o texto do PDF pode vir quebrado palavra a palavra
+    var u = t.match(/Unidade\s+Recorrente\s*:\s*(.{1,200}?)\s*(?=Data da Sess|EMENTA|$)/i);
+    if (u) {
+      var linha = u[1].trim(), sep = linha.search(/\s[-–]\s(?=[^-–]*$)/);
+      if (sep > 0) { d.morador = linha.slice(0, sep).trim(); d.unidade = linha.slice(sep).replace(/^\s*[-–]\s*/, '').trim(); } else d.unidade = linha;
+    }
+    if (!d.unidade) { var m = String(nomeArq).match(/\sX\s+([^)#]+)\)/i); if (m) d.unidade = m[1].trim(); }
+    var ds = t.match(/Data da Sess[ãa]o[^:]{0,60}:\s*(.{0,80})/i), s = ds ? semAcento(ds[1]) : '';
+    var m1 = s.match(/(\d{1,2})\s+DE\s+([A-Z]+)\s+DE\s+(\d{4})/), m2 = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/), h = s.match(/(\d{1,2})\s*[H:]\s*(\d{2})?/);
+    var dia, mes, ano;
+    if (m1 && MESES[m1[2]]) { dia = +m1[1]; mes = MESES[m1[2]]; ano = m1[3]; } else if (m2) { dia = +m2[1]; mes = +m2[2]; ano = m2[3]; }
+    if (ano && dia >= 1 && dia <= 31) {
+      d.dataJulgamento = ano + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+      var resto = m1 ? s.slice(s.indexOf(m1[0]) + m1[0].length) : (m2 ? s.slice(s.indexOf(m2[0]) + m2[0].length) : '');
+      var hh = resto.match(/(\d{1,2})\s*(?:H|:)\s*(\d{2})?/);
+      if (hh && +hh[1] <= 23) d.dataJulgamento += 'T' + String(+hh[1]).padStart(2, '0') + ':' + (hh[2] || '00');
+    }
+    return d;
+  }
+  // cria a ocorrência (como julgada) a partir da ementa, no "bloco" de ocorrências do condomínio, igual ao "+ Nova ocorrência"
+  function cadastrarPelaEmenta(l){
+    var slug = l.novo.slug, sid = slug + '-ocorrencias', base = { condominioSlug:slug, condominioNome:l.novo.nome };
+    var pronto = sessoes[sid] ? Promise.resolve() : db.collection('sessoesJulgamento').doc(sid).set(Object.assign({ titulo:'Ocorrências', data:'', local:'',
+      liberada:false, realizada:false, criadoEm:FV.serverTimestamp(), criadoPor:me.uid }, base), { merge:true })
+      .then(function(){ if (!sessoes[sid]) sessoes[sid] = Object.assign({ id:sid, liberada:false, realizada:false, data:'' }, base); });
+    var ref = db.collection('recursosJulgamento').doc(slug + '-' + slugify(l.num)), dd = l.dados || {};
+    var dados = {};
+    CAMPOS_TEXTO.forEach(function(k){ dados[k] = ''; });
+    Object.assign(dados, { ocorrencia:l.num, unidade:dd.unidade || '', morador:dd.morador || '', titulo:'Recurso de multa', multaValor:0, penalidade:'',
+      sessaoId:sid, condominioSlug:slug, condominioNome:l.novo.nome, liberado:false, realizada:true, dataJulgamento:dd.dataJulgamento || '',
+      origem:'ementa-em-lote', provas:[], criadoEm:FV.serverTimestamp(), criadoPor:me.uid, atualizadoEm:FV.serverTimestamp(), atualizadoPor:me.uid });
+    return pronto.then(function(){ return ref.get(); }).then(function(ex){
+      if (ex.exists) { l.r = Object.assign({ id:ref.id }, ex.data()); return; }   // alguém cadastrou nesse meio tempo: só envia o PDF
+      return ref.set(dados).then(function(){ l.r = Object.assign({ id:ref.id }, dados); recursos[ref.id] = recursos[ref.id] || l.r; });
+    });
+  }
   function ementasEmLote(files){
     if (!files.length) return;
     var porNum = {};
@@ -946,7 +994,8 @@
         if (melhor > 0) cand = cand.filter(function(r){ return pontos(r) === melhor; });
       }
       var l = { f:f, num:num, cand:cand, r:cand.length === 1 ? cand[0] : null, pdf:f.type === 'application/pdf' || /\.pdf$/i.test(f.name) };
-      l.marcar = !!(l.r && l.pdf && f.size <= 60 * 1024 * 1024 && !(l.r.ementaPdf && l.r.ementaPdf.caminho) && !usados[l.r.id]);
+      if (num && !cand.length) l.novo = condoDoArquivo(f.name);   // não está no portal: cadastra no condomínio do nome do arquivo
+      l.marcar = !!((l.r || l.novo) && l.pdf && f.size <= 60 * 1024 * 1024 && !(l.r && l.r.ementaPdf && l.r.ementaPdf.caminho) && !(l.r && usados[l.r.id]));
       if (l.r) usados[l.r.id] = (usados[l.r.id] || 0) + 1;
       return l;
     });
@@ -956,7 +1005,9 @@
       if (!l.pdf) return '<span style="color:#ffb4ae;">Não é PDF</span>';
       if (l.f.size > 60 * 1024 * 1024) return '<span style="color:#ffb4ae;">Maior que 60 MB</span>';
       if (!l.num) return '<span style="color:#ffb4ae;">Sem nº de ocorrência no nome</span>';
-      if (!l.cand.length) return '<span style="color:#ffb4ae;">Ocorrência #' + esc(l.num) + ' não está no portal</span>';
+      if (!l.cand.length && l.novo) return '<span style="color:#e8c46a;">Nova: #' + esc(l.num) + ' será cadastrada no ' + esc(l.novo.nome) + ' como julgada</span>'
+        + (l.dados ? ' — ' + esc([l.dados.unidade, l.dados.morador, l.dados.dataJulgamento ? dataBR(l.dados.dataJulgamento.slice(0, 10)) + (l.dados.dataJulgamento.length > 10 ? ' ' + l.dados.dataJulgamento.slice(11, 16) : '') : 'data não encontrada no PDF'].filter(Boolean).join(' · ')) : ' — <span class="muted">lendo o PDF…</span>');
+      if (!l.cand.length) return '<span style="color:#ffb4ae;">Ocorrência #' + esc(l.num) + ' não está no portal (condomínio não reconhecido no nome do arquivo)</span>';
       if (!l.r) return '<span style="color:#ffb4ae;">#' + esc(l.num) + ' existe em mais de um condomínio — envie pela ocorrência</span>';
       var r = l.r, onde = esc(r.condominioNome || nomeCondo(r.condominioSlug)) + (r.unidade ? ' · ' + esc(r.unidade) : '');
       var obs = usados[r.id] > 1 ? ' · <span style="color:#ffb4ae;">mais de um arquivo para esta ocorrência</span>'
@@ -967,14 +1018,19 @@
     fundo.innerHTML = '<div style="background:var(--panel,#1b1414);border:1px solid var(--line-strong,#444);border-radius:12px;padding:18px;max-width:860px;width:100%;max-height:88vh;display:flex;flex-direction:column;">'
       + '<h3 style="margin:0 0 6px;">Ementas em lote</h3><p class="small muted" style="margin:0 0 10px;">Cada arquivo vai para a ocorrência com o número que está no nome (#000000). Confira e desmarque o que não quiser enviar.</p>'
       + '<div style="overflow:auto;flex:1;border:1px solid var(--line,#333);border-radius:8px;">' + linhas.map(function(l, i){
-          return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid var(--line,#333);' + (l.r && l.pdf ? 'cursor:pointer;' : 'opacity:.75;') + '">'
-            + '<input type="checkbox" data-lote="' + i + '"' + (l.marcar ? ' checked' : '') + (l.r && l.pdf && l.f.size <= 60 * 1024 * 1024 ? '' : ' disabled') + ' style="margin-top:3px;">'
+          return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid var(--line,#333);' + ((l.r || l.novo) && l.pdf ? 'cursor:pointer;' : 'opacity:.75;') + '">'
+            + '<input type="checkbox" data-lote="' + i + '"' + (l.marcar ? ' checked' : '') + ((l.r || l.novo) && l.pdf && l.f.size <= 60 * 1024 * 1024 ? '' : ' disabled') + ' style="margin-top:3px;">'
             + '<span style="flex:1;min-width:0;"><span class="small" style="display:block;word-break:break-word;">' + esc(l.f.name) + '</span><span class="small" data-sit="' + i + '">' + situ(l) + '</span></span></label>';
         }).join('') + '</div>'
       + '<div id="lote-st" class="small" style="min-height:1.3em;margin-top:8px;"></div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"><button type="button" class="btn sec peq" id="lote-fechar">Fechar</button><button type="button" class="btn peq" id="lote-ok">Enviar marcadas</button></div></div>';
     document.body.appendChild(fundo);
     var st = fundo.querySelector('#lote-st'), bOk = fundo.querySelector('#lote-ok'), rodando = false;
+    var leitura = Promise.all(linhas.map(function(l, i){
+      if (!l.novo) return null;
+      return textoDoPdf(l.f).then(function(txt){ l.dados = dadosDaEmenta(txt, l.f.name); }).catch(function(){ l.dados = dadosDaEmenta('', l.f.name); })
+        .then(function(){ var s = fundo.querySelector('[data-sit="' + i + '"]'); if (s) s.innerHTML = situ(l); });
+    }));
     function contar(){ var n = fundo.querySelectorAll('[data-lote]:checked').length; bOk.textContent = n ? 'Enviar ' + n + (n === 1 ? ' marcada' : ' marcadas') : 'Enviar marcadas'; bOk.disabled = !n || rodando; }
     contar();
     fundo.addEventListener('change', contar);
@@ -982,14 +1038,15 @@
     bOk.addEventListener('click', function(){
       var fila = Array.prototype.map.call(fundo.querySelectorAll('[data-lote]:checked'), function(c){ return parseInt(c.getAttribute('data-lote'), 10); });
       var vistos = {};
-      if (fila.some(function(i){ var id = linhas[i].r.id; var rep = vistos[id]; vistos[id] = 1; return rep; })) { st.innerHTML = '<span style="color:#ffb4ae;">Há dois arquivos marcados para a mesma ocorrência. Deixe só um.</span>'; return; }
+      if (fila.some(function(i){ var id = linhas[i].r ? linhas[i].r.id : linhas[i].novo.slug + '-' + linhas[i].num; var rep = vistos[id]; vistos[id] = 1; return rep; })) { st.innerHTML = '<span style="color:#ffb4ae;">Há dois arquivos marcados para a mesma ocorrência. Deixe só um.</span>'; return; }
       rodando = true; contar(); fundo.querySelectorAll('[data-lote]').forEach(function(c){ c.disabled = true; });
       var ok = 0, erros = 0, cadeia = Promise.resolve();
       fila.forEach(function(i, k){
         cadeia = cadeia.then(function(){
           st.textContent = 'Enviando ' + (k + 1) + ' de ' + fila.length + '…';
           var sit = fundo.querySelector('[data-sit="' + i + '"]');
-          return subirEmenta(linhas[i].f, linhas[i].r).then(function(){ ok++; sit.innerHTML = '<span class="ok">✔ Enviada</span> — ' + situ(linhas[i]).replace(/ · <span class="muted">já tem PDF.*$/, ''); })
+          var antes = linhas[i].r ? Promise.resolve() : leitura.then(function(){ return cadastrarPelaEmenta(linhas[i]); });
+          return antes.then(function(){ return subirEmenta(linhas[i].f, linhas[i].r); }).then(function(){ ok++; sit.innerHTML = '<span class="ok">✔ Enviada</span> — ' + situ(linhas[i]).replace(/ · <span class="muted">já tem PDF.*$/, ''); })
             .catch(function(e){ erros++; sit.innerHTML = '<span style="color:#ffb4ae;">Não foi possível: ' + esc(e.message) + '</span>'; });
         });
       });
