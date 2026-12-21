@@ -342,6 +342,7 @@ html.gl-embutido .cc-det-nome{display:block}
 <script src="../../firebase-config.js"></script>
 <script src="ficha-condo.js?v=3"></script>
 <script src="novo-condo.js?v=3"></script>
+<script src="relatorios-condo.js?v=1"></script>
 <script>
 /* ---------- data ---------- */
 
@@ -1136,31 +1137,21 @@ function viewCondoDetail(){
 function viewCondoRelatorios(c){
   var relatorios = RELATORIOS[c.nome] || [];
   if (!relatorios.length){
-    return '<div class="empty-tab">Nenhum relatório condominial publicado ainda para '+escapeHtml(nomeCondo(c))+'.</div>';
+    return rcBotaoPublicar(c.nome) + '<div class="empty-tab">Nenhum relatório condominial publicado ainda para '+escapeHtml(nomeCondo(c))+'.</div>';
   }
-  return '<p class="lead" style="margin-bottom:18px;font-size:.85rem;">Relatórios de acompanhamento jurídico enviados ao condomínio, prontos para consulta, envio à administradora ou download.</p>'
+  return '<p class="lead" style="margin-bottom:18px;font-size:.85rem;">Relatórios de acompanhamento jurídico enviados ao condomínio, prontos para consulta, envio à administradora ou download.</p>' + rcBotaoPublicar(c.nome)
     + '<div class="grid g3">' + relatorios.map(function(r){
         return '<div class="card" style="display:flex;flex-direction:column;">'
           + '<div class="icon-sq">📄</div>'
-          + '<span class="badge tag" style="margin-bottom:8px;display:inline-block;">'+r.periodo+'</span>'
-          + '<h3 style="font-size:.95rem;">'+r.titulo+'</h3>'
-          + '<p>'+r.desc+'</p>'
+          + '<span class="badge tag" style="margin-bottom:8px;display:inline-block;">'+escapeHtml(r.periodo)+'</span>'
+          + '<h3 style="font-size:.95rem;">'+escapeHtml(r.titulo)+'</h3>'
+          + '<p>'+escapeHtml(r.desc)+'</p>'
           + relatorioButtons(r)
           + '</div>';
       }).join('') + '</div>';
 }
 
-function relatorioButtons(r){
-  var html = '<div style="margin-top:auto;padding-top:14px;display:flex;gap:8px;">';
-  if (r.imagem){
-    html += '<a href="#" data-arquivo-privado="'+escapeHtml(r.imagem)+'" style="flex:1;text-align:center;background:var(--paper);color:var(--text);border:1px solid var(--card-line);border-radius:8px;padding:10px 6px;font-size:.8rem;font-weight:700;text-decoration:none;">🖼 Imagem<br><span style="font-weight:400;font-size:.68rem;color:var(--muted);">sem capa</span></a>';
-  }
-  if (r.pdf){
-    html += '<a href="#" data-arquivo-privado="'+escapeHtml(r.pdf)+'" style="flex:1;text-align:center;background:var(--red);color:#fff;border-radius:8px;padding:10px 6px;font-size:.8rem;font-weight:700;text-decoration:none;">📄 PDF<br><span style="font-weight:400;font-size:.68rem;opacity:.85;">com capa</span></a>';
-  }
-  html += '</div>';
-  return html;
-}
+function relatorioButtons(r){ return rcBotoes(r); }   // relatorios-condo.js
 
 function fieldBox(label, value){
   var v = value && value.trim() ? value : '—';
@@ -2406,14 +2397,14 @@ function viewRelatoriosCondominiais(){
     return '<div class="kicker">Carteira</div>'
       + '<h1>Relatórios Condominiais</h1>'
       + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, prontos para consulta, envio à administradora ou download.</p>'
-      + '<hr class="rule">' + cartaoConferenciaBR()
+      + '<hr class="rule">' + cartaoConferenciaBR() + rcBotaoPublicar('')
       + (avisoDadosCondo() || '<div class="empty-tab">Nenhum relatório condominial publicado ainda.</div>');
   }
 
   return '<div class="kicker">Carteira</div>'
     + '<h1>Relatórios Condominiais</h1>'
     + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, organizados em colunas por condomínio, prontos para consulta, envio à administradora ou download.</p>'
-    + '<hr class="rule">' + cartaoConferenciaBR()
+    + '<hr class="rule">' + cartaoConferenciaBR() + rcBotaoPublicar('')
     + '<div class="grid g3">' + comReports.map(function(c){
         var relatorios = RELATORIOS[c.nome];
         return '<div class="relatorio-col">'
@@ -2421,9 +2412,9 @@ function viewRelatoriosCondominiais(){
           + relatorios.map(function(r){
               return '<div class="card" style="display:flex;flex-direction:column;margin-bottom:14px;">'
                 + '<div class="icon-sq">📄</div>'
-                + '<span class="badge tag" style="margin-bottom:8px;display:inline-block;">'+r.periodo+'</span>'
-                + '<h3 style="font-size:.95rem;">'+r.titulo+'</h3>'
-                + '<p>'+r.desc+'</p>'
+                + '<span class="badge tag" style="margin-bottom:8px;display:inline-block;">'+escapeHtml(r.periodo)+'</span>'
+                + '<h3 style="font-size:.95rem;">'+escapeHtml(r.titulo)+'</h3>'
+                + '<p>'+escapeHtml(r.desc)+'</p>'
                 + relatorioButtons(r)
                 + '</div>';
             }).join('')
