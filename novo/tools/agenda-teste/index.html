@@ -2017,7 +2017,7 @@ var UF_TRIB = {TRT1:'RJ', TRT2:'SP', TRT3:'MG', TRT4:'RS', TRT5:'BA', TRT6:'PE',
   TRF1:'DF', TRF2:'RJ', TRF3:'SP', TRF4:'RS', TRF5:'PE', TRF6:'MG', STF:'DF', STJ:'DF', TST:'DF', TSE:'DF', STM:'DF', TJDFT:'DF', CNJ:'DF'};
 function ufPub(p){ var t = String(p.tribunal || '').toUpperCase().replace(/\s/g, ''); if (UF_TRIB[t]) return UF_TRIB[t];
   var m = /^TJ([A-Z]{2})$/.exec(t); if (m) return m[1]; var r = /^TRE-?([A-Z]{2})$/.exec(t); return r ? r[1] : ''; }
-var NOME_TRAT = {prazo:'Prazo criado', audiencia:'Audiência criada', tarefa:'Tarefa criada', compromisso:'Evento criado', historico:'Histórico manual', ciencia:'Ciência, sem prazo', descarte:'Descartada', bloqueio:'Bloqueada (próximas deste processo não entram)', reaberta:'Voltou para não tratada', vinculo:'Processo vinculado'};
+var NOME_TRAT = {prazo:'Prazo criado', audiencia:'Audiência criada', tarefa:'Tarefa criada', compromisso:'Evento criado', historico:'Histórico manual', ciencia:'Ciência, sem prazo', descarte:'Descartada', bloqueio:'Bloqueada (próximas deste processo não entram)', reaberta:'Voltou para não tratada', vinculo:'Processo vinculado', astrea:'Tratada no Astrea'};
 var STATUS_PUB = {nova:'NÃO TRATADA', tratada:'TRATADA', descartada:'DESCARTADA'};
 function casoDaPub(p){ return p.casoId ? achar('casos', p.casoId) || casoPorNumero(p.numero) : casoPorNumero(p.numero); }
 function tratar(p, t, extra){
@@ -2028,6 +2028,60 @@ function tratar(p, t, extra){
 }
 function bloqueados(){ var b = {}; D.publicacoes.forEach(function(p){ if (p.bloqueado && p.numero) b[soDig(p.numero)] = 1; }); return b; }
 function termoPub(p){ return p.fonte === 'DJEN' || !p.fonte ? DJEN_OABS.map(function(o){ return o[1] + o[0]; }).join(', ') : (p.termo || ''); }
+// ---------- Publicações › Conferir com o Astrea (21/12/2026) ----------
+// A mesma publicação chega ao portal pelo DJEN e pelo backup do Astrea. Compara nº do processo + data de divulgação: se no Astrea
+// TODAS as daquele processo naquele dia já foram tratadas, a do portal pode ser marcada. Se alguma está pendente lá, fica pendente aqui.
+function txtPuro(t){ return norm(t).replace(/[^a-z0-9]/g, ''); }
+function mesmoTexto(a, b){ a = txtPuro(a); b = txtPuro(b); if (a.length < 60 || b.length < 60) return false;
+  // 20 trechos ao longo do texto todo: o final costuma ser frase padrão, igual em publicações diferentes
+  var n = 0; for (var i = 0; i < 20; i++) if (b.indexOf(a.substr(Math.floor(i * (a.length - 24) / 19), 24)) >= 0) n++; return n >= 13; }
+function conferirPubsAstrea(){
+  if (!podeTratarPub()) return toast('Seu perfil só consulta as publicações.');
+  var f = modal('<div class="m-topo"><h2>Conferir com o Astrea</h2><div class="m-icos"><button id="cp-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso">Procura as publicações <b>não tratadas</b> daqui no histórico do Astrea (último backup importado). Você confere a lista antes de marcar.</p>' +
+    '<div id="cp-res"></div><div class="aviso" id="cp-st" style="margin-top:8px;">Comparando…</div>' +
+    '<div class="form-acoes"><button class="btn sec" id="cp-c">Fechar</button><button class="btn" id="cp-ok" style="display:none;">Marcar as selecionadas</button></div>', 'neutro largo');
+  var st = $('#cp-st', f), novas = D.publicacoes.filter(function(p){ return p.status === 'nova'; }), L = [], pend = 0, fora = 0, ultima = '';
+  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ f.remove(); };
+  function chave(n, d){ return soDig(n) + '|' + (d || ''); }
+  var nums = {}; novas.forEach(function(p){ var n = soDig(p.numero); if (n) nums[n] = 1; }); nums = Object.keys(nums);
+  var lotes = []; for (var i = 0; i < nums.length; i += 10) lotes.push(nums.slice(i, i + 10));
+  var G = {}, AQ = {};
+  D.publicacoes.forEach(function(p){ if (!/^astp/.test(p.id)){ var k = chave(p.numero, p.disponibilizacao); (AQ[k] = AQ[k] || []).push(p); } });
+  Promise.all(lotes.map(function(l){ return db.collection(COL_PUBA).where('numero', 'in', l).get(); })).then(function(rs){
+    rs.forEach(function(s){ s.forEach(function(d){ var x = Object.assign({id:d.id}, d.data()), k = chave(x.numero, x.data); (G[k] = G[k] || []).push(x); }); });
+    return db.collection(COL_PUBA).orderBy('data', 'desc').limit(1).get();
+  }).then(function(s){ s.forEach(function(d){ ultima = d.data().data || ''; });
+    var pares = [], textos = {};
+    novas.forEach(function(p){ var k = chave(p.numero, p.disponibilizacao);
+      if (/^astp/.test(p.id)){ var ig = (AQ[k] || []).filter(function(q){ return mesmoTexto(p.texto, q.texto) || mesmoTexto(q.texto, p.texto); })[0];
+        if (ig) L.push({p:p, rep:true, certo:true}); else pend++; return; }
+      var g = soDig(p.numero) ? G[k] : null; if (!g) { fora++; return; }
+      if (g.some(function(x){ return x.status === 'recebida'; })){ pend++; return; }
+      pares.push({p:p, g:g, k:k}); g.forEach(function(x){ textos[x.id] = ''; }); });
+    return Promise.all(Object.keys(textos).map(function(id){ return db.collection(COL_PUBT).doc(id).get().then(function(d){ textos[id] = d.exists ? d.data().texto || '' : ''; }); })).then(function(){
+      pares.forEach(function(x){ var ig = x.g.filter(function(a){ return mesmoTexto(x.p.texto, textos[a.id]) || mesmoTexto(textos[a.id], x.p.texto); })[0];
+        L.push({p:x.p, a:ig || x.g[0], certo:!!ig || (AQ[x.k] || []).length <= x.g.length}); }); });
+  }).then(function(){
+    L.sort(function(a, b){ return (a.certo === b.certo ? 0 : a.certo ? 1 : -1) || (b.p.disponibilizacao || '').localeCompare(a.p.disponibilizacao || ''); });
+    var nT = L.filter(function(x){ return !x.rep; }).length, nR = L.length - nT;
+    st.innerHTML = 'Das ' + novas.length + ' não tratadas: <b>' + nT + '</b> já foram tratadas no Astrea' + (nR ? ', <b>' + nR + '</b> repetidas (a mesma veio também do DJEN)' : '') + ', <b>' + pend + '</b> também estão pendentes no Astrea e <b>' + fora + '</b> não foram encontradas lá.' +
+      (ultima ? ' O histórico do Astrea vai até ' + dataBR(ultima) + '.' : ' Nenhuma publicação do Astrea foi importada ainda.') + ' As pendentes e as não encontradas continuam como estão.';
+    if (!L.length) return;
+    $('#cp-res', f).innerHTML = '<div class="mini-lista" style="margin-top:10px;max-height:360px;overflow:auto;">' + L.map(function(x, i){ var p = x.p, k = casoDaPub(p), a = x.a || {};
+      return '<label class="item" style="display:flex;gap:10px;align-items:flex-start;"><input type="checkbox" class="ck" data-cp="' + i + '"' + (x.certo ? ' checked' : '') + '><span style="flex:1;"><b>' + dataBR(p.disponibilizacao) + '</b> · ' + esc(fmtCnj(p.numero) || 'sem nº') + (k ? ' · ' + esc(rotuloCaso(k)) : '') +
+        '<br><span class="sutil">' + (x.rep ? 'Repetida: a mesma publicação veio do DJEN' : (a.status === 'rejeitada' ? 'Rejeitada' : 'Tratada') + ' no Astrea' + (a.quem ? ' por ' + esc(usuario(a.quem).nome) + (a.quemFonte === 'estimado' ? ' (estimado)' : '') : '') + (a.quando ? ' em ' + dataBR(a.quando.slice(0, 10)) : '')) +
+        (x.certo ? '' : ' · <b class="vermelho">texto diferente: confira antes de marcar</b>') + '</span></span></label>'; }).join('') + '</div>';
+    $('#cp-ok', f).style.display = '';
+  }).catch(function(e){ console.error(e); st.textContent = 'Não foi possível comparar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message); });
+  $('#cp-ok', f).onclick = function(){ var n = 0, q = agora();
+    L.forEach(function(x, i){ if (!$('[data-cp="' + i + '"]', f).checked) return; var p = achar('publicacoes', x.p.id); if (!p || p.status !== 'nova') return; n++;
+      var a = x.a || {}, desc = x.rep || a.status === 'rejeitada', txt = x.rep ? 'Repetida: a mesma publicação veio do DJEN' : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea' + (a.nota ? ': ' + a.nota : '');
+      p.status = desc ? 'descartada' : 'tratada'; p.tratadaPor = x.rep ? EU : a.quem || 'ex:Astrea'; p.tratadaEm = x.rep ? q : a.quando || a.lancamento || a.data || q; p.obs = x.rep ? txt : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea';
+      p.tratamentos = (p.tratamentos || []).concat([{tipo:x.rep ? 'descarte' : 'astrea', por:p.tratadaPor, em:p.tratadaEm, txt:txt, marcadaPor:EU, marcadaEm:q}]); });
+    if (!n) return toast('Marque ao menos uma.');
+    this.disabled = true; Promise.resolve(salvar()).then(function(){ f.remove(); render(); toast(n + ' publicaç' + (n === 1 ? 'ão marcada' : 'ões marcadas') + '.'); }); };
+}
 function renderPublicacoes(){
   var b = norm(F_PUB.busca), st = F_PUB.status === 'todas' ? '' : F_PUB.status, uf = F_PUB.uf || '';
   var lista = D.publicacoes.filter(function(p){ if (st && p.status !== st) return false; if (uf && ufPub(p) !== uf) return false; var k = casoDaPub(p);
@@ -2044,7 +2098,7 @@ function renderPublicacoes(){
     return '<span><i style="height:' + Math.max(2, Math.round(30 * dias[k] / mx)) + 'px" title="' + dataBR(k) + ': ' + dias[k] + '"></i><small>' + dw + '</small></span>'; }).join('') + '</div>';
   var rotSt = {nova:'Não tratadas', tratada:'Tratadas', descartada:'Descartadas', todas:'Todos os status'}[F_PUB.status] || 'Todos os status';
   $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1><p class="subt">Intimações do DJEN pela OAB do escritório. Abra cada uma para vincular ao processo e registrar o tratamento.</p></div><div class="acoes">' +
-    '<button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
+    '<button class="btn sec" id="pb-conf">Conferir com o Astrea</button><button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
     '<div class="pb-cont"><div><b>' + c.novaHoje + '</b><span>Não tratadas de hoje</span></div><div><b class="az">' + c.tratHoje + '</b><span>Tratadas hoje</span></div><div><b class="vm">' + c.descHoje + '</b><span>Descartadas hoje</span></div>' +
       '<div><b class="am">' + c.nova + '</b><span>Não tratadas</span></div>' + graf + '</div>' +
     (D.djenAtualizadoEm ? '<p class="aviso" style="margin:0 0 12px;">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/(\d{3})(\d{3})$/, '$1.$2') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
@@ -2053,7 +2107,7 @@ function renderPublicacoes(){
     '<p class="sutil" style="margin:-8px 0 8px;font-size:.8rem;">Mostrando ' + lista.length + ' publicaç' + (lista.length === 1 ? 'ão' : 'ões') + '</p>' +
     '<div class="card pb-tab"><div class="pb-lin pb-tit"><span>Divulgado em</span><span>Processo</span><span>Diário</span><span>Termo pesquisado</span><span>Status</span><span></span></div>' +
       (lista.length ? lista.map(pubHtml).join('') : '<div class="vazio">' + (F_PUB.status === 'nova' ? 'Nenhuma publicação não tratada. Tudo tratado! 🎉' : 'Nenhuma publicação encontrada. Verifique os filtros selecionados.') + '</div>') + '</div>';
-  $('#pb-hist').onclick = abrirHistPubAstrea;
+  $('#pb-conf').onclick = conferirPubsAstrea; $('#pb-hist').onclick = abrirHistPubAstrea;
   $('#pb-buscar').onclick = buscarDjen;
   $('#pb-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['nova', 'Não tratada'], ['tratada', 'Tratada'], ['descartada', 'Descartada'], ['todas', 'Todos os status']], F_PUB.status, function(v){ F_PUB.status = v; render(); }); };
   $('#pb-uf').onclick = function(e){ e.stopPropagation(); opcoes(this, [['', 'Todos os estados']].concat(Object.keys(ufs).sort().map(function(u){ return [u, u + ' (' + ufs[u] + ')']; })), uf, function(v){ F_PUB.uf = v; render(); }); };
@@ -2574,7 +2628,7 @@ function importarBackup(){
         // o histórico carregado na tela não é "ouvido": recebe aqui o que acabou de ser gravado
         ['clientes', 'casos', 'atividades', 'publicacoes'].forEach(function(k){ var m = mapaDe(k);
           R.atualizar.forEach(function(d){ if (d[0] === COLS[k] && m.has(d[1])) aplicarDoc(k, m, d[1], Object.assign({}, semId(m.get(d[1])), d[2])); }); }); inval();
-        st.innerHTML = '<b>Pronto.</b> ' + R.novos.length.toLocaleString('pt-BR') + ' registros novos e ' + R.atualizar.length.toLocaleString('pt-BR') + ' completados em ' + Math.max(1, Math.round((Date.now() - t0) / 60000)) + ' min. Pode importar de novo quando quiser: não duplica.';
+        st.innerHTML = '<b>Pronto.</b> ' + R.novos.length.toLocaleString('pt-BR') + ' registros novos e ' + R.atualizar.length.toLocaleString('pt-BR') + ' completados em ' + Math.max(1, Math.round((Date.now() - t0) / 60000)) + ' min. Pode importar de novo quando quiser: não duplica. Agora use <b>Publicações › Conferir com o Astrea</b> para marcar as que já foram tratadas lá.';
         bt.style.display = 'none'; render(); })
       .catch(function(e){ gravando = false; console.error(e); bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message + '. O que já foi gravado fica; clique em Importar de novo para continuar (não duplica).'; });
   };
