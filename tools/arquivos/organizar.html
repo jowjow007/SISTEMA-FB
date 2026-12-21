@@ -135,6 +135,26 @@
     <div class="barra"><i id="barra-num-ap"></i></div>
     <div class="log" id="log-num"></div>
   </div>
+
+  <div class="cartao" id="passo7" style="display:none">
+    <b>7. Ligar ao processo o que ficou solto nas pastas</b>
+    <p style="margin:4px 0 8px">Olha os arquivos do cliente que ainda não estão dentro de um processo e procura sinais de qual processo eles são:
+       <b>pela pasta</b> (outros arquivos da mesma pasta já estão em um único processo) e <b>pelo texto</b> (o arquivo cita o nome da parte contrária de um único processo do cliente).
+       Quando os dois sinais batem, ou a pasta é específica e tem 2 ou mais arquivos no mesmo processo, a linha vem marcada. Pastas genéricas (Documentos, Procurações, Diversos…), parte contrária que é banco ou órgão público e sinais que discordam vêm desmarcados para você conferir.
+       O arquivo entra no processo mantendo a pasta em que estava. Dá para desfazer pelo botão no alto.</p>
+    <div class="linha"><button class="btn" id="b-sol">Procurar</button>
+      <input type="search" id="f-sol" placeholder="Filtrar pelo cliente, processo ou pasta" style="width:280px;display:none">
+      <select id="f-sol-tipo" style="display:none"><option value="">Todas</option><option value="forte">Marcadas (sinal forte)</option><option value="pasta">Só pela pasta (conferir)</option><option value="texto">Só pelo texto (conferir)</option><option value="escolha">Sinais que discordam</option></select>
+      <button class="btn sec" id="b-sol-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-sol-desmarcar" style="display:none">Desmarcar as visíveis</button>
+      <span id="conta-sol" style="color:var(--muted);font-size:.85rem"></span></div>
+    <div class="barra"><i id="barra-sol"></i></div>
+    <div id="sol-tab" style="display:none;max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px">
+      <table><thead><tr><th style="width:30px"></th><th>Cliente</th><th>Pasta atual</th><th>Arquivos</th><th>Processo</th><th>Por quê</th></tr></thead><tbody id="sol-linhas"></tbody></table>
+    </div>
+    <div class="linha" style="margin-top:10px"><button class="btn" id="b-sol-aplicar" style="display:none">Ligar os marcados</button></div>
+    <div class="barra"><i id="barra-sol-ap"></i></div>
+    <div class="log" id="log-sol"></div>
+  </div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js" integrity="sha384-1hBNr0agKHNFwbheHcAJzeLri4PPLTLbaXUH5d9CauwS3A/PrkIt2tzxBJK3bHjY" crossorigin="anonymous"></script>
@@ -253,7 +273,7 @@
       $('barra-ler').style.width = '100%';
       montarSugestoes();
       resumo();
-      $('passo2').style.display = ''; $('passo3').style.display = ''; $('passo4').style.display = ''; $('passo5').style.display = ''; $('passo6').style.display = '';
+      $('passo2').style.display = ''; $('passo3').style.display = ''; $('passo4').style.display = ''; $('passo5').style.display = ''; $('passo6').style.display = ''; $('passo7').style.display = '';
       resumoTexto();
       pintarTabela();
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; bt.disabled = false; return false; }
@@ -857,6 +877,193 @@
     logT('log-num', 'Pronto: ' + n(feitos) + ' arquivos ligados ao processo' + (erros ? ', ' + n(erros) + ' com erro (clique em Ligar de novo para tentar)' : '') + '.');
     NUMG = NUMG.filter(function(g){ return usados.indexOf(g) < 0 || g.ids.some(function(id){ return porId[id] && !porId[id].casoId; }); });
     pintarNum(); montarSugestoes(); resumo(); pintarTabela();
+    rodando = false; this.disabled = false;
+    mostrarDesfazer();
+  };
+
+  // ---------- 7. ligar o que ficou solto nas pastas: pela pasta e pela parte contrária no texto (v400) ----------
+  let SOLG = [];
+  const PASTA_GENERICA = /^(\d+[\s.\-_)]*)?(documentos?|docs?|pessoais|procurac|declarac|peticoes|peticao|decisoes|decisao|intimac|financeiro|outros|outras|diversos|provas|protocolad|contratos?|comprovantes?|geral|arquivos?|digitaliz|scan|novos?|novas?|antigos?|downloads?|fotos?|imagens?|audios?|videos?|whats|e-?mails?|correspondencias?|notificac|recibos?|boletos?|notas?)/;
+  const PARTE_PUBLICA = /\b(municipio|estado|uniao|fazenda|inss|instituto nacional|ministerio|receita|prefeitura|justica|tribunal|juiz|juizo|delegacia|policia|detran|procuradoria|defensoria)\b/;
+  const PARTE_BANCO = /\b(banco|caixa|bradesco|itau|santander|nubank|cooperativa|sicoob|sicredi|financeira|credito|financiamento|cartao|cartoes|seguradora|seguros?)\b/;
+  const PARTE_VAZIA = new Set(['ltda', 'me', 'epp', 'eireli', 'sa', 's', 'a', 'cia', 'e', 'outros', 'outro', 'de', 'da', 'do', 'das', 'dos', 'cnpj', 'cpf']);
+  // nome da parte contrária pronto para procurar no texto (sem Ltda, S/A, CNPJ…); '' quando não serve
+  function fraseParte(k){
+    const t = norm(String(k.contraria || '').split(/\s+e\s+outr|[,;(]/)[0]).replace(/\d[\d.\/-]{6,}/g, ' ');
+    let ws = t.split(/[^a-z0-9]+/).filter(Boolean);
+    while (ws.length && PARTE_VAZIA.has(ws[ws.length - 1])) ws.pop();
+    while (ws.length && PARTE_VAZIA.has(ws[0])) ws.shift();
+    ws = ws.slice(0, 6);
+    const uteis = ws.filter(function(w){ return !PARTE_VAZIA.has(w) && w.length >= 3; });
+    if (!uteis.length || uteis.join('').length < 5 || PARTE_PUBLICA.test(ws.join(' '))) return '';
+    return ws.join(' ');
+  }
+  function segChave(a){ return String(a.chave || '').split('/')[1] || ''; }
+  $('b-sol').onclick = async function(){
+    if (rodando) return;
+    const bt = this; bt.disabled = true; $('log-sol').textContent = ''; SOLG = [];
+    const v = vivos().filter(function(a){ return idOk(a.clienteId); });
+    const soltos = v.filter(function(a){ return !a.casoId && (CASOS_DO_CLI[a.clienteId] || []).length; });
+    // a) pela pasta: em cada pasta (e nas pastas de cima) do cliente, em quais processos já estão os outros arquivos
+    const naPasta = {};   // cli|prefixo -> {caso: quantos}
+    v.forEach(function(a){
+      if (!a.casoId || !CASOS[a.casoId]) return;
+      const segs = pastaAtual(a).split('/').filter(Boolean);
+      for (let i = 1; i <= segs.length; i++) { const k = a.clienteId + '|' + segs.slice(0, i).join('/'); const m = naPasta[k] || (naPasta[k] = {}); m[a.casoId] = (m[a.casoId] || 0) + 1; }
+    });
+    const pelaPasta = {};   // id -> {caso, n, prefixo, generica}
+    soltos.forEach(function(a){
+      const segs = pastaAtual(a).split('/').filter(Boolean);
+      for (let i = segs.length; i >= 1; i--) {
+        const pref = segs.slice(0, i).join('/'), m = naPasta[a.clienteId + '|' + pref]; if (!m) continue;
+        const cs = Object.keys(m).filter(function(c){ return (CASOS_DO_CLI[a.clienteId] || []).indexOf(c) >= 0; });
+        if (cs.length === 1) pelaPasta[a.id] = { caso: cs[0], n: m[cs[0]], prefixo: pref, generica: segs.slice(0, i).every(function(sg){ return PASTA_GENERICA.test(norm(sg).trim()); }) };
+        break;   // pasta com arquivos em mais de um processo: não decide
+      }
+    });
+    // b) pelo texto: o arquivo cita a parte contrária de um único processo do cliente
+    const clisDe = {};   // cliente -> segmentos de armazenamento dos arquivos soltos dele
+    soltos.forEach(function(a){ const sg = segChave(a); if (idOk(sg)) (clisDe[a.clienteId] = clisDe[a.clienteId] || new Set()).add(sg); });
+    const pedidos = [];
+    Object.keys(clisDe).forEach(function(cli){
+      (CASOS_DO_CLI[cli] || []).forEach(function(caso){
+        if (!idOk(caso)) return;
+        const fr = fraseParte(CASOS[caso]); if (!fr) return;
+        pedidos.push({ k: cli + '|' + caso, frase: fr, clis: Array.from(clisDe[cli]).slice(0, 20) });
+      });
+    });
+    const porId = {}; v.forEach(function(a){ porId[a.id] = a; });
+    const peloTexto = {};   // id -> Set(casos)
+    let semTexto = false;
+    if (pedidos.length) {
+      logT('log-sol', 'Procurando o nome da parte contrária de ' + n(pedidos.length) + ' processos no texto dos arquivos de cada cliente…');
+      const lotes = []; for (let i = 0; i < pedidos.length; i += 20) lotes.push(pedidos.slice(i, i + 20));
+      let prox = 0, feitos = 0, falha = null;
+      async function trabalhador(){
+        while (prox < lotes.length && !falha) {
+          const l = lotes[prox++]; let r = null;
+          for (let t = 0; t < 6 && !r; t++) {
+            try { r = await api('/textos/termos', { itens: l }); }
+            catch (e) { if (e.status === 403 || e.status === 501 || e.status === 404 || t === 5) { falha = e; return; } await espera(5000 * (t + 1)); }
+          }
+          r.itens.forEach(function(it){
+            const sep = it.k.indexOf('|'), cli = it.k.slice(0, sep), caso = it.k.slice(sep + 1);
+            it.ids.forEach(function(id){ const a = porId[id]; if (a && !a.casoId && a.clienteId === cli) (peloTexto[id] = peloTexto[id] || new Set()).add(caso); });
+          });
+          feitos += l.length; $('barra-sol').style.width = Math.round(feitos / pedidos.length * 100) + '%';
+        }
+      }
+      await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+      if (falha) { semTexto = true; logT('log-sol', falha.status === 404 ? 'A procura no texto precisa do worker.js da v400 no Cloudflare; por enquanto só usei a pasta.' : falha.status === 501 ? 'A busca no texto não está ligada no Worker; só usei a pasta.' : 'Não deu para procurar no texto (' + falha.message + '); só usei a pasta.'); }
+    }
+    $('barra-sol').style.width = '100%';
+    // junta os sinais de cada arquivo
+    const grupos = {}; let discordam = 0, varios = 0;
+    soltos.forEach(function(a){
+      const p = pelaPasta[a.id], ts = peloTexto[a.id] ? Array.from(peloTexto[a.id]) : [];
+      if (ts.length > 1) varios++;
+      const t = ts.length === 1 ? ts[0] : '';
+      if (!p && !t) return;
+      let caso = '', tipo, motivo, opcoes;
+      const k = t ? CASOS[t] : null, banco = k && PARTE_BANCO.test(norm(k.contraria));
+      if (p && t && p.caso === t) { caso = t; tipo = 'forte'; motivo = 'a pasta já tem ' + p.n + ' arquivo(s) neste processo e o texto cita a parte contrária "' + k.contraria + '"'; }
+      else if (p && t) { tipo = 'escolha'; motivo = 'pela pasta seria um processo, pelo texto (parte contrária "' + k.contraria + '") seria outro'; opcoes = [p.caso, t]; discordam++; }
+      else if (p) { caso = p.caso; tipo = !p.generica && p.n >= 2 ? 'forte' : 'pasta'; motivo = (p.prefixo === pastaAtual(a) ? 'a pasta' : 'a pasta "' + p.prefixo + '"') + ' já tem ' + p.n + ' arquivo(s) só neste processo' + (p.generica ? ' (pasta genérica: confira)' : ''); }
+      else { caso = t; tipo = banco ? 'texto' : 'forte'; motivo = 'o texto cita a parte contrária "' + k.contraria + '", de um só processo do cliente' + (banco ? ' (banco ou financeira: pode ser só um extrato; confira)' : ''); }
+      if (tipo === 'forte' && t && !p && (CASOS_DO_CLI[a.clienteId] || []).length === 1 && banco) tipo = 'texto';
+      const pasta = pastaAtual(a), chave = a.clienteId + '|' + pasta + '|' + tipo + '|' + caso + '|' + (opcoes || []).join(',') + '|' + motivo;
+      const g = grupos[chave] || (grupos[chave] = { cli: a.clienteId, pasta: pasta, caso: caso, tipo: tipo, motivo: motivo, opcoes: opcoes || [], ids: [], nomes: [], marcado: tipo === 'forte' });
+      g.ids.push(a.id); if (g.nomes.length < 3) g.nomes.push(a.nome);
+    });
+    const ORD = { forte: 0, pasta: 1, texto: 1, escolha: 2 };
+    SOLG = Object.keys(grupos).map(function(k){ return grupos[k]; }).sort(function(a, b){
+      return ORD[a.tipo] - ORD[b.tipo] || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR');
+    });
+    const soma = function(f){ return SOLG.filter(f).reduce(function(t, g){ return t + g.ids.length; }, 0); };
+    logT('log-sol', 'Pronto: de ' + n(soltos.length) + ' arquivos fora de processo (em clientes que têm processo), ' + n(soma(function(g){ return g.tipo === 'forte'; })) + ' têm sinal forte (já marcados), ' +
+      n(soma(function(g){ return g.tipo === 'pasta' || g.tipo === 'texto'; })) + ' têm um sinal só para conferir e ' + n(discordam) + ' têm sinais que discordam.' +
+      (varios ? ' ' + n(varios) + ' citam partes contrárias de vários processos e ficaram de fora pelo texto.' : '') + (semTexto ? ' (sem a procura no texto)' : ''));
+    ['f-sol', 'f-sol-tipo', 'b-sol-marcar', 'b-sol-desmarcar', 'b-sol-aplicar'].forEach(function(i){ $(i).style.display = SOLG.length ? '' : 'none'; });
+    $('sol-tab').style.display = SOLG.length ? '' : 'none';
+    bt.disabled = false;
+    pintarSol();
+  };
+  function solVisiveis(){
+    const q = norm($('f-sol').value.trim()), f = $('f-sol-tipo').value;
+    return SOLG.filter(function(g){
+      if (f && g.tipo !== f) return false;
+      return !q || norm(nomeCli(g.cli) + ' ' + g.pasta + ' ' + (g.caso ? rotuloCaso(g.caso) : '') + ' ' + g.opcoes.map(rotuloCaso).join(' ')).indexOf(q) >= 0;
+    });
+  }
+  function contaSol(){ return n(SOLG.filter(function(g){ return g.marcado && g.caso; }).reduce(function(t, g){ return t + g.ids.length; }, 0)) + ' arquivos marcados'; }
+  function pintarSol(){
+    const l = solVisiveis(), parte = l.slice(0, 600);
+    $('conta-sol').textContent = n(l.length) + ' linhas' + (l.length > parte.length ? ' (mostrando 600; filtre para ver as outras)' : '') + ' · ' + contaSol();
+    $('sol-linhas').innerHTML = parte.map(function(g){
+      const i = SOLG.indexOf(g), ops = CASOS_DO_CLI[g.cli] || [];
+      return '<tr data-i="' + i + '"><td><input type="checkbox" class="m"' + (g.marcado ? ' checked' : '') + ' aria-label="Ligar"></td><td>' + esc(nomeCli(g.cli)) + '</td>' +
+        '<td class="pasta">' + esc(g.pasta || '(direto no cliente)') + '<small style="display:block;color:var(--muted)">' + esc(g.nomes.join(' · ') + (g.ids.length > g.nomes.length ? ' …' : '')) + '</small></td><td>' + n(g.ids.length) + '</td>' +
+        '<td><select class="c"><option value="">— não ligar —</option>' + ops.map(function(id){ return '<option value="' + esc(id) + '"' + (id === g.caso ? ' selected' : '') + '>' + esc((g.opcoes.indexOf(id) >= 0 ? '★ ' : '') + curtoCaso(id)) + '</option>'; }).join('') + '</select>' +
+        '<small class="ext" style="display:block;color:var(--muted);margin-top:4px">' + esc(g.caso ? rotuloCaso(g.caso) : g.opcoes.length ? '★ = os dois processos indicados' : '') + '</small></td>' +
+        '<td><span class="forca ' + (g.tipo === 'forte' ? 'f3">forte' : g.tipo === 'escolha' ? 'f2">escolha' : 'f2">conferir') + '</span> <small style="color:var(--muted)">' + esc(g.motivo) + '</small></td></tr>';
+    }).join('');
+    $('sol-linhas').querySelectorAll('tr').forEach(function(tr){
+      const g = SOLG[+tr.dataset.i];
+      const atualiza = function(){ $('conta-sol').textContent = $('conta-sol').textContent.replace(/[\d.]+ arquivos marcados/, contaSol()); };
+      tr.querySelector('.m').onchange = function(){ g.marcado = this.checked && !!g.caso; this.checked = g.marcado; atualiza(); };
+      tr.querySelector('.c').onchange = function(){ g.caso = this.value; tr.querySelector('.ext').textContent = g.caso ? rotuloCaso(g.caso) : ''; g.marcado = !!g.caso; tr.querySelector('.m').checked = g.marcado; atualiza(); };
+    });
+  }
+  $('f-sol').oninput = pintarSol; $('f-sol-tipo').onchange = pintarSol;
+  $('b-sol-marcar').onclick = function(){ solVisiveis().forEach(function(g){ if (g.caso) g.marcado = true; }); pintarSol(); };
+  $('b-sol-desmarcar').onclick = function(){ solVisiveis().forEach(function(g){ g.marcado = false; }); pintarSol(); };
+  $('b-sol-aplicar').onclick = async function(){
+    if (rodando) return;
+    const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
+    const mudar = [], usados = [];
+    SOLG.forEach(function(g){
+      if (!g.marcado || !g.caso || !CASOS[g.caso]) return;
+      usados.push(g);
+      g.ids.forEach(function(id){
+        const a = porId[id]; if (!a || a.excluido || a.casoId) return;
+        mudar.push({ a: a, up: { casoId: g.caso, casoTitulo: rotuloCaso(g.caso).slice(0, 300), pasta: pastaAtual(a).slice(0, 400) } });
+      });
+    });
+    if (!mudar.length) return logT('log-sol', 'Nada marcado.');
+    if (!confirm(n(mudar.length) + ' arquivos vão para dentro do processo indicado (mantendo a pasta em que estão).\n\nOs arquivos guardados não mudam e dá para desfazer. Continuar?')) return;
+    rodando = true; this.disabled = true;
+    const reg = { em: Date.now(), itens: mudar.map(function(m){
+      const antes = {}, depois = {};
+      Object.keys(m.up).forEach(function(k){ antes[k] = m.a[k] === undefined ? null : m.a[k]; depois[k] = m.up[k]; });
+      return [m.a.id, antes, depois];
+    }) };
+    try { await guardarDesfazer(reg); logT('log-sol', 'Cópia do estado anterior guardada (botão Desfazer no alto da página).'); }
+    catch (e) { if (!confirm('Não deu para guardar a cópia para o Desfazer (' + e.message + '). Ligar mesmo assim?')) { rodando = false; this.disabled = false; return; } }
+    const uid = auth.currentUser.uid, ts = firebase.firestore.FieldValue.serverTimestamp();
+    const lotes = []; for (let i = 0; i < mudar.length; i += 300) lotes.push(mudar.slice(i, i + 300));
+    let feitos = 0, erros = 0, prox = 0;
+    async function trabalhador(){
+      while (prox < lotes.length) {
+        const l = lotes[prox++];
+        for (let t = 0; t < 3; t++) {
+          try {
+            const b = db.batch();
+            l.forEach(function(m){ b.update(db.collection('arquivos').doc(m.a.id), Object.assign({ alteradoPor: uid, alteradoEm: ts }, m.up)); });
+            await b.commit();
+            l.forEach(function(m){ Object.assign(m.a, m.up); });
+            feitos += l.length; break;
+          } catch (e) {
+            if (t === 2) { erros += l.length; logT('log-sol', 'Lote com erro: ' + (e.code || e.message)); }
+            else await espera(2000 * (t + 1));
+          }
+        }
+        $('barra-sol-ap').style.width = Math.round((feitos + erros) / mudar.length * 100) + '%';
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    logT('log-sol', 'Pronto: ' + n(feitos) + ' arquivos ligados ao processo' + (erros ? ', ' + n(erros) + ' com erro (clique em Ligar de novo para tentar)' : '') + '. Clique em Procurar de novo: com mais arquivos nos processos, outras pastas podem passar a ter sinal.');
+    SOLG = SOLG.filter(function(g){ return usados.indexOf(g) < 0 || g.ids.some(function(id){ return porId[id] && !porId[id].casoId; }); });
+    pintarSol(); montarSugestoes(); resumo(); pintarTabela();
     rodando = false; this.disabled = false;
     mostrarDesfazer();
   };

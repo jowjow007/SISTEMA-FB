@@ -1419,3 +1419,5 @@ Duas pessoas usando ao mesmo tempo veem as mudanças uma da outra sem recarregar
 - `tests/funcional/financeiro.py`, no emulador, em portas próprias: Firestore 8181, Auth 9191 e site 8792.
 
 - v397 (Juntar repetidos): passo novo "CPF/CNPJ escrito no nome" (passa o número válido para o campo CPF/CNPJ, limpa o nome e o nome nas fichas de arquivo; com Desfazer) e grupos "Nomes parecidos" nos clientes (desmarcados; erro de digitação, nome abreviado, "e outros", "(vítima)"; caixinha "não é o mesmo" por cadastro em qualquer grupo).
+
+- v400 (Organizar › 7): liga ao processo os arquivos soltos pela pasta (outros arquivos da mesma pasta/pasta de cima já num único processo) e pela parte contrária citada no texto (rota nova do Worker /textos/termos, só admin; colar worker.js v400 no Cloudflare). Pasta genérica, banco/financeira e sinais que discordam vêm desmarcados; órgão público não é usado.

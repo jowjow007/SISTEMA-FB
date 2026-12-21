@@ -190,6 +190,23 @@ async function rotasTexto(p, request, env, origin, quem) {
     }
     return json({ contagens: res }, 200, origin, env);
   }
+  if (p === '/textos/termos') {
+    // v400: em quais arquivos de um cliente aparece uma frase (ex.: o nome da parte contrária) — para o Organizar ligar arquivo → processo
+    if (!quem.admin) throw erro('Só o administrador.', 403);
+    const pedidos = (Array.isArray(b.itens) ? b.itens : []).slice(0, 20);
+    const res = [];
+    for (const it of pedidos) {
+      const ws = String(it && it.frase || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 8);
+      const clis = (Array.isArray(it && it.clis) ? it.clis : []).map(String).filter(function (c) { return /^[A-Za-z0-9_-]{1,80}$/.test(c); }).slice(0, 20);
+      const k = String(it && it.k || '').slice(0, 200);
+      if (!ws.length || ws.join('').length < 4 || !clis.length) { res.push({ k: k, ids: [] }); continue; }
+      const sql = 'SELECT id FROM textos WHERE textos MATCH ? AND cli IN (' + clis.map(function () { return '?'; }).join(',') + ') LIMIT 2000';
+      const args = ['"' + ws.join(' ') + '"'].concat(clis);
+      const r = await comFolego(function () { return db.prepare(sql).bind(...args).all(); });
+      res.push({ k: k, ids: (r.results || []).map(function (x) { return x.id; }) });
+    }
+    return json({ itens: res }, 200, origin, env);
+  }
   throw erro('Rota não encontrada.', 404);
 }
 
