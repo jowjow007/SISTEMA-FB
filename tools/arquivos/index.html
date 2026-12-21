@@ -358,7 +358,7 @@
   function quando(t){ const m = ms(t); if (!m) return 'agora'; const d = new Date(m); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
   function dia(t){ const m = ms(t); return m ? new Date(m).toLocaleDateString('pt-BR') : ''; }
   function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 3800); }
-  function codCli(c){ return c && c.seq ? 'Cli-' + c.seq : ''; }
+  function codCli(c){ return c && c.seq ? ((c.perfil || (c.astreaTipo === 'Contato' ? 'contato' : 'cliente')) === 'contato' ? 'Ctt-' : 'Cli-') + c.seq : ''; }
   function codCaso(k){ return k && k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : ''; }
   function idOk(s){ return /^[A-Za-z0-9_-]{1,80}$/.test(s || ''); }
   function plural(n, um, varios){ return n + ' ' + (n === 1 ? um : varios); }
@@ -551,7 +551,7 @@
       if (r[2] && r[2].exists) INDICE = (r[2].data() || {}).c || null;
       LISTA_CLI = Object.keys(CLI).filter(idOk).map(function(id){
         const c = CLI[id], nome = nomeCli(id);
-        return { id: id, nome: nome, cod: codCli(c), cond: ehCond(nome), chave: norm(nome + ' ' + codCli(c) + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || '')) };
+        return { id: id, nome: nome, cod: codCli(c), cond: ehCond(nome), chave: norm(nome + ' ' + (c.seq ? 'Cli-' + c.seq + ' Ctt-' + c.seq : '') + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || '')) };
       }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); });
       Object.keys(CASOS_DO_CLI).forEach(function(c){
         CASOS_DO_CLI[c].sort(function(a, b){ return (Number(CASOS[b].seq) || 0) - (Number(CASOS[a].seq) || 0); });

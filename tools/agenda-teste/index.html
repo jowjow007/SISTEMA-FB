@@ -449,7 +449,9 @@ document.addEventListener('click', function(e){ var a = e.target.closest && e.ta
 // Cada número sai de uma transação no Firestore (agTeste_contadores): se duas pessoas salvam ao mesmo tempo, uma delas
 // é repetida automaticamente com o número seguinte, e as regras só aceitam o contador subir de 1 em 1. Processos e casos
 // usam a mesma sequência (Prc-12 e Cas-12 nunca existem juntos; se um caso virar processo, o número continua o mesmo).
-function codCli(c){ return c && c.seq ? 'Cli-' + c.seq : ''; }
+// contato mostra Ctt- e cliente Cli-, com o mesmo número (a numeração é uma só); a busca acha pelos dois jeitos
+function codCli(c){ return c && c.seq ? (perfilCli(c) === 'contato' ? 'Ctt-' : 'Cli-') + c.seq : ''; }
+function codBusca(c){ return c && c.seq ? 'Cli-' + c.seq + ' Ctt-' + c.seq : ''; }
 function codCaso(k){ return k && k.seq ? (k.tipo === 'processo' ? 'Prc-' : 'Cas-') + k.seq : ''; }
 function reservarNumeros(serie, qtd){
   var ref = db.collection('agTeste_contadores').doc(serie), tent = 0;
@@ -1525,13 +1527,13 @@ function aniversarios(dias){
 function renderClientes(){
   var b = F_CLI.busca.trim();
   var lista = D.clientes.filter(function(c){ if (F_CLI.perfil !== 'todos' && perfilCli(c) !== F_CLI.perfil) return false;
-      return !b || casa(c.nome + ' ' + codCli(c) + ' ' + (c.email || '') + ' ' + (c.fone || '') + ' ' + (c.doc || '') + ' ' + (c.profissao || ''), b); })
+      return !b || casa(c.nome + ' ' + codBusca(c) + ' ' + (c.email || '') + ' ' + (c.fone || '') + ' ' + (c.doc || '') + ' ' + (c.profissao || ''), b); })
     .sort(function(a, b){ return a.nome.localeCompare(b.nome); });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Clientes</h1><p class="subt">Clientes e contatos (pessoa física e jurídica), com os processos e casos de cada um.</p></div><div class="acoes">' +
     (ehAdmin() ? '<button class="ico-btn" id="c-csv" title="Baixar planilha dos cadastros da lista (abre no Excel)">' + ic('baixar', 19, 2.4) + '</button>' : '') +
     '<button class="ico-btn prim" id="c-novo" title="Novo cadastro"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
     '<div class="filtros"><button class="dd" id="c-perfil">' + ({todos:'Clientes e contatos', cliente:'Só clientes', contato:'Só contatos'})[F_CLI.perfil] + ' <i class="car"></i></button>' +
-    '<input class="busca-in" id="c-busca" placeholder="Nome, Cli-nº, CPF/CNPJ, e-mail, telefone ou profissão" value="' + esc(F_CLI.busca) + '"></div>' +
+    '<input class="busca-in" id="c-busca" placeholder="Nome, Cli- ou Ctt-nº, CPF/CNPJ, e-mail, telefone ou profissão" value="' + esc(F_CLI.busca) + '"></div>' +
     '<div class="card"><div class="tab-cab cli-g"><span>Cliente</span><span class="esc">CPF / CNPJ</span><span class="esc">Telefone</span><span class="esc">E-mail</span><span>Processos</span></div>' +
     (lista.length ? lista.slice(0, LIM.cli).map(function(c){ return '<div class="tab-linha cli-g" data-cli="' + c.id + '"><div><div class="nome">' + esc(c.nome) + '</div><div class="mini-txt">' + (codCli(c) ? '<span class="cod">' + codCli(c) + '</span> · ' : '') +
         (c.tipo === 'PJ' ? 'Pessoa jurídica' : 'Pessoa física') + (perfilCli(c) === 'contato' ? ' · contato' : '') + '</div></div>' +
@@ -1827,7 +1829,7 @@ function formCaso(k, pre){
   function q(s){ return $(s, f); }
   function fechar(){ f.remove(); }
   var cCli = montarCombo(q('#fk-addcli'), {rotulo:function(id){ var c = cliente(id); return c ? c.nome : ''; }, ph:'Adicionar cliente: busque por nome, Cli-nº ou CPF/CNPJ',
-    buscar:function(t){ return D.clientes.filter(function(c){ return cls.indexOf(c.id) < 0 && (!t || casa(c.nome + ' ' + codCli(c) + ' ' + (c.doc || ''), t)); })
+    buscar:function(t){ return D.clientes.filter(function(c){ return cls.indexOf(c.id) < 0 && (!t || casa(c.nome + ' ' + codBusca(c) + ' ' + (c.doc || ''), t)); })
       .sort(function(a, b){ return (perfilCli(a) === 'contato') - (perfilCli(b) === 'contato') || a.nome.localeCompare(b.nome); })
       .map(function(c){ return {v:c.id, rot:c.nome, sub:[codCli(c), fmtDoc(c.doc), perfilCli(c) === 'contato' ? 'contato' : ''].filter(Boolean).join(' · ')}; }); },
     aoEscolher:function(v){ if (!v) return; cls.push(v); pintar(); setTimeout(function(){ cCli.limpar(); }, 0); }});
@@ -2735,6 +2737,7 @@ function importarAstrea(){
   $('#im-x', f).onclick = $('#im-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; rode de novo depois para completar)')) return; f.remove(); };
   $('#im-ler', f).onclick = function(){
     var ag = $('#im-ag', f).files[0], ct = $('#im-ct', f).files[0], bt = this;
+    if ([ag, ct].some(function(a){ return a && /\.json$/i.test(a.name); })){ st.innerHTML = 'Este arquivo <b>.json</b> é o da revisão de cadastros: use o botão <b>Atualizar cadastros</b>, logo acima.'; return; }
     if (!ag && !ct){ st.textContent = 'Escolha ao menos uma planilha.'; return; }
     bt.disabled = true; st.textContent = 'Conferindo o que já foi importado antes…';
     var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); });   // para não regravar o que já existe
