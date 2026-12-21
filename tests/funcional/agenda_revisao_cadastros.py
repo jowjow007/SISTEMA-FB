@@ -31,7 +31,7 @@ CL = {
   'astc_1': {'tipo': 'PF', 'perfil': 'cliente', 'nome': 'Cliente Fictício Um', 'astreaId': '9000000000000001', 'doc': '', 'fone': '', 'email': '', 'endereco': '', 'estadoCivil': '', 'nacionalidade': 'Brasileira', 'obs': '', 'seq': 1},
   'astc_2': {'tipo': 'PF', 'perfil': 'contato', 'nome': 'Contato Fictício Dois', 'astreaId': '9000000000000002', 'doc': '', 'fone': '', 'email': '', 'enderecos': [{'logradouro': 'Rua Antiga', 'numero': '5', 'bairro': 'Centro', 'cidade': 'Cidade Teste', 'uf': 'MG', 'cep': ''}], 'obs': '', 'seq': 2},
   'c_3': {'tipo': 'PF', 'perfil': 'contato', 'nome': 'Pessoa Sem Astrea', 'doc': '11144477735', 'fone': '', 'email': '', 'endereco': '', 'profissao': '', 'obs': '', 'seq': 3},
-  'astc_4': {'tipo': 'PJ', 'perfil': 'cliente', 'nome': 'Empresa Fictícia Ltda', 'astreaId': '9000000000000004', 'doc': '11222333000181', 'fone': '', 'email': '', 'endereco': '', 'obs': '', 'seq': 4},
+  'astc_4': {'tipo': 'PJ', 'perfil': 'cliente', 'nome': 'Empresa Fictícia Ltda', 'astreaId': '9000000000000004', 'astreaIds': ['9000000000000099'], 'idsAntigos': ['astc_99'], 'doc': '11222333000181', 'fone': '', 'email': '', 'endereco': '', 'obs': '', 'seq': 4},
 }
 for k, v in CL.items(): F.gravar(f'agTeste_clientes/{k}', v)
 PAC = {'formato': 'fb-cadastros-revisao', 'versao': 1, 'base': {'9000000000000001': {'nome': 'Cliente Fictício Um', 'doc': '', 'tipo': 'PF'},
@@ -42,6 +42,8 @@ PAC = {'formato': 'fb-cadastros-revisao', 'versao': 1, 'base': {'900000000000000
     {'id': 'p3', 'astreaId': '9000000000000001', 'campo': 'naturalidade', 'valores': ['Cidade Teste/MG'], 'auto': True, 'vinculo': 'doc', 'fonte': 'rg.pdf'},
     {'id': 'p4', 'astreaId': '9000000000000002', 'campo': 'endereco', 'valores': ['Rua Nova, 99 - Bairro Novo'], 'auto': True, 'vinculo': 'doc', 'fonte': 'b.pdf'},
     {'id': 'p5', 'astreaId': '9000000000000004', 'campo': 'im', 'valores': ['123.456-00'], 'auto': True, 'vinculo': 'doc', 'fonte': 'contrato.pdf'},
+    # cadastro do Astrea que foi juntado no astc_4 (Juntar repetidos): o código antigo ainda acha o que ficou
+    {'id': 'p6', 'astreaId': '9000000000000099', 'campo': 'site', 'valores': ['www.ficticia.test'], 'auto': True, 'vinculo': 'doc', 'fonte': 'site.pdf'},
   ],
   'novos': [{'id': 'n1', 'nome': 'PESSOA SEM ASTREA', 'doc': '11144477735', 'tipo': 'PF', 'campos': {'profissao': 'Motorista', 'cnh': '01234567890'}, 'auto': ['profissao', 'cnh'], 'fonte': 'c.pdf'}],
   'respostas': [{'astreaId': '9000000000000002', 'campo': 'endereco', 'valor': 'Rua Nova, 99 - Bairro Novo', 'decisao': 'confirmado', 'documento': 'PASTA FICTICIA/comprovante.pdf', 'pagina': '1', 'dataDoc': '2026-11-01'}]}
@@ -62,7 +64,7 @@ with sync_playwright() as p:
     a.set_input_files('#rc-arq', ARQ); a.click('#rc-ler')
     F.esperar(a, "document.getElementById('rc-g-pre')", 10000); a.wait_for_timeout(300)
     txt = a.inner_text('#rc-res'); print('  resumo:', txt.replace('\n', ' | ')[:600], flush=True)
-    ok('Preencher campos vazios: 5 campos em 3 cadastros' in txt, 'preencher: fone + naturalidade (Um), IM (Empresa), profissão + CNH (Sem Astrea)')
+    ok('Preencher campos vazios: 6 campos em 3 cadastros' in txt, 'preencher: fone + naturalidade (Um), IM + site pelo código antigo do Astrea (Empresa juntada), profissão + CNH (Sem Astrea)')
     ok('Conferidos no documento pessoal: 1 campos em 1 cadastros' in txt and 'Rua Antiga' in txt, 'conferido: endereço do Dois, mostrando o antigo riscado')
     ok('Dúvidas (não grava): 1 campos' in txt and 'vários valores encontrados 1' in txt, 'dúvida: estado civil com 2 valores')
     ok(a.is_visible('#rc-duv'), 'botão Baixar dúvidas aparece')
@@ -75,6 +77,7 @@ with sync_playwright() as p:
     ok(cl['astc_1'].get('fone') == '(34) 99999-0000' and cl['astc_1'].get('naturalidade') == 'Cidade Teste/MG', 'gravou telefone (com máscara) e naturalidade')
     ok(cl['c_3'].get('profissao') == 'Motorista' and cl['c_3'].get('cnh') == '01234567890', 'pessoa sem Astrea completada pelo CPF')
     ok(cl['astc_4'].get('im') == '123.456-00', 'PJ ganhou inscrição municipal')
+    ok(cl['astc_4'].get('site') == 'www.ficticia.test', 'cadastro juntado: dado do código antigo do Astrea foi para o que ficou')
     ok(not cl['astc_1'].get('estadoCivil'), 'dúvida não foi gravada')
     ok(cl['astc_2']['enderecos'][0]['logradouro'] == 'Rua Antiga' and len(cl['astc_2']['enderecos']) == 1, 'conferido desmarcado não foi gravado')
     h = cl['astc_1'].get('atualizacoes') or []

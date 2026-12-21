@@ -45,6 +45,12 @@
       var d = soDig(c.doc); if (d.length === 11 || d.length === 14) (porDoc[d] = porDoc[d] || []).push(c);
       var k = chave(c.nome); if (k) (porNome[k] = porNome[k] || []).push(c);
     });
+    // cadastros juntados (Arquivos › Juntar repetidos): o que ficou responde também pelos códigos do Astrea e ids antigos
+    var porIdAnt = {};
+    clientes.forEach(function(c){
+      (c.astreaIds || []).forEach(function(a){ if (a && !porAst[a]) porAst[a] = c; });
+      (c.idsAntigos || []).forEach(function(v){ if (v) porIdAnt[v] = c; });
+    });
     function unico(l){ return l && l.length === 1 ? l[0] : null; }
     var P = {preencher:[], confirmados:[], duvidas:[], iguais:0, semCadastro:0, naoConfirmados:0, pessoas:{}, vistos:{}};
     function item(grupo, c, campo, o){
@@ -56,7 +62,7 @@
 
     // 1) respostas da conferência nos documentos pessoais (valem mais que tudo)
     (pac.respostas || []).forEach(function(r){
-      var c = (r.cid && clientes.filter(function(x){ return x.id === r.cid; })[0]) || porAst[r.astreaId] || unico(porDoc[soDig(r.doc)]);
+      var c = (r.cid && (clientes.filter(function(x){ return x.id === r.cid; })[0] || porIdAnt[r.cid])) || porAst[r.astreaId] || unico(porDoc[soDig(r.doc)]);
       if (!c || !ROT[r.campo]) { P.semCadastro++; return; }
       if (r.decisao !== 'confirmado' || !tx(r.valor)) { P.naoConfirmados++; return; }
       if (!marca(c, r.campo)) return;
