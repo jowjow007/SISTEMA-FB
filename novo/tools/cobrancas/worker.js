@@ -38,6 +38,10 @@
 //                     período (qualquer situação), com as colunas da
 //                     planilha de cobranças do Asaas, para a importação do
 //                     Financeiro (que confere tudo antes de gravar)
+//   /financeiro/inadimplentes
+//                  -> só as cobranças VENCIDAS (todas, sem período), com
+//                     nome, CPF/CNPJ, e-mail e telefone do cliente, para o
+//                     painel de inadimplentes do Financeiro
 // ============================================================
 
 const ALLOWED_ORIGINS = [
@@ -211,7 +215,7 @@ async function listarTudo(env, caminho, params) {
   return { itens: itens, truncado: truncado };
 }
 
-async function buscarClientes(env, ids) {
+async function buscarClientes(env, ids, comContato) {
   const mapa = {};
   let i = 0;
   async function trabalhador() {
@@ -220,9 +224,14 @@ async function buscarClientes(env, ids) {
       try {
         const c = await asaas(env, '/customers/' + encodeURIComponent(id));
         mapa[id] = { nome: String((c && c.name) || '').trim(), doc: String((c && c.cpfCnpj) || '').replace(/\D/g, '') };
+        if (comContato) {
+          const email = String((c && c.email) || '').trim().slice(0, 120);
+          mapa[id].email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+          mapa[id].telefone = String((c && (c.mobilePhone || c.phone)) || '').replace(/\D/g, '').slice(0, 13);
+        }
       } catch (e) {
         if (e.status === 503) throw e;      // limite do Asaas: melhor parar e avisar
-        mapa[id] = { nome: '', doc: '' };   // cliente excluído ou sem acesso: segue com o id
+        mapa[id] = { nome: '', doc: '', email: '', telefone: '' };   // cliente excluído ou sem acesso: segue com o id
       }
     }
   }
@@ -266,6 +275,36 @@ async function cobrancasEmAberto(env) {
     };
   });
   return { cobrancas: lista, clientes: ids.length, truncado: truncado };
+}
+
+// Só as vencidas (OVERDUE), com o contato do cliente, para o painel de inadimplentes.
+async function cobrancasVencidas(env) {
+  const r = await listarTudo(env, '/payments', { status: 'OVERDUE' });
+  const vivas = r.itens.filter(function (p) { return p && !p.deleted && idValido(p.customer); });
+  const ids = Array.from(new Set(vivas.map(function (p) { return p.customer; })));
+  const clientes = await buscarClientes(env, ids, true);
+  const lista = vivas.map(function (p) {
+    const c = clientes[p.customer] || { nome: '', doc: '', email: '', telefone: '' };
+    return {
+      id: String(p.id || ''),
+      clienteId: p.customer,
+      nome: c.nome || ('Cliente ' + p.customer),
+      doc: c.doc,
+      email: c.email || '',
+      telefone: c.telefone || '',
+      vencimento: p.originalDueDate || p.dueDate || '',
+      vencimentoAtual: p.dueDate || '',
+      valor: typeof p.originalValue === 'number' && p.originalValue > 0 ? p.originalValue : num(p.value),
+      fatura: String(p.invoiceNumber || p.id || ''),
+      forma: NOME_TIPO[p.billingType] || String(p.billingType || ''),
+      tipoCobranca: p.subscription ? 'Recorrente' : (p.installment ? 'Parcelada' : 'Avulsa'),
+      parcela: p.installmentNumber ? String(p.installmentNumber) : '',
+      descricao: String(p.description || '').slice(0, 300),
+      criadaEm: /^\d{4}-\d{2}-\d{2}/.test(p.dateCreated || '') ? p.dateCreated.slice(0, 10) : '',
+      link: /^https:\/\/[a-z0-9.-]*asaas\.com\//i.test(p.invoiceUrl || '') ? p.invoiceUrl : ''
+    };
+  });
+  return { vencidas: lista, clientes: ids.length, truncado: r.truncado };
 }
 
 function dataValida(d) {
@@ -327,8 +366,12 @@ export default {
       const url = new URL(request.url);
       const p = url.pathname.replace(/\/+$/, '') || '/';
 
-      if (p === '/financeiro/status' || p === '/financeiro/cobrancas') {
+      if (p === '/financeiro/status' || p === '/financeiro/cobrancas' || p === '/financeiro/inadimplentes') {
         await exigirFinanceiro(request, env);
+        if (p === '/financeiro/inadimplentes') {
+          const r = await cobrancasVencidas(env);
+          return json(Object.assign({ ambiente: ambiente(env).nome, geradoEm: new Date().toISOString() }, r), 200, origin);
+        }
         if (p === '/financeiro/status') {
           const saldo = await asaas(env, '/finance/balance');
           return json({ ambiente: ambiente(env).nome, saldo: saldo && typeof saldo.balance === 'number' ? saldo.balance : null }, 200, origin);
