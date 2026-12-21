@@ -69,6 +69,24 @@ with sync_playwright() as p:
        'no portal: troca para a aba Arquivos já dentro do processo')
     ctx.close()
 
+    print('\n[v395: planilha dos clientes na tela Clientes]')
+    ctx, pg, t = agenda('ana')
+    t.click('#subnav [data-sub="clientes"]'); F.esperar(t, "!!document.querySelector('#c-novo')", 10000)
+    ok(t.query_selector('#c-csv') is None, 'membro não vê o botão de baixar a planilha')
+    ctx.close()
+    ctx, pg, t = agenda('chefe')
+    t.click('#subnav [data-sub="clientes"]')
+    ok(F.esperar(t, "(function(){ const b = document.querySelector('#c-csv'), n = document.querySelector('#c-novo'); return !!b && !!n && b.nextElementSibling === n; })()", 10000),
+       'admin vê o botão de baixar ao lado do + vermelho')
+    with t.expect_download() as dl:
+        t.click('#c-csv')
+    caminho = dl.value.path(); txt = open(caminho, encoding='utf-8-sig', newline='').read()
+    linhas = txt.split('\r\n'); cab = linhas[0].split(';')
+    ok(dl.value.suggested_filename.startswith('clientes-conferencia-') and cab[:3] == ['Código', 'Nome', 'Perfil'] and 'Processos ativos' in cab, 'planilha com cabeçalho certo', cab)
+    lm = [l for l in linhas if 'Maria Fictícia da Silva' in l]
+    ok(len(lm) == 1 and lm[0].startswith('Cli-12;') and lm[0].split(';')[cab.index('Processos')] == '1' and lm[0].split(';')[cab.index('Id interno')] == 'c1', 'linha do cliente com código, processos e id', lm)
+    ctx.close()
+
     print('\n[Beto: membro sem a aba Arquivos]')
     ctx, pg, t = agenda('beto')
     t.evaluate("__agenda.abrirCaso('k1')")

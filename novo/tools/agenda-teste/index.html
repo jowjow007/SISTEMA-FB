@@ -1527,6 +1527,7 @@ function renderClientes(){
       return !b || casa(c.nome + ' ' + codCli(c) + ' ' + (c.email || '') + ' ' + (c.fone || '') + ' ' + (c.doc || '') + ' ' + (c.profissao || ''), b); })
     .sort(function(a, b){ return a.nome.localeCompare(b.nome); });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Clientes</h1><p class="subt">Clientes e contatos (pessoa física e jurídica), com os processos e casos de cada um.</p></div><div class="acoes">' +
+    (ehAdmin() ? '<button class="ico-btn" id="c-csv" title="Baixar planilha dos cadastros da lista (abre no Excel)">' + ic('baixar', 19, 2.4) + '</button>' : '') +
     '<button class="ico-btn prim" id="c-novo" title="Novo cadastro"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
     '<div class="filtros"><button class="dd" id="c-perfil">' + ({todos:'Clientes e contatos', cliente:'Só clientes', contato:'Só contatos'})[F_CLI.perfil] + ' <i class="car"></i></button>' +
     '<input class="busca-in" id="c-busca" placeholder="Nome, Cli-nº, CPF/CNPJ, e-mail, telefone ou profissão" value="' + esc(F_CLI.busca) + '"></div>' +
@@ -1536,9 +1537,24 @@ function renderClientes(){
       '<span class="esc mini-txt">' + esc(fmtDoc(c.doc)) + '</span><span class="esc mini-txt">' + esc(fmtFone(c.fone)) + '</span><span class="esc mini-txt">' + esc(c.email) + '</span><span>' + procsDe(c).length + '</span></div>'; }).join('')
       : '<div class="vazio">Nenhum cadastro encontrado.</div>') + maisHtml('cli', lista.length) + '</div>'; ligarMais($('#pag'));
   $('#c-novo').onclick = function(){ formCliente(null); };
+  if ($('#c-csv')) $('#c-csv').onclick = function(){ baixarClientesCsv(lista); };
   $('#c-perfil').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Clientes e contatos'], ['cliente', 'Só clientes'], ['contato', 'Só contatos']], F_CLI.perfil, function(v){ F_CLI.perfil = v; render(); }); };
   var bi = $('#c-busca'); bi.oninput = function(){ F_CLI.busca = bi.value; var pos = bi.selectionStart; renderClientes(); var n = $('#c-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-cli]').forEach(function(r){ r.onclick = function(){ abrirCliente(r.getAttribute('data-cli')); }; });
+}
+// planilha (CSV para o Excel) com os cadastros da lista, para conferir dados que faltam e repetidos
+function baixarClientesCsv(lista){
+  var cab = ['Código', 'Nome', 'Perfil', 'Tipo', 'CPF/CNPJ', 'Telefone', 'E-mail', 'Endereço', 'Nascimento', 'Profissão', 'Estado civil', 'Nacionalidade', 'RG',
+    'Processos', 'Processos ativos', 'Veio do Astrea', 'Cadastros juntados nele', 'Observações', 'Id interno'];
+  var rows = lista.map(function(c){ var ks = procsDe(c);
+    var end = (c.enderecos || []).map(fmtEnd).filter(Boolean).join(' | ') || (typeof c.endereco === 'string' ? c.endereco : '');
+    return [codCli(c), c.nome, perfilCli(c) === 'contato' ? 'Contato' : 'Cliente', c.tipo === 'PJ' ? 'PJ' : 'PF', fmtDoc(c.doc), fmtFone(c.fone), c.email, end,
+      c.nascimento ? dataBR(c.nascimento) : '', c.profissao, c.estadoCivil, c.nacionalidade, c.rg, ks.length,
+      ks.filter(function(k){ return k.status !== 'arquivado'; }).length, c.astreaId ? 'sim' : 'não', (c.idsAntigos || []).length || '', String(c.obs || '').slice(0, 500), c.id]; });
+  var csv = '\ufeff' + [cab].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? '' : v).replace(/\r?\n/g, ' '); return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
+  var u = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'})), l = document.createElement('a');
+  l.href = u; l.download = 'clientes-conferencia-' + HOJE + '.csv'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000);
+  toast('Planilha com ' + lista.length + ' cadastro(s) baixada.');
 }
 function abrirCliente(id){
   var c = cliente(id); if (!c) return; var ks = procsDe(c), pf = c.tipo !== 'PJ', bc = c.banco || {};
