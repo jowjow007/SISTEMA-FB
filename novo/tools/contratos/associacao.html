@@ -470,6 +470,10 @@
     const uids = Object.keys(desligados).filter(function(uid){ return !usuarios[uid]; })
       .sort(function(a, b){ return String(desligados[b].dataSaida || '').localeCompare(String(desligados[a].dataSaida || '')); });
     $('desl-lista').innerHTML = uids.length ? uids.map(function(uid){
+      // saiu antes do Portal: o nome veio do histórico do Astrea (Agenda › Pessoas que já saíram); não há termo pendente
+      if (desligados[uid].origem === 'astrea') { const x = desligados[uid];
+        return '<tr><td><b>' + esc(x.displayName || uid) + '</b></td><td></td><td colspan="2"><span class="pill none">Saiu antes do Portal</span><span style="font-size:.72rem;color:var(--muted);">' +
+          (x.ultimaAtividade ? ' · última atividade no Astrea em ' + esc(isoParaBR(x.ultimaAtividade)) : '') + '</span></td></tr>'; }
       const d = desligados[uid], est = d.tipoColaborador === 'estagiario', tid = est ? 'rescisao-estagio' : 'distrato';
       const dis = contratos.filter(function(x){ return x.associadoUid === uid && x.termoId === tid && x.status !== 'cancelado'; })
         .sort(function(a, b){ return (b.criadoEmISO || '').localeCompare(a.criadoEmISO || ''); })[0];

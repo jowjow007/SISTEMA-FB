@@ -535,6 +535,7 @@ var ETIQ_PADRAO = [{id:'e1', nome:'Condomínio - Geral', cor:'#1a2a9c'}, {id:'e2
   {id:'e4', nome:'Urgente', cor:'#c62828'}, {id:'e5', nome:'Trabalhista', cor:'#2e7d32'}, {id:'e6', nome:'Cível', cor:'#7b1fa2'}];
 var D = {clientes:[], casos:[], atividades:[], publicacoes:[], etiquetas:ETIQ_PADRAO.slice()};
 var BASE = {clientes:{}, casos:{}, atividades:{}, publicacoes:{}, etiquetas:JSON.stringify(ETIQ_PADRAO)};   // o que já está no servidor
+var DESLIG = [], ALIAS = {};   // quem já saiu do escritório: [{id, nome, ids:[...]}] e id antigo → id do desligado
 var EQUIPE = [], EU = null, MEU_ROLE = '', NOMES = {}, MEMBROS = {}, USUARIOS = [], PRONTO = false;
 // v379: botão "Arquivos" (pasta do cliente/processo na aba Arquivos dos clientes) só para quem tem essa aba
 var TEM_ARQUIVOS = false;
@@ -620,6 +621,7 @@ function historico(chave, fazerConsulta, depois){
 function ouvirConfig(){
   db.collection('agTeste_config').doc('geral').onSnapshot(function(d){
     var c = d.exists ? d.data() : {};
+    DESLIG = Array.isArray(c.desligados) ? c.desligados : []; ALIAS = {}; DESLIG.forEach(function(d){ (d.ids || []).concat(d.id).forEach(function(i){ ALIAS[i] = d; }); });
     MEMBROS = c.membros || {}; D.djenAtualizadoEm = c.djenAtualizadoEm || '';
     if (c.etiquetas && c.etiquetas.length){ D.etiquetas = c.etiquetas; BASE.etiquetas = JSON.stringify(c.etiquetas); }
     montarUsuarios(); carregados.config = true; checarPronto(); agendarRender();
@@ -639,7 +641,10 @@ function falhaAcesso(e){
   console.error(e);
   $('#pag').innerHTML = '<div class="vazio">' + (e && e.code === 'permission-denied' ? 'Você ainda não tem acesso à Agenda (teste). Peça ao administrador para liberar a aba e incluir você na equipe do teste.' : 'Não foi possível carregar: ' + esc(e && e.message || e)) + '</div>';
 }
-function usuario(id){ if (String(id || '').indexOf('ex:') === 0) return {id:id, nome:id.slice(3), perfil:''}; return USUARIOS.filter(function(u){ return u.id === id; })[0] || {id:id, nome:NOMES[id] || '—', perfil:''}; }
+// quem saiu pode ter mais de um id no histórico (nome do Astrea, conta excluída): canon() devolve sempre o mesmo
+function canon(id){ return ALIAS[id] && !NOMES[id] ? ALIAS[id].id : id; }
+function usuario(id){ if (ALIAS[id] && !NOMES[id]) return {id:ALIAS[id].id, nome:ALIAS[id].nome, perfil:'', desligado:true};
+  if (String(id || '').indexOf('ex:') === 0) return {id:id, nome:id.slice(3), perfil:''}; return USUARIOS.filter(function(u){ return u.id === id; })[0] || {id:id, nome:NOMES[id] || '—', perfil:''}; }
 function eu(){ return usuario(EU); }
 function iniciais(id){ if (id === EU) return 'Eu'; var p = (usuario(id).nome || '?').split(' '); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : '')).toUpperCase(); }
 // índices (por id, tarefas de cada prazo, atividades de cada processo, processos de cada cliente); refeitos a cada render/gravação/leitura
@@ -853,7 +858,7 @@ if (!Array.isArray(F.pessoas)) F.pessoas = ['__eu'];
 if (!Array.isArray(F.tipos) || !F.tipos.length) F.tipos = TODOS_TIPOS.slice();
 if (!F.atrib || !(F.atrib.resp || F.atrib.env || F.atrib.criou)) F.atrib = {resp:true, env:false, criou:false};
 function salvarFiltros(){ try { localStorage.setItem(CHAVE + '_filtros', JSON.stringify(F)); } catch (e) {} }
-function pessoasSel(){ return F.pessoas.map(function(p){ return p === '__eu' ? EU : p; }); }
+function pessoasSel(){ return F.pessoas.map(function(p){ return p === '__eu' ? EU : canon(p); }); }
 var PS = [];
 function ehCancelada(a){ if (a.cancelada) return true; if (!a.concluida || !a.astrea) return false;
   return (a.historico || []).some(function(h){ return /cancelada no Astrea/i.test(h.txt || ''); }); }
@@ -861,11 +866,11 @@ function statusDe(a){ return !a.concluida ? 'abertas' : ehCancelada(a) ? 'cancel
 function passaPessoa(a, ps){
   if (!ps.length) return true;
   var at = F.atrib;
-  if (at.resp && ps.indexOf(a.responsavel) >= 0) return true;
-  if (at.criou && ps.indexOf(a.criadoPor) >= 0) return true;
+  if (at.resp && ps.indexOf(canon(a.responsavel)) >= 0) return true;
+  if (at.criou && ps.indexOf(canon(a.criadoPor)) >= 0) return true;
   if (at.env){
-    if (filhas(a).some(function(f){ return ps.indexOf(f.responsavel) >= 0; })) return true;
-    var p = a.paiId && atv(a.paiId); if (p && ps.indexOf(p.responsavel) >= 0) return true;
+    if (filhas(a).some(function(f){ return ps.indexOf(canon(f.responsavel)) >= 0; })) return true;
+    var p = a.paiId && atv(a.paiId); if (p && ps.indexOf(canon(p.responsavel)) >= 0) return true;
     if (a.envolvidos){ var en = norm(a.envolvidos); if (ps.some(function(u){ var n = norm(usuario(u).nome); return n.length > 3 && en.indexOf(n) >= 0; })) return true; }
   }
   return false;
@@ -1060,9 +1065,10 @@ function presets(){
 }
 function listaPessoas(){
   var ids = {}; USUARIOS.forEach(function(u){ ids[u.id] = 1; }); EQUIPE.forEach(function(u){ ids[u] = 1; });
-  D.atividades.forEach(function(a){ if (a.responsavel) ids[a.responsavel] = 1; });
+  D.atividades.forEach(function(a){ if (a.responsavel) ids[canon(a.responsavel)] = 1; });
+  DESLIG.forEach(function(d){ ids[canon(d.id)] = 1; });
   delete ids[EU];
-  return Object.keys(ids).map(function(id){ return {id:id, nome:usuario(id).nome}; }).filter(function(p){ return p.nome && p.nome !== '—'; })
+  return Object.keys(ids).map(function(id){ var u = usuario(id); return {id:id, nome:u.nome, saiu:!!u.desligado}; }).filter(function(p){ return p.nome && p.nome !== '—'; })
     .sort(function(a, b){ return a.nome.localeCompare(b.nome); });
 }
 function menuPessoas(anc){
@@ -1073,7 +1079,8 @@ function menuPessoas(anc){
       '<label><input type="checkbox" class="ck" data-atrib="env"' + (at.env ? ' checked' : '') + '> Envolvidos</label>' +
       '<label><input type="checkbox" class="ck" data-atrib="criou"' + (at.criou ? ' checked' : '') + '> Quem criou</label></div>' +
     '<div class="pp-col"><h5>Pessoas <a href="#" id="pp-todas">marcar todas</a> <a href="#" id="pp-so-eu">desmarcar as outras</a></h5>' +
-      ck(EU, usuario(EU).nome || 'Eu') + '<hr>' + lista.map(function(p){ return ck(p.id, p.nome); }).join('') + '</div></div>' +
+      ck(EU, usuario(EU).nome || 'Eu') + '<hr>' + lista.filter(function(p){ return !p.saiu; }).map(function(p){ return ck(p.id, p.nome); }).join('') +
+      (lista.some(function(p){ return p.saiu; }) ? '<hr><h5>Já saíram</h5>' + lista.filter(function(p){ return p.saiu; }).map(function(p){ return ck(p.id, p.nome); }).join('') : '') + '</div></div>' +
     '<div class="pp-acoes"><button class="btn sec mini" id="pp-c">Cancelar</button><button class="btn mini" id="pp-ok">Aplicar</button></div>', function(m){
       m.classList.add('larga');
       $('#pp-todas', m).onclick = function(e){ e.preventDefault(); $$('[data-pessoa]', m).forEach(function(c){ c.checked = true; }); };
@@ -1713,7 +1720,7 @@ function renderProcessos(){
   var lista = D.casos.filter(function(k){
     if (F_PROC.tipo !== 'todos' && k.tipo !== F_PROC.tipo) return false;
     if (F_PROC.status !== 'todos' && k.status !== F_PROC.status) return false;
-    if (F_PROC.resp !== 'todos' && k.responsavel !== (F_PROC.resp === 'meu' ? EU : F_PROC.resp)) return false;
+    if (F_PROC.resp !== 'todos' && canon(k.responsavel) !== (F_PROC.resp === 'meu' ? EU : canon(F_PROC.resp))) return false;
     if (b && !casa(textoBuscaCaso(k) + ' ' + (k.area || ''), F_PROC.busca) && !(bd.length >= 4 && soDig(k.numero).indexOf(bd) >= 0)) return false;
     return true; }).sort(function(x, y){ return rotuloCaso(x).localeCompare(rotuloCaso(y)); });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Processos e casos</h1><p class="subt">Processos judiciais (com número) e casos/consultivos, ligados aos clientes e à agenda.</p></div><div class="acoes">' +
@@ -1734,7 +1741,7 @@ function renderProcessos(){
   $('#k-novo').onclick = function(){ formCaso(null); };
   $('#k-tipo').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Processos e casos'], ['processo', 'Só processos'], ['caso', 'Só casos']], F_PROC.tipo, function(v){ F_PROC.tipo = v; render(); }); };
   $('#k-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['ativo', 'Ativos'], ['arquivado', 'Arquivados'], ['todos', 'Ativos e arquivados']], F_PROC.status, function(v){ F_PROC.status = v; render(); }); };
-  $('#k-resp').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Todos os responsáveis'], ['meu', 'Minha responsabilidade'], '-'].concat(USUARIOS.map(function(u){ return [u.id, u.nome]; })), F_PROC.resp, function(v){ F_PROC.resp = v; render(); }); };
+  $('#k-resp').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Todos os responsáveis'], ['meu', 'Minha responsabilidade'], '-'].concat(USUARIOS.map(function(u){ return [u.id, u.nome]; })).concat(DESLIG.length ? ['-'].concat(DESLIG.map(function(d){ return [d.id, esc(d.nome) + ' <span class="sutil">(já saiu)</span>']; })) : []), F_PROC.resp, function(v){ F_PROC.resp = v; render(); }); };
   var bi = $('#k-busca'); bi.oninput = function(){ F_PROC.busca = bi.value; var pos = bi.selectionStart; renderProcessos(); var n = $('#k-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-k]').forEach(function(r){ r.onclick = function(){ abrirCaso(r.getAttribute('data-k')); }; });
 }
@@ -2266,7 +2273,7 @@ $('#t-equipe').onclick = function(){
       '<div class="form-acoes"><button class="btn sec" id="eq-c">Cancelar</button><button class="btn" id="eq-ok">Salvar</button></div>', 'neutro');
     $('#eq-x', f).onclick = $('#eq-c', f).onclick = function(){ f.remove(); };
     $('#eq-ok', f).onclick = function(){ var m = {}; $$('[data-membro]', f).forEach(function(sel){ if (sel.value !== 'fora') m[sel.getAttribute('data-membro')] = sel.value; });
-      db.collection('agTeste_config').doc('geral').set({membros:m}, {merge:false}).then(function(){ return db.collection('agTeste_config').doc('geral').set({etiquetas:D.etiquetas, djenAtualizadoEm:D.djenAtualizadoEm || ''}, {merge:true}); })
+      db.collection('agTeste_config').doc('geral').set({membros:m, etiquetas:D.etiquetas, djenAtualizadoEm:D.djenAtualizadoEm || '', desligados:DESLIG})
         .then(function(){ f.remove(); toast('Equipe do teste salva.'); }).catch(function(e){ toast('Não foi possível salvar: ' + e.message); }); };
   }).catch(function(e){ toast('Não foi possível ler a equipe: ' + e.message); });
 };
@@ -2600,7 +2607,7 @@ function resumoBackup(P){
       n(q['tratada/estimado']) + ' estimadas, ' + n(q['tratada/']) + ' sem registro · rejeitadas: ' + n((q['rejeitada/'] || 0) + (q['rejeitada/registro'] || 0)) +
       ' · <b class="vermelho">' + n(P.pubs.filter(function(p){ return p.dados.status === 'recebida'; }).length) + ' sem tratamento</b>' + (P.pubsNovas.length ? ' (' + n(P.pubsNovas.length) + ' entram em Publicações › Novas)' : '') + '<br>' +
     '<b>Etiquetas:</b> ' + n(Object.keys(P.etiquetas).length) + '</div>' +
-    '<p class="aviso" style="margin-top:12px;"><b>Pessoas do Astrea:</b> ligue cada uma a alguém do portal. Quem já saiu fica "sem usuário", com o nome guardado.</p>' +
+    '<p class="aviso" style="margin-top:12px;"><b>Pessoas do Astrea:</b> ligue cada uma a alguém do portal. Quem já saiu fica "sem usuário", com o nome guardado; depois de importar, use <b>Importar do Astrea › Pessoas que já saíram</b> para levar essas pessoas para Desligados.</p>' +
     '<div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' + us.map(function(c){ var u = P.usuarios[c], sug = P.sugestoes[c] != null ? P.sugestoes[c] : casarResp(u.nome); if (/^ex:/.test(sug)) sug = '';
       return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(u.nome) + ' <span class="sutil">' + esc(u.login) + ' · ' + n(u.n) + '</span></span><select data-bk-usu="' + esc(c) + '">' +
         (sug ? opts.replace('value="' + sug + '"', 'value="' + sug + '" selected') : opts) + '</select></div>'; }).join('') + '</div>' +
@@ -2612,7 +2619,7 @@ var PUBA = null, F_HP = {per:'90', pessoa:'', status:'', busca:'', est:true, lim
 function diasEntre(a, b){ if (!a || !b) return null; var x = Date.parse(a.slice(0, 10) + 'T12:00:00Z'), y = Date.parse(b.slice(0, 10) + 'T12:00:00Z'); return isNaN(x) || isNaN(y) ? null : Math.round((y - x) / 864e5); }
 function abrirHistPubAstrea(){
   if (!PUBA){ PUBA = {pronto:false, itens:[]};
-    db.collection(COL_PUBA).get().then(function(snap){ PUBA.itens = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); }).sort(function(x, y){ return (y.data || '').localeCompare(x.data || ''); });
+    db.collection(COL_PUBA).get().then(function(snap){ PUBA.itens = snap.docs.map(function(d){ var x = Object.assign({id:d.id}, d.data()); x.quem = canon(x.quem); return x; }).sort(function(x, y){ return (y.data || '').localeCompare(x.data || ''); });
       PUBA.pronto = true; desenharHistPub(); }).catch(function(e){ PUBA.pronto = true; PUBA.erro = e.message; desenharHistPub(); }); }
   desenharHistPub();
 }
@@ -2744,11 +2751,73 @@ function resumoRevisao(P){
       Object.keys(motivos).map(function(k){ return esc(k) + ' ' + n(motivos[k]); }).join(' · ') + '. Use <b>Baixar dúvidas</b> para a conferência nos documentos.</div>' +
     '<div class="mini-txt" style="margin-top:6px;">Já iguais no portal: ' + n(P.iguais) + ' · sem cadastro correspondente na Agenda: ' + n(P.semCadastro) + (P.naoConfirmados ? ' · conferidos sem confirmação: ' + n(P.naoConfirmados) : '') + '</div></div>';
 }
+// ================= pessoas que já saíram do escritório — 21/12/2026 =================
+// Quem aparece na Agenda sem usuário no portal (veio do Astrea, "ex:Nome", ou a conta foi excluída) vai para a mesma lista de
+// Desligados de Contratos (colaboradoresDesligados, só admin). A Agenda guarda só o nome e os ids em agTeste_config/geral.desligados,
+// para todos verem o nome e filtrarem. As atividades não são regravadas.
+function parecido(nome, outro){ var a = norm(nome).trim().split(/\s+/), b = norm(outro).trim().split(/\s+/); if (!a[0] || a[0] !== b[0]) return false;
+  return a.length === 1 || b.length === 1 || a.slice(1).some(function(x){ return b.slice(1).some(function(y){ return x === y || (x.replace(/\W/g, '').length === 1 && y[0] === x[0]); }); }); }
+function nomeBonito(n){ return n === n.toUpperCase() || n === n.toLowerCase() ? n.toLowerCase().replace(/(^|\s)(\S)/g, function(m, e, l){ return e + l.toUpperCase(); }).replace(/ (D[aeo]s?|E) /g, function(m){ return m.toLowerCase(); }) : n; }
+function pessoasQueSairam(){
+  if (MEU_ROLE !== 'admin') return;
+  var f = modal('<div class="m-topo"><h2>Pessoas que já saíram</h2><div class="m-icos"><button id="ps-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso">Quem aparece na Agenda e não tem usuário no portal vai para a lista de <b>Desligados</b> (Contratos › Contratos de associação). O histórico fica com o nome da pessoa e ela entra no filtro por pessoa. Ninguém ganha acesso ao portal.</p>' +
+    '<div id="ps-res"></div><div class="aviso" id="ps-st" style="margin-top:8px;">Procurando em todo o histórico…</div>' +
+    '<div class="form-acoes"><button class="btn sec" id="ps-c">Fechar</button><button class="btn" id="ps-ok" style="display:none;">Salvar</button></div>', 'neutro largo');
+  var st = $('#ps-st', f), DES = {}, L = [];
+  $('#ps-x', f).onclick = $('#ps-c', f).onclick = function(){ f.remove(); };
+  var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); });
+  Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; return db.collection('colaboradoresDesligados').get(); }).then(function(s){
+    s.forEach(function(d){ DES[d.id] = d.data(); });
+    var ids = {};
+    function ve(id, a, resp){ if (!id || typeof id !== 'string') return; if (id.indexOf('ex:') !== 0 && NOMES[id]) return;
+      var x = ids[id] = ids[id] || {id:id, n:0, resp:0, ultima:''}; x.n++; if (resp) x.resp++;
+      var q = resp && a.concluida ? String(a.concluidaEm || '').slice(0, 10) : ''; if (q > x.ultima && q <= HOJE) x.ultima = q; }
+    D.atividades.forEach(function(a){ ve(a.responsavel, a, true); ve(a.astreaCriadoPor, a); ve(a.astreaAlteradoPor, a); (a.comentarios || []).forEach(function(c){ ve(c.uid, a); }); });
+    D.casos.forEach(function(k){ ve(k.responsavel, k); });
+    var g = {};
+    Object.keys(ids).forEach(function(id){ var x = ids[id], nome = id.indexOf('ex:') === 0 ? id.slice(3).trim() : (DES[id] || {}).displayName || '';
+      if (/^\(sem respons|^n[aã]o usar|^\d+$/i.test(nome)) return;
+      var k = nome ? norm(nome).replace(/\s+/g, ' ') : id, y = g[k] = g[k] || {nome:nome, ids:[], n:0, resp:0, ultima:''};
+      y.ids.push(id); y.n += x.n; y.resp += x.resp; if (x.ultima > y.ultima) y.ultima = x.ultima; });
+    L = Object.keys(g).map(function(k){ return g[k]; }).sort(function(a, b){ return b.n - a.n; });
+    var ord = Object.keys(DES).sort(function(a, b){ return (DES[a].displayName || '').localeCompare(DES[b].displayName || ''); });
+    L.forEach(function(y){ var ja = y.ids.map(canon).filter(function(i){ return DES[i]; })[0];
+      var atual = y.nome && !ja ? Object.keys(NOMES).filter(function(u){ return !DES[u] && parecido(y.nome, NOMES[u]); })[0] : '';
+      var des = y.nome ? ord.filter(function(u){ return parecido(y.nome, DES[u].displayName || ''); }) : [];
+      y.sug = ja || (atual || !y.nome ? '' : des.length === 1 ? des[0] : des.length ? '' : '__novo');
+      y.nota = atual && !ja ? 'parece ser ' + NOMES[atual] + ', que está no portal' : des.length > 1 && !ja ? 'mais de um desligado com nome parecido: escolha' : !y.nome ? 'conta excluída, sem nome guardado: escolha quem era' : ''; });
+    if (!L.length){ st.textContent = 'Todas as pessoas da Agenda têm usuário no portal.'; return; }
+    $('#ps-res', f).innerHTML = '<div class="mini-lista" style="margin-top:10px;max-height:380px;overflow:auto;">' + L.map(function(y, i){
+      return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(y.nome ? nomeBonito(y.nome) : 'Conta excluída') + ' <span class="sutil">' + y.resp.toLocaleString('pt-BR') + ' atividades' + (y.ultima ? ' · última em ' + dataBR(y.ultima) : '') + (y.nota ? ' · ' + esc(y.nota) : '') + '</span></span>' +
+        '<select data-ps="' + i + '"><option value="">Não mexer</option>' + (y.nome ? '<option value="__novo"' + (y.sug === '__novo' ? ' selected' : '') + '>Guardar em Desligados</option>' : '') +
+        (ord.length ? '<optgroup label="Já está em Desligados: é esta pessoa">' + ord.map(function(u){ return '<option value="' + esc(u) + '"' + (u === y.sug ? ' selected' : '') + '>' + esc(DES[u].displayName || DES[u].email || u) + '</option>'; }).join('') + '</optgroup>' : '') + '</select></div>'; }).join('') + '</div>';
+    st.textContent = L.length + ' pessoas sem usuário no portal. Confira cada uma antes de salvar.'; $('#ps-ok', f).style.display = '';
+  }).catch(function(e){ console.error(e); st.textContent = 'Não foi possível ler: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message); });
+  $('#ps-ok', f).onclick = function(){
+    var bt = this, lote = db.batch(), usados = {}, novos = 0, tocados = {}; L.forEach(function(y){ y.ids.forEach(function(i){ tocados[i] = 1; }); });
+    // mantém o que já estava guardado, menos o que está sendo decidido agora
+    var lista = DESLIG.map(function(d){ return {id:d.id, nome:d.nome, ids:(d.ids || []).filter(function(i){ return !tocados[i]; })}; });
+    function poe(id, nome, ids){ var d = lista.filter(function(x){ return x.id === id; })[0]; if (!d) lista.push(d = {id:id, nome:nome, ids:[]}); d.nome = nome; ids.forEach(function(i){ if (d.ids.indexOf(i) < 0) d.ids.push(i); }); }
+    L.forEach(function(y, i){ var v = $('[data-ps="' + i + '"]', f).value; if (!v) return;
+      if (v !== '__novo') return poe(v, DES[v].displayName || DES[v].email || 'Desligado', y.ids);
+      var id = 'astrea_' + hashAst(norm(y.nome).replace(/\s+/g, ' ')), nome = nomeBonito(y.nome); novos++;
+      lote.set(db.collection('colaboradoresDesligados').doc(id), {displayName:nome, origem:'astrea', tipoColaborador:'', dataSaida:'', ultimaAtividade:y.ultima, removidoDaLista:true,
+        desligadoEm:firebase.firestore.FieldValue.serverTimestamp(), desligadoPor:EU}, {merge:true});
+      poe(id, nome, y.ids); });
+    lista = lista.filter(function(d){ return d.ids.length; });
+    lote.set(db.collection('agTeste_config').doc('geral'), {desligados:lista}, {merge:true});
+    bt.disabled = true; st.textContent = 'Salvando…';
+    lote.commit().then(function(){ bt.style.display = 'none'; st.innerHTML = '<b>Pronto.</b> ' + novos + ' pessoas guardadas em Desligados; ' + lista.length + ' reconhecidas pela Agenda. Elas aparecem no filtro por pessoa, em "Já saíram".'; })
+      .catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível salvar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message); });
+  };
+}
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Novo:</b> o backup completo do Astrea (.zip) traz tudo de uma vez — processos, contatos, prazos, tarefas, audiências, comentários, documentos, linha do tempo e publicações. <button class="btn mini" id="im-bkp" style="margin-left:6px;">Importar backup (.zip)</button></p>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Cadastros de pessoas:</b> completar clientes e contatos com os dados achados nos documentos (planilha de revisão e conferência dos documentos pessoais). <button class="btn mini" id="im-rev" style="margin-left:6px;">Atualizar cadastros</button></p>' +
+    '<p class="aviso" style="margin-bottom:8px;"><b>Pessoas que já saíram:</b> quem aparece no histórico e não tem mais usuário vai para a lista de Desligados. <button class="btn mini" id="im-sai" style="margin-left:6px;">Pessoas que já saíram</button></p>' +
     '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. Pode importar de novo sempre que quiser: só entra o que é novo e só muda o que está diferente no Astrea (concluídas, datas, responsáveis, textos).</p>' +
     '<div class="form" style="margin-top:12px;"><div class="full"><label>Planilha da agenda (atividades)</label><input type="file" id="im-ag" accept=".xlsx,.xls"></div>' +
     '<div class="full"><label>Planilha de contatos</label><input type="file" id="im-ct" accept=".xlsx,.xls"></div></div>' +
@@ -2756,6 +2825,7 @@ function importarAstrea(){
     '<div class="form-acoes"><button class="btn sec" id="im-c">Fechar</button><button class="btn" id="im-ler">Ler planilhas</button><button class="btn" id="im-ok" style="display:none;">Importar</button></div>', 'neutro');
   var P = null, st = $('#im-st', f), gravando = false;
   $('#im-bkp', f).onclick = function(){ f.remove(); importarBackup(); };
+  $('#im-sai', f).onclick = function(){ f.remove(); pessoasQueSairam(); };
   $('#im-rev', f).onclick = function(){ f.remove(); atualizarCadastros(); };
   $('#im-x', f).onclick = $('#im-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; rode de novo depois para completar)')) return; f.remove(); };
   $('#im-ler', f).onclick = function(){
