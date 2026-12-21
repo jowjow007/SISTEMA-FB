@@ -61,7 +61,8 @@
 
   <div class="cartao">
     <b>1. Ler os cadastros e as fichas dos arquivos</b>
-    <div class="linha"><button class="btn" id="b-ler">Ler</button></div>
+    <div class="linha"><button class="btn" id="b-ler">Ler</button>
+      <button class="btn sec" id="b-planilha" disabled title="Clique em Ler primeiro">Baixar planilha dos clientes</button></div>
     <div class="barra"><i id="barra-ler"></i></div>
     <div id="resumo"></div>
   </div>
@@ -163,12 +164,29 @@
       $('resumo').innerHTML = '<div class="numeros"><div><b>' + n(Object.keys(CLI).length) + '</b>clientes e contatos</div><div><b>' + n(Object.keys(CASOS).length) + '</b>processos e casos</div>' +
         '<div><b>' + n(vivos().length) + '</b>arquivos</div><div><b>' + n(GC.length) + '</b>grupos de clientes repetidos</div><div><b>' + n(GP.length) + '</b>grupos de processos repetidos</div>' +
         '</div>';
+      $('b-planilha').disabled = false; $('b-planilha').title = '';
       ['passo-cli', 'passo-proc'].forEach(function(i){ $(i).style.display = ''; });
       pintar('cli'); pintar('proc');
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.message) + '</div>'; bt.disabled = false; return false; }
     bt.disabled = false; return true;
   }
   $('b-ler').onclick = function(){ lerTudo(); };
+  // v394: planilha de conferência (todos os clientes e contatos, com o que falta e quantos processos/arquivos têm)
+  $('b-planilha').onclick = function(){
+    const col = [['Código', function(id, c){ return codCli(c); }], ['Nome', function(id, c){ return c.nome; }], ['Classificação', function(id, c){ return c.astreaTipo; }],
+      ['Tipo', function(id, c){ return c.tipo; }], ['CPF/CNPJ', function(id, c){ return c.doc; }], ['Telefone', function(id, c){ return c.fone; }], ['E-mail', function(id, c){ return c.email; }],
+      ['Endereço', function(id, c){ return c.endereco; }], ['Nascimento', function(id, c){ return c.nascimento; }], ['Profissão', function(id, c){ return c.profissao; }],
+      ['Estado civil', function(id, c){ return c.estadoCivil; }], ['Nacionalidade', function(id, c){ return c.nacionalidade; }], ['RG', function(id, c){ return c.rg; }],
+      ['Processos', function(id){ return CASOS_CLI[id] || 0; }], ['Arquivos', function(id){ return ARQ_CLI[id] || 0; }], ['Veio do Astrea', function(id, c){ return c.astreaId ? 'sim' : 'não'; }],
+      ['Cadastros juntados nele', function(id, c){ return (c.idsAntigos || []).length || ''; }], ['Observações', function(id, c){ return String(c.obs || '').slice(0, 500); }], ['Id interno', function(id){ return id; }]];
+    const cel = function(v){ v = v == null ? '' : String(v).replace(/\r?\n/g, ' '); return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const ids = Object.keys(CLI).sort(function(a, b){ return String(nomeCli(a)).localeCompare(String(nomeCli(b)), 'pt-BR'); });
+    const linhas = [col.map(function(x){ return x[0]; }).join(';')].concat(ids.map(function(id){ return col.map(function(x){ return cel(x[1](id, CLI[id])); }).join(';'); }));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'clientes-conferencia-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
 
   // ---------- 2. clientes ----------
   const PART = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'ltda', 'me', 'epp', 'eireli', 'sa', 's', 'a', 'cia']);

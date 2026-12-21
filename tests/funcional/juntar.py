@@ -76,6 +76,12 @@ with sync_playwright() as p:
     F.esperar(j, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000)
     j.click('#b-ler')
     ok(F.esperar(j, "document.getElementById('passo-cli').style.display === ''", 20000), 'lê e mostra as etapas')
+    with j.expect_download() as dl:
+        j.click('#b-planilha')
+    txt = open(dl.value.path(), encoding='utf-8-sig', newline='').read()
+    linhas = txt.split('\r\n')
+    ok(linhas[0].startswith('Código;Nome;Classificação') and len(linhas) == 9, 'planilha dos clientes: cabeçalho + 8 clientes', linhas[:2])
+    ok(any(l.startswith('Cli-12;Maria Fictícia da Silva;') and ';1;5;sim;' in l for l in linhas), 'traz processos, arquivos e se veio do Astrea', [l for l in linhas if 'Cli-12' in l])
     g = j.evaluate("[...document.querySelectorAll('#lista-cli .grupo')].map(e => [e.innerText.replace(/\\s+/g,' '), e.querySelector('.g').checked, e.querySelector('input[type=radio]:checked').value])")
     ok(len(g) == 3, '3 grupos de clientes (Pedro com CPFs diferentes fica de fora)', g)
     ok(any('CPF/CNPJ' in x[0] and x[1] and x[2] == 'c1' for x in g), 'Maria: mesmo CPF, marcado, fica o cadastro do Astrea mais completo', g)
