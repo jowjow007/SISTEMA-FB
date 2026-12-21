@@ -10,6 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
 <script src="astrea-backup.js?v=2"></script>
+<script src="revisao-cadastros.js?v=1"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
   :root{ --azul:var(--ds-info); --roxo:#b597f0; --laranja:var(--ds-warn); --amarelo:#e9c46a; --hover:var(--ds-hover); --hoje:transparent; --atras:transparent; }
@@ -1567,9 +1568,11 @@ function abrirCliente(id){
     '<dl class="ficha">' + lin('Número', codCli(c) ? '<span class="cod" style="font-size:.86rem;">' + codCli(c) + '</span>' : '<span class="sutil">ainda sem número</span>') +
       lin('Perfil', perfilCli(c) === 'contato' ? 'Contato' : 'Cliente') + lin('Tipo', pf ? 'Pessoa física' : 'Pessoa jurídica') + lin(pf ? 'CPF' : 'CNPJ', esc(fmtDoc(c.doc)) || '<span class="sutil">—</span>') +
       (pf ? lin('Nascimento', c.nascimento ? dataBR(c.nascimento) + ' <span class="sutil">(' + idade(c.nascimento) + ' anos)</span>' : '') + lin('Profissão', esc(c.profissao)) + lin('Estado civil', esc(c.estadoCivil)) +
-        lin('Nacionalidade', esc(c.nacionalidade)) + lin('RG', esc(c.rg)) + lin('Filiação', [c.pai, c.mae].filter(Boolean).map(esc).join(' e ')) : '') +
+        lin('Nacionalidade', esc(c.nacionalidade)) + lin('Naturalidade', esc(c.naturalidade)) + lin('RG', esc(c.rg)) + lin('Filiação', [c.pai, c.mae].filter(Boolean).map(esc).join(' e ')) +
+        lin('Outros documentos', [c.cnh ? 'CNH ' + c.cnh : '', c.ctps ? 'CTPS ' + c.ctps : '', c.pis ? 'PIS ' + c.pis : ''].filter(Boolean).map(esc).join(' · ')) :
+        lin('Inscrições', [c.ie ? 'IE ' + c.ie : '', c.im ? 'IM ' + c.im : ''].filter(Boolean).map(esc).join(' · ')) + lin('Atividade', esc(c.atividade))) + lin('Site', esc(c.site)) +
       lin('Telefone / WhatsApp', esc(fmtFone(c.fone)) || '<span class="sutil">—</span>') + lin('E-mail', esc(c.email) || '<span class="sutil">—</span>') +
-      lin('Endereço' + ((c.enderecos || []).length > 1 ? 's' : ''), ends || '<span class="sutil">—</span>') + lin('Dados bancários', banco) + lin('Observações', esc(c.obs).replace(/\n/g, '<br>')) + '</dl>' +
+      lin('Endereço' + ((c.enderecos || []).length > 1 ? 's' : ''), ends || '<span class="sutil">—</span>') + lin('Dados bancários', banco) + lin('Observações', esc(c.obs).replace(/\n/g, '<br>')) + '</dl>' + histCadastro(c) +
     '<div class="m-topo" style="margin-top:22px;"><h2 style="font-size:1.05rem;">Processos e casos (' + ks.length + ')</h2>' + (podeCadastro() ? '<button class="btn mini" id="cl-novoproc">+ Novo processo/caso</button>' : '') + '</div>' +
     '<div class="mini-lista">' + (ks.length ? ks.map(function(k){ return '<div class="item" data-k="' + k.id + '"><span class="pill ' + (k.status === 'arquivado' ? 'arquivado' : k.tipo) + '">' + (k.status === 'arquivado' ? 'ARQUIVADO' : k.tipo.toUpperCase()) + '</span>' + (codCaso(k) ? '<span class="cod">' + codCaso(k) + '</span>' : '') + '<span class="tt">' + esc(k.titulo) + (k.contraria ? ' x ' + esc(k.contraria) : '') + '</span><span class="mini-txt">' + esc(fmtCnj(k.numero)) + '</span></div>'; }).join('')
       : '<div class="aviso">Nenhum processo ou caso cadastrado para este cliente.</div>') + '</div>', 'neutro largo');
@@ -1642,6 +1645,10 @@ function formCliente(c, op){
     '<div class="so-pf"><label>Nacionalidade</label><input id="fc-nac" value="' + esc(c.nacionalidade || (novo ? 'Brasileira' : '')) + '"></div>' +
     '<div class="so-pf"><label>RG</label><input id="fc-rg" value="' + esc(c.rg) + '"></div>' +
     '<div class="so-pf"><label>Nome do pai</label><input id="fc-pai" value="' + esc(c.pai) + '"></div><div class="so-pf"><label>Nome da mãe</label><input id="fc-mae" value="' + esc(c.mae) + '"></div>' +
+    '<div class="so-pf"><label>Naturalidade</label><input id="fc-natu" value="' + esc(c.naturalidade) + '" placeholder="Cidade/UF"></div><div class="so-pf"><label>CNH</label><input id="fc-cnh" value="' + esc(c.cnh) + '"></div>' +
+    '<div class="so-pf"><label>CTPS</label><input id="fc-ctps" value="' + esc(c.ctps) + '"></div><div class="so-pf"><label>PIS</label><input id="fc-pis" value="' + esc(c.pis) + '"></div>' +
+    '<div class="so-pj"><label>Inscrição estadual</label><input id="fc-ie" value="' + esc(c.ie) + '"></div><div class="so-pj"><label>Inscrição municipal</label><input id="fc-im" value="' + esc(c.im) + '"></div>' +
+    '<div class="so-pj full"><label>Atividade econômica</label><input id="fc-ativ" value="' + esc(c.atividade) + '"></div><div><label>Site</label><input id="fc-site" value="' + esc(c.site) + '"></div>' +
     '<div><label>Telefone / WhatsApp</label><input id="fc-fone" inputmode="numeric" value="' + esc(fmtFone(c.fone)) + '" placeholder="(34) 99999-0000"></div><div><label>E-mail</label><input id="fc-email" type="email" value="' + esc(c.email) + '"></div>' +
     '<div class="bloco"><h4>Endereços</h4><div id="fc-ends"></div><button class="add-link" id="fc-end-add" type="button">+ Adicionar endereço</button></div>' +
     '<div class="bloco"><h4>Dados bancários</h4><div class="form"><div><label>Banco</label><input id="fb-banco" value="' + esc(bc.banco) + '" placeholder="Ex.: Banco do Brasil (001)"></div>' +
@@ -1662,7 +1669,7 @@ function formCliente(c, op){
     $$('[data-end-ed]', f).forEach(function(b){ b.onclick = function(){ var i = +b.getAttribute('data-end-ed'); formEndereco(ends[i], function(r){ ends[i] = r; pintarEnds(); }); }; });
   }
   function tipoVis(){ var pj = q('#fc-tipo').value === 'PJ'; q('#fc-doc-l').textContent = pj ? 'CNPJ' : 'CPF'; q('#fc-nome-l').innerHTML = (pj ? 'Razão social' : 'Nome') + ' <span class="obrig">*</span>';
-    $$('.so-pf', f).forEach(function(d){ d.style.display = pj ? 'none' : ''; }); q('#fc-doc').value = mascDoc(q('#fc-doc').value, pj); }
+    $$('.so-pf', f).forEach(function(d){ d.style.display = pj ? 'none' : ''; }); $$('.so-pj', f).forEach(function(d){ d.style.display = pj ? '' : 'none'; }); q('#fc-doc').value = mascDoc(q('#fc-doc').value, pj); }
   pintarEnds(); tipoVis();
   q('#fc-tipo').onchange = tipoVis;
   mascarar(q('#fc-nasc'), mascData); mascarar(q('#fc-fone'), mascFone);
@@ -1684,6 +1691,8 @@ function formCliente(c, op){
     var dados = {tipo:tipo, perfil:q('#fc-perfil').value, nome:nome, doc:doc, fone:fone ? mascFone(fone) : '', email:q('#fc-email').value.trim(), enderecos:ends, endereco:ends.length ? '' : (c.endereco || ''),
       nascimento:nasc, profissao:pf ? q('#fc-prof').value.trim() : '', estadoCivil:pf ? q('#fc-ec').value : '', nacionalidade:pf ? q('#fc-nac').value.trim() : '', rg:pf ? q('#fc-rg').value.trim() : '',
       pai:pf ? q('#fc-pai').value.trim() : '', mae:pf ? q('#fc-mae').value.trim() : '',
+      naturalidade:pf ? q('#fc-natu').value.trim() : '', cnh:pf ? q('#fc-cnh').value.trim() : '', ctps:pf ? q('#fc-ctps').value.trim() : '', pis:pf ? q('#fc-pis').value.trim() : '',
+      ie:pf ? '' : q('#fc-ie').value.trim(), im:pf ? '' : q('#fc-im').value.trim(), atividade:pf ? '' : q('#fc-ativ').value.trim(), site:q('#fc-site').value.trim(),
       banco:{banco:q('#fb-banco').value.trim(), tipoConta:q('#fb-tipo').value, agencia:q('#fb-ag').value.trim(), conta:q('#fb-conta').value.trim(), pix:q('#fb-pix').value.trim()}, obs:q('#fc-obs').value.trim()};
     if (novo){
       var bt = this; bt.disabled = true; bt.textContent = 'Gerando o número…';
@@ -2640,10 +2649,81 @@ function desenharHistPub(){
   $$('[data-hp-ver]', f).forEach(function(x){ x.onclick = function(){ var id = x.getAttribute('data-hp-ver'), alvo = $('[data-hp-txt="' + id + '"]', f); alvo.textContent = 'Carregando…';
     db.collection(COL_PUBT).doc(id).get().then(function(d){ alvo.style.whiteSpace = 'pre-wrap'; alvo.textContent = d.exists ? d.data().texto : '(texto não encontrado)'; }).catch(function(e){ alvo.textContent = 'Erro: ' + e.message; }); }; });
 }
+// ================= atualizar cadastros pela revisão dos documentos — 11/12/2026 =================
+// Lê o pacote .json (planilha de revisão + respostas da conferência dos documentos), compara com TODAS as pessoas
+// (clientes e contatos) e só grava depois de confirmar. Campo preenchido só muda com dado conferido no documento
+// pessoal; o valor antigo fica no histórico do cadastro. As dúvidas saem num arquivo para a conferência.
+function histCadastro(c){
+  var h = c.atualizacoes || []; if (!h.length) return '';
+  var R = (window.RevisaoCadastros || {}).ROT || {};
+  return '<details style="margin-top:10px;"><summary class="mini-txt" style="cursor:pointer;">Dados atualizados pelos documentos (' + h.length + ')</summary><div class="mini-txt" style="margin-top:6px;line-height:1.6;">' +
+    h.slice().reverse().map(function(x){ return '<div><b>' + esc(R[x.campo] || x.campo) + ':</b> ' + esc(x.depois) + (x.antes ? ' <span class="sutil">(antes: ' + esc(x.antes) + ')</span>' : '') +
+      ' <span class="sutil">· ' + esc(x.origem || '') + (x.fonte ? ' · ' + esc(String(x.fonte).split(/[\\/]/).pop()) + (x.pagina ? ', p. ' + esc(x.pagina) : '') : '') + ' · ' + dataBR((x.em || '').slice(0, 10)) + '</span></div>'; }).join('') + '</div></details>';
+}
+function atualizarCadastros(){
+  if (MEU_ROLE !== 'admin') return;
+  if (!window.RevisaoCadastros) return toast('Recarregue a página (falta o arquivo da revisão de cadastros).');
+  var f = modal('<div class="m-topo"><h2>Atualizar cadastros pelos documentos</h2><div class="m-icos"><button id="rc-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso">Escolha o arquivo <b>.json</b> da revisão de cadastros. Ele é lido aqui no seu navegador e comparado com <b>todos</b> os clientes e contatos da Agenda. ' +
+      'Só é gravado o que você confirmar: campo vazio ganha o dado achado em documento da mesma pessoa; campo já preenchido só muda com dado <b>conferido no documento pessoal</b> (o valor antigo fica no histórico do cadastro). Nada é apagado.</p>' +
+    '<div class="form" style="margin-top:12px;"><div class="full"><label>Revisão de cadastros (.json)</label><input type="file" id="rc-arq" accept=".json,application/json"></div></div>' +
+    '<div id="rc-res"></div><div class="aviso" id="rc-st" style="margin-top:8px;"></div>' +
+    '<div class="form-acoes"><button class="btn sec" id="rc-duv" style="display:none;margin-right:auto;">Baixar dúvidas</button><button class="btn sec" id="rc-c">Fechar</button><button class="btn" id="rc-ler">Comparar</button><button class="btn" id="rc-ok" style="display:none;">Gravar</button></div>', 'neutro largo');
+  var P = null, st = $('#rc-st', f), gravando = false;
+  $('#rc-x', f).onclick = $('#rc-c', f).onclick = function(){ if (gravando) return toast('Aguarde terminar de gravar.'); f.remove(); };
+  $('#rc-ler', f).onclick = function(){
+    var arq = $('#rc-arq', f).files[0], bt = this; if (!arq){ st.textContent = 'Escolha o arquivo .json.'; return; }
+    bt.disabled = true; st.textContent = 'Lendo e comparando com ' + D.clientes.length.toLocaleString('pt-BR') + ' cadastros…';
+    arq.text().then(function(t){ return JSON.parse(t); }).then(function(pac){
+      P = RevisaoCadastros.preparar(pac, D.clientes, {norm:norm, soDig:soDig, fmtEnd:fmtEnd});
+      $('#rc-res', f).innerHTML = resumoRevisao(P); st.textContent = ''; bt.style.display = 'none';
+      $('#rc-ok', f).style.display = P.preencher.length + P.confirmados.length ? '' : 'none'; $('#rc-duv', f).style.display = P.duvidas.length ? '' : 'none';
+    }).catch(function(e){ console.error(e); bt.disabled = false; st.textContent = 'Não foi possível ler: ' + e.message; });
+  };
+  $('#rc-duv', f).onclick = function(){
+    var dados = {formato:'fb-cadastros-duvidas', versao:1, gerado:agora(), por:EU, itens:P.duvidas.map(function(d){
+      return {cid:d.cid, astreaId:d.astreaId, nome:d.nome, perfil:d.perfil, tipo:d.tipo, doc:d.doc, campo:d.campo, rotulo:d.rotulo, atual:d.atual, valores:d.valores, motivo:d.motivo,
+        fonte:d.fonte, pagina:d.pagina, data:d.data, origem:d.origem}; })};
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dados)], {type:'application/json'}));
+    a.download = 'duvidas-cadastros-' + HOJE + '.json'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+  };
+  $('#rc-ok', f).onclick = function(){
+    var usar = [];
+    if ($('#rc-g-pre', f) && $('#rc-g-pre', f).checked) usar = usar.concat(P.preencher);
+    if ($('#rc-g-conf', f) && $('#rc-g-conf', f).checked) usar = usar.concat(P.confirmados);
+    if (!usar.length){ st.textContent = 'Marque ao menos um grupo.'; return; }
+    var nP = {}; usar.forEach(function(i){ nP[i.cid] = 1; });
+    if (!confirm('Gravar ' + usar.length.toLocaleString('pt-BR') + ' campos em ' + Object.keys(nP).length.toLocaleString('pt-BR') + ' cadastros?')) return;
+    var bt = this; bt.disabled = true; gravando = true; st.textContent = 'Gravando…';
+    var mud = RevisaoCadastros.aplicar(usar, D.clientes, {mascFone:mascFone, soDig:soDig, agora:agora(), eu:EU});
+    Promise.resolve(salvar()).then(function(){ gravando = false; bt.style.display = 'none'; $('#rc-ok', f).style.display = 'none';
+      st.innerHTML = '<b>Pronto.</b> ' + usar.length.toLocaleString('pt-BR') + ' campos gravados em ' + mud.length.toLocaleString('pt-BR') + ' cadastros. Cada cadastro mostra, no fim da ficha, o que mudou e de onde veio.'; render(); })
+      .catch(function(e){ gravando = false; bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message; });
+  };
+}
+function resumoRevisao(P){
+  function n(x){ return Number(x || 0).toLocaleString('pt-BR'); }
+  function porCampo(l){ var m = {}; l.forEach(function(i){ m[i.rotulo] = (m[i.rotulo] || 0) + 1; }); return Object.keys(m).sort(function(a, b){ return m[b] - m[a]; }).map(function(k){ return esc(k) + ' ' + n(m[k]); }).join(' · '); }
+  function pessoas(l){ var m = {}; l.forEach(function(i){ m[i.cid] = 1; }); return Object.keys(m).length; }
+  function amostra(l, comAntes){ return '<div class="mini-lista" style="margin-top:6px;max-height:220px;overflow:auto;">' + l.slice(0, 60).map(function(i){
+      return '<div class="item" style="cursor:default;display:block;"><b>' + esc(i.nome) + '</b> <span class="sutil">' + (i.perfil === 'contato' ? 'contato' : 'cliente') + '</span> — ' + esc(i.rotulo) + ': ' +
+        (comAntes && i.atual ? '<span class="sutil" style="text-decoration:line-through;">' + esc(i.atual) + '</span> → ' : '') + esc(i.valor || (i.valores || []).join(' | ')) +
+        (i.motivo ? ' <span class="sutil">(' + esc(i.motivo) + ')</span>' : '') + '</div>'; }).join('') + (l.length > 60 ? '<div class="aviso">… e mais ' + n(l.length - 60) + '.</div>' : '') + '</div>'; }
+  var motivos = {}; P.duvidas.forEach(function(d){ motivos[d.motivo] = (motivos[d.motivo] || 0) + 1; });
+  return '<div class="aviso" style="margin-top:12px;line-height:1.7;">' +
+    '<label style="display:block;"><input type="checkbox" id="rc-g-pre"' + (P.preencher.length ? ' checked' : ' disabled') + '> <b>Preencher campos vazios:</b> ' + n(P.preencher.length) + ' campos em ' + n(pessoas(P.preencher)) + ' cadastros</label>' +
+      (P.preencher.length ? '<div class="mini-txt">' + porCampo(P.preencher) + '</div>' + amostra(P.preencher) : '') +
+    '<label style="display:block;margin-top:10px;"><input type="checkbox" id="rc-g-conf"' + (P.confirmados.length ? ' checked' : ' disabled') + '> <b>Conferidos no documento pessoal:</b> ' + n(P.confirmados.length) + ' campos em ' + n(pessoas(P.confirmados)) + ' cadastros (troca o valor quando diferente)</label>' +
+      (P.confirmados.length ? '<div class="mini-txt">' + porCampo(P.confirmados) + '</div>' + amostra(P.confirmados, true) : '') +
+    '<div style="margin-top:10px;"><b>Dúvidas (não grava):</b> ' + n(P.duvidas.length) + ' campos em ' + n(pessoas(P.duvidas)) + ' cadastros — ' +
+      Object.keys(motivos).map(function(k){ return esc(k) + ' ' + n(motivos[k]); }).join(' · ') + '. Use <b>Baixar dúvidas</b> para a conferência nos documentos.</div>' +
+    '<div class="mini-txt" style="margin-top:6px;">Já iguais no portal: ' + n(P.iguais) + ' · sem cadastro correspondente na Agenda: ' + n(P.semCadastro) + (P.naoConfirmados ? ' · conferidos sem confirmação: ' + n(P.naoConfirmados) : '') + '</div></div>';
+}
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Novo:</b> o backup completo do Astrea (.zip) traz tudo de uma vez — processos, contatos, prazos, tarefas, audiências, comentários, documentos, linha do tempo e publicações. <button class="btn mini" id="im-bkp" style="margin-left:6px;">Importar backup (.zip)</button></p>' +
+    '<p class="aviso" style="margin-bottom:8px;"><b>Cadastros de pessoas:</b> completar clientes e contatos com os dados achados nos documentos (planilha de revisão e conferência dos documentos pessoais). <button class="btn mini" id="im-rev" style="margin-left:6px;">Atualizar cadastros</button></p>' +
     '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. Pode importar de novo sempre que quiser: só entra o que é novo e só muda o que está diferente no Astrea (concluídas, datas, responsáveis, textos).</p>' +
     '<div class="form" style="margin-top:12px;"><div class="full"><label>Planilha da agenda (atividades)</label><input type="file" id="im-ag" accept=".xlsx,.xls"></div>' +
     '<div class="full"><label>Planilha de contatos</label><input type="file" id="im-ct" accept=".xlsx,.xls"></div></div>' +
@@ -2651,6 +2731,7 @@ function importarAstrea(){
     '<div class="form-acoes"><button class="btn sec" id="im-c">Fechar</button><button class="btn" id="im-ler">Ler planilhas</button><button class="btn" id="im-ok" style="display:none;">Importar</button></div>', 'neutro');
   var P = null, st = $('#im-st', f), gravando = false;
   $('#im-bkp', f).onclick = function(){ f.remove(); importarBackup(); };
+  $('#im-rev', f).onclick = function(){ f.remove(); atualizarCadastros(); };
   $('#im-x', f).onclick = $('#im-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; rode de novo depois para completar)')) return; f.remove(); };
   $('#im-ler', f).onclick = function(){
     var ag = $('#im-ag', f).files[0], ct = $('#im-ct', f).files[0], bt = this;
