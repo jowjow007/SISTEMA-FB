@@ -9,7 +9,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
-<script src="astrea-backup.js?v=2"></script>
+<script src="astrea-backup.js?v=3"></script>
 <script src="revisao-cadastros.js?v=1"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
@@ -2506,30 +2506,41 @@ function gravarParalelo(docs, modo, aoAvancar){
   }
   return Promise.all([trabalhador(), trabalhador(), trabalhador()]);
 }
+function nomeEtq(id){ var e = etiqueta(id); return e ? e.nome : ''; }
 function importarBackup(){
   if (MEU_ROLE !== 'admin') return;
   if (!window.AstreaBackup || typeof DecompressionStream === 'undefined') return toast('Este navegador não consegue abrir o .zip. Use o Chrome ou o app do portal atualizado.');
   var f = modal('<div class="m-topo"><h2>Importar backup do Astrea</h2><div class="m-icos"><button id="bk-x">' + ic('x', 19) + '</button></div></div>' +
-    '<p class="aviso">Escolha o arquivo <b>BACKUP_TOTAL…zip</b> (ou um BACKUP_DIFFERENTIAL…zip) baixado do Astrea. Ele é lido aqui no seu navegador. Só entra o que <b>não</b> está na Agenda; ' +
-      'o que já existe só ganha os campos que faltam. Nada é apagado nem sobrescrito. Você confere o resumo antes de gravar.</p>' +
-    '<div class="form" style="margin-top:12px;"><div class="full"><label>Backup do Astrea (.zip)</label><input type="file" id="bk-arq" accept=".zip"></div></div>' +
+    '<p class="aviso">Escolha <b>os dois arquivos juntos</b> (segure Ctrl): o <b>BACKUP_DIFFERENTIAL…zip</b> mais novo e o último <b>BACKUP_TOTAL…zip</b>. São lidos aqui no seu navegador. Entra o que é novo e é atualizado o que mudou no Astrea ' +
+      '(concluídas, canceladas, datas, responsáveis, etiquetas, processos encerrados). Nada é apagado, e o que foi feito no portal fica. Você confere o resumo antes de gravar.</p>' +
+    '<div class="form" style="margin-top:12px;"><div class="full"><label>Backups do Astrea (.zip) — DIFFERENTIAL + TOTAL</label><input type="file" id="bk-arq" accept=".zip" multiple></div></div>' +
     '<div id="bk-res"></div><div class="aviso" id="bk-st" style="margin-top:8px;"></div>' +
     '<div class="form-acoes"><button class="btn sec" id="bk-c">Fechar</button><button class="btn" id="bk-ler">Ler backup</button><button class="btn" id="bk-ok" style="display:none;">Importar</button></div>', 'neutro largo');
   var P = null, st = $('#bk-st', f), gravando = false;
   $('#bk-x', f).onclick = $('#bk-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; importe de novo depois para completar — não duplica)')) return; f.remove(); };
   $('#bk-ler', f).onclick = function(){
-    var arq = $('#bk-arq', f).files[0], bt = this; if (!arq){ st.textContent = 'Escolha o arquivo .zip.'; return; }
+    // o DIFFERENTIAL (só o que mudou) é o que se importa; o TOTAL serve de consulta (nomes, etiquetas) e de "como estava antes"
+    var arqs = Array.prototype.slice.call($('#bk-arq', f).files), bt = this; if (!arqs.length){ st.textContent = 'Escolha os arquivos .zip.'; return; }
+    function dataArq(a){ return (/(\d{4}-\d{2}-\d{2})/.exec(a.name) || [''])[0]; }
+    arqs.sort(function(a, b){ return dataArq(a).localeCompare(dataArq(b)); });
+    var difs = arqs.filter(function(a){ return /differential/i.test(a.name); }), tots = arqs.filter(function(a){ return difs.indexOf(a) < 0; });
+    var usar = difs.length ? difs : tots.slice(-1), refArq = difs.length ? tots[tots.length - 1] : tots[tots.length - 2];
+    if (difs.length && !refArq){ st.innerHTML = 'Falta o <b>BACKUP_TOTAL…zip</b>: o DIFFERENTIAL vem sem os nomes das pessoas, as etiquetas e os clientes antigos. Escolha os dois arquivos juntos (segure Ctrl).'; return; }
+    if (difs.length && dataArq(refArq) > dataArq(difs[difs.length - 1])){ st.textContent = 'O BACKUP_TOTAL escolhido é mais novo que o DIFFERENTIAL. Use o DIFFERENTIAL baixado depois dele.'; return; }
+    var REF = null; function ler(a){ return a.arrayBuffer().then(function(buf){ return AstreaBackup.lerZip(buf); }); }
     bt.disabled = true; st.textContent = 'Carregando tudo o que já está na Agenda (para não duplicar)…';
     var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); }), idsPub = {};
     Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; return db.collection(COL_PUBA).get(); })
-      .then(function(snap){ snap.forEach(function(d){ idsPub[d.id] = 1; }); st.textContent = 'Abrindo o .zip…'; return arq.arrayBuffer(); })
-      .then(function(buf){ return AstreaBackup.lerZip(buf); })
-      .then(function(T){
+      .then(function(snap){ snap.forEach(function(d){ idsPub[d.id] = 1; }); st.textContent = 'Abrindo os arquivos…'; return refArq ? ler(refArq) : null; })
+      .then(function(r){ REF = r; return Promise.all(usar.map(ler)); })
+      .then(function(l){
+        var T = AstreaBackup.juntar(l);
+        if (REF && !REF['Usuário']) throw new Error('o BACKUP_TOTAL escolhido não parece ser um backup do Astrea');
         if (!T['Processos'] || !T['Prazos']) throw new Error('este .zip não parece ser um backup do Astrea (faltam Processos.csv e Prazos.csv)');
         st.textContent = 'Comparando com a Agenda… (pode levar alguns segundos)';
-        return new Promise(function(ok){ setTimeout(function(){ ok(AstreaBackup.preparar(T, {norm:norm, soDig:soDig, hashAst:hashAst, tribunalCnj:tribunalCnj, agora:agora(), pubAstreaIds:idsPub,
+        return new Promise(function(ok){ setTimeout(function(){ ok(AstreaBackup.preparar(T, {norm:norm, soDig:soDig, hashAst:hashAst, tribunalCnj:tribunalCnj, agora:agora(), pubAstreaIds:idsPub, ref:REF, casarResp:casarResp, etqNome:nomeEtq,
           existente:{casos:D.casos, clientes:D.clientes, atividades:D.atividades, publicacoes:D.publicacoes}})); }, 30); });
-      }).then(function(plano){ P = plano; $('#bk-res', f).innerHTML = resumoBackup(P); st.textContent = ''; bt.style.display = 'none'; $('#bk-ok', f).style.display = ''; })
+      }).then(function(plano){ P = plano; P.arquivos = usar.map(function(a){ return a.name; }).join(', ') + (refArq ? ' (comparado com ' + refArq.name + ')' : ''); $('#bk-res', f).innerHTML = resumoBackup(P); st.textContent = ''; bt.style.display = 'none'; $('#bk-ok', f).style.display = ''; })
       .catch(function(e){ console.error(e); bt.disabled = false; st.textContent = 'Não foi possível ler: ' + e.message; });
   };
   $('#bk-ok', f).onclick = function(){
@@ -2539,7 +2550,7 @@ function importarBackup(){
     Object.keys(P.etiquetas).concat(['Cancelada no Astrea']).forEach(function(nome){ var e = novas.filter(function(x){ return norm(x.nome) === norm(nome); })[0];
       if (!e){ var c0 = (P.etiquetas[nome] || {}).cor; e = {id:'ea' + hashAst(nome).slice(0, 8), nome:nome, cor:/^#[0-9a-f]{6}$/i.test(c0 || '') ? c0 : CORES_ASTREA[norm(nome.trim())] || (/cancel/i.test(nome) ? '#757575' : PALETA_AST[cor++ % PALETA_AST.length])}; novas.push(e); }
       etqId[nome] = e.id; });
-    var R = AstreaBackup.montar(P, {eu:EU, agora:agora(), cols:{clientes:COLS.clientes, casos:COLS.casos, atividades:COLS.atividades, publicacoes:COLS.publicacoes,
+    var R = AstreaBackup.montar(P, {eu:EU, agora:agora(), etqNome:nomeEtq, cols:{clientes:COLS.clientes, casos:COLS.casos, atividades:COLS.atividades, publicacoes:COLS.publicacoes,
       andamentos:COL_AND, pubAstrea:COL_PUBA, pubTexto:COL_PUBT}}, mapa, etqId);
     // primeiro o que aparece na Agenda (clientes, processos, atividades), depois o histórico
     var ordem = [COLS.clientes, COLS.casos, COLS.atividades, COLS.publicacoes, COL_PUBA, COL_PUBT, COL_AND];
@@ -2553,6 +2564,9 @@ function importarBackup(){
     Promise.resolve(salvar()).then(function(){ return gravarParalelo(R.atualizar, 'merge', function(i){ prog(i); }); })
       .then(function(){ return gravarParalelo(R.novos, 'set', function(i){ prog(R.atualizar.length + i); }); })
       .then(function(){ gravando = false; delete HIST.tudo; PUBA = null; LINHA = {};
+        // o histórico carregado na tela não é "ouvido": recebe aqui o que acabou de ser gravado
+        ['clientes', 'casos', 'atividades', 'publicacoes'].forEach(function(k){ var m = mapaDe(k);
+          R.atualizar.forEach(function(d){ if (d[0] === COLS[k] && m.has(d[1])) aplicarDoc(k, m, d[1], Object.assign({}, semId(m.get(d[1])), d[2])); }); }); inval();
         st.innerHTML = '<b>Pronto.</b> ' + R.novos.length.toLocaleString('pt-BR') + ' registros novos e ' + R.atualizar.length.toLocaleString('pt-BR') + ' completados em ' + Math.max(1, Math.round((Date.now() - t0) / 60000)) + ' min. Pode importar de novo quando quiser: não duplica.';
         bt.style.display = 'none'; render(); })
       .catch(function(e){ gravando = false; console.error(e); bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message + '. O que já foi gravado fica; clique em Importar de novo para continuar (não duplica).'; });
@@ -2566,7 +2580,16 @@ function resumoBackup(P){
   var opts = '<option value="__ex">Sem usuário no portal (mantém o nome)</option>' + Object.keys(NOMES).sort(function(a, b){ return NOMES[a].localeCompare(NOMES[b]); })
     .map(function(u){ return '<option value="' + u + '">' + esc(NOMES[u]) + '</option>'; }).join('');
   var us = Object.keys(P.usuarios).sort(function(a, b){ return P.usuarios[b].n - P.usuarios[a].n; });
-  return '<div class="aviso" style="margin-top:12px;line-height:1.7;">' +
+  function cM(f){ return P.mudam.filter(function(c){ return c.k[f]; }).length; }
+  var fech = P.mudam.filter(function(c){ return c.k.fechou; }), canc = fech.filter(function(c){ return c.cancel; }).length, CM = P.casosMud || [];
+  function linhaM(t, sub, txt){ return '<div class="item" style="cursor:default;display:block;"><b>' + esc(t) + '</b> <span class="sutil">' + esc(sub) + '</span><br><span class="sutil">' + esc(txt.join(' · ')) + '</span></div>'; }
+  var mudou = P.mudam.length + CM.length ? '<div class="aviso" id="bk-mud" style="margin-top:10px;line-height:1.7;"><b>Mudou no Astrea e será atualizado na Agenda:</b> ' + n(P.mudam.length) + ' atividades (' +
+      [[fech.length - canc, 'concluídas'], [canc, 'canceladas'], [cM('abriu'), 'reabertas'], [cM('data'), 'com data ou hora nova'], [cM('resp'), 'com responsável novo'], [cM('etq'), 'com etiquetas diferentes']]
+        .filter(function(p){ return p[0]; }).map(function(p){ return n(p[0]) + ' ' + p[1]; }).join(', ') + ')' + (CM.length ? ' · ' + n(CM.length) + ' processos' : '') + (P.pubsMud.length ? ' · ' + n(P.pubsMud.length) + ' publicações já tratadas' : '') +
+      '<details style="margin-top:6px;"><summary style="cursor:pointer;">Ver o que muda</summary><div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' +
+        CM.map(function(c){ return linhaM(c.titulo, 'processo', c.txt); }).join('') + P.mudam.slice(0, 400).map(function(c){ return linhaM(c.x.titulo || TIPOS[c.x.tipo], TIPOS[c.x.tipo] + ' · ' + dataBR(c.x.data), c.txt); }).join('') +
+        (P.mudam.length > 400 ? '<div class="sutil">… e mais ' + n(P.mudam.length - 400) + '</div>' : '') + '</div></details></div>' : '';
+  return '<p class="sutil" style="margin-top:10px;">' + esc(P.arquivos || '') + '</p>' + mudou + '<div class="aviso" style="margin-top:12px;line-height:1.7;">' +
     '<b>Clientes e contatos:</b> ' + n(P.clientes.length) + ' novos · ' + n(P.clientesEnriq.length) + ' já cadastrados ganham dados que faltavam (telefone, e-mail, endereço, nascimento…)<br>' +
     '<b>Processos e casos:</b> ' + n(P.casos.length) + ' novos · ' + n(P.casosEnriq.length) + ' já cadastrados ganham dados que faltavam (vara, valor, partes, pasta, documentos…)<br>' +
     '<b>Atividades:</b> ' + n(lidas) + ' no backup · ' + n(lidas - aN.length) + ' já estavam na Agenda · <b>' + n(aN.length) + ' novas</b>' +
@@ -2578,11 +2601,11 @@ function resumoBackup(P){
       ' · <b class="vermelho">' + n(P.pubs.filter(function(p){ return p.dados.status === 'recebida'; }).length) + ' sem tratamento</b>' + (P.pubsNovas.length ? ' (' + n(P.pubsNovas.length) + ' entram em Publicações › Novas)' : '') + '<br>' +
     '<b>Etiquetas:</b> ' + n(Object.keys(P.etiquetas).length) + '</div>' +
     '<p class="aviso" style="margin-top:12px;"><b>Pessoas do Astrea:</b> ligue cada uma a alguém do portal. Quem já saiu fica "sem usuário", com o nome guardado.</p>' +
-    '<div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' + us.map(function(c){ var u = P.usuarios[c], sug = casarResp(u.nome);
+    '<div class="mini-lista" style="margin-top:6px;max-height:260px;overflow:auto;">' + us.map(function(c){ var u = P.usuarios[c], sug = P.sugestoes[c] != null ? P.sugestoes[c] : casarResp(u.nome); if (/^ex:/.test(sug)) sug = '';
       return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(u.nome) + ' <span class="sutil">' + esc(u.login) + ' · ' + n(u.n) + '</span></span><select data-bk-usu="' + esc(c) + '">' +
         (sug ? opts.replace('value="' + sug + '"', 'value="' + sug + '" selected') : opts) + '</select></div>'; }).join('') + '</div>' +
-    '<p class="aviso" style="margin-top:10px;">Vai gravar cerca de ' + n(P.clientes.length + P.casos.length + aN.length + P.andamentos.length + 2 * P.pubs.length + P.pubsNovas.length) + ' registros novos e completar ' +
-      n(P.clientesEnriq.length + P.casosEnriq.length + P.atividadesEnriq.length) + '. Na primeira vez leva alguns minutos; não feche esta janela até terminar.</p>';
+    '<p class="aviso" style="margin-top:10px;">Vai gravar cerca de ' + n(P.clientes.length + P.casos.length + aN.length + P.andamentos.length + 2 * P.pubs.length + P.pubsNovas.length) + ' registros novos (ou regravados) e atualizar ou completar ' +
+      n(P.clientesEnriq.length + P.casosEnriq.length + P.atividadesEnriq.length + P.mudam.length) + '. Na primeira vez leva alguns minutos; não feche esta janela até terminar.</p>';
 }
 // ---------- Publicações › Histórico do Astrea: todas as publicações, quem tratou e em quanto tempo ----------
 var PUBA = null, F_HP = {per:'90', pessoa:'', status:'', busca:'', est:true, lim:200};

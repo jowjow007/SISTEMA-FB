@@ -1,9 +1,14 @@
 /* Agenda (teste) — importação do BACKUP do Astrea (.zip com as planilhas .csv), 03/12/2026.
  *
  * Lê o .zip aqui no navegador (sem enviar a lugar nenhum), cruza com o que já está na Agenda e devolve um PLANO:
- * o que é novo (entra) e o que já existe (só ganha os campos que faltam). Nada é sobrescrito nem apagado.
+ * o que é novo (entra) e o que já existe (ganha os campos que faltam). Nada é apagado.
+ *
+ * 21/12/2026: também atualiza o que MUDOU no Astrea (concluída, cancelada, data, responsável, título, etiquetas, processo
+ * encerrado). O backup DIFFERENTIAL não traz usuários, etiquetas nem os clientes antigos: ele é lido junto com o BACKUP_TOTAL
+ * (ctx.ref), que serve só de consulta e de "como estava antes" — o que foi mexido no portal e não mudou no Astrea fica.
  *
  * Como evita duplicar:
+ *  - tudo: primeiro pelo código do Astrea já guardado no cadastro (astreaId/astreaIds);
  *  - processos/casos: mesmo id das importações por planilha (astk_ + hash do nº CNJ ou do título), ou mesmo nº CNJ,
  *    ou mesmo título;
  *  - clientes/contatos: mesmo código do Astrea (astc_), mesmo CPF/CNPJ ou mesmo nome (quando só há um);
@@ -90,24 +95,28 @@
     function chaveTit(t){ return norm(t).replace(/\s+/g, ' ').trim(); }
     var P = {usuarios:{}, etiquetas:{}, casos:[], casosEnriq:[], clientes:[], clientesEnriq:[], atividades:[], atividadesEnriq:[],
              comentarios:0, andamentos:[], pubs:[], pubsNovas:[], docs:0, cont:{}};
-    var U = porCodigo(T['Usuário']), E = porCodigo(T['Etiquetas']), PR = porCodigo(T['Processos']), CT = porCodigo(T['Contatos']);
-    var VA = porCodigo(T['Varas']), TR = porCodigo(T['Juizados']);
+    var RF = ctx.ref || {}, quieto = false;
+    function consulta(n){ return Object.assign(porCodigo(RF[n]), porCodigo(T[n])); }
+    var U = consulta('Usuário'), E = consulta('Etiquetas'), PR = consulta('Processos'), CT = consulta('Contatos'), VA = consulta('Varas');
+    P.mudam = []; P.pubsMud = []; P.sugestoes = {};
+    function porAstrea(L){ var m = {}; L.forEach(function(x){ (x.astreaIds || []).concat(x.astreaId || []).forEach(function(c){ if (c && !m[c]) m[c] = x; }); }); return m; }
     // usuários do Astrea (para ligar a pessoas do portal na tela)
-    function usu(c){ c = tx(c); if (!c || !U[c]) return ''; if (!P.usuarios[c]){ var u = U[c]; P.usuarios[c] = {codigo:c, nome:u ? tx(u['Apelido']) || tx(u['Login']) : 'Usuário ' + c.slice(-4), login:u ? tx(u['Login']) : '', ativo:u ? /ativo/i.test(u['Status']) && !/inativo/i.test(u['Status']) : false, n:0}; } P.usuarios[c].n++; return c; }
-    function etqs(v){ return codigos(v).map(function(c){ var e = E[c]; var nm = e ? tx(e['Texto']) : ''; if (nm){ P.etiquetas[nm] = P.etiquetas[nm] || {nome:nm, cor:tx(e['Cor'])}; } return nm; }).filter(Boolean); }
+    function usu(c){ c = tx(c); if (!c || !U[c]) return ''; if (quieto) return c; if (!P.usuarios[c]){ var u = U[c]; P.usuarios[c] = {codigo:c, nome:u ? tx(u['Apelido']) || tx(u['Login']) : 'Usuário ' + c.slice(-4), login:u ? tx(u['Login']) : '', ativo:u ? /ativo/i.test(u['Status']) && !/inativo/i.test(u['Status']) : false, n:0}; } P.usuarios[c].n++; return c; }
+    function etqs(v){ return codigos(v).map(function(c){ var e = E[c]; var nm = e ? tx(e['Texto']) : ''; if (nm && !quieto){ P.etiquetas[nm] = P.etiquetas[nm] || {nome:nm, cor:tx(e['Cor'])}; } return nm; }).filter(Boolean); }
 
     // ---- contatos → clientes ----
     var exCli = {porId:{}, porDoc:{}, porNome:{}};
     // v391: cadastro juntado (Arquivos › Juntar repetidos) guarda os ids que absorveu: o código antigo do Astrea cai nele
     X.clientes.forEach(function(c){ (c.idsAntigos || []).forEach(function(v){ exCli.porId[v] = c; }); });
     X.clientes.forEach(function(c){ exCli.porId[c.id] = c; if (c.doc) exCli.porDoc[soDig(c.doc)] = c; var k = chaveTit(c.nome); (exCli.porNome[k] = exCli.porNome[k] || []).push(c); });
+    exCli.porAst = porAstrea(X.clientes);
     var cliDe = {};   // código do contato → id do cliente na Agenda
     (T['Contatos'] || []).forEach(function(r){
       if (/usu/i.test(r['Classificação'])) return;
       var cod = tx(r['Código']), nome = tx(r['Nome']); if (!cod || !nome) return;
       var pj = /jur/i.test(r['Tipo do contato']), doc = soDig(r['CPF']); if (doc.length !== (pj ? 14 : 11)) doc = doc.length === 11 || doc.length === 14 ? doc : '';
       var id = 'astc_' + cod, porNome = exCli.porNome[chaveTit(nome)] || [];
-      var ja = exCli.porId[id] || (doc && exCli.porDoc[doc]) || (porNome.length === 1 ? porNome[0] : null);
+      var ja = exCli.porAst[cod] || exCli.porId[id] || (doc && exCli.porDoc[doc]) || (porNome.length === 1 ? porNome[0] : null);
       var end = [tx(r['Ruas']), tx(r['Números']), tx(r['Complementos']), tx(r['Bairros']), [tx(r['Cidades']), tx(r['Estados'])].filter(Boolean).join('/'), tx(r['CEP']) ? 'CEP ' + tx(r['CEP']) : '']
         .filter(Boolean).join(', ');
       var dia = +tx(r['Dia de nascimento']), mes = +tx(r['Mês de nascimento']), ano = +tx(r['Ano de nascimento']);
@@ -123,12 +132,22 @@
         if (Object.keys(m).length) P.clientesEnriq.push({id:ja.id, nome:ja.nome, mud:m});
       } else { cliDe[cod] = id; exCli.porId[id] = d; if (doc) exCli.porDoc[doc] = Object.assign({id:id}, d); P.clientes.push({id:id, dados:d, criado:momento(r['Data de criação'])}); }
     });
+    // contato que não veio neste arquivo: acha o cadastro pelo código ou, com o BACKUP_TOTAL, pelo CPF/CNPJ ou nome
+    function cliDoCod(c){ if (cliDe[c]) return cliDe[c]; var x = exCli.porAst[c] || exCli.porId['astc_' + c], r = CT[c];
+      if (!x && r){ var dc = soDig(r['CPF']), pn = exCli.porNome[chaveTit(tx(r['Nome']))] || []; x = ((dc.length === 11 || dc.length === 14) && exCli.porDoc[dc]) || (pn.length === 1 ? pn[0] : null); }
+      return cliDe[c] = x ? x.id : ''; }
     function nomeContato(c){ var r = CT[c]; return r ? tx(r['Nome']) : ''; }
 
     // ---- processos → casos ----
     var exCaso = {porId:{}, porNum:{}, porTit:{}};
     X.casos.forEach(function(k){ (k.idsAntigos || []).forEach(function(v){ exCaso.porId[v] = k; }); });
     X.casos.forEach(function(k){ exCaso.porId[k.id] = k; var n = soDig(k.numero); if (n) exCaso.porNum[n] = k; if (!n){ var t = chaveTit(k.titulo); (exCaso.porTit[t] = exCaso.porTit[t] || []).push(k); } });
+    exCaso.porAst = porAstrea(X.casos);
+    var casoRef = porCodigo(RF['Processos']);
+    function achaCaso(cod, num, tit){ var kch = num.length === 20 ? num : tit ? 't:' + norm(tit) : '', pt = exCaso.porTit[chaveTit(tit)] || [];
+      return exCaso.porAst[cod] || (kch && exCaso.porId['astk_' + hashAst(kch)]) || (num.length === 20 && exCaso.porNum[num]) || (num.length !== 20 && pt.length === 1 ? pt[0] : null) || null; }
+    function casoDoCod(c){ c = tx(c); if (!c) return ''; if (casoDe[c]) return casoDe[c]; var r = PR[c], x = achaCaso(c, r ? soDig(r['Número do processo']) : '', r ? tx(r['Titulo']) : ''); return casoDe[c] = x ? x.id : ''; }
+    function statusCaso(r){ return /inativ/i.test(r['Status']) || dataIso(r['Data de encerramento']) ? 'arquivado' : 'ativo'; }
     var casoDe = {};   // código do processo → id do caso na Agenda
     var docsPorCaso = {};
     (T['Documentos'] || []).forEach(function(r){ var pc = tx(r['Código do processo']); if (!pc) return;
@@ -138,9 +157,8 @@
       var cod = tx(r['Código']); if (!cod) return;
       var num = soDig(r['Número do processo']), tit = tx(r['Titulo']);
       var kch = num.length === 20 ? num : tit ? 't:' + norm(tit) : ''; if (!kch) return;
-      var id = 'astk_' + hashAst(kch), porTit = exCaso.porTit[chaveTit(tit)] || [];
-      var ja = exCaso.porId[id] || (num.length === 20 && exCaso.porNum[num]) || (num.length !== 20 && porTit.length === 1 ? porTit[0] : null);
-      var clientes = codigos(r['Clientes']).map(function(c){ return cliDe[c]; }).filter(Boolean).slice(0, 6);
+      var id = 'astk_' + hashAst(kch), ja = achaCaso(cod, num, tit);
+      var clientes = codigos(r['Clientes']).map(cliDoCod).filter(Boolean).slice(0, 6);
       var codCli = codigos(r['Clientes']), partes = codigos(r['Contatos das partes']).filter(function(c){ return codCli.indexOf(c) < 0; }).map(nomeContato).filter(Boolean);
       var vara = VA[tx(r['Nome da Vara'])] ? tx(VA[tx(r['Nome da Vara'])]['Nome']) : tx(r['Nome da Vara']);
       var orgao = [tx(r['Número da Vara']) ? tx(r['Número da Vara']) + 'ª' : '', vara].filter(Boolean).join(' ');
@@ -148,7 +166,7 @@
       var docs = (docsPorCaso[cod] || []).slice(0, 400);
       var d = {tipo:num.length === 20 || /processo|recurso/i.test(r['Tipo']) ? 'processo' : 'caso', titulo:tit || 'Processo ' + num, clientes:clientes,
         contraria:corta(partes.join(', '), 400), numero:num.length === 20 ? num : '', tribunal:num.length === 20 ? ctx.tribunalCnj(num) : '', orgao:corta(orgao, 200),
-        area:'', fase:'', status:/inativ/i.test(r['Status']) || enc ? 'arquivado' : 'ativo', valor:tx(r['Valor']) && +tx(r['Valor']) ? tx(r['Valor']) : '',
+        area:'', fase:'', status:statusCaso(r), valor:tx(r['Valor']) && +tx(r['Valor']) ? tx(r['Valor']) : '',
         responsavel:usu(r['Responsável']), obs:corta([tx(r['Descrição']), tx(r['Observação'])].filter(Boolean).join('\n'), 3000), etiquetas:etqs(r['Etiquetas']),
         distribuicao:dist ? dist.d : '', encerramento:enc ? enc.d : '', pasta:tx(r['Pasta']), url:tx(r['Url do Processo']), instancia:tx(r['Instância']),
         numOutro:num && num.length !== 20 ? tx(r['Número do processo']) : '', docsAstrea:docs, astrea:true, astreaId:cod};
@@ -161,6 +179,14 @@
         if (!ja.astreaId) m.astreaId = cod;
         var tem = {}; (ja.docsAstrea || []).forEach(function(x){ tem[x.id] = 1; });
         var novosDocs = docs.filter(function(x){ return !tem[x.id]; }); if (novosDocs.length) m.docsAstrea = (ja.docsAstrea || []).concat(novosDocs);
+        // o que mudou no Astrea desde o BACKUP_TOTAL
+        var b0 = casoRef[cod], mt = [];
+        if (b0){
+          if (statusCaso(b0) !== d.status && (ja.status || 'ativo') !== d.status){ m.status = d.status; mt.push(d.status === 'arquivado' ? 'encerrado no Astrea' : 'reaberto no Astrea'); }
+          if (tit && tx(b0['Titulo']) !== tit && chaveTit(ja.titulo) !== chaveTit(tit)){ m.titulo = tit; mt.push('título "' + ja.titulo + '" → "' + tit + '"'); }
+          if (d.numero && soDig(b0['Número do processo']) !== num && soDig(ja.numero) !== num){ m.numero = d.numero; m.tribunal = d.tribunal; mt.push('número do processo ' + d.numero); }
+        }
+        if (mt.length) (P.casosMud = P.casosMud || []).push({titulo:ja.titulo, txt:mt});
         if (Object.keys(m).length) P.casosEnriq.push({id:ja.id, titulo:ja.titulo, mud:m});
       } else { casoDe[cod] = id; exCaso.porId[id] = Object.assign({id:id}, d); if (d.numero) exCaso.porNum[d.numero] = exCaso.porId[id]; P.casos.push({id:id, dados:d, criado:momento(r['Data de criação'])}); }
     });
@@ -175,7 +201,8 @@
     function poe(m, k, a){ if (k) (m[k] = m[k] || []).push(a); }
     X.atividades.forEach(function(a){ exAt.porId[a.id] = a; poe(exAt.porChave, chaveAt(a.tipo, a.data, a.titulo, a.casoId), a);
       poe(exAt.porParecida, chaveParecida(a.tipo, a.data, a.titulo, a.casoId), a); poe(exAt.porCriacao, chaveCriacao(a.tipo, a.criadoEm, a.casoId), a); });
-    function livre(l){ l = l || []; for (var i = 0; i < l.length; i++) if (!usada[l[i].id]) return l[i]; return null; }
+    exAt.porAst = porAstrea(X.atividades);
+    function livre(l){ l = l || []; for (var i = 0; i < l.length; i++) if (!usada[l[i].id] && !l[i].astreaId) return l[i]; return null; }   // a que já tem código do Astrea só casa pelo código
     var atDe = {};   // código do Astrea → id da atividade na Agenda (nova ou que já existia)
     var cmPorAt = {};   // id da atividade → comentários a incluir
     var substituir = {};   // id da atividade → ids de comentários antigos que dão lugar aos novos (o comentário "tudo junto" de antes)
@@ -183,9 +210,9 @@
     var pend = [];
     function atividade(tipo, r, d, extra){
       var cod = tx(r['Código']); if (!cod) return;
-      d.casoId = casoDe[tx(r['Processo'])] || '';
+      d.casoId = casoDoCod(r['Processo']);
       P.cont[tipo] = (P.cont[tipo] || 0) + 1;
-      pend.push({tipo:tipo, cod:cod, d:d, extra:extra, ja:exAt.porId['astb_' + cod] || null});
+      pend.push({tipo:tipo, cod:cod, d:d, extra:extra, ja:exAt.porAst[cod] || exAt.porId['astb_' + cod] || null});
     }
     // casa em etapas (todas as exatas primeiro), para uma parecida não tomar o par exato de outra
     function casar(){
@@ -204,36 +231,90 @@
         if (!ja.astreaId) m.astreaId = cod;
         if (Object.keys(m).length) P.atividadesEnriq.push({id:ja.id, existente:ja, mud:m});
         else P.atividadesEnriq.push({id:ja.id, existente:ja, mud:{}});
+        if (ctx.ref) compara(ja, tipo, d, extra, antes[cod] ? antes[cod].d : null);   // sem o arquivo de comparação, só completa
       } else {
         atDe[cod] = id;
         var nova = {id:id, tipo:tipo, cod:cod, dados:Object.assign({tipo:tipo}, d, extra, {astreaId:cod, astrea:true})};
         exAt.porId[id] = nova.dados; P.atividades.push(nova);
       }
     }
+    // ---- o que mudou numa atividade que já está na Agenda ----
+    // b = como ela estava no BACKUP_TOTAL (ou null). Mudou no Astrea (b ≠ d) → vale o Astrea. Não mudou lá e alguém mexeu no
+    // portal → fica o do portal. Concluída no portal e aberta no Astrea → continua concluída.
+    var antes = {};
+    function mexida(x){ return (x.historico || []).some(function(h){ return h && h.txt && !/astrea/i.test(h.txt); }); }
+    function br(d){ return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : 'sem data'; }
+    function cancelou(d){ return (d.etiquetas || []).indexOf('Cancelada no Astrea') >= 0; }
+    function compara(x, tipo, d, extra, b){
+      var m = {}, txt = [], mx = mexida(x), k = {};
+      function mudou(f){ return !b || b[f] !== d[f]; }
+      if (d.concluida && !x.concluida && (mudou('concluida') || !mx)){ m.concluida = true; m.concluidaEm = d.concluidaEm; m.coluna = 'Concluído'; k.fechou = 1; txt.push(cancelou(d) ? 'cancelada no Astrea' : 'concluída no Astrea'); }
+      else if (!d.concluida && x.concluida && (!b || b.concluida) && !mx){ m.concluida = false; m.concluidaEm = null; m.coluna = 'A Fazer'; k.abriu = 1; txt.push('reaberta no Astrea'); }
+      if (k.fechou || k.abriu) ['astreaAlteradoPor', 'astreaRazao', 'astreaAlteradoEm'].forEach(function(f){ if (extra[f]) m[f] = extra[f]; });
+      if (!(x.concluida && !d.concluida && !k.abriu)){
+        if (d.data && d.data !== (x.data || '') && (mudou('data') || !mx)){ m.data = d.data; m.hora = d.hora || ''; k.data = 1; txt.push('data ' + br(x.data) + ' → ' + br(d.data)); }
+        else if (mudou('hora') && (d.hora || '') !== (x.hora || '')){ m.hora = d.hora || ''; k.data = 1; txt.push('hora ' + (x.hora || '—') + ' → ' + (d.hora || '—')); }
+        if (mudou('titulo') && chaveTit(d.titulo) !== chaveTit(x.titulo)){ m.titulo = d.titulo; txt.push('título "' + (x.titulo || '') + '" → "' + d.titulo + '"'); }
+        if (d.descricao && mudou('descricao') && chaveTit(d.descricao) !== chaveTit(x.descricao || '')){ m.descricao = d.descricao; txt.push('observação nova'); }
+        if (tipo === 'tarefa' && mudou('prioridade') && d.prioridade !== (x.prioridade || 'Baixa')){ m.prioridade = d.prioridade; txt.push('prioridade ' + (x.prioridade || '—') + ' → ' + d.prioridade); }
+        if (d.responsavel && mudou('responsavel')){ var s = sugere(d.responsavel); if (s !== x.responsavel){ m.respCod = d.responsavel; k.resp = 1; txt.push('responsável → ' + ((P.usuarios[d.responsavel] || {}).nome || '')); } }
+      }
+      if (d.casoId && !x.casoId){ m.casoId = d.casoId; txt.push('ligada ao processo'); }
+      var nomeE = ctx.etqNome || function(){ return ''; }, tem = (x.etiquetas || []).map(function(i){ return norm(nomeE(i)).trim(); }), bE = b ? b.etiquetas : [];
+      function dentro(l, n){ return l.some(function(z){ return norm(z).trim() === norm(n).trim(); }); }
+      var add = d.etiquetas.filter(function(n){ return !dentro(bE, n) && !dentro(tem, n); });
+      var rem = bE.filter(function(n){ return !dentro(d.etiquetas, n) && dentro(tem, n); });
+      if (add.length || rem.length){ m.etqAdd = add; m.etqRem = rem.map(function(n){ return norm(n).trim(); }); k.etq = 1; txt.push('etiquetas ' + add.map(function(n){ return '+' + n; }).concat(rem.map(function(n){ return '−' + n; })).join(', ')); }
+      if (txt.length) P.mudam.push({x:x, mud:m, txt:txt, k:k, cancel:cancelou(d)});
+    }
+    // quem é cada usuário do Astrea no portal: pelo que já foi importado antes (voto da maioria); sem isso, pelo nome
+    var votos = {};
+    function sugere(c){ if (P.sugestoes[c] == null){ var v = votos[c] || {}, l = Object.keys(v).sort(function(a, z){ return v[z] - v[a]; });
+        P.sugestoes[c] = l[0] || (ctx.casarResp && ctx.casarResp(tx((U[c] || {})['Apelido']) || tx((U[c] || {})['Login']))) || ''; }
+      return P.sugestoes[c] || 'ex:' + (tx((U[c] || {})['Apelido']) || tx((U[c] || {})['Login'])); }
     function situacao(st){ st = norm(st); return {concluida:/feito|conclu|realiz|cancel/.test(st), cancel:/cancel/.test(st)}; }
     function extrasDe(r){ return {astreaCriadoPor:usu(r['Quem criou']), astreaAlteradoPor:usu(r['Quem alterou o status']), astreaRazao:corta(tx(r['Razão mudança de status']), 300),
       astreaAlteradoEm:momento(r['Data da última alteração'])}; }
-    (T['Prazos'] || []).forEach(function(r){ var dt = dataIso(r['Data de vencimento']), s = situacao(r['Status']);
-      atividade('prazo', r, {titulo:tx(r['Nome']) || 'Prazo', data:dt ? dt.d : '', hora:/sim/i.test(r['Dia inteiro']) ? '' : (dt ? dt.h : ''), prioridade:'Baixa', descricao:corta(tx(r['Comentários']), 5000),
+    function lerAtividades(TB, fn){
+    (TB['Prazos'] || []).forEach(function(r){ var dt = dataIso(r['Data de vencimento']), s = situacao(r['Status']);
+      fn('prazo', r, {titulo:tx(r['Nome']) || 'Prazo', data:dt ? dt.d : '', hora:/sim/i.test(r['Dia inteiro']) ? '' : (dt ? dt.h : ''), prioridade:'Baixa', descricao:corta(tx(r['Comentários']), 5000),
         concluida:s.concluida, concluidaEm:s.concluida ? momento(r['Data da última alteração']) || (dt ? dt.d + 'T12:00:00-03:00' : ctx.agora) : null, coluna:s.concluida ? 'Concluído' : 'A Fazer',
         envolvidos:'', responsavel:usu(r['Responsável']), etiquetas:etqs(r['Etiquetas']).concat(s.cancel ? ['Cancelada no Astrea'] : []), criadoEm:''}, extrasDe(r)); });
-    (T['Audiências'] || []).forEach(function(r){ var dt = dataIso(r['Data de início']), s = situacao(r['Status']);
+    (TB['Audiências'] || []).forEach(function(r){ var dt = dataIso(r['Data de início']), s = situacao(r['Status']);
       var local = [tx(r['Fórum']), tx(r['Sala do Fórum']) ? 'sala ' + tx(r['Sala do Fórum']) : '', tx(r['Endereço'])].filter(Boolean).join(' · ');
       var ex = extrasDe(r); ex.local = corta(local, 300);
-      atividade('audiencia', r, {titulo:tx(r['Nome']) || 'Audiência', data:dt ? dt.d : '', hora:(/^\d{1,2}:\d{2}/.exec(tx(r['Hora de início'])) || [''])[0], prioridade:'Alta',
+      fn('audiencia', r, {titulo:tx(r['Nome']) || 'Audiência', data:dt ? dt.d : '', hora:(/^\d{1,2}:\d{2}/.exec(tx(r['Hora de início'])) || [''])[0], prioridade:'Alta',
         descricao:corta(tx(r['Comentários']), 5000), concluida:s.concluida, concluidaEm:s.concluida ? momento(r['Data da última alteração']) || (dt ? dt.d + 'T12:00:00-03:00' : ctx.agora) : null,
         coluna:s.concluida ? 'Concluído' : 'A Fazer', envolvidos:'', responsavel:usu(r['Responsável']), etiquetas:etqs(r['Etiquetas']).concat(s.cancel ? ['Cancelada no Astrea'] : []), criadoEm:''}, ex); });
-    (T['Eventos'] || []).forEach(function(r){ var dt = dataIso(r['Data de início']), s = situacao(r['Status']);
-      atividade('compromisso', r, {titulo:corta(tx(r['Descrição']), 200) || 'Compromisso', data:dt ? dt.d : '', hora:/sim/i.test(r['Dia inteiro']) ? '' : (/^\d{1,2}:\d{2}/.exec(tx(r['Hora de início'])) || [''])[0],
+    (TB['Eventos'] || []).forEach(function(r){ var dt = dataIso(r['Data de início']), s = situacao(r['Status']);
+      fn('compromisso', r, {titulo:corta(tx(r['Descrição']), 200) || 'Compromisso', data:dt ? dt.d : '', hora:/sim/i.test(r['Dia inteiro']) ? '' : (/^\d{1,2}:\d{2}/.exec(tx(r['Hora de início'])) || [''])[0],
         prioridade:'Baixa', descricao:corta(tx(r['Detalhes']), 5000), concluida:s.concluida, concluidaEm:s.concluida ? momento(r['Data da última alteração']) || (dt ? dt.d + 'T12:00:00-03:00' : ctx.agora) : null,
         coluna:s.concluida ? 'Concluído' : 'A Fazer', envolvidos:'', responsavel:usu(r['Responsável']), etiquetas:etqs(r['Etiquetas']).concat(s.cancel ? ['Cancelada no Astrea'] : []), criadoEm:''}, extrasDe(r)); });
-    var paiDe = {};
-    (T['Tarefas'] || []).forEach(function(r){ var dt = dataIso(r['Data de vencimento']), feita = /sim/i.test(r['Realizada']), pr = norm(r['Prioridade']);
-      atividade('tarefa', r, {titulo:corta(tx(r['Descrição']), 300) || 'Tarefa', data:dt ? dt.d : '', hora:'', prioridade:/urg/.test(pr) ? 'Urgente' : /alta/.test(pr) ? 'Alta' : /media/.test(pr) ? 'Média' : 'Baixa',
+    (TB['Tarefas'] || []).forEach(function(r){ var dt = dataIso(r['Data de vencimento']), feita = /sim/i.test(r['Realizada']), pr = norm(r['Prioridade']);
+      fn('tarefa', r, {titulo:corta(tx(r['Descrição']), 300) || 'Tarefa', data:dt ? dt.d : '', hora:'', prioridade:/urg/.test(pr) ? 'Urgente' : /alta/.test(pr) ? 'Alta' : /media/.test(pr) ? 'Média' : 'Baixa',
         descricao:'', concluida:feita, concluidaEm:feita ? momento(r['Data fim']) || (dt ? dt.d + 'T12:00:00-03:00' : ctx.agora) : null, coluna:feita ? 'Concluído' : 'A Fazer', envolvidos:'',
         responsavel:usu(r['Responsável']), etiquetas:etqs(r['Etiquetas']), criadoEm:momento(r['Data de criação'])}, extrasDe(r));
-      var pz = codigos(r['Prazos'])[0]; if (pz) paiDe[tx(r['Código'])] = pz; });
+    });
+    }
+    if (ctx.ref){
+      quieto = true;
+      lerAtividades(RF, function(tipo, r, d, extra){ var cod = tx(r['Código']); if (cod) antes[cod] = {tipo:tipo, d:d, extra:extra}; });
+      quieto = false;
+      X.atividades.forEach(function(x){ var a = x.astreaId && antes[x.astreaId]; if (!a || !a.d.responsavel || !x.responsavel || mexida(x)) return;
+        var v = votos[a.d.responsavel] = votos[a.d.responsavel] || {}; v[x.responsavel] = (v[x.responsavel] || 0) + 1; });
+    }
+    var paiDe = {};
+    (T['Tarefas'] || []).forEach(function(r){ var pz = codigos(r['Prazos'])[0]; if (pz) paiDe[tx(r['Código'])] = pz; });
+    lerAtividades(T, atividade);
     casar();
+    // concluída antes do BACKUP_TOTAL e ainda aberta na Agenda (não veio no DIFFERENTIAL): fecha também
+    var veio = {}; pend.forEach(function(x){ veio[x.cod] = 1; });
+    Object.keys(antes).forEach(function(c){ if (veio[c] || !antes[c].d.concluida) return; var x = exAt.porAst[c] || exAt.porId['astb_' + c], a = antes[c];
+      if (!x || x.concluida || mexida(x)) return; var ex = Object.assign({}, a.extra, {astreaAlteradoPor:usu(a.extra.astreaAlteradoPor)}), canc = cancelou(a.d);
+      if (canc) P.etiquetas['Cancelada no Astrea'] = P.etiquetas['Cancelada no Astrea'] || {nome:'Cancelada no Astrea', cor:''};
+      var m = {concluida:true, concluidaEm:a.d.concluidaEm, coluna:'Concluído'}; ['astreaAlteradoPor', 'astreaRazao', 'astreaAlteradoEm'].forEach(function(f){ if (ex[f]) m[f] = ex[f]; });
+      if (canc) m.etqAdd = ['Cancelada no Astrea'];
+      P.mudam.push({x:x, mud:m, txt:[canc ? 'cancelada no Astrea' : 'concluída no Astrea'], k:{fechou:1}, cancel:canc}); });
     // a tarefa traz todos os comentários num campo só ("txt1; txt2"), com autores ("cod1; cod2") e datas ("Thu Sep 24 18:35:07 UTC 2026; ...")
     // na mesma ordem: vira um comentário por pessoa (08/12/2026; antes ia tudo num comentário só, em nome de quem criou a tarefa)
     function dataJava(v){ var m = /\w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) UTC (\d{4})/.exec(tx(v)); if (!m) return '';
@@ -249,7 +330,7 @@
         // não dá para separar com segurança (o texto tem "; " dentro): um comentário só, em nome de quem comentou primeiro
         addCm(alvo, {id:'act' + cod + '_0', uid:usu(aut[0]) || usu(r['Quem criou']), em:dataJava(dts[0]) || reserva, txt:corta(todo, 5000), astrea:true}); } });
     // tarefa nova ligada ao prazo (pai) quando o prazo está na Agenda
-    P.atividades.forEach(function(a){ if (a.tipo !== 'tarefa') return; var pz = paiDe[a.cod]; if (pz && atDe[pz]){ a.dados.paiId = atDe[pz]; a.dados.paiAstrea = true; } });
+    P.atividades.forEach(function(a){ if (a.tipo !== 'tarefa') return; var pz = paiDe[a.cod]; var pai = pz && (atDe[pz] || (exAt.porAst[pz] || exAt.porId['astb_' + pz] || {}).id); if (pai){ a.dados.paiId = pai; a.dados.paiAstrea = true; } });
     // comentários do Astrea
     (T['Comentários'] || []).forEach(function(r){ var alvo = atDe[tx(r['Código da origem'])]; if (!alvo || !tx(r['Texto'])) return;
       addCm(alvo, {id:'ac' + tx(r['Código']), uid:usu(r['Quem criou']), em:momento(r['Data de criação']), txt:corta(tx(r['Texto']), 5000), astrea:true}); });
@@ -269,7 +350,7 @@
 
     // ---- históricos → linha do tempo de cada processo ----
     var H = T['Históricos'] || [], HP = {};
-    H.forEach(function(r){ var cid = casoDe[tx(r['Processo'])]; var dt = dataIso(r['Data']);
+    H.forEach(function(r){ var cid = casoDoCod(r['Processo']); var dt = dataIso(r['Data']);
       var item = {id:'h' + tx(r['Código']), casoId:cid || '', data:dt ? dt.d + (dt.h ? 'T' + dt.h : '') : '', tipo:tx(r['Tipo']), resp:tx(r['Responsável']), processo:tx(r['Processo'])};
       HP[tx(r['Código'])] = item;
       if (cid) P.andamentos.push({id:item.id, dados:{casoId:cid, data:item.data, tipo:item.tipo, txt:corta(semHtml(r['Descrição']), 4000), por:usu(r['Responsável'])}}); });
@@ -278,7 +359,8 @@
       (hPorProc[tx(r['Processo'])] = hPorProc[tx(r['Processo'])] || []).push(HP[tx(r['Código'])]); });
 
     // ---- publicações: histórico do Astrea + quem tratou (registrado ou estimado) ----
-    var TA = porCodigo(T['Tarefas']), HR = porCodigo(H);
+    var TA = consulta('Tarefas'), HR = porCodigo(H);
+    var pubEx = {}; X.publicacoes.forEach(function(p){ pubEx[p.id] = p; });
     var djen = {}; X.publicacoes.forEach(function(p){ if (p.numero && p.disponibilizacao) djen[soDig(p.numero) + '|' + p.disponibilizacao] = p.id; });
     (T['Publicações'] || []).forEach(function(r){
       var cod = tx(r['Código']); if (!cod) return;
@@ -295,17 +377,20 @@
           .sort(function(a, b){ return a.data.localeCompare(b.data); })[0];
         if (cand){ quem = usu(cand.resp); quando = cand.data; fonte = 'estimado'; }
       }
-      var casoId = casoDe[tx(r['Processo'])] || '';
+      var casoId = casoDoCod(r['Processo']);
       var dj = num && dv ? djen[num + '|' + dv.d] || '' : '';
       var texto = semHtml(r['Matéria']);
       P.pubs.push({id:'p' + cod, dados:{casoId:casoId, numero:num, data:dv ? dv.d : '', dataPub:dp ? dp.d : '', lancamento:lan ? lan.d : '', orgao:corta(tx(r['Orgão']), 200), vara:corta(tx(r['Vara']), 200),
         status:status, quem:quem, quando:quando, quemFonte:fonte, nota:nota, expedicao:tx(r['Expedição']), djenId:dj, astreaId:cod, trecho:corta(texto.replace(/\s+/g, ' '), 220)},
         texto:corta(texto, 60000)});
+      var pe = pubEx['astp' + cod];
+      if (pe && pe.status === 'nova' && status !== 'recebida') P.pubsMud.push({id:pe.id, quem:quem, mud:{status:status === 'tratada' ? 'tratada' : 'descartada', tratadaEm:quando || ctx.agora, obs:'Tratada no Astrea'}});
       if (status === 'recebida' && !dj) P.pubsNovas.push({id:'astp' + cod, dados:{fonte:'Astrea', disponibilizacao:dv ? dv.d : '', tribunal:num ? ctx.tribunalCnj(num) : '', orgao:corta(tx(r['Orgão']) + (tx(r['Vara']) ? ' · ' + tx(r['Vara']) : ''), 300),
         tipoAto:'Publicação', classe:'', numero:num, link:'', texto:corta(texto, 60000), partes:[], status:'nova', atividadeId:null, tratadaPor:null, tratadaEm:null, obs:'', astreaId:cod}});
     });
     var jaNova = {}; X.publicacoes.forEach(function(p){ jaNova[p.id] = 1; });
     P.pubsNovas = P.pubsNovas.filter(function(p){ return !jaNova[p.id]; });
+    Object.keys(P.usuarios).forEach(sugere);
     P.pubsNovasIgnorar = 0;
     P.pubsExistentes = P.pubs.filter(function(p){ return ctx.pubAstreaIds && ctx.pubAstreaIds[p.id]; }).length;
     return P;
@@ -331,6 +416,17 @@
       if (m.astreaCriadoPor) m.astreaCriadoPor = u(m.astreaCriadoPor); if (m.astreaAlteradoPor) m.astreaAlteradoPor = u(m.astreaAlteradoPor);
       if (m.comentarios) m.comentarios = m.comentarios.map(function(c){ return c.astrea && /^\d+$/.test(c.uid || '') ? Object.assign({}, c, {uid:u(c.uid) || EU}) : c; });
       atual.push([C.atividades, e.id, m]); });
+    P.mudam.forEach(function(e){ var m = Object.assign({}, e.mud), x = e.x, txt = e.txt.slice();
+      if (m.respCod){ var novo = u(m.respCod); if (novo && novo !== x.responsavel) m.responsavel = novo; else txt = txt.filter(function(t){ return !/^responsável/.test(t); }); }
+      if (m.etqAdd || m.etqRem){ var rem = m.etqRem || [], nomeE = ctx.etqNome || function(){ return ''; };
+        var l = (x.etiquetas || []).filter(function(i){ return rem.indexOf(String(nomeE(i)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()) < 0; });
+        et(m.etqAdd).forEach(function(i){ if (l.indexOf(i) < 0) l.push(i); }); m.etiquetas = l; }
+      delete m.respCod; delete m.etqAdd; delete m.etqRem;
+      if (m.astreaAlteradoPor) m.astreaAlteradoPor = u(m.astreaAlteradoPor);
+      if (!Object.keys(m).length) return;
+      m.historico = (x.historico || []).concat([{uid:EU, em:agora, txt:'atualizou pelo Astrea: ' + txt.join('; ')}]);
+      atual.push([C.atividades, x.id, m]); });
+    P.pubsMud.forEach(function(p){ atual.push([C.publicacoes, p.id, Object.assign({}, p.mud, {tratadaPor:u(p.quem) || EU})]); });
     P.andamentos.forEach(function(h){ docs.push([C.andamentos, h.id, Object.assign({}, h.dados, {por:u(h.dados.por)})]); });
     P.pubs.forEach(function(p){ docs.push([C.pubAstrea, p.id, Object.assign({}, p.dados, {quem:u(p.dados.quem), quemNome:p.dados.quem ? (P.usuarios[p.dados.quem] || {}).nome || '' : ''})]);
       docs.push([C.pubTexto, p.id, {texto:p.texto}]); });
@@ -338,6 +434,13 @@
     return {novos:docs, atualizar:atual};
   }
 
-  var api = {lerZip:lerZip, lerCsv:lerCsv, preparar:preparar, montar:montar, dataIso:dataIso, semHtml:semHtml};
+  // DIFFERENTIAL sozinho: tem atividade cujo responsável não veio na lista de usuários do próprio arquivo
+  function faltaTotal(T){ var U = porCodigo(T['Usuário']);
+    return ['Prazos', 'Tarefas', 'Audiências'].some(function(n){ return (T[n] || []).some(function(r){ var c = tx(r['Responsável']); return c && !U[c]; }); }); }
+  // vários DIFFERENTIAL (do mais antigo para o mais novo): para cada código vale a linha do mais novo
+  function juntar(l){ if (l.length === 1) return l[0]; var R = {};
+    l.forEach(function(T){ Object.keys(T).forEach(function(n){ var m = R[n] = R[n] || {}; (T[n] || []).forEach(function(r, i){ m[tx(r['Código']) || 'l' + i] = r; }); }); });
+    Object.keys(R).forEach(function(n){ var m = R[n]; R[n] = Object.keys(m).map(function(k){ return m[k]; }); }); return R; }
+  var api = {faltaTotal:faltaTotal, juntar:juntar, lerZip:lerZip, lerCsv:lerCsv, preparar:preparar, montar:montar, dataIso:dataIso, semHtml:semHtml};
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.AstreaBackup = api;
 })(this);
