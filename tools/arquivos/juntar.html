@@ -67,12 +67,26 @@
     <div id="resumo"></div>
   </div>
 
+  <div class="cartao" id="passo-nomes" style="display:none">
+    <b>2. CPF/CNPJ escrito no nome</b>
+    <p style="margin:4px 0 8px">Cadastros que vieram com o CPF/CNPJ dentro do nome (ex.: "MARIA DA SILVA - CPF: 000.000.000-00") e por isso não aparecem como repetidos.
+       O botão passa o número para o campo CPF/CNPJ e tira do nome. Vem marcado quando o número é válido e o campo CPF/CNPJ está vazio (ou igual).
+       Faça antes do passo 3: depois de arrumar, os repetidos com o mesmo número aparecem lá já marcados.</p>
+    <div class="linha"><button class="btn sec" data-marcar-nomes="1">Marcar todos</button><button class="btn sec" data-marcar-nomes="0">Desmarcar todos</button>
+      <span id="conta-nomes" style="color:var(--muted);font-size:.85rem"></span></div>
+    <div class="lista" id="lista-nomes"></div>
+    <div class="linha"><button class="btn" id="b-nomes">Arrumar os nomes marcados</button></div>
+    <div class="barra"><i id="barra-nomes"></i></div>
+    <div class="log" id="log-nomes"></div>
+  </div>
+
   <div class="cartao" id="passo-cli" style="display:none">
-    <b>2. Clientes e contatos repetidos</b>
+    <b>3. Clientes e contatos repetidos</b>
     <p style="margin:4px 0 8px">Mesmo CPF/CNPJ, ou mesmo nome (sem acento, maiúsculas e "de/da/dos") sem CPFs diferentes. Em cada grupo, marque qual <b>fica</b> (já vem o mais completo).
-       Mesmo CPF/CNPJ vem marcado. Mesmo nome vem marcado quando algo confirma (telefone, e-mail ou nascimento iguais, ou um deles é um cadastro vazio); senão, confira.</p>
+       Mesmo CPF/CNPJ vem marcado. Mesmo nome vem marcado quando algo confirma (telefone, e-mail ou nascimento iguais, ou um deles é um cadastro vazio); senão, confira.
+       <b>Nomes parecidos</b> (erro de digitação, nome abreviado ou com acréscimo como "e outros") vêm desmarcados: marque só os que forem a mesma pessoa ou empresa.</p>
     <div class="linha"><input type="search" id="f-cli" placeholder="Filtrar pelo nome" style="width:260px">
-      <select id="f-cli-tipo"><option value="">Todos os grupos</option><option value="doc">Mesmo CPF/CNPJ</option><option value="nome1">Mesmo nome (confirmado)</option><option value="nome0">Mesmo nome (conferir)</option></select>
+      <select id="f-cli-tipo"><option value="">Todos os grupos</option><option value="doc">Mesmo CPF/CNPJ</option><option value="nome1">Mesmo nome (confirmado)</option><option value="nome0">Mesmo nome (conferir)</option><option value="par">Nomes parecidos (conferir)</option></select>
       <button class="btn sec" data-marcar="cli">Marcar os visíveis</button><button class="btn sec" data-desmarcar="cli">Desmarcar os visíveis</button>
       <span id="conta-cli" style="color:var(--muted);font-size:.85rem"></span></div>
     <div class="lista" id="lista-cli"></div>
@@ -82,7 +96,7 @@
   </div>
 
   <div class="cartao" id="passo-proc" style="display:none">
-    <b>3. Processos e casos repetidos</b>
+    <b>4. Processos e casos repetidos</b>
     <p style="margin:4px 0 8px">Mesmo número CNJ (o processo passa a ter todos os clientes dos cadastros juntados), ou, sem número, mesmo título com um cliente em comum (conferir).
        Faça depois dos clientes: assim os cadastros de cliente já estão juntos.</p>
     <div class="linha"><input type="search" id="f-proc" placeholder="Filtrar pelo cliente, título ou número" style="width:280px">
@@ -160,13 +174,13 @@
       }
       $('barra-ler').style.width = '100%';
       contar();
-      gruposCli(); gruposProc();
+      lerNomes(); gruposCli(); gruposProc();
       $('resumo').innerHTML = '<div class="numeros"><div><b>' + n(Object.keys(CLI).length) + '</b>clientes e contatos</div><div><b>' + n(Object.keys(CASOS).length) + '</b>processos e casos</div>' +
-        '<div><b>' + n(vivos().length) + '</b>arquivos</div><div><b>' + n(GC.length) + '</b>grupos de clientes repetidos</div><div><b>' + n(GP.length) + '</b>grupos de processos repetidos</div>' +
+        '<div><b>' + n(vivos().length) + '</b>arquivos</div><div><b>' + n(NOMES.length) + '</b>com CPF/CNPJ no nome</div><div><b>' + n(GC.length) + '</b>grupos de clientes repetidos</div><div><b>' + n(GP.length) + '</b>grupos de processos repetidos</div>' +
         '</div>';
       $('b-planilha').disabled = false; $('b-planilha').title = '';
-      ['passo-cli', 'passo-proc'].forEach(function(i){ $(i).style.display = ''; });
-      pintar('cli'); pintar('proc');
+      ['passo-nomes', 'passo-cli', 'passo-proc'].forEach(function(i){ $(i).style.display = ''; });
+      pintarNomes(); pintar('cli'); pintar('proc');
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.message) + '</div>'; bt.disabled = false; return false; }
     bt.disabled = false; return true;
   }
@@ -188,7 +202,105 @@
     document.body.appendChild(a); a.click(); a.remove();
   };
 
-  // ---------- 2. clientes ----------
+  // ---------- 2. CPF/CNPJ escrito no nome (v397) ----------
+  const RE_DOC_NOME = /(?:\s*[-–]\s*(?:(?:CPF|CNPJ)\s*:?\s*)?|\s+(?:CPF|CNPJ)\s*:?\s*)(\d[\d.\/-]{9,20}\d)\s*$/i;
+  function cpfOk(d){ if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false; for (let t = 9; t < 11; t++) { let x = 0; for (let i = 0; i < t; i++) x += +d[i] * (t + 1 - i); if (((x * 10) % 11) % 10 !== +d[t]) return false; } return true; }
+  function cnpjOk(d){ if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false; const dv = function(t){ let x = 0, p = t - 7; for (let i = 0; i < t; i++) { x += +d[i] * p--; if (p < 2) p = 9; } const r = x % 11; return r < 2 ? 0 : 11 - r; }; return dv(12) === +d[12] && dv(13) === +d[13]; }
+  function fmtDoc(d){ return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5'); }
+  // {d, limpo, ok} quando o nome termina com um CPF/CNPJ; null quando não
+  function docNoNome(nome){
+    nome = String(nome || ''); const m = RE_DOC_NOME.exec(nome); if (!m) return null;
+    const d = soDig(m[1]), limpo = nome.slice(0, m.index).replace(/[\s\-–:,]+$/, '').trim();
+    return { d: d, limpo: limpo, ok: d.length === 11 ? cpfOk(d) : d.length === 14 ? cnpjOk(d) : false };
+  }
+  let NOMES = [];
+  function lerNomes(){
+    NOMES = Object.keys(CLI).filter(idOk).map(function(id){
+      const c = CLI[id], x = docNoNome(c.nome); if (!x) return null;
+      const atual = soDig(c.doc); let aviso = '';
+      if (!x.ok) aviso = x.d.length === 11 || x.d.length === 14 ? 'o número não confere (dígitos verificadores)' : 'o número não tem 11 nem 14 dígitos';
+      else if (atual && atual !== x.d) aviso = 'o campo CPF/CNPJ já tem outro número (' + c.doc + ')';
+      else if (x.limpo.length < 3) aviso = 'sobraria um nome curto demais';
+      return { id: id, d: x.d, limpo: x.limpo, aviso: aviso, marcado: !aviso };
+    }).filter(Boolean).sort(function(a, b){ return a.limpo.localeCompare(b.limpo, 'pt-BR'); });
+  }
+  function pintarNomes(){
+    const marc = NOMES.filter(function(x){ return x.marcado; }).length;
+    $('conta-nomes').textContent = n(NOMES.length) + ' cadastros · ' + n(marc) + ' marcados';
+    $('lista-nomes').innerHTML = NOMES.length ? NOMES.map(function(x, i){
+      const c = CLI[x.id];
+      return '<div class="grupo"><label class="m"><input type="checkbox" data-nome="' + i + '"' + (x.marcado ? ' checked' : '') + (x.aviso ? ' disabled' : '') + '><span>' + esc(c.nome) +
+        ' <span class="fica">→ ' + esc(x.limpo) + ' · ' + (x.d.length === 14 ? 'CNPJ ' : 'CPF ') + esc(x.d.length === 11 || x.d.length === 14 ? fmtDoc(x.d) : x.d) + '</span>' +
+        '<small>' + esc([codCli(c), n(CASOS_CLI[x.id] || 0) + ' processos', n(ARQ_CLI[x.id] || 0) + ' arquivos'].filter(Boolean).join(' · ')) + (x.aviso ? ' · <b style="color:var(--erro,#c0392b)">não muda: ' + esc(x.aviso) + '</b>' : '') + '</small></span></label></div>';
+    }).join('') : '<p>Nenhum cadastro com CPF/CNPJ no nome.</p>';
+    $('lista-nomes').querySelectorAll('[data-nome]').forEach(function(el){ el.onchange = function(){ NOMES[+el.dataset.nome].marcado = el.checked; pintarNomes(); }; });
+  }
+  document.querySelectorAll('[data-marcar-nomes]').forEach(function(b){ b.onclick = function(){ const v = b.dataset.marcarNomes === '1'; NOMES.forEach(function(x){ if (!x.aviso) x.marcado = v; }); pintarNomes(); }; });
+  $('b-nomes').onclick = async function(){
+    if (rodando) return;
+    const l = NOMES.filter(function(x){ return x.marcado && !x.aviso; });
+    if (!l.length) return log('log-nomes', 'Nada marcado.');
+    const ops = [], novo = {};
+    l.forEach(function(x){
+      const c = CLI[x.id]; novo[x.id] = x.limpo;
+      ops.push(opUpd('agTeste_clientes', x.id, c, { nome: x.limpo, doc: fmtDoc(x.d), tipo: x.d.length === 14 ? 'PJ' : 'PF' }));
+    });
+    ARQS.forEach(function(a){ if (novo[a.clienteId] && a.clienteNome !== novo[a.clienteId]) ops.push(opUpd('arquivos', a.id, a, { clienteNome: novo[a.clienteId].slice(0, 200) })); });
+    if (!confirm('Arrumar ' + n(l.length) + ' cadastros: o CPF/CNPJ sai do nome e vai para o campo CPF/CNPJ' + (ops.length > l.length ? ' (e ' + n(ops.length - l.length) + ' fichas de arquivo passam a mostrar o nome novo)' : '') + '.\n\nDá para desfazer. Continuar?')) return;
+    rodando = true; this.disabled = true;
+    await aplicar('nomes', ops, 'barra-nomes', 'log-nomes');
+    rodando = false; this.disabled = false;
+  };
+
+  // ---------- nomes parecidos (v397): erro de digitação, abreviado, "e outros", "(vítima)" ----------
+  const PAR_FORA = new Set(['outro', 'outros', 'vitima', 'cpf', 'cnpj']);
+  const ORG = /\b(banco|juiz|juizo|vara|ltda|eireli|condominio|residencial|fazenda|municipio|instituto|comercio|comercial|industria|associacao|sociedade|empresa|cooperativa|estado|ministerio|policia|caixa|universidade|reitor|tribunal|prefeitura|secretaria)\b/;
+  const PARENTE = /\b(junior|jr|filho|neto|sobrinho)\b/;
+  function semelhanca(a, b){
+    if (a === b) return 1; const m = a.length, k = b.length; if (!m || !k) return 0;
+    let ant = []; for (let j = 0; j <= k; j++) ant[j] = j;
+    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= k; j++) cur[j] = Math.min(ant[j] + 1, cur[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); ant = cur; }
+    return 1 - ant[k] / Math.max(m, k);
+  }
+  function gruposParecidos(fora){
+    const T = {}, N = {}, D = {}, ids = Object.keys(CLI).filter(function(i){ return idOk(i) && !fora[i]; });
+    ids.forEach(function(i){
+      const c = CLI[i], x = docNoNome(c.nome), nm = x && x.limpo ? x.limpo : String(c.nome || '');
+      N[i] = norm(nm);
+      T[i] = chaveNome(nm.replace(/\([^)]*\)/g, ' ')).split(' ').filter(function(w){ return w && !PAR_FORA.has(w) && !/^\d+$/.test(w); });
+      const d = soDig(c.doc); D[i] = d.length === 11 || d.length === 14 ? d : (x && x.ok ? x.d : '');
+    });
+    const parece = function(a, b){
+      if (D[a] && D[b] && D[a] !== D[b]) return false;
+      if (PARENTE.test(N[a]) !== PARENTE.test(N[b])) return false;
+      const na = (N[a].match(/\d+/g) || []).join(' '), nb = (N[b].match(/\d+/g) || []).join(' ');
+      if (na && nb && na !== nb) return false;                                   // 18ª × 32ª Câmara, 1ª × 2ª Vara
+      const ta = T[a], tb = T[b], sa = ta.join(' '), sb = tb.join(' ');
+      if (sa === sb) return true;
+      const p = ta.length <= tb.length ? ta : tb, g = p === ta ? tb : ta;
+      if (p.every(function(w){ return g.indexOf(w) >= 0; })) {
+        if (p.length >= 3) return true;
+        if (p.every(function(w, j){ return g[j] === w; })) return true;          // começo do nome igual
+        if (!ORG.test(N[a]) && !ORG.test(N[b]) && p[p.length - 1] === g[g.length - 1]) return true;   // nome e último sobrenome
+      }
+      return Math.min(sa.length, sb.length) >= 8 && semelhanca(sa, sb) >= 0.9;
+    };
+    const pai = {}; ids.forEach(function(i){ pai[i] = i; });
+    const raiz = function(x){ while (pai[x] !== x) x = pai[x] = pai[pai[x]]; return x; };
+    const bloco = {}; ids.forEach(function(i){ if (T[i].length >= 2 && T[i].some(function(w){ return w.length > 1; })) (bloco[T[i][0]] = bloco[T[i][0]] || []).push(i); });
+    Object.keys(bloco).forEach(function(w){
+      const l = bloco[w]; if (l.length < 2 || l.length > 600) return;
+      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) if (parece(l[i], l[j])) { const x = raiz(l[i]), y = raiz(l[j]); if (x !== y) pai[y] = x; }
+    });
+    const g = {}; ids.forEach(function(i){ const r = raiz(i); (g[r] = g[r] || []).push(i); });
+    return Object.keys(g).map(function(r){ return g[r]; }).filter(function(l){ return l.length > 1; }).map(function(l){
+      l.sort(function(a, b){ return notaCli(b) - notaCli(a); });
+      const docs = new Set(l.map(function(i){ return D[i]; }).filter(Boolean));
+      return { ids: l, fica: l[0], tipo: 'par', motivo: 'nomes parecidos — confira se é a mesma pessoa ou empresa' + (docs.size > 1 ? ' (atenção: há CPF/CNPJ diferentes no grupo; marque "não é o mesmo" em quem for outra pessoa)' : ''), marcado: false };
+    }).sort(function(a, b){ return nomeCli(a.fica).localeCompare(nomeCli(b.fica), 'pt-BR'); });
+  }
+
+  // ---------- 3. clientes ----------
   const PART = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'ltda', 'me', 'epp', 'eireli', 'sa', 's', 'a', 'cia']);
   function chaveNome(s){ return norm(s).replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function(w){ return w && !PART.has(w); }).join(' '); }
   const CAMPOS_CLI = ['doc', 'fone', 'email', 'endereco', 'nascimento', 'profissao', 'estadoCivil', 'nacionalidade', 'rg'];
@@ -224,6 +336,8 @@
       }
       return { ids: l, fica: l[0], tipo: tipo, motivo: motivo, marcado: tipo !== 'nome0' };
     }).sort(function(a, b){ return nomeCli(a.fica).localeCompare(nomeCli(b.fica), 'pt-BR'); });
+    const fora = {}; GC.forEach(function(gr){ gr.ids.forEach(function(i){ fora[i] = 1; }); });
+    GC = GC.concat(gruposParecidos(fora));
   }
   function linhaCli(id){
     const c = CLI[id];
@@ -231,7 +345,7 @@
       n(ARQ_CLI[id] || 0) + ' arquivos', n(CASOS_CLI[id] || 0) + ' processos', c.astreaId ? 'Astrea' : ''].filter(Boolean).join(' · ');
   }
 
-  // ---------- 3. processos ----------
+  // ---------- 4. processos ----------
   const CAMPOS_CASO = ['numero', 'orgao', 'tribunal', 'valor', 'contraria', 'distribuicao', 'encerramento', 'url', 'instancia', 'area', 'fase', 'acao'];
   function notaCaso(id){ const k = CASOS[id]; return (soDig(k.numero).length === 20 ? 30 : 0) + (k.astreaId ? 20 : 0) + preenchidos(k, CAMPOS_CASO) * 3 + Math.min(ARQ_CASO[id] || 0, 2000) / 50 + (k.status === 'ativo' ? 5 : 0) - (Number(k.seq) || 999999) / 1e7; }
   let GP = [];
@@ -277,9 +391,10 @@
       return norm(txt).indexOf(q) >= 0;
     });
   }
+  function juntos(g){ const sem = g.sem || {}; return g.ids.filter(function(i){ return i === g.fica || !sem[i]; }); }
   function conta(t){
-    const l = LISTAS[t]().filter(function(g){ return g.marcado; });
-    const tirar = l.reduce(function(s, g){ return s + g.ids.length - 1; }, 0);
+    const l = LISTAS[t]().filter(function(g){ return g.marcado && juntos(g).length > 1; });
+    const tirar = l.reduce(function(s, g){ return s + juntos(g).length - 1; }, 0);
     return n(l.length) + ' grupos marcados (' + n(tirar) + ' cadastros somem' + ')';
   }
   function pintar(t){
@@ -288,17 +403,21 @@
     $('lista-' + t).innerHTML = parte.length ? parte.map(function(g){
       const i = todos.indexOf(g);
       let cab, membros;
-      cab = '<span class="forca ' + (g.tipo === 'doc' || g.tipo === 'num' || g.tipo === 'nome1' ? 'f3' : 'f2') + '">' + esc(g.tipo === 'doc' ? 'CPF/CNPJ' : g.tipo === 'num' ? 'número' : g.tipo === 'nome1' ? 'nome' : 'conferir') + '</span> ' + esc(g.motivo);
+      cab = '<span class="forca ' + (g.tipo === 'doc' || g.tipo === 'num' || g.tipo === 'nome1' ? 'f3' : 'f2') + '">' + esc(g.tipo === 'doc' ? 'CPF/CNPJ' : g.tipo === 'num' ? 'número' : g.tipo === 'nome1' ? 'nome' : g.tipo === 'par' ? 'parecido' : 'conferir') + '</span> ' + esc(g.motivo);
+      const sem = g.sem || {};
       membros = g.ids.map(function(id){
-        return '<label class="m"><input type="radio" name="fica-' + t + i + '" value="' + esc(id) + '"' + (id === g.fica ? ' checked' : '') + '><span>' +
-          esc(t === 'cli' ? nomeCli(id) : (CASOS[id].titulo || rotuloCaso(id))) + ' <span class="' + (id === g.fica ? 'fica">FICA' : 'vai">junta no que fica') + '</span><small>' + esc(t === 'cli' ? linhaCli(id) : linhaCaso(id)) + '</small></span></label>';
+        const fora = id !== g.fica && sem[id];
+        return '<div class="m-l"' + (fora ? ' style="opacity:.55"' : '') + '><label class="m"><input type="radio" name="fica-' + t + i + '" value="' + esc(id) + '"' + (id === g.fica ? ' checked' : '') + '><span>' +
+          esc(t === 'cli' ? nomeCli(id) : (CASOS[id].titulo || rotuloCaso(id))) + ' <span class="' + (id === g.fica ? 'fica">FICA' : fora ? 'vai">fica separado' : 'vai">junta no que fica') + '</span><small>' + esc(t === 'cli' ? linhaCli(id) : linhaCaso(id)) + '</small></span></label>' +
+          (id !== g.fica ? '<label style="font-size:.8rem;margin-left:26px;color:var(--muted)"><input type="checkbox" class="sem" value="' + esc(id) + '"' + (fora ? ' checked' : '') + '> não é o mesmo (não juntar)</label>' : '') + '</div>';
       }).join('');
       return '<div class="grupo" data-i="' + i + '"><div class="cab"><input type="checkbox" class="g"' + (g.marcado ? ' checked' : '') + ' aria-label="Juntar este grupo"> ' + cab + '</div>' + membros + '</div>';
     }).join('') : '<p>Nenhum grupo.</p>';
     $('lista-' + t).querySelectorAll('.grupo').forEach(function(el){
       const g = todos[+el.dataset.i];
       el.querySelector('.g').onchange = function(){ g.marcado = this.checked; $('conta-' + t).textContent = $('conta-' + t).textContent.replace(/[\d.]+ grupos marcados.*$/, conta(t)); };
-      el.querySelectorAll('input[type=radio]').forEach(function(r){ r.onchange = function(){ g.fica = this.value; pintar(t); }; });
+      el.querySelectorAll('input[type=radio]').forEach(function(r){ r.onchange = function(){ g.fica = this.value; if (g.sem) delete g.sem[g.fica]; pintar(t); }; });
+      el.querySelectorAll('input.sem').forEach(function(c){ c.onchange = function(){ g.sem = g.sem || {}; if (this.checked) g.sem[this.value] = 1; else delete g.sem[this.value]; pintar(t); }; });
     });
   }
   ['cli', 'proc'].forEach(function(t){
@@ -429,11 +548,11 @@
   // ---------- aplicar: clientes ----------
   $('b-cli').onclick = async function(){
     if (rodando) return;
-    const gs = GC.filter(function(g){ return g.marcado; });
+    const gs = GC.filter(function(g){ return g.marcado && juntos(g).length > 1; });
     if (!gs.length) return log('log-cli', 'Nada marcado.');
     const ops = [], mapa = {};
     gs.forEach(function(g){
-      const p = CLI[g.fica], outros = g.ids.filter(function(i){ return i !== g.fica; });
+      const p = CLI[g.fica], outros = juntos(g).filter(function(i){ return i !== g.fica; });
       outros.forEach(function(o){ mapa[o] = g.fica; });
       const up = mesclar(p, outros.map(function(o){ return Object.assign({ _id: o }, CLI[o]); }), false);
       ops.push(opUpd('agTeste_clientes', g.fica, p, up));
@@ -460,11 +579,11 @@
   // ---------- aplicar: processos ----------
   $('b-proc').onclick = async function(){
     if (rodando) return;
-    const gs = GP.filter(function(g){ return g.marcado; });
+    const gs = GP.filter(function(g){ return g.marcado && juntos(g).length > 1; });
     if (!gs.length) return log('log-proc', 'Nada marcado.');
     const ops = [], mapa = {}, novoRot = {};
     gs.forEach(function(g){
-      const p = CASOS[g.fica], outros = g.ids.filter(function(i){ return i !== g.fica; });
+      const p = CASOS[g.fica], outros = juntos(g).filter(function(i){ return i !== g.fica; });
       outros.forEach(function(o){ mapa[o] = g.fica; });
       const up = mesclar(p, outros.map(function(o){ return Object.assign({ _id: o }, CASOS[o]); }), true);
       novoRot[g.fica] = rotuloCaso(g.fica, Object.assign({}, p, up)).slice(0, 300);

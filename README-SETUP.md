@@ -1417,3 +1417,5 @@ Duas pessoas usando ao mesmo tempo veem as mudanças uma da outra sem recarregar
 - `tests/firestore-rules/regras.test.js`: grupo 17.
 - `node tests/worker-asaas/worker.test.mjs`.
 - `tests/funcional/financeiro.py`, no emulador, em portas próprias: Firestore 8181, Auth 9191 e site 8792.
+
+- v397 (Juntar repetidos): passo novo "CPF/CNPJ escrito no nome" (passa o número válido para o campo CPF/CNPJ, limpa o nome e o nome nas fichas de arquivo; com Desfazer) e grupos "Nomes parecidos" nos clientes (desmarcados; erro de digitação, nome abreviado, "e outros", "(vítima)"; caixinha "não é o mesmo" por cadastro em qualquer grupo).
