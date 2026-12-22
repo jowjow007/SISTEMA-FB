@@ -363,7 +363,12 @@
   .doc-cond button{border:1px solid var(--card-line);background:transparent;color:inherit;border-radius:6px;padding:3px 10px;font-size:.74rem;font-weight:700;cursor:pointer;}
   .doc-cond button:hover{background:var(--red);border-color:var(--red);color:#fff;}
   .doc-cond small{color:var(--muted);font-size:.72rem;}
-  .doc-cond.falta,.doc-cond.carregando{opacity:.6;}
+
+.doc-cond.falta,.doc-cond.carregando{opacity:.6;}
+.docs-grupo{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:8px 0 0;}
+.docs-grupo a{font-size:.7rem;text-transform:none;letter-spacing:0;color:inherit;}
+.doc-cond .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.doc-cond .nm small{display:block;}
   .convoc-cond{border:1px solid var(--card-line);border-left:3px solid var(--red);border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:.8rem;line-height:1.45;}.convoc-cond .t{font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);}.convoc-cond .p{display:block;font-size:.95rem;font-weight:700;margin:1px 0;}.convoc-cond small{display:block;color:var(--muted);font-size:.74rem;}.convoc-cond p{margin:6px 0 0;font-size:.8rem;}
   .doc-viewer{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px;}
   .doc-viewer-box{background:var(--card,#fff);color:var(--text,#222);width:min(1100px,100%);height:min(94vh,100%);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.5);}
@@ -453,6 +458,7 @@
 .nc-lista{margin:10px 0;font-size:.82rem;line-height:1.7}
 .nc-status{font-size:.8rem;color:var(--muted);margin:6px 0 10px}
 .nc-pessoa{display:flex;align-items:center;gap:8px;padding:6px 2px;cursor:pointer}
+.rel-faixa{margin:0 0 22px}.rel-faixa .rel-n{font-weight:500;font-size:.75rem;color:var(--muted);margin-left:6px}.rel-cartoes{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;align-items:stretch}.rel-card{display:flex;flex-direction:column;margin:0;padding:16px}.rel-card .rel-topo{display:flex;align-items:center;gap:10px;margin-bottom:8px}.rel-card .rel-topo .icon-sq{margin:0}.rel-card h3{font-size:.95rem;margin:0 0 6px}.rel-card p{font-size:.82rem;margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.rel-card .rel-botoes{margin-top:auto}
 </style>
 </head>
 <body>
@@ -475,7 +481,7 @@
 <script src="ficha-condo.js?v=3"></script>
 <script src="novo-condo.js?v=3"></script>
 <script src="relatorios-condo.js?v=2"></script>
-<script src="relatorios-auto.js?v=2"></script>
+<script src="relatorios-auto.js?v=3"></script>
 <script>
 /* ---------- data ---------- */
 
@@ -685,6 +691,78 @@ document.addEventListener('click', function(e){
 var storageCond = null; try { if (fbReady && firebase.storage) storageCond = firebase.storage(); } catch (e) {}
 var DOCS_COND = {}, docsCondCarregando = false, docsCondCarregados = false;
 var TIPOS_DOC_COND = [{ id: 'convencao', rot: 'Convenção', ic: '📘' }, { id: 'regimento', rot: 'Regimento', ic: '📗' }];
+/* ---------- Atas de eleição e editais de convocação (22/12/2026): ficam na NUVEM de arquivos (R2, aba Arquivos), na pasta
+   do cliente da Agenda que é o condomínio: ATAS DE ELEIÇÃO/ e EDITAIS DE CONVOCAÇÃO/. Vários por condomínio, com a data no nome. */
+var ARQ_NUVEM = 'https://portal-fb-arquivos.jowjow07.workers.dev';
+var TIPOS_DOC_LISTA = [{ id: 'atas', rot: 'Atas de eleição', um: 'Ata de eleição', ic: '🗳️', pasta: 'ATAS DE ELEIÇÃO', re: /^atas?(-de-eleicao|-de-eleicoes)?$/ },
+  { id: 'editais', rot: 'Editais de convocação', um: 'Edital de convocação', ic: '📣', pasta: 'EDITAIS DE CONVOCAÇÃO', re: /^(editais|edital)(-de-convocacao)?$/ }];
+function tipoDocCond(id){ return TIPOS_DOC_COND.concat(TIPOS_DOC_LISTA).filter(function(t){ return t.id === id; })[0]; }
+function ehLista(id){ return id === 'atas' || id === 'editais'; }
+function dataDoNome(n){ var m = /(\d{4})[.\-_](\d{2})[.\-_](\d{2})/.exec(n || ''); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = /(\d{2})[.\-_\/](\d{2})[.\-_\/](\d{4})/.exec(n || ''); if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return m[3] + '-' + m[2] + '-' + m[1]; return ''; }
+function dataBr(d){ var p = (d || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+var PALAVRAS_TIPO_DOC = ['condominio', 'residencial', 'edificio', 'convencao', 'regimento', 'interno', 'ata', 'atas', 'eleicao', 'eleicoes', 'edital', 'editais', 'convocacao', 'assembleia', 'geral', 'ordinaria', 'extraordinaria', 'pdf'];
+function tokensNome(n){ return slugify(n).split('-').filter(function(w){ return w.length > 2 && !/^\d+$/.test(w) && PALAVRAS_TIPO_DOC.indexOf(w) < 0; }); }
+var CLI_NUVEM = null;
+function carregarClientesNuvem(){
+  if (!CLI_NUVEM) CLI_NUVEM = db.collection('agTeste_clientes').get().then(function(s){ return s.docs.map(function(d){ var x = d.data() || {};
+    return { id: d.id, nome: x.nome || '', doc: String(x.cpfCnpj || x.doc || x.cnpj || x.cpf || '').replace(/\D/g, '') }; }); })
+    .catch(function(e){ CLI_NUVEM = null; throw e; });
+  return CLI_NUVEM;
+}
+// cliente da Agenda que é o condomínio: o escolhido pelo administrador; senão o do mesmo CNPJ da ficha; senão o único com o nome
+function clienteDoCondo(c, lista){
+  var slug = slugify(c.nome), u = ((typeof unidadesState !== 'undefined' && unidadesState.porSlug) || {})[slug] || {};
+  var achar = function(id){ return lista.filter(function(x){ return x.id === id; })[0]; };
+  if (u.clienteArquivos && achar(u.clienteArquivos)) return { id: u.clienteArquivos, nome: achar(u.clienteArquivos).nome, como: 'escolhido' };
+  var cn = String((u.ficha || {}).cnpj || c.cnpj || '').replace(/\D/g, '');
+  if (cn.length === 14){ var l = lista.filter(function(x){ return x.doc === cn; }); if (l.length === 1) return { id: l[0].id, nome: l[0].nome, como: 'cnpj' }; }
+  var tk = tokensNome(nomeCondo(c)).concat(tokensNome(c.nome)).filter(function(w, i, a){ return a.indexOf(w) === i; });
+  if (!tk.length) return null;
+  var nomeTk = tokensNome(nomeCondo(c));
+  var cand = lista.filter(function(x){ var xt = tokensNome(x.nome); return nomeTk.length && nomeTk.every(function(w){ return xt.indexOf(w) >= 0; }); });
+  if (cand.length > 1) cand = cand.filter(function(x){ return /^(cond|resid|edif)/.test(slugify(x.nome)); });
+  return cand.length === 1 ? { id: cand[0].id, nome: cand[0].nome, como: 'nome' } : null;
+}
+function candidatosCliente(c, lista){
+  var tk = tokensNome(nomeCondo(c)).concat(tokensNome(c.nome));
+  return lista.filter(function(x){ var xt = tokensNome(x.nome); return tk.some(function(w){ return xt.indexOf(w) >= 0; }); })
+    .sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }).slice(0, 40);
+}
+function nuvemToken(){ return firebase.auth().currentUser.getIdToken(); }
+function nuvemApi(caminho, corpo){
+  return nuvemToken().then(function(t){ return fetch(ARQ_NUVEM + caminho, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }); })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ if (!r.ok) throw new Error(d.error || ('Erro ' + r.status + ' na nuvem.')); return d; }); });
+}
+function nuvemChave(cli, nome){
+  var d = new Date(), p = function(x){ return String(x).padStart(2, '0'); }, al = 'abcdefghijklmnopqrstuvwxyz0123456789', r = crypto.getRandomValues(new Uint8Array(6)), rnd = '';
+  for (var i = 0; i < 6; i++) rnd += al[r[i] % al.length];
+  var n = String(nome).normalize('NFC').replace(/[\/\\\u0000-\u001f\u007f]/g, '_').trim().slice(0, 150) || 'arquivo.pdf';
+  return 'c/' + cli + '/geral/outros/' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' + rnd + '-' + n;
+}
+function nuvemEnviar(file, k, nome){
+  if (file.size > 95 * 1024 * 1024) return Promise.reject(new Error('passa de 95 MB; envie pela aba Arquivos'));
+  return nuvemToken().then(function(t){ return fetch(ARQ_NUVEM + '/enviar?k=' + encodeURIComponent(k), { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/pdf', 'X-Nome': encodeURIComponent(nome) }, body: file }); })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ if (!r.ok && !/Já existe/.test(d.error || '')) throw new Error(d.error || ('Erro ' + r.status + ' na nuvem.')); return d.tamanho || file.size; }); });
+}
+var ATAS_CARREG = {};
+function carregarAtasCond(c, forcar){
+  var slug = slugify(c.nome); if (ATAS_CARREG[slug] && !forcar) return; ATAS_CARREG[slug] = 1;
+  var d = DOCS_COND[slug] = DOCS_COND[slug] || {}; delete d.atas; delete d.editais; delete d.erroNuvem; delete d.nuvem;
+  carregarClientesNuvem().then(function(l){
+    var cl = clienteDoCondo(c, l); d.nuvem = cl;
+    if (!cl){ d.atas = []; d.editais = []; return; }
+    return db.collection('arquivos').where('clienteId', '==', cl.id).get().then(function(s){
+      var arqs = s.docs.map(function(x){ return Object.assign({ id: x.id }, x.data()); }).filter(function(a){ return !a.excluido && !a.casoId; });
+      TIPOS_DOC_LISTA.forEach(function(t){
+        d[t.id] = arqs.filter(function(a){ return t.re.test(slugify(String(a.pasta || '').split('/')[0])); })
+          .map(function(a){ return { k: a.chave, id: a.id, nome: a.nome || 'arquivo.pdf', data: dataDoNome(a.nome) }; })
+          .sort(function(a, b){ return (b.data || '').localeCompare(a.data || '') || a.nome.localeCompare(b.nome); });
+      });
+    });
+  }).catch(function(e){ d.erroNuvem = e && e.code === 'permission-denied' ? 'sem-acesso' : ((e && e.message) || 'erro'); d.atas = d.atas || []; d.editais = d.editais || []; })
+    .then(function(){ if (state.section === 'condominios') render(); });
+}
 function carregarDocsCond(forcar){
   if (!storageCond || !CONDOMINIOS.length || docsCondCarregando || (docsCondCarregados && !forcar)) return;
   docsCondCarregando = true;
@@ -704,13 +782,42 @@ function botoesDocsCond(c){
     if (!x) return '<div class="doc-cond falta"><span>' + t.ic + ' ' + t.rot + '</span><small>não enviada</small></div>';
     return '<div class="doc-cond"><span>' + t.ic + ' ' + t.rot + '</span><span class="acoes"><button type="button" data-doc-ver="' + slug + '|' + t.id + '">Ver</button>' +
       '<button type="button" data-doc-baixar="' + slug + '|' + t.id + '">Baixar</button></span></div>';
-  }).join('') + '</div>';
+  }).join('') + listasDocsCond(c) + '</div>';
+}
+function listasDocsCond(c){
+  var slug = slugify(c.nome), d = DOCS_COND[slug] || {};
+  carregarAtasCond(c);
+  if (d.erroNuvem === 'sem-acesso') return '<div class="docs-grupo">🗳️ Atas de eleição · 📣 Editais de convocação</div><div class="doc-cond falta"><span>Ficam na nuvem de arquivos: peça ao administrador a aba Arquivos para ver.</span></div>';
+  var adm = typeof isAdminUser === 'function' && isAdminUser();
+  var abrir = d.nuvem ? '<a href="../arquivos/index.html?cli=' + encodeURIComponent(d.nuvem.id) + '" target="_blank" rel="noopener" title="Abrir a pasta do cliente ' + escapeHtml(d.nuvem.nome) + ' na nuvem">📂 abrir na nuvem</a>' : '';
+  var h = TIPOS_DOC_LISTA.map(function(t, j){
+    var l = d[t.id], cab = '<div class="docs-grupo"><span>' + t.ic + ' ' + t.rot + '</span>' + (j === 0 ? abrir : '') + '</div>';
+    if (l === undefined) return cab + '<div class="doc-cond carregando"><span>' + t.rot + '</span><small>carregando…</small></div>';
+    if (!l.length) return cab + '<div class="doc-cond falta"><span>Nenhum enviado</span></div>';
+    return cab + l.map(function(x, i){ var k = slug + '|' + t.id + '|' + i;
+      return '<div class="doc-cond"><span class="nm">' + escapeHtml(x.data ? dataBr(x.data) : t.um) + '<small>' + escapeHtml(x.nome) + '</small></span><span class="acoes"><button type="button" data-doc-ver="' + k + '">Ver</button>' +
+        '<button type="button" data-doc-baixar="' + k + '">Baixar</button>' + (adm ? '<button type="button" data-doc-excluir="' + k + '" title="Mandar para a lixeira da aba Arquivos">✕</button>' : '') + '</span></div>'; }).join('');
+  }).join('');
+  if (d.atas !== undefined && !d.nuvem && !d.erroNuvem) h += '<div class="doc-cond falta"><span>Este condomínio ainda não está ligado a um cliente da Agenda. Ao enviar a primeira ata ou edital, escolha o cliente.</span></div>';
+  if (d.erroNuvem && d.erroNuvem !== 'sem-acesso') h += '<div class="doc-cond falta"><span>Não consegui ler a nuvem: ' + escapeHtml(d.erroNuvem) + '</span></div>';
+  return h;
 }
 function docCondDe(chave){ var p = chave.split('|'); var x = (DOCS_COND[p[0]] || {})[p[1]]; var c = CONDOMINIOS.filter(function(k){ return slugify(k.nome) === p[0]; })[0];
-  var t = TIPOS_DOC_COND.filter(function(k){ return k.id === p[1]; })[0]; return x ? { doc: x, cond: c, tipo: t } : null; }
+  var t = tipoDocCond(p[1]); if (ehLista(p[1])) { x = (x || [])[+p[2]]; t = t && { id: t.id, rot: t.um + (x && x.data ? ' de ' + dataBr(x.data) : ''), ic: t.ic }; }
+  return x ? { doc: x, cond: c, tipo: t } : null; }
+// link assinado de 15 min da nuvem (atas e editais); convenção e regimento já têm o endereço
+function urlDocCond(r, baixar){ return r.doc.k ? nuvemApi('/link', { k: r.doc.k, baixar: !!baixar }).then(function(d){ return d.url; }) : Promise.resolve(r.doc.url); }
+function excluirDocCond(chave){
+  var r = docCondDe(chave); if (!r || !r.doc.id) return;
+  if (!confirm('Mandar "' + r.doc.nome + '" para a lixeira da aba Arquivos?')) return;
+  db.collection('arquivos').doc(r.doc.id).update({ excluido: true, excluidoPor: currentUser.uid, excluidoPorNome: String((currentProfile && (currentProfile.displayName || currentProfile.nome)) || ''), excluidoEm: firebase.firestore.FieldValue.serverTimestamp() })
+    .then(function(){ carregarAtasCond(r.cond, true); }).catch(function(e){ alert('Não foi possível excluir: ' + e.message); });
+}
 function baixarDocCond(chave, botao){
   var r = docCondDe(chave); if (!r) return;
   var antes = botao ? botao.textContent : ''; if (botao){ botao.textContent = 'Baixando…'; botao.disabled = true; }
+  if (r.doc.k) return urlDocCond(r, true).then(function(u){ var a = document.createElement('a'); a.href = u; a.download = r.doc.nome; document.body.appendChild(a); a.click(); a.remove(); })
+    .catch(function(e){ alert('Não foi possível baixar: ' + e.message); }).then(function(){ if (botao){ botao.textContent = antes; botao.disabled = false; } });
   fetch(r.doc.url).then(function(resp){ if (!resp.ok) throw new Error('HTTP ' + resp.status); return resp.blob(); }).then(function(b){
     var u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = r.doc.nome; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(u); }, 60000);
@@ -721,8 +828,9 @@ function verDocCond(chave){
   var r = docCondDe(chave); if (!r) return;
   var f = document.createElement('div'); f.className = 'doc-viewer'; f.innerHTML = '<div class="doc-viewer-box"><div class="doc-viewer-top"><b>' + escapeHtml(r.tipo.rot + ' — ' + r.cond.nome) + '</b>' +
     '<span><button type="button" class="btn secondary" data-v-baixar>Baixar</button><button type="button" class="btn ghost" data-v-fechar title="Fechar (Esc)">✕ Fechar</button></span></div>' +
-    '<iframe src="' + escapeHtml(r.doc.url) + '#view=FitH" title="' + escapeHtml(r.tipo.rot) + '"></iframe></div>';
+    '<iframe src="about:blank" title="' + escapeHtml(r.tipo.rot) + '"></iframe></div>';
   document.body.appendChild(f); document.documentElement.style.overflow = 'hidden';
+  urlDocCond(r).then(function(u){ f.querySelector('iframe').src = u + '#view=FitH'; }).catch(function(e){ alert('Não foi possível abrir: ' + e.message); });
   function fechar(){ f.remove(); document.documentElement.style.overflow = ''; document.removeEventListener('keydown', esc); }
   function esc(e){ if (e.key === 'Escape') fechar(); }
   document.addEventListener('keydown', esc);
@@ -733,10 +841,11 @@ document.addEventListener('click', function(e){
   var v = e.target.closest && e.target.closest('[data-doc-ver]'); if (v){ e.preventDefault(); return verDocCond(v.getAttribute('data-doc-ver')); }
   var b = e.target.closest && e.target.closest('[data-doc-baixar]'); if (b){ e.preventDefault(); return baixarDocCond(b.getAttribute('data-doc-baixar'), b); }
   var en = e.target.closest && e.target.closest('[data-docs-enviar]'); if (en){ e.preventDefault(); return abrirEnvioDocsCond(); }
+  var ex = e.target.closest && e.target.closest('[data-doc-excluir]'); if (ex){ e.preventDefault(); return excluirDocCond(ex.getAttribute('data-doc-excluir')); }
 });
 // administrador: escolhe a pasta "Convenções e Regimentos" e o portal reconhece o condomínio e o tipo pelo nome de cada PDF
 function casarCondominio(rotulo){
-  var tk = slugify(rotulo).split('-').filter(function(w){ return w.length > 2 && ['condominio', 'residencial', 'edificio'].indexOf(w) < 0; });
+  var tk = tokensNome(rotulo);   // 22/12/2026: ignora também Convenção/Ata/Edital e os números da data no nome do arquivo
   if (!tk.length) return '';
   var melhor = '', nota = 0;
   CONDOMINIOS.forEach(function(c){ var cs = slugify(c.nome).split('-'), n = tk.filter(function(w){ return cs.indexOf(w) >= 0; }).length;
@@ -746,13 +855,13 @@ function casarCondominio(rotulo){
 function abrirEnvioDocsCond(){
   if (!podeCadastrarCondo() || !storageCond) return;
   var f = document.createElement('div'); f.className = 'doc-viewer';
-  f.innerHTML = '<div class="doc-viewer-box" style="max-width:860px;height:auto;max-height:92vh;"><div class="doc-viewer-top"><b>Enviar convenções e regimentos</b><button type="button" class="btn ghost" data-e-fechar>✕</button></div>' +
-    '<div style="padding:16px 20px;overflow:auto;"><p style="font-size:.86rem;line-height:1.55;margin:0 0 12px;">Escolha a pasta <b>"Convenções e Regimentos"</b> (com as subpastas de cada condomínio) ou selecione os PDFs. O portal reconhece o condomínio pelo nome do arquivo ou da subpasta e o tipo pela palavra <i>Convenção</i> ou <i>Regimento</i>. Confira a tabela antes de enviar; o que já existir é substituído.</p>' +
+  f.innerHTML = '<div class="doc-viewer-box" style="max-width:860px;height:auto;max-height:92vh;"><div class="doc-viewer-top"><b>Enviar documentos dos condomínios</b><button type="button" class="btn ghost" data-e-fechar>✕</button></div>' +
+    '<div style="padding:16px 20px;overflow:auto;"><p style="font-size:.86rem;line-height:1.55;margin:0 0 12px;">Escolha uma pasta (com as subpastas de cada condomínio) ou selecione os PDFs. O portal reconhece o condomínio pelo nome do arquivo ou da subpasta, o tipo pelas palavras <i>Convenção</i>, <i>Regimento</i>, <i>Ata</i> (de eleição) ou <i>Edital</i>/<i>Convocação</i> e a data quando ela está no nome (ex.: 17.03.2026). Confira a tabela antes de enviar. Convenção e regimento substituem o anterior. <b>Atas e editais vão para a nuvem de arquivos</b>, na pasta do cliente do condomínio (ATAS DE ELEIÇÃO e EDITAIS DE CONVOCAÇÃO), e se somam aos que já existem.</p>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;"><label class="btn secondary" style="cursor:pointer;">Escolher a pasta<input type="file" id="e-pasta" webkitdirectory multiple hidden></label><label class="btn secondary" style="cursor:pointer;">Escolher PDFs<input type="file" id="e-arqs" accept="application/pdf,.pdf" multiple hidden></label></div>' +
     '<div id="e-tab" style="margin-top:14px;"></div><div id="e-st" style="font-size:.84rem;margin-top:10px;"></div>' +
     '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;"><button type="button" class="btn" id="e-ok" disabled>Enviar</button></div></div></div>';
   document.body.appendChild(f);
-  var itens = [], enviando = false;
+  var itens = [], enviando = false, CLIS = null;
   function fechar(){ if (enviando && !confirm('O envio ainda está em andamento. Fechar mesmo assim?')) return; f.remove(); }
   f.querySelector('[data-e-fechar]').onclick = fechar;
   function opcoes(sel){ return '<option value="">— ignorar —</option>' + CONDOMINIOS.map(function(c){ return '<option value="' + escapeHtml(c.nome) + '"' + (c.nome === sel ? ' selected' : '') + '>' + escapeHtml(nomeCondo(c)) + '</option>'; }).join(''); }
@@ -761,31 +870,64 @@ function abrirEnvioDocsCond(){
     itens = Array.prototype.filter.call(lista, function(a){ return /\.pdf$/i.test(a.name); }).map(function(a){
       var caminho = a.webkitRelativePath || a.name, partes = caminho.split('/'), pasta = partes.length > 2 ? partes[partes.length - 2] : '';
       var colch = (/\[([^\]]+)\]/.exec(a.name) || [])[1] || '';
-      var tipo = /conven/i.test(a.name) ? 'convencao' : /regim/i.test(a.name) ? 'regimento' : '';
+      var tipo = /edital|convoca/i.test(a.name) ? 'editais' : /conven/i.test(a.name) ? 'convencao' : /regim/i.test(a.name) ? 'regimento' : /\bata\b|\batas\b|elei[çc]/i.test(a.name) ? 'atas' : '';
       var cond = casarCondominio(colch || pasta || a.name.replace(/\.pdf$/i, ''));
-      var chave = cond + '|' + tipo, dup = !!vistos[chave] && !!cond && !!tipo; vistos[chave] = 1;   // ex.: "Regimento Interno(1).pdf" repetido
-      return { arq: a, nome: a.name, pasta: pasta, tipo: tipo, cond: dup ? '' : cond, dup: dup };
+      var chave = cond + '|' + (ehLista(tipo) ? tipo + '|' + a.name : tipo), dup = !!vistos[chave] && !!cond && !!tipo; vistos[chave] = 1;   // ex.: "Regimento Interno(1).pdf" repetido
+      return { arq: a, nome: a.name, pasta: pasta, tipo: tipo, cond: dup ? '' : cond, dup: dup, data: dataDoNome(a.name) };
     });
+    if (itens.some(function(x){ return ehLista(x.tipo); })) carregarClientesNuvem().then(function(l){ CLIS = l; pintar(); }).catch(function(){ CLIS = []; pintar(); });
     pintar();
   }
   function pintar(){
-    f.querySelector('#e-tab').innerHTML = itens.length ? '<table class="tab-docs"><tr><th>Arquivo</th><th>Condomínio</th><th>Tipo</th></tr>' + itens.map(function(x, i){
+    itens.forEach(function(x){ if (!ehLista(x.tipo) || !x.cond || !CLIS) return; var c = CONDOMINIOS.filter(function(k){ return k.nome === x.cond; })[0];
+      if (x.cliCond !== x.cond){ x.cliCond = x.cond; var a = c && clienteDoCondo(c, CLIS); x.cli = a ? a.id : ''; x.cliAuto = x.cli; } });
+    var celCli = function(x, i){
+      if (!ehLista(x.tipo)) return '<td><small>—</small></td>';
+      if (!CLIS) return '<td><small>carregando…</small></td>';
+      var c = CONDOMINIOS.filter(function(k){ return k.nome === x.cond; })[0], l = c ? candidatosCliente(c, CLIS) : [];
+      if (x.cli && !l.some(function(k){ return k.id === x.cli; })) l.unshift(CLIS.filter(function(k){ return k.id === x.cli; })[0]);
+      return '<td><select data-i="' + i + '" data-k="cli"><option value="">— escolha o cliente —</option>' + l.filter(Boolean).map(function(k){ return '<option value="' + escapeHtml(k.id) + '"' + (k.id === x.cli ? ' selected' : '') + '>' + escapeHtml(k.nome) + '</option>'; }).join('') + '</select></td>';
+    };
+    f.querySelector('#e-tab').innerHTML = itens.length ? '<table class="tab-docs"><tr><th>Arquivo</th><th>Condomínio</th><th>Tipo</th><th>Data (atas e editais)</th><th>Pasta na nuvem (cliente)</th></tr>' + itens.map(function(x, i){
       return '<tr><td>' + escapeHtml(x.nome) + '<br><small>' + (x.arq.size / 1048576).toFixed(1) + ' MB' + (x.dup ? ' · repetido, ignorado' : '') + '</small></td>' +
-        '<td><select data-i="' + i + '" data-k="cond">' + opcoes(x.cond) + '</select></td><td><select data-i="' + i + '" data-k="tipo"><option value="">—</option><option value="convencao"' + (x.tipo === 'convencao' ? ' selected' : '') + '>Convenção</option><option value="regimento"' + (x.tipo === 'regimento' ? ' selected' : '') + '>Regimento</option></select></td></tr>'; }).join('') + '</table>'
+        '<td><select data-i="' + i + '" data-k="cond">' + opcoes(x.cond) + '</select></td><td><select data-i="' + i + '" data-k="tipo"><option value="">—</option><option value="convencao"' + (x.tipo === 'convencao' ? ' selected' : '') + '>Convenção</option><option value="regimento"' + (x.tipo === 'regimento' ? ' selected' : '') + '>Regimento</option>' +
+        TIPOS_DOC_LISTA.map(function(t){ return '<option value="' + t.id + '"' + (x.tipo === t.id ? ' selected' : '') + '>' + t.um + '</option>'; }).join('') + '</select></td>' +
+        '<td><input type="date" data-i="' + i + '" data-k="data" value="' + escapeHtml(x.data || '') + '"' + (ehLista(x.tipo) ? '' : ' disabled') + '></td>' + celCli(x, i) + '</tr>'; }).join('') + '</table>'
       : '<p style="font-size:.84rem;color:var(--muted);">Nenhum PDF escolhido.</p>';
-    f.querySelectorAll('select[data-i]').forEach(function(sl){ sl.onchange = function(){ itens[+sl.getAttribute('data-i')][sl.getAttribute('data-k')] = sl.value; contar(); }; });
+    f.querySelectorAll('select[data-i]').forEach(function(sl){ sl.onchange = function(){ var x = itens[+sl.getAttribute('data-i')], k = sl.getAttribute('data-k'); x[k] = sl.value;
+      if (k === 'tipo' && ehLista(sl.value) && !CLIS) carregarClientesNuvem().then(function(l){ CLIS = l; pintar(); }).catch(function(){ CLIS = []; pintar(); });
+      if (k === 'cli') contar(); else pintar(); }; });
+    f.querySelectorAll('input[data-k="data"]').forEach(function(inp){ inp.onchange = function(){ itens[+inp.getAttribute('data-i')].data = inp.value; }; });
     contar();
   }
-  function prontos(){ return itens.filter(function(x){ return x.cond && x.tipo; }); }
+  function prontos(){ return itens.filter(function(x){ return x.cond && x.tipo && (!ehLista(x.tipo) || x.cli); }); }
   function contar(){ var n = prontos().length; var ok = f.querySelector('#e-ok'); ok.disabled = !n || enviando; ok.textContent = 'Enviar ' + n + ' arquivo(s)'; }
   f.querySelector('#e-pasta').onchange = function(){ receber(this.files); };
   f.querySelector('#e-arqs').onchange = function(){ receber(this.files); };
+  // ata ou edital: arquivo na nuvem (R2) + ficha em "arquivos", como um envio pela aba Arquivos; o administrador guarda o cliente escolhido
+  function enviarNuvem(x){
+    var t = tipoDocCond(x.tipo), cli = (CLIS || []).filter(function(k){ return k.id === x.cli; })[0];
+    if (!cli || !/^[A-Za-z0-9_-]{1,80}$/.test(cli.id)) return Promise.reject(new Error('cliente da Agenda inválido'));
+    var nomeBonito = t.um + (x.data ? ' ' + dataBr(x.data).replace(/\//g, '.') : '') + ' - ' + x.cond + '.pdf', k = nuvemChave(cli.id, nomeBonito);
+    f.querySelector('#e-st').textContent = 'Enviando para a nuvem: ' + x.nome + '…';
+    return nuvemEnviar(x.arq, k, nomeBonito).then(function(tam){
+      return db.collection('arquivos').add({ chave: k, nome: nomeBonito.slice(0, 200), tamanho: Math.round(Number(tam) || x.arq.size), tipo: 'application/pdf',
+        clienteId: cli.id, clienteNome: String(cli.nome).slice(0, 200), casoId: '', casoTitulo: '', pasta: t.pasta, categoria: 'outros',
+        obs: 'Enviado pela aba Condomínios (' + t.um.toLowerCase() + ')', enviadoPor: currentUser.uid,
+        enviadoPorNome: String((currentProfile && (currentProfile.displayName || currentProfile.nome)) || '').slice(0, 200),
+        enviadoEm: firebase.firestore.FieldValue.serverTimestamp(), excluido: false, origem: 'portal' });
+    }).then(function(){
+      if (isAdminUser() && x.cli !== x.cliAuto) return db.collection('condoUnidades').doc(slugify(x.cond)).set({ clienteArquivos: cli.id }, { merge: true })
+        .then(function(){ var u = (unidadesState.porSlug = unidadesState.porSlug || {}); u[slugify(x.cond)] = Object.assign(u[slugify(x.cond)] || {}, { clienteArquivos: cli.id }); }).catch(function(){});
+    });
+  }
   f.querySelector('#e-ok').onclick = function(){
     var fila = prontos(), st = f.querySelector('#e-st'), feitos = 0, erros = [];
     enviando = true; contar();
     function proximo(){
-      if (!fila.length){ enviando = false; st.innerHTML = '<b>Pronto:</b> ' + feitos + ' enviado(s)' + (erros.length ? ' · erros: ' + escapeHtml(erros.join('; ')) : '') + '.'; docsCondCarregados = false; carregarDocsCond(true); contar(); return; }
+      if (!fila.length){ enviando = false; st.innerHTML = '<b>Pronto:</b> ' + feitos + ' enviado(s)' + (erros.length ? ' · erros: ' + escapeHtml(erros.join('; ')) : '') + '.'; docsCondCarregados = false; ATAS_CARREG = {}; carregarDocsCond(true); contar(); return; }
       var x = fila.shift(), slug = slugify(x.cond);
+      if (ehLista(x.tipo)) return enviarNuvem(x).then(function(){ feitos++; }, function(err){ erros.push(x.nome + ' (' + err.message + ')'); }).then(proximo);
       var ref = storageCond.ref('condominiosDocs/' + slug + '/' + x.tipo + '.pdf');
       var nomeBonito = (x.tipo === 'convencao' ? 'Convenção' : 'Regimento Interno') + ' - ' + x.cond + '.pdf';
       var task = ref.put(x.arq, { contentType: 'application/pdf', contentDisposition: 'inline; filename="' + nomeBonito.replace(/[^\x20-\x7e]/g, '_') + '"', customMetadata: { nomeOriginal: nomeBonito } });
@@ -1140,7 +1282,7 @@ function viewCondoGrid(){
     + '<p class="lead">Consulte síndicos, regras especiais, número de unidades e particularidades de cada condomínio.</p>'
     + '<hr class="rule">'
     + avisoDadosCondo()
-    + (podeCadastrarCondo() ? '<div class="cc-acoes">' + (CONDOMINIOS.length ? '<button type="button" class="btn secondary" data-docs-enviar>📤 Enviar convenções e regimentos</button>' : '') + ncBotao() + '</div>' : '')
+    + (podeCadastrarCondo() ? '<div class="cc-acoes">' + (CONDOMINIOS.length ? '<button type="button" class="btn secondary" data-docs-enviar>📤 Enviar documentos (convenção, regimento, atas, editais)</button>' : '') + ncBotao() + '</div>' : '')
     + '<div class="grid g3 cc-grade">' + CONDOMINIOS.map(function(c,i){ return fcCard(c, i); }).join('') + '</div>';
 }
 
@@ -1150,7 +1292,7 @@ function viewCondoDetail(){
   var c = CONDOMINIOS[state.condoIdx];
   var subtabs = [
     {id:'geral', label:'Informações Gerais'},
-    {id:'regimento', label:'Regimento e Convenção'},
+    {id:'regimento', label:'Convenção e documentos'},
     {id:'procedimentos', label:'Procedimentos Específicos'},
     {id:'historico', label:'Histórico de Notificações'},
     {id:'relatorios', label:'Relatórios Condominiais'}
@@ -1182,7 +1324,7 @@ function viewCondoDetail(){
           ? '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;line-height:1.55;">'+c.nota+'</div></div></div>'
           : '<div class="obs-box"><span>ℹ️</span><div><div class="label">Observações importantes</div><div style="font-size:.86rem;color:var(--muted);">Nenhuma particularidade registrada — segue o procedimento padrão.</div></div></div>');
   } else if(state.condoSubtab === 'regimento'){
-    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção condominial e regimento interno de ' + escapeHtml(nomeCondo(c)) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c) + blocoConvocacao(c, true);
+    html += '<p class="lead" style="margin-bottom:12px;font-size:.86rem;">Convenção, regimento interno, atas de eleição e editais de convocação de ' + escapeHtml(nomeCondo(c)) + ' — veja aqui no portal ou baixe o PDF.</p>' + botoesDocsCond(c) + blocoConvocacao(c, true);
   } else if(state.condoSubtab === 'relatorios'){
     html += viewCondoRelatorios(c);
   } else {
@@ -2438,24 +2580,34 @@ function viewRelatoriosCondominiais(){
 
   return '<div class="kicker">Carteira</div>'
     + '<h1>Relatórios Condominiais</h1>'
-    + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, organizados em colunas por condomínio, prontos para consulta, envio à administradora ou download.</p>'
+    + '<p class="lead">Relatórios de acompanhamento jurídico enviados aos condomínios, organizados por condomínio (o mais recente primeiro), prontos para consulta, envio à administradora ou download.</p>'
     + '<hr class="rule">' + cartaoConferenciaBR() + rcBotaoPublicar('')
-    + '<div class="grid g3">' + comReports.map(function(c){
-        var relatorios = RELATORIOS[c.nome];
-        return '<div class="relatorio-col">'
-          + '<h2 class="section-h" style="font-size:1rem;"><span class="ic">🏢</span> '+escapeHtml(nomeCondo(c))+'</h2>'
-          + relatorios.map(function(r){
-              return '<div class="card" style="display:flex;flex-direction:column;margin-bottom:14px;">'
-                + '<div class="icon-sq">📄</div>'
-                + '<span class="badge tag" style="margin-bottom:8px;display:inline-block;">'+escapeHtml(r.periodo)+'</span>'
-                + '<h3 style="font-size:.95rem;">'+escapeHtml(r.titulo)+'</h3>'
-                + '<p>'+escapeHtml(r.desc)+'</p>'
-                + relatorioButtons(r)
+    + comReports.slice().sort(function(a, b){ return nomeCondo(a).localeCompare(nomeCondo(b), 'pt-BR'); }).map(function(c){
+        // 22/12/2026: uma faixa por condomínio (ordem alfabética), relatórios lado a lado do mais recente ao mais antigo,
+        // cartões da mesma altura com os botões embaixo (antes: colunas de alturas diferentes, desalinhadas)
+        var relatorios = rcOrdenar(RELATORIOS[c.nome]);
+        return '<section class="rel-faixa">'
+          + '<h2 class="section-h" style="font-size:1rem;"><span class="ic">🏢</span> '+escapeHtml(nomeCondo(c))+' <small class="rel-n">'+relatorios.length+(relatorios.length === 1 ? ' relatório' : ' relatórios')+'</small></h2>'
+          + '<div class="rel-cartoes">' + relatorios.map(function(r){
+              return '<div class="card rel-card">'
+                + '<div class="rel-topo"><span class="icon-sq">📄</span><span class="badge tag">'+escapeHtml(r.periodo)+'</span></div>'
+                + '<h3>'+escapeHtml(r.titulo)+'</h3>'
+                + '<p title="'+escapeHtml(r.desc)+'">'+escapeHtml(r.desc)+'</p>'
+                + '<div class="rel-botoes">' + relatorioButtons(r) + '</div>'
                 + '</div>';
-            }).join('')
-          + '</div>';
-      }).join('') + '</div>';
+            }).join('') + '</div>'
+          + '</section>';
+      }).join('');
 }
+// mais recente primeiro: pela data final (relatório gerado) ou pelo período "Dez/2026"; empate mantém a ordem da lista
+var RC_MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function rcChaveData(r){
+  if (r.ate) return r.ate;
+  var m = /([a-zç]{3})[a-zç]*\s*[\/\-. ]\s*(\d{4})/i.exec(String(r.periodo || '')), n = m ? RC_MESES.indexOf(m[1].toLowerCase()) : -1;
+  if (n >= 0) return m[2] + '-' + String(n + 1).padStart(2, '0') + '-99';
+  var y = /(\d{4})/.exec(String(r.periodo || '')); return y ? y[1] + '-00' : '';
+}
+function rcOrdenar(l){ return (l || []).map(function(r, i){ return { r: r, i: i, k: rcChaveData(r) }; }).sort(function(a, b){ return b.k.localeCompare(a.k) || a.i - b.i; }).map(function(x){ return x.r; }); }
 
 function viewFluxos(){
   return '<div class="kicker">Processos</div>'

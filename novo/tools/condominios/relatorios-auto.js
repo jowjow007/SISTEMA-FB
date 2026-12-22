@@ -246,6 +246,9 @@ function raHtml(R, img){
   var top = function(t, s){ return '<div class="top"><img src="' + img.logo + '" alt=""><div class="t"><h1>' + raE(t) + '</h1><div class="s">' + s + '</div></div></div>'; };
   var cnt = function(l, f){ var o = {}; l.forEach(function(x){ var k = f(x); o[k] = (o[k] || 0) + 1; }); return o; };
   var tc = cnt(R.conc, function(x){ return x.tema; }), tp = cnt(R.pend, function(x){ return x.tema; });
+  // 22/12/2026: o número do tema é de ATIVIDADES; sempre dizer em quantos casos, para não parecer número de processos
+  var casosT = function(l, t){ var o = {}; l.forEach(function(x){ if (x.tema === t) o[x.caso.id] = 1; }); return Object.keys(o).length; };
+  var nC = function(n){ return n + (n === 1 ? ' caso' : ' casos'); };
   var reuR = R.reu.filter(function(r){ return r.s === 'realizada'; }), hrs = reuR.reduce(function(s, r){ return s + r._h; }, 0);
   var pago = R.pg ? R.pg.reduce(function(s, r){ return s + (+r['Valor'] || 0); }, 0) : null;
   var emR = R.em ? R.em.length : null, emResp = R.em ? R.em.filter(function(m){ return m.status === 'respondido'; }).length : 0;
@@ -258,7 +261,7 @@ function raHtml(R, img){
     reuR.length ? ['gente', reuR.length, (reuR.length === 1 ? 'reunião ou assembleia' : 'reuniões e assembleias') + (hrs ? ' · ' + raHm(hrs) : ''), '#8E2A2F']
       : R.aud.length ? ['bal', R.aud.length, R.aud.length === 1 ? 'audiência realizada' : 'audiências realizadas', '#8E2A2F']
       : R.wa.length ? ['chat', R.wa.length, 'atendimentos por WhatsApp', '#8E2A2F'] : null].filter(Boolean);
-  var ent = RA_TEMAS.map(function(t){ return [t[3], tc[t[0]] || 0, t[1].toLowerCase(), t[2]]; }).filter(function(x){ return x[1]; });
+  var ent = RA_TEMAS.map(function(t){ var n = tc[t[0]] || 0; return [t[3], n, (n === 1 ? 'atividade' : 'atividades') + ' · ' + t[1] + ' (' + nC(casosT(R.conc, t[0])) + ')', t[2]]; }).filter(function(x){ return x[1]; });
   if (R.wa.length && !(hero[3] && hero[3][0] === 'chat')) ent.push(['chat', R.wa.length, 'atendimentos por WhatsApp', '#3C8D40']);
   if (emR) ent.push(['mail', emR, 'e-mails recebidos e tratados', '#C77D0A']);
   var dest = String(g.destaques || '').split(/\n+/).map(function(s){ return s.trim(); }).filter(Boolean);
@@ -269,7 +272,7 @@ function raHtml(R, img){
     '<div class="g' + hero.length + '">' + hero.map(function(x){ return '<div class="he" style="background:' + x[3] + '">' + raIc(x[0], 8.5) + '<div><b>' + x[1] + '</b><span>' + raE(x[2]) + '</span></div></div>'; }).join('') + '</div>' +
     (ent.length ? '<h2 class="H">O que entregamos no período</h2><div class="g4">' + ent.map(function(x){ return '<div class="en"><span class="q" style="background:' + x[3] + '">' + raIc(x[0], 6) + '</span><div><b style="color:' + x[3] + '">' + x[1] + '</b><span class="l">' + raE(x[2]) + '</span></div></div>'; }).join('') + '</div>' : '') +
     '<div class="c2"><div class="cx"><h3>Atividades concluídas por mês</h3>' + (R.conc.length ? raGrafMes(R.conc.map(function(x){ return x.fim; }), de, ate) : '<p class="sem">Nenhuma atividade concluída no período.</p>') + '</div>' +
-    '<div class="cx"><h3>Atividades concluídas por tema</h3>' + (R.conc.length ? raBarras(RA_TEMAS.filter(function(t){ return tc[t[0]]; }).map(function(t){ return [t[1], tc[t[0]], t[2]]; })) : '<p class="sem">—</p>') + '</div></div>' +
+    '<div class="cx"><h3>Atividades concluídas por tema</h3>' + (R.conc.length ? raBarras(RA_TEMAS.filter(function(t){ return tc[t[0]]; }).map(function(t){ return [t[1] + ' (' + nC(casosT(R.conc, t[0])) + ')', tc[t[0]], t[2]]; })) : '<p class="sem">—</p>') + '</div></div>' +
     '<div class="c2">' + (dest.length ? '<div class="cx"><h3>Destaques</h3>' + dest.map(function(s){ return '<div class="li">' + raIc('est', 4.2, '#C77D0A') + '<span>' + raE(s) + '</span></div>'; }).join('') + '</div>' : '') +
     (prox.length ? '<div class="cx"><h3>Próximos compromissos</h3>' + prox.map(function(x){ return '<div class="li">' + raIc('cal', 4.2, '#2F6FB0') + '<span><b>' + raBr(x[0]) + ':</b> ' + raE(x[1]) + '</span></div>'; }).join('') + '</div>' : '') +
     (pago != null && pago > 0 ? '<div class="cx"><h3>Honorários no período</h3><p><b style="font-size:13pt;color:#8E2A2F">' + raReais(pago) + '</b><br>' + R.pg.length + (R.pg.length === 1 ? ' pagamento recebido' : ' pagamentos recebidos') + '</p></div>' : '') +
@@ -283,7 +286,7 @@ function raHtml(R, img){
       raBarras(Object.keys(pp).sort(function(a, b){ return pp[b] - pp[a]; }).map(function(k){ return [k, pp[k]]; }), ['#8E2A2F', '#2F6FB0', '#C77D0A', '#1F8A7A', '#6D4BA8', '#3C8D40', '#B0457B', '#777']) + '</div></div><div style="margin-top:4mm;column-count:2;column-gap:4mm">' +
       RA_TEMAS.filter(function(t){ return tp[t[0]]; }).map(function(t){
         var cs = Object.keys(gp).map(function(k){ return gp[k]; }).filter(function(x){ return raTema(x.k) === t[0]; }).sort(function(a, b){ return a.k.titulo.localeCompare(b.k.titulo); });
-        return '<div class="cat"><h2 style="background:' + t[2] + '">' + t[1] + ' · ' + tp[t[0]] + '</h2>' + cs.map(function(x){
+        return '<div class="cat"><h2 style="background:' + t[2] + '">' + t[1] + ' · ' + tp[t[0]] + (tp[t[0]] === 1 ? ' tarefa' : ' tarefas') + ' em ' + nC(cs.length) + '</h2>' + cs.map(function(x){
           return '<div class="cs" style="border-color:' + t[2] + '"><b>' + raE(x.k.titulo) + '</b><br>' + x.l.sort(function(a, b){ return (a.criada || '').localeCompare(b.criada || ''); }).map(function(a){
             var pre = raNorm(a.titulo).indexOf(raNorm(tipoNome[a.tipo]).split(' ')[0] || '-') === 0 ? '' : tipoNome[a.tipo];
             return '<span class="ch">' + raE(pre + (a.titulo.length > 60 ? a.titulo.slice(0, 58) + '…' : a.titulo)) + ' · ' + raE(a.resp) + (a.criada ? ' · desde ' + raBr(a.criada, true) : '') + '</span>'; }).join('') + '</div>'; }).join('') + '</div>';
@@ -296,7 +299,7 @@ function raHtml(R, img){
       '<div class="cx" style="margin-top:4mm"><h3>Como ler</h3><p>Cada serviço prestado ao condomínio vira uma ou mais atividades no sistema do escritório: uma <b>tarefa</b> para cada etapa (analisar, redigir, revisar, enviar) e, quando há data combinada, uma <b>entrega final</b>. Abaixo, os casos trabalhados em cada tema, com a quantidade de atividades concluídas.</p></div><div style="margin-top:4mm;column-count:2;column-gap:4mm">' +
       RA_TEMAS.filter(function(t){ return tc[t[0]]; }).map(function(t){
         var cs = Object.keys(gc).map(function(k){ return gc[k]; }).filter(function(x){ return raTema(x.k) === t[0]; }).sort(function(a, b){ return b.l.length - a.l.length || a.k.titulo.localeCompare(b.k.titulo); });
-        return '<div class="cat"><h2 style="background:' + t[2] + '">' + t[1] + ' · ' + tc[t[0]] + '</h2>' + cs.map(function(x){ return '<div class="cs" style="border-color:' + t[2] + '"><b>' + raE(x.k.titulo) + '</b> · ' + x.l.length + '</div>'; }).join('') + '</div>';
+        return '<div class="cat"><h2 style="background:' + t[2] + '">' + t[1] + ' · ' + tc[t[0]] + (tc[t[0]] === 1 ? ' atividade' : ' atividades') + ' em ' + nC(cs.length) + '</h2>' + cs.map(function(x){ return '<div class="cs" style="border-color:' + t[2] + '"><b>' + raE(x.k.titulo) + '</b> · ' + x.l.length + (x.l.length === 1 ? ' atividade' : ' atividades') + '</div>'; }).join('') + '</div>';
       }).join('') + '</div>' : '<p class="sem">Nenhuma atividade concluída no período.</p>') + '</div>';
   // ---- WhatsApp e e-mails
   if (R.wa.length || emR){
@@ -327,7 +330,8 @@ function raHtml(R, img){
   // ---- uma linha por caso
   var todos = {}; R.conc.concat(R.pend).forEach(function(x){ var o = todos[x.caso.id] = todos[x.caso.id] || { k: x.caso, c: 0, p: 0, ini: '' }; x.fim && x.fim >= de ? o.c++ : o.p++; var d = x.criada || x.fim; if (d && (!o.ini || d < o.ini)) o.ini = d; });
   var lin = Object.keys(todos).map(function(k){ return todos[k]; }).sort(function(a, b){ return RA_TEMAS.findIndex(function(t){ return t[0] === raTema(a.k); }) - RA_TEMAS.findIndex(function(t){ return t[0] === raTema(b.k); }) || a.k.titulo.localeCompare(b.k.titulo); });
-  h += '<div class="pg">' + top('Lista completa, uma linha por caso', raE(per) + ' · ' + lin.length + (lin.length === 1 ? ' caso' : ' casos')) +
+  var porTema = RA_TEMAS.map(function(t){ var n = lin.filter(function(o){ return raTema(o.k) === t[0]; }).length; return n ? t[1] + ': ' + n : ''; }).filter(Boolean).join(' · ');
+  h += '<div class="pg">' + top('Lista completa, uma linha por caso', raE(per) + ' · ' + lin.length + (lin.length === 1 ? ' caso' : ' casos') + (porTema ? '<br>' + raE(porTema) : '')) +
     (lin.length ? '<table><thead><tr><th>Tema</th><th>Caso</th><th class="c">Concluídas</th><th class="c">Pendentes</th><th>Desde</th></tr></thead><tbody>' + lin.map(function(o){ var t = RA_TEMAS.filter(function(t){ return t[0] === raTema(o.k); })[0];
       return '<tr><td style="color:' + t[2] + ';font-weight:600;white-space:nowrap">' + t[1] + '</td><td>' + raE(o.k.titulo) + (o.k.numero ? '<br><span style="color:#777">' + raE(o.k.numero) + '</span>' : '') + '</td><td class="c">' + (o.c || '') + '</td><td class="c">' + (o.p || '') + '</td><td>' + (o.ini ? raBr(o.ini) : '') + '</td></tr>'; }).join('') + '</tbody></table>' +
       '<p class="nt">“Pendentes” indica quantas atividades do mesmo caso ainda estão em andamento.</p>' : '<p class="sem">Nenhum caso com atividade no período.</p>') + '</div>';

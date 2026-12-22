@@ -91,6 +91,9 @@ with sync_playwright() as p:
         r = nv.value; r.wait_for_load_state(); F.esperar(r, "document.body && document.body.innerText.length > 200", 15000)
         t = r.inner_text('body'); html = r.content()
         ok('Condomínio Alfa' in t and 'Painel geral' in t and 'Tarefas pendentes' in t and 'Lista completa' in t, 'relatório tem capa, painel, pendentes e lista')
+        temas = r'(Ações na Justiça|Ocorrências com moradores|Pareceres jurídicos|Contratos e fornecedores|Assembleias, convenção e regimento|Administração e consultoria)'
+        ok(not re.search(temas + r' · \d+(?! (atividades?|tarefas?) em \d+ casos?)', t) and re.search(r'atividades? em \d+ casos?', t) and re.search(r'tarefas? em \d+ casos?', t) and re.search(r'\(\d+ casos?\)', t),
+           'números por tema dizem "N atividades/tarefas em X casos" (não parecem número de processos)')
         ok('Redigir notificação' not in t and 'Revisar notificação' in t and 'Audiência de conciliação' in t, 'pendentes certas (concluída não entra)')
         ok('Cancelada' not in t and 'Antiga fora do período' not in t and 'De outro cliente' not in t and 'Publicação' not in t, 'cancelada, fora do período, outro cliente e compromisso não entram')
         ok('Beatriz' in t and 'Marcos' in t and 'Ana' in t, 'nomes: desligada, ex: e equipe')
