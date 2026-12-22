@@ -26,11 +26,17 @@ function rcImprimir(id, bt){
     f.src = url; document.body.appendChild(f);
   }).catch(function(e){ alert('Não foi possível imprimir: ' + e.message); }).then(function(){ bt.disabled = false; bt.innerHTML = txt; });
 }
+// relatório gerado pelo portal (HTML): abre numa aba; o PDF sai pela impressão
+function rcAbrir(id){
+  var w = window.open('', '_blank');
+  rcBytes(id).then(function(blob){ var url = URL.createObjectURL(blob); if (w) w.location.href = url; else window.open(url, '_blank'); setTimeout(function(){ URL.revokeObjectURL(url); }, 120000); })
+    .catch(function(e){ if (w) w.close(); alert('Não foi possível abrir: ' + e.message); });
+}
 function rcEnviar(id, file, andamento){
   return new Promise(function(ok, erro){ var r = new FileReader(); r.onload = function(){ ok(r.result); }; r.onerror = function(){ erro(new Error('não consegui ler o arquivo')); }; r.readAsDataURL(file); }).then(function(u){
     var b64 = u.slice(u.indexOf(',') + 1), n = Math.ceil(b64.length / RC_PARTE), ref = db.collection('arquivosPrivados').doc(id), p = Promise.resolve();
     for (var i = 0; i < n; i++) (function(i){ p = p.then(function(){ andamento(i + 1, n); return ref.collection('partes').doc(String(i)).set({ b64: b64.slice(i * RC_PARTE, (i + 1) * RC_PARTE) }); }); })(i);
-    return p.then(function(){ return ref.set({ nome: file.name, tipo: 'application/pdf', tamanho: file.size, partes: n, atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() }); });
+    return p.then(function(){ return ref.set({ nome: file.name, tipo: file.type === 'text/html' ? 'text/html' : 'application/pdf', tamanho: file.size, partes: n, atualizadoPor: currentUser.uid, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() }); });
   });
 }
 function rcApagar(id){
@@ -52,12 +58,14 @@ function rcMudarLista(nome, muda){
   }).then(function(r){ Object.keys(RELATORIOS).forEach(function(k){ delete RELATORIOS[k]; }); Object.assign(RELATORIOS, r); render(); });
 }
 function rcBotaoPublicar(nome){
-  return isAdminUser() ? '<p style="margin:0 0 18px;"><button type="button" class="btn" data-rc-publicar="' + escapeHtml(nome || '') + '">＋ Publicar relatório</button></p>' : '';
+  return isAdminUser() ? '<p style="margin:0 0 18px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn" data-rc-publicar="' + escapeHtml(nome || '') + '">＋ Publicar relatório</button>' +
+    (typeof raAbrir === 'function' ? '<button type="button" class="btn ghost" style="color:var(--text);" data-ra-abrir>⚙ Gerar relatórios do período</button>' : '') + '</p>' : '';
 }
 function rcBotoes(r){
   var b = '<div style="margin-top:auto;padding-top:14px;display:flex;gap:8px;flex-wrap:wrap;">';
-  if (r.pdf) b += '<button type="button" class="btn" style="flex:1;" data-rc-imprimir="' + escapeHtml(r.pdf) + '">🖨 Imprimir</button>' +
-    '<button type="button" class="btn ghost" style="flex:1;color:var(--text);" data-arquivo-privado="' + escapeHtml(r.pdf) + '">📄 Baixar PDF</button>';
+  if (r.pdf) b += '<button type="button" class="btn" style="flex:1;" data-rc-imprimir="' + escapeHtml(r.pdf) + '">🖨 Imprimir</button>' + (r.html
+    ? '<button type="button" class="btn ghost" style="flex:1;color:var(--text);" data-rc-abrir="' + escapeHtml(r.pdf) + '" title="Para ter o PDF, use Imprimir e escolha Salvar como PDF">📄 Abrir</button>'
+    : '<button type="button" class="btn ghost" style="flex:1;color:var(--text);" data-arquivo-privado="' + escapeHtml(r.pdf) + '">📄 Baixar PDF</button>');
   if (r.imagem) b += '<button type="button" class="btn ghost" style="flex:1;" data-arquivo-privado="' + escapeHtml(r.imagem) + '">🖼 Imagem</button>';
   if (r.pdf && isAdminUser()) b += '<span style="flex-basis:100%;display:flex;gap:8px;"><button type="button" class="btn ghost" style="flex:1;" data-rc-trocar="' + escapeHtml(r.pdf) + '">Trocar o PDF</button>' +
     '<button type="button" class="btn ghost" style="flex:1;" data-rc-remover="' + escapeHtml(r.pdf) + '">Remover</button></span>';
@@ -114,8 +122,9 @@ function rcJanela(nome, atual){
   $('rc-arq').focus();
 }
 document.addEventListener('click', function(e){
-  var b = e.target.closest && e.target.closest('[data-rc-publicar],[data-rc-imprimir],[data-rc-trocar],[data-rc-remover]'); if (!b) return;
+  var b = e.target.closest && e.target.closest('[data-rc-publicar],[data-rc-imprimir],[data-rc-abrir],[data-rc-trocar],[data-rc-remover]'); if (!b) return;
   if (b.dataset.rcImprimir) return rcImprimir(b.dataset.rcImprimir, b);
+  if (b.dataset.rcAbrir) return rcAbrir(b.dataset.rcAbrir);
   if (!isAdminUser()) return;
   if ('rcPublicar' in b.dataset) return rcJanela(b.dataset.rcPublicar);
   var x = rcAchar(b.dataset.rcTrocar || b.dataset.rcRemover); if (!x) return;
