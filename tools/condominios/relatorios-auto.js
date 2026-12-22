@@ -45,6 +45,10 @@ function raNomeC(c){ return typeof nomeCondo === 'function' ? nomeCondo(c) : c.n
 function raFicha(c){ try { return typeof fcFicha === 'function' ? fcFicha(c) || {} : {}; } catch (e) { return {}; } }
 function raCnpj(c){ return raDig(raFicha(c).cnpj || c.cnpj || ''); }
 function raCfgDe(c){ return RA.cfg[c.nome] || {}; }
+// documentos procurados no Asaas: CNPJ da ficha + os marcados no Ajustar (síndico, administradora…)
+function raDocValido(d){ return d.length === 11 || d.length === 14; }
+function raDocs(c){ var l = [], cn = raCnpj(c); if (raDocValido(cn)) l.push(cn); (raCfgDe(c).docsAsaas || []).forEach(function(d){ d = raDig(d); if (raDocValido(d) && l.indexOf(d) < 0) l.push(d); }); return l; }
+function raFmtDoc(d){ d = raDig(d); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : d; }
 
 /* ---------- planilha do Digisac (CSV com ; e aspas; o resumo pode ter quebra de linha) ---------- */
 function raLerCsv(txt){
@@ -170,17 +174,18 @@ function raCalcular(c){
   });
   var wl = raWhats(c), wa = (RA.d.csv || []).filter(function(r){ return r.num && wl.indexOf(r.num) >= 0 && r.dia >= de && r.dia <= ate; });
   var em = RA.d.emails ? RA.d.emails.filter(function(m){ return raEmailCasa(m, g.emails || [], ch); }) : null;
-  var cn = raCnpj(c), pg = null;
-  if (!RA.d.asaas.erro && cn){
+  var docs = raDocs(c), pg = null, pgMotivo = RA.d.asaas.erro ? 'asaas' : (docs.length ? '' : 'sem-doc');
+  if (!pgMotivo){
     pg = RA.d.asaas.linhas.filter(function(r){
       var dp = (r['Data de Pagamento'] || '').split('/'), d = dp.length === 3 ? dp[2] + '-' + dp[1] + '-' + dp[0] : '';
-      r._dia = d; return raDig(r['CPF ou CNPJ']) === cn && /recebid|confirmad|recuperad/i.test(r['Situação'] || '') && d >= de && d <= ate;
+      r._dia = d; return docs.indexOf(raDig(r['CPF ou CNPJ'])) >= 0 && /recebid|confirmad|recuperad/i.test(r['Situação'] || '') && d >= de && d <= ate;
     });
+    if (!pg.length) pgMotivo = RA.d.asaas.linhas.some(function(r){ return docs.indexOf(raDig(r['CPF ou CNPJ'])) >= 0; }) ? 'nada-pago' : 'sem-cobranca';
   }
   var reu = (g.reunioes || []).filter(function(r){ return r.d >= de && r.d <= ate; }).sort(function(a, b){ return (a.d + a.i).localeCompare(b.d + b.i); });
   var horas = function(r){ if (r.h) return +r.h; var p = function(s){ var m = /^(\d{1,2}):(\d\d)/.exec(s || ''); return m ? +m[1] + m[2] / 60 : null; }, a = p(r.i), b = p(r.f); return a != null && b != null && b > a ? b - a : 0; };
   reu.forEach(function(r){ r._h = r.s === 'realizada' ? horas(r) : 0; });
-  return { c: c, casos: casos, conc: conc, pend: pend, aud: aud, wa: wa, em: em, pg: pg, reu: reu, hoje: hoje,
+  return { c: c, casos: casos, conc: conc, pend: pend, aud: aud, wa: wa, em: em, pg: pg, pgMotivo: pgMotivo, reu: reu, hoje: hoje,
     atendidos: Object.keys(conc.concat(pend).reduce(function(o, x){ o[x.caso.id] = 1; return o; }, {})).length };
 }
 
@@ -371,12 +376,21 @@ function raAbrir(){
   };
   f.addEventListener('click', raCliques);
 }
+function raCelPago(R){
+  var obs = function(t, cor){ return '<br><span style="font-size:.7rem;' + (cor ? 'color:var(--red-bright,#c33);' : 'opacity:.7;') + '">' + t + '</span>'; };
+  if (R.pgMotivo === 'asaas') return '<span title="O Asaas não respondeu">—</span>';
+  if (R.pgMotivo === 'sem-doc') return '—' + obs('sem CNPJ na ficha', 1);
+  var v = raReais((R.pg || []).reduce(function(s, r){ return s + (+r['Valor'] || 0); }, 0));
+  if (R.pgMotivo === 'sem-cobranca') return v + obs('nenhuma cobrança no Asaas com este CNPJ', 1);
+  if (R.pgMotivo === 'nada-pago') return v + obs('nenhum pagamento no período');
+  return v;
+}
 function raTabela(f){
   var linhas = CONDOMINIOS.map(function(c, i){
     var R = raCalcular(c), cl = raClientes(c).length, sem = !cl && !raPalavra(c);
     return '<tr><td style="padding:8px 6px;"><b>' + raE(raNomeC(c)) + '</b>' + (sem ? '<br><span style="color:var(--red-bright,#c33);font-size:.75rem;">nenhum cliente da Agenda ligado</span>' : '') + '</td>' +
       '<td class="ra-n">' + R.casos.length + '</td><td class="ra-n">' + R.conc.length + '</td><td class="ra-n">' + R.pend.length + '</td><td class="ra-n">' + (RA.d.csv ? R.wa.length : '—') + '</td><td class="ra-n">' + (R.em ? R.em.length : '—') + '</td><td class="ra-n">' + R.reu.length + '</td>' +
-      '<td class="ra-n">' + (R.pg ? raReais(R.pg.reduce(function(s, r){ return s + (+r['Valor'] || 0); }, 0)) : '—') + '</td>' +
+      '<td class="ra-n">' + raCelPago(R) + '</td>' +
       '<td style="white-space:nowrap;padding:6px;"><button type="button" class="btn ghost" data-ra-ajustar="' + i + '">Ajustar</button> <button type="button" class="btn ghost" data-ra-ver="' + i + '">Ver</button> ' +
       '<label style="font-size:.8rem;margin-left:4px;"><input type="checkbox" data-ra-marca="' + i + '"' + (R.conc.length + R.pend.length ? ' checked' : '') + '> publicar</label></td></tr>';
   }).join('');
@@ -422,6 +436,7 @@ function raAjustar(i){
     lb('Palavra que identifica o condomínio no título dos processos (deixe vazio para não usar)', '<input id="ra-palavra" value="' + raE(g.palavra != null ? g.palavra : ch) + '" maxlength="60" style="' + raCampo() + 'width:100%;">') +
     (RA.d.csv ? lb('Contatos do WhatsApp (síndico, administradora, portaria…)', '<div style="' + caixa + '">' + (wcand.length ? wcand.map(function(o){ return cb('wa', o.num, wl.indexOf(o.num) >= 0, raE(o.nome || 'sem nome') + ' <span style="opacity:.6">final ' + raE(o.num.slice(-4)) + ' · ' + o.n + ' atend.</span>'); }).join('') : '<span style="font-size:.82rem;opacity:.7">Nenhum contato com nome parecido.</span>') + '</div>' +
       '<input id="ra-busca-wa" placeholder="Procurar outro contato pelo nome ou número" style="' + raCampo() + 'width:100%;margin-top:6px;"><div id="ra-res-wa"></div>') : '') +
+    raAjAsaas(c, g, cb, caixa, lb) +
     lb('E-mails ou domínios do condomínio, um por linha (ex.: sindico@x.com ou @administradora.com.br). E-mails com o nome do condomínio no assunto já entram.', '<textarea id="ra-emails" rows="3" style="' + raCampo() + 'width:100%;">' + raE((g.emails || []).join('\n')) + '</textarea>') +
     lb('Reuniões e assembleias', '<div id="ra-reus">' + reu.map(linhaReu).join('') + '</div><button type="button" class="btn ghost" id="ra-mais-reu">＋ Reunião ou assembleia</button>') +
     lb('Destaques para o painel, um por linha (vão para o condomínio)', '<textarea id="ra-dest" rows="3" maxlength="1500" style="' + raCampo() + 'width:100%;">' + raE(g.destaques || '') + '</textarea>') +
@@ -448,6 +463,9 @@ function raAjustar(i){
     var marc = function(nm){ return [].map.call(a.querySelectorAll('input[name="' + nm + '"]:checked'), function(x){ return x.value; }); };
     var n = { clientes: marc('cli'), palavra: $('#ra-palavra').value.trim(), emails: $('#ra-emails').value.split(/[\s,;]+/).map(function(s){ return s.trim().toLowerCase(); }).filter(function(s){ return /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(s); }).slice(0, 60),
       destaques: $('#ra-dest').value.trim().slice(0, 1500), casosFora: g.casosFora || [], reunioes: [] };
+    var docsT = $('#ra-docs').value.split(/[\n,;]+/).map(raDig).filter(function(d){ return d; });
+    if (docsT.some(function(d){ return !raDocValido(d); })) return ($('#ra-ast').textContent = 'Confira os CPF/CNPJ do Asaas: cada um precisa ter 11 ou 14 números.');
+    n.docsAsaas = marc('doc').concat(docsT).map(raDig).filter(function(d, k, l){ return raDocValido(d) && d !== raCnpj(c) && l.indexOf(d) === k; }).slice(0, 20);
     n.whats = RA.d.csv ? marc('wa') : (g.whats || raWhats(c));
     var ruim = '';
     [].forEach.call(a.querySelectorAll('.ra-reu'), function(l){ var r = {}; [].forEach.call(l.querySelectorAll('[data-k]'), function(x){ if (x.value) r[x.getAttribute('data-k')] = x.value.trim().slice(0, 120); });
@@ -459,6 +477,18 @@ function raAjustar(i){
       .then(function(){ delete RA.rel[c.nome]; fechar(); raTabela(f); })
       .catch(function(e){ RA.cfg[c.nome] = antes; $('#ra-aj-ok').disabled = false; $('#ra-ast').textContent = 'Não foi possível salvar: ' + e.message; });
   };
+}
+// Ajustar › Asaas: CNPJ da ficha (fixo) + clientes do Asaas com nome parecido + campo livre
+function raAjAsaas(c, g, cb, caixa, lb){
+  var cn = raCnpj(c), salvos = (g.docsAsaas || []).map(raDig), ch = raChave(c.nome), cli = {};
+  ((RA.d.asaas && RA.d.asaas.linhas) || []).forEach(function(r){ var d = raDig(r['CPF ou CNPJ']); if (!raDocValido(d) || d === cn) return; var o = cli[d] = cli[d] || { d: d, nome: r['Nome'] || '', n: 0 }; o.n++; });
+  var cand = Object.keys(cli).map(function(k){ return cli[k]; }).filter(function(o){ return salvos.indexOf(o.d) >= 0 || ch.split(' ').some(function(w){ return w.length >= 4 && raTem(o.nome, w); }); });
+  var livres = salvos.filter(function(d){ return !cand.some(function(o){ return o.d === d; }); });
+  return lb('Pagamentos no Asaas: CPF/CNPJ procurados',
+    '<div style="font-size:.82rem;margin-bottom:6px;">CNPJ da ficha: ' + (raDocValido(cn) ? '<b>' + raFmtDoc(cn) + '</b>' : '<span style="color:var(--red-bright,#c33)">não cadastrado (preencha na ficha do condomínio)</span>') + '</div>' +
+    (cand.length ? '<div style="' + caixa + '">' + cand.map(function(o){ return cb('doc', o.d, salvos.indexOf(o.d) >= 0, raE(o.nome || 'sem nome') + ' <span style="opacity:.6">' + raFmtDoc(o.d) + ' · ' + o.n + ' cobr.</span>'); }).join('') + '</div>' : '') +
+    '<div style="font-size:.78rem;opacity:.8;margin:6px 0 3px;">Outros CPF/CNPJ em que o escritório cobra este condomínio no Asaas (síndico, administradora…), um por linha:</div>' +
+    '<textarea id="ra-docs" rows="2" style="' + raCampo() + 'width:100%;">' + raE(livres.map(raFmtDoc).join('\n')) + '</textarea>');
 }
 function raVer(i){
   var c = CONDOMINIOS[i], w = window.open('', '_blank');

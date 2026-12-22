@@ -29,7 +29,9 @@ ASAAS = {'linhas': [
   {'Identificador': 'a1', 'CPF ou CNPJ': '11111111000111', 'Situação': 'Recebida', 'Valor': 1500.5, 'Data de Pagamento': '05/12/2026'},
   {'Identificador': 'a2', 'CPF ou CNPJ': '11111111000111', 'Situação': 'Aguardando pagamento', 'Valor': 999, 'Data de Pagamento': ''},
   {'Identificador': 'a3', 'CPF ou CNPJ': '11111111000111', 'Situação': 'Recebida', 'Valor': 700, 'Data de Pagamento': '20/11/2026'},
-  {'Identificador': 'a4', 'CPF ou CNPJ': '22222222000122', 'Situação': 'Confirmada', 'Valor': 300, 'Data de Pagamento': '07/12/2026'}]}
+  {'Identificador': 'a4', 'CPF ou CNPJ': '22222222000122', 'Situação': 'Confirmada', 'Valor': 300, 'Data de Pagamento': '07/12/2026'},
+  {'Identificador': 'a5', 'CPF ou CNPJ': '123.456.789-01', 'Nome': 'Síndico do Beta Sul', 'Situação': 'Recebida', 'Valor': 450, 'Data de Pagamento': '08/12/2026'},
+  {'Identificador': 'a6', 'CPF ou CNPJ': '98765432100', 'Nome': 'Outra Pessoa', 'Situação': 'Recebida', 'Valor': 77, 'Data de Pagamento': '08/12/2026'}]}
 def semear():
     requests.delete(f'{F.FS}/emulator/v1/projects/{F.PROJ}/databases/(default)/documents').raise_for_status()
     for k, role in (('chefe', 'admin'), ('ana', 'membro')):
@@ -82,7 +84,7 @@ with sync_playwright() as p:
         print('   ', cel)
         alfa, beta, gama = cel
         ok(alfa[1:8] == ['3', '3', '2', '2', '1', '0', 'R$ 1.500,50'], 'Alfa: 3 casos (2 pelo cliente + 1 pela palavra), 3 concluídas, 2 pendentes, 2 WhatsApp, 1 e-mail (assunto), valor só do período')
-        ok(beta[1:4] == ['1', '1', '0'] and beta[4] == '0' and beta[7] == '—', 'Beta Sul: 1 caso, sem WhatsApp sugerido, sem CNPJ (valor —)')
+        ok(beta[1:4] == ['1', '1', '0'] and beta[4] == '0' and beta[7].startswith('—') and 'sem CNPJ na ficha' in beta[7], 'Beta Sul: 1 caso, sem WhatsApp sugerido, sem CNPJ (valor — e o motivo)')
         ok('nenhum cliente' in gama[0] or gama[1] == '0', 'Gama sem cliente ligado: avisa')
         # ver o relatório
         with ctx.expect_page() as nv: a.click('[data-ra-ver="0"]')
@@ -103,15 +105,23 @@ with sync_playwright() as p:
         rr = a.locator('.ra-reu'); rr.nth(0).locator('[data-k=d]').fill('2026-12-05'); rr.nth(0).locator('[data-k=i]').fill('18:30'); rr.nth(0).locator('[data-k=f]').fill('22:00')
         rr.nth(0).locator('[data-k=t]').select_option('Assembleia'); rr.nth(0).locator('[data-k=a]').fill('Assembleia <ordinária>')
         rr.nth(1).locator('[data-k=d]').fill('2026-12-12'); rr.nth(1).locator('[data-k=s]').select_option('nao'); rr.nth(1).locator('[data-k=i]').fill('19:00'); rr.nth(1).locator('[data-k=f]').fill('20:00')
+        ok(a.locator('input[name=doc][value="12345678901"]').count() == 1 and a.locator('input[name=doc][value="98765432100"]').count() == 0, 'Ajustar sugere o cliente do Asaas com nome parecido (e não os outros)')
+        a.check('input[name=doc][value="12345678901"]'); a.fill('#ra-docs', '123')
         a.fill('#ra-emails', 'sindico@alfa.test\nlixo'); a.fill('#ra-dest', 'Acordo fechado com a unidade 202')
+        a.click('#ra-aj-ok'); F.esperar(a, "/11 ou 14/.test(document.getElementById('ra-ast').textContent)", 5000); ok(True, 'CPF/CNPJ inválido no Ajustar: avisa e não salva')
+        a.fill('#ra-docs', '33.333.333/0001-33')
         a.click('#ra-aj-ok'); F.esperar(a, "!document.getElementById('ra-aj')", 10000)
         cfg = json.loads(dict(F.listar('dadosPrivados'))['relatoriosAuto']['json'])['condominios']['Residencial Beta Sul']
-        ok(cfg['whats'] == ['5534999990003'] and cfg['clientes'] == ['c2'] and cfg['emails'] == ['sindico@alfa.test'] and len(cfg['reunioes']) == 2, 'ajuste salvo (contato, cliente, e-mail válido, 2 reuniões)')
+        ok(cfg['whats'] == ['5534999990003'] and cfg['clientes'] == ['c2'] and cfg['emails'] == ['sindico@alfa.test'] and len(cfg['reunioes']) == 2 and cfg['docsAsaas'] == ['12345678901', '33333333000133'], 'ajuste salvo (contato, cliente, e-mail válido, 2 reuniões, 2 CPF/CNPJ do Asaas)')
         cel = a.evaluate("[...document.querySelectorAll('#ra-corpo tbody tr')].map(t=>[...t.children].slice(0,8).map(x=>x.innerText.trim()))")
-        ok(cel[1][4] == '1' and cel[1][5] == '1' and cel[1][6] == '2', 'tabela atualiza: 1 WhatsApp, 1 e-mail (pelo endereço), 2 reuniões')
+        ok(cel[1][4] == '1' and cel[1][5] == '1' and cel[1][6] == '2' and cel[1][7] == 'R$ 450,00', 'tabela atualiza: 1 WhatsApp, 1 e-mail (pelo endereço), 2 reuniões, R$ 450,00 pelo CPF do síndico')
+        ok(cel[2][7].startswith('—') and 'sem CNPJ' in cel[2][7], 'Gama sem CNPJ: mostra o motivo')
+        a.click('[data-ra-ajustar="1"]'); F.esperar(a, "!!document.getElementById('ra-aj')", 5000)
+        ok(a.locator('input[name=doc][value="12345678901"]').is_checked() and a.input_value('#ra-docs').strip() == '33.333.333/0001-33', 'Ajustar reabre com os CPF/CNPJ salvos')
+        a.click('#ra-aj-x')
         with ctx.expect_page() as nv: a.click('[data-ra-ver="1"]')
         r = nv.value; r.wait_for_load_state(); F.esperar(r, "document.body && document.body.innerText.length > 200", 15000); t = r.inner_text('body')
-        ok('Reuniões e assembleias' in t and '3h30' in t and 'não ocorreu' in t and 'Assembleia <ordinária>' in t and 'Acordo fechado' in t and 'CONTRATO DE MANUTENÇÃO <b>' in t, 'texto escapado; reuniões (3h30, não ocorreu sem horas) e destaque')
+        ok('Reuniões e assembleias' in t and '3h30' in t and 'não ocorreu' in t and 'Assembleia <ordinária>' in t and 'Acordo fechado' in t and 'R$ 450,00' in t and 'CONTRATO DE MANUTENÇÃO <b>' in t, 'texto escapado; reuniões (3h30, não ocorreu sem horas) e destaque')
         ok('Como ler' in t and 'não entram no total' in t, 'como ler das reuniões')
         r.pdf(path=os.path.join(D, base.replace('/', '-') + '-beta.pdf'), prefer_css_page_size=True, print_background=True); r.close()
         # publicar Alfa e Beta
