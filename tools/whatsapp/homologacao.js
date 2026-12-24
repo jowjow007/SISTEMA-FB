@@ -2,7 +2,9 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const setStatus=(msg,error=false)=>{$('status').textContent=msg;$('status').classList.toggle('error',error);};
 let settings,auth,firebase,me,selected=null,items=[],departments=[],busy=false,polling=false,epoch=0,selectionEpoch=0;
+let labCases=[],labEnabled=false,labGeneration=0,labBusy=false;
 function clear(){
+  labGeneration++;labCases=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;if($('aiLab').open)$('aiLab').close();$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
   epoch++;selectionEpoch++;selected=null;items=[];departments=[];me=null;
   for(const id of ['inbox','timeline','details','approval'])$(id).replaceChildren();
   $('threadHead').textContent='Selecione uma conversa';$('compose').hidden=true;$('body').value='';
@@ -64,6 +66,37 @@ async function refresh(){
     renderList();await refreshThread();
   }finally{polling=false;}
 }
+function labStatus(message,error=false){$('labStatus').textContent=message;$('labStatus').classList.toggle('error',error);}
+function showCase(){
+  const selected=labCases.find(c=>c.id===$('labCase').value);
+  $('labMessage').textContent=selected?.message||'';
+  $('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
+  $('labRun').disabled=!selected||!labEnabled||labBusy;
+}
+async function openLab(){
+  const ver=++labGeneration;labCases=[];labEnabled=false;labBusy=false;$('labCase').replaceChildren();showCase();
+  $('aiLab').showModal();labStatus('Consultando configuração…');
+  try{
+    const data=await api('/api/ai-lab');if(ver!==labGeneration||!$('aiLab').open)return;
+    labCases=data.cases;labEnabled=data.enabled;
+    for(const c of labCases){const option=el('option','',c.title);option.value=c.id;$('labCase').append(option);}
+    showCase();labStatus(labEnabled?'Pronto para teste. Limite: '+data.dailyLimit+' chamadas por dia UTC.':'API ainda desativada. Configure a chave no Worker de teste.',!labEnabled);
+  }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
+}
+async function runLab(){
+  if(labBusy||!labEnabled||!labCases.some(c=>c.id===$('labCase').value))return;
+  labBusy=true;const ver=labGeneration,id=$('labCase').value;$('labCase').disabled=true;showCase();labStatus('Gerando resposta fictícia…');
+  try{
+    const data=await api('/api/ai-lab',{caseId:id});if(ver!==labGeneration||!$('aiLab').open)return;
+    if(!data.synthetic)throw new Error('Resposta fora do laboratório.');
+    $('labOutput').textContent=data.output;
+    $('labSources').replaceChildren(...data.sources.map(s=>el('li','',s.id+' — '+s.text)));
+    if(!data.sources.length)$('labSources').append(el('li','','Nenhuma fonte recuperada.'));
+    $('labUsage').textContent='Modelo: '+data.model+' · '+(data.usage.total_tokens??'—')+' tokens · '+data.attempts+'/'+data.dailyLimit+' tentativas de hoje (UTC).';
+    $('labResult').hidden=false;labStatus('Teste concluído. Avalie o texto; não há opção de envio ao WhatsApp.');
+  }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
+  finally{if(ver===labGeneration){labBusy=false;$('labCase').disabled=false;$('labRun').disabled=!labEnabled;}}
+}
 async function start(){
   try{
     ({settings}=await import('./config.js'));
@@ -76,10 +109,15 @@ async function start(){
       clear();const e=epoch;if(!user)return;
       try{const u=await api('/api/me'),ds=await api('/api/departments');if(e!==epoch)return;
         if(u.stage!=='homologacao')throw new Error('Backend não está em homologação.');
-        me=u;departments=ds.items;$('identity').textContent=user.email+' · '+me.role;$('workspace').hidden=false;$('session').hidden=false;$('login').hidden=true;setStatus('Ambiente de teste conectado.');await refresh();
+        me=u;departments=ds.items;$('openLab').hidden=u.role!=='admin';$('identity').textContent=user.email+' · '+me.role;$('workspace').hidden=false;$('session').hidden=false;$('login').hidden=true;setStatus('Ambiente de teste conectado.');await refresh();
       }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
     });
     $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
+    $('openLab').addEventListener('click',openLab);
+    $('closeLab').addEventListener('click',()=>$('aiLab').close());
+    $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;showCase();labStatus('');});
+    $('labCase').addEventListener('change',showCase);
+    $('labRun').addEventListener('click',runLab);
     $('logout').addEventListener('click',()=>firebase.signOut(auth));
     $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
     $('search').addEventListener('input',renderList);
