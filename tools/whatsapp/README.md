@@ -26,3 +26,6 @@ Antes de publicar: provisionar Firebase de teste, D1, Queue/DLQ, segredos no Clo
 3. Importação privada e conferência dos dados (contatos, chamados, históricos integrais, anexos). Relacionar cliente por confirmação humana. Não inferir mensagens de resumos.
 4. RAG privado com filtros antes/depois da pesquisa, fontes, aprovação por advogado, limites e testes de vazamento. Inicialmente apenas sugestões.
 5. Google Drive com acesso restrito. Migração do número somente após validar titularidade WABA, grupos, backup e contingência.
+
+## Histórico do aparelho (alternativa ao backup Digisac)
+Veja [o roteiro de staging privado](../../scripts/whatsapp-history/README.md). O importador local adicional reconhece TXT Android/iOS em formato dia/mês e CSV canônico, oferece prévia de contagens sem armazenar dados, cria SQLite privado opcional e coloca todas as conversas em revisão, sem ativar RAG. Não interpreta backups Google criptografados diretamente. A carga no backend, associação segura por cliente e validação do formato efetivamente recebido continuam pendentes.
