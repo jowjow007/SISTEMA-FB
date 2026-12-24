@@ -20,21 +20,45 @@
 
   // ---------------------------------------------------------------- configuração do menu (ordem e categorias)
   // f = pasta da ferramenta; d = destino interno (só para itens promovidos); rot = nome do item promovido.
+  // 23/12/2026: organização no padrão do Rito — 4 grupos (Atendimento, Jurídico, Gestão, Escritório) com separação por traço;
+  // cada grupo tem itens soltos ou ÁREAS (area) que abrem submenu. Nenhuma aba some: tudo o que existia continua aqui.
   var MENU = [
-    // PROTÓTIPO 1 APROVADO (29/11/2026): 7 grupos. Os ids antigos (rotina, conhecimento) ficam para manter quem já tinha grupo aberto.
-    { id: 'rotina', rot: 'Dia a dia', itens: [{ f: 'agenda-teste' }, { f: 'arquivos' }, { f: 'chat' }, { f: 'conferencia-emails' }, { f: 'gmail' }, { f: 'minhas-anotacoes' }] },
-    { id: 'juridico', rot: 'Jurídico', itens: [{ f: 'documentos' }, { f: 'contratos' }, { f: 'redacao' }, { f: 'peticoes' }, { f: 'validacoes' }, { f: 'matriz-demandas' },
-      { f: 'zapsign-teste' }, { f: 'calculadoras' }, { f: 'assistente-ia' }, { f: 'sistemas' }] },
-    { id: 'condominios', rot: 'Condomínios', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Notificações' },
-      { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
-      { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do Setor' }] },
-    { id: 'conhecimento', rot: 'Aprender', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
-    { id: 'escritorio', rot: 'Escritório', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }, { f: 'numeros-escritorio' }, { f: 'sugestoes' }] },
-    { id: 'gestao', rot: 'Gestão', itens: [{ f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' },
-      { f: 'gestao', d: 'holerites', rot: 'Holerites' }, { f: 'remuneracao' }, { f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
-    { id: 'admin', rot: 'Administração', itens: [{ admin: true, rot: 'Administração do Portal' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
-      { f: 'admin-seguranca' }] }
+    { id: 'atendimento', rot: 'Atendimento', itens: [
+      { f: 'assistente-ia' },
+      { f: 'agenda-teste', d: 'agenda', rot: 'Agenda' },
+      { area: 'clientes', rot: 'Clientes', ic: 'users', itens: [{ f: 'agenda-teste', d: 'clientes', rot: 'Clientes' }, { f: 'arquivos' }, { f: 'documentos' }] },
+      { area: 'condominios', rot: 'Condomínios', ic: 'building-2', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Notificações' },
+        { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
+        { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do Setor' }] },
+      { area: 'emails', rot: 'E-mails', ic: 'mail', itens: [{ f: 'conferencia-emails' }, { f: 'gmail' }] }
+    ] },
+    { id: 'juridico', rot: 'Jurídico', itens: [
+      { area: 'processos', rot: 'Processos', ic: 'briefcase-business', itens: [{ f: 'agenda-teste', d: 'processos', rot: 'Todos os processos' }, { f: 'agenda-teste', d: 'publicacoes', rot: 'Publicações' },
+        { f: 'validacoes' }, { f: 'matriz-demandas' }, { f: 'calculadoras' }] },
+      { area: 'pecas', rot: 'Peças e petições', ic: 'file-signature', itens: [{ f: 'redacao' }, { f: 'peticoes' }, { f: 'contratos' }, { f: 'zapsign-teste' }] },
+      { f: 'sistemas' }
+    ] },
+    { id: 'gestao', rot: 'Gestão', itens: [
+      { area: 'financeiro', rot: 'Financeiro', ic: 'wallet', itens: [{ f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'remuneracao' }] },
+      { area: 'relatorios', rot: 'Relatórios', ic: 'chart-pie', itens: [{ f: 'numeros-escritorio' }, { f: 'agenda-teste', d: 'relatorios', rot: 'Relatórios da agenda' }] },
+      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' }] },
+      { area: 'compras', rot: 'Compras e patrimônio', ic: 'shopping-cart', itens: [{ f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] }
+    ] },
+    { id: 'escritorio', rot: 'Escritório', itens: [
+      { area: 'equipe', rot: 'Equipe', ic: 'users-round', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }] },
+      { f: 'chat' },
+      { f: 'minhas-anotacoes' },
+      { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
+      { f: 'sugestoes' },
+      { area: 'config', rot: 'Configurações', ic: 'settings-2', itens: [{ admin: true, rot: 'Administração do Portal' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
+        { f: 'admin-seguranca' }] }
+    ] }
   ];
+  // visão "plana" (grupo > itens), usada por quem só precisa dos itens (Todas as páginas, Novo, cabeçalho)
+  var MENU_PLANO = MENU.map(function (c) {
+    var it = []; c.itens.forEach(function (x) { if (x.area) x.itens.forEach(function (y) { it.push(y); }); else it.push(x); });
+    return { id: c.id, rot: c.rot, itens: it };
+  });
   var CATEGORIA_SOBRAS = 'escritorio';
   var RENOMEAR = { 'agenda-teste': 'Controle Jurídico', 'peticoes': 'Formatador F&B', 'contratos': 'Contratos e Propostas', 'validacoes': 'Validações Processuais',
     'zapsign-teste': 'Assinaturas Digitais', 'academia-teste': 'Academia F&B', 'organograma': 'Equipe e Organograma', 'numeros-escritorio': 'Números do Escritório',
@@ -76,9 +100,9 @@
       ['compras.recebidas', 'Compras recebidas', '[data-cp-view="recebidas"]'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas']] }
   };
   // ferramentas que só existem pelos itens promovidos (sem item principal): sem destino, abrem o primeiro liberado
-  var SO_PROMOVIDOS = { condominios: 1, gestao: 1 };
+  var SO_PROMOVIDOS = { condominios: 1, gestao: 1, 'agenda-teste': 1 };
   // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
-  window.__fbMenuCfg = { menu: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); } };
+  window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); } };
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
@@ -99,8 +123,8 @@
     return (c.nav || c.sel || []).map(function (x) { return { id: x[0], rot: x[1], sel: x[2] || '', sub: c.sel ? x[3] || '' : '', nav: !!c.nav }; });
   }
   function destino(f, id) { return destinosDe(f).filter(function (d) { return d.id === id; })[0] || null; }
-  function promovidos(f) { var r = []; MENU.forEach(function (c) { c.itens.forEach(function (i) { if (i.f === f && i.d) r.push(i); }); }); return r; }
-  function temItemPrincipal(f) { return MENU.some(function (c) { return c.itens.some(function (i) { return i.f === f && !i.d; }); }); }
+  function promovidos(f) { var r = []; MENU_PLANO.forEach(function (c) { c.itens.forEach(function (i) { if (i.f === f && i.d) r.push(i); }); }); return r; }
+  function temItemPrincipal(f) { return MENU_PLANO.some(function (c) { return c.itens.some(function (i) { return i.f === f && !i.d; }); }); }
   function promovidoDe(f, d) {   // item promovido que contém o destino d (ex.: "notificacao.prontas" -> Gerar Notificação)
     if (!d) return null;
     return promovidos(f).filter(function (i) { return d === i.d || d.indexOf(i.d + '.') === 0; })[0] || null;
@@ -234,9 +258,7 @@
       trocar(b, !!i.f && b.dataset.chave === chave(i.f, i.d));
     });
     // categoria da página aberta fica aberta
-    var ativo = lista.querySelector('.vg-cat .tab-btn.active');
-    if (ativo) { var cat = ativo.closest('.vg-cat'); if (cat && !cat.classList.contains('aberto')) cat.classList.add('aberto'); }
-    ariaCategorias();
+    aplicarAberturas();
     onde();
   }
   function onde() {
@@ -261,8 +283,8 @@
     var promo = i.f ? promovidoDe(i.f, i.d) : null;
     if (!promo && i.f && SO_PROMOVIDOS[i.f]) promo = promovidos(i.f)[0];
     var cat = null;
-    MENU.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
-    if (!cat) cat = MENU.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0];
+    MENU_PLANO.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
+    if (!cat) cat = MENU_PLANO.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0];
     var rot = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
     return { cat: cat ? cat.rot : '', rot: rot, det: det && det !== rot ? det : '', f: i.f, d: i.d, chave: promo ? i.f + '|' + promo.d : i.f };
   }
@@ -389,7 +411,7 @@
   var ESTRELAS_NA_LATERAL = true;   // protótipo 1 aprovado (29/11/2026): estrela à direita de cada página, aparece ao passar o mouse (proto.css)
   function estrelasAbas() {   // idempotente: só mexe no DOM quando algo muda
     var raiz = $('vg-menu'); if (!raiz || !P() || !ESTRELAS_NA_LATERAL) return;
-    raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
+    raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {   // (nos submenus o CSS esconde o ícone)
       if (b.classList.contains('vg-oculto')) return;
       var l = linhaDe(b), k = chaveDoBotao(b);
       if (!k) { if (!l.querySelector('.vg-est-vaga')) l.insertAdjacentHTML('afterbegin', '<span class="vg-est-vaga" aria-hidden="true"></span>'); return; }
@@ -514,32 +536,41 @@
     var usados = {};
     var abas = p.abas();
     var porPasta = {}; abas.forEach(function (t) { var f = pasta(t.url); if (f && !porPasta[f]) porPasta[f] = t; });
+    function porItem(it, cx) {
+      if (it.admin) { if (botoes.__admin__) { var sa = botoes.__admin__.querySelector('span'); if (sa && it.rot) sa.textContent = it.rot; cx.appendChild(botoes.__admin__); usados.__admin__ = 1; } return; }
+      var t = porPasta[it.f]; if (!t || !p.permitida(t.id)) return;
+      if (!it.d) {
+        var b = botoes[t.id];
+        if (!b) {   // abas que o portal põe na engrenagem (Aniversariantes, Sugestões)
+          b = document.createElement('button'); b.type = 'button'; b.className = 'tab-btn'; b.dataset.tabId = t.id;
+          b.innerHTML = p.icone(t.label) + '<span>' + esc(t.label) + '</span>';
+          b.title = t.label;
+          b.addEventListener('click', function () { p.selectTab(t.id); });
+        }
+        if (RENOMEAR[it.f]) { var sp = b.querySelector('span'); if (sp) sp.textContent = RENOMEAR[it.f]; b.title = RENOMEAR[it.f]; }
+        cx.appendChild(b); usados[t.id] = 1; return;
+      }
+      var bp = document.createElement('button'); bp.type = 'button'; bp.className = 'tab-btn vg-item vg-promo';
+      bp.dataset.vgTab = t.id; bp.dataset.vgDest = it.d; bp.dataset.vgPasta = it.f; bp.title = it.rot;
+      bp.innerHTML = p.icone(it.rot) + '<span>' + esc(it.rot) + '</span>';
+      bp.style.display = 'none';   // aparece quando a ferramenta confirmar o acesso
+      cx.appendChild(bp);
+      if (SO_PROMOVIDOS[it.f]) usados[t.id] = 1;
+    }
     MENU.forEach(function (c) {
-      var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat'; cat.dataset.cat = c.id;
+      var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat aberto'; cat.dataset.cat = c.id;
       var idItens = 'vg-cat-' + c.id;
-      cat.innerHTML = '<button type="button" class="vg-grupo-cab" aria-expanded="false" aria-controls="' + idItens + '" title="' + esc(c.rot) + '"><span class="gl-cat-tit">' + lucide(G().iconeCategoria(c.id)) + '<span>' + esc(c.rot) + '</span></span>'
-        + (window.FBIcone ? lucide('chevron-right', 'gl-chev') : ICONE_SETA) + '</button><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
+      cat.innerHTML = '<div class="rt-grupo-rot" aria-hidden="true">' + esc(c.rot) + '</div><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
       var cx = cat.querySelector('.vg-grupo-itens');
       c.itens.forEach(function (it) {
-        if (it.admin) { if (botoes.__admin__) { var sa = botoes.__admin__.querySelector('span'); if (sa && it.rot) sa.textContent = it.rot; cx.appendChild(botoes.__admin__); usados.__admin__ = 1; } return; }
-        var t = porPasta[it.f]; if (!t || !p.permitida(t.id)) return;
-        if (!it.d) {
-          var b = botoes[t.id];
-          if (!b) {   // abas que o portal põe na engrenagem (Aniversariantes, Sugestões)
-            b = document.createElement('button'); b.type = 'button'; b.className = 'tab-btn'; b.dataset.tabId = t.id;
-            b.innerHTML = p.icone(t.label) + '<span>' + esc(t.label) + '</span>';
-            b.title = t.label;
-            b.addEventListener('click', function () { p.selectTab(t.id); });
-          }
-          if (RENOMEAR[it.f]) { var sp = b.querySelector('span'); if (sp) sp.textContent = RENOMEAR[it.f]; b.title = RENOMEAR[it.f]; }
-          cx.appendChild(b); usados[t.id] = 1; return;
-        }
-        var bp = document.createElement('button'); bp.type = 'button'; bp.className = 'tab-btn vg-item vg-promo';
-        bp.dataset.vgTab = t.id; bp.dataset.vgDest = it.d; bp.dataset.vgPasta = it.f; bp.title = it.rot;
-        bp.innerHTML = p.icone(it.rot) + '<span>' + esc(it.rot) + '</span>';
-        bp.style.display = 'none';   // aparece quando a ferramenta confirmar o acesso
-        cx.appendChild(bp);
-        if (SO_PROMOVIDOS[it.f]) usados[t.id] = 1;
+        if (!it.area) return porItem(it, cx);
+        var ar = document.createElement('div'); ar.className = 'rt-area'; ar.dataset.area = it.area;
+        var idSub = 'rt-sub-' + it.area;
+        ar.innerHTML = '<button type="button" class="rt-area-cab" aria-expanded="false" aria-controls="' + idSub + '" title="' + esc(it.rot) + '">' + lucide(it.ic || 'folder') + '<span>' + esc(it.rot) + '</span>'
+          + lucide('chevron-right', 'rt-chev') + '</button><div class="rt-subs-g"><div class="rt-subs" id="' + idSub + '" role="group" aria-label="' + esc(it.rot) + '"></div></div>';
+        var sx = ar.querySelector('.rt-subs');
+        it.itens.forEach(function (y) { porItem(y, sx); });
+        cx.appendChild(ar);
       });
       raiz.appendChild(cat);
     });
@@ -570,7 +601,7 @@
     Array.prototype.slice.call(lista.children).forEach(function (n) { if (n !== raiz) n.remove(); });
     lista.appendChild(raiz);
     // ferramentas com itens promovidos: carrega o quadro em segundo plano para confirmar o que a pessoa pode abrir
-    Object.keys(SO_PROMOVIDOS).concat(['documentos']).forEach(function (f) { var t = porPasta[f]; if (t && p.permitida(t.id)) { p.quadro(t.id); vigiarQuadro(t.id); } });
+    Object.keys(SO_PROMOVIDOS).concat(['documentos']).forEach(function (f) { if (!(DESTINOS[f] || {}).nav) return; var t = porPasta[f]; if (t && p.permitida(t.id)) { p.quadro(t.id); vigiarQuadro(t.id); } });
     S.montando = false;
     atualizarDisponiveis();
     desenharFavoritos();
@@ -580,12 +611,15 @@
   }
   function aplicarAberturas() {
     var lista = $('tabstrip-list'); if (!lista) return;
-    var i = infoAtual() || {};
-    lista.querySelectorAll('.vg-cat').forEach(function (c) {
-      var temAtivo = !!c.querySelector('.tab-btn.active');
-      c.classList.toggle('aberto', !!categoriaAberta(c.dataset.cat, c.dataset.cat === 'rotina') || temAtivo);
+    S.areas = S.areas || lerLS('rt-areas', {});
+    lista.querySelectorAll('.vg-cat').forEach(function (c) { c.classList.add('aberto'); });
+    lista.querySelectorAll('.rt-area').forEach(function (ar) {
+      var temAtivo = !!ar.querySelector('.rt-subs .tab-btn.active'), id = ar.dataset.area;
+      var aberta = temAtivo ? S.areas[id] !== false : S.areas[id] === true;
+      ar.classList.toggle('ativa', temAtivo);
+      if (ar.classList.contains('aberta') !== aberta) ar.classList.toggle('aberta', aberta);
+      var cab = ar.querySelector('.rt-area-cab'); if (cab) cab.setAttribute('aria-expanded', String(aberta));
     });
-    ariaCategorias();
   }
   // mostra os itens promovidos já confirmados e esconde categorias vazias
   var tentativas = 0;
@@ -597,14 +631,22 @@
       if (ok === null) pendente = true;
       b.style.display = ok === true ? '' : 'none';
     });
-    lista.querySelectorAll('.vg-cat').forEach(function (c) {
-      var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn'), function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto'); });
-      c.style.display = tem ? '' : 'none';
-    });
+    esconderVazios(lista);
     desenharFavoritos();
     if (pendente && tentativas++ < 120) setTimeout(atualizarDisponiveis, 1000);
   }
 
+  function esconderVazios(lista) {
+    var vis = function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto'); };
+    lista.querySelectorAll('.rt-area').forEach(function (ar) {
+      var tem = Array.prototype.some.call(ar.querySelectorAll('.rt-subs .tab-btn'), vis);
+      ar.style.display = tem ? '' : 'none';
+    });
+    lista.querySelectorAll('.vg-cat').forEach(function (c) {
+      var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn'), function (b) { return vis(b) && !(b.closest('.rt-area') && b.closest('.rt-area').style.display === 'none'); });
+      c.style.display = tem ? '' : 'none';
+    });
+  }
   // ---------------------------------------------------------------- busca: ferramentas e destinos internos
   function buscar(termo) {
     var lista = $('tabstrip-list'), box = $('vg-achados'); if (!lista || !box) return;
@@ -612,11 +654,8 @@
     if (!q) { box.innerHTML = ''; atualizarDisponiveis(); aplicarAberturas(); return; }
     // itens promovidos e categorias seguem o mesmo filtro do portal
     lista.querySelectorAll('.vg-promo').forEach(function (b) { b.classList.toggle('search-hidden', norm(b.textContent).indexOf(q) < 0); });
-    lista.querySelectorAll('.vg-cat').forEach(function (c) {
-      c.classList.add('aberto');
-      var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn'), function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto'); });
-      c.style.display = tem ? '' : 'none';
-    });
+    esconderVazios(lista);
+    lista.querySelectorAll('.rt-area').forEach(function (ar) { if (ar.style.display !== 'none') ar.classList.add('aberta'); });
     ariaCategorias();
     var achou = [];
     Object.keys(DESTINOS).forEach(function (f) {
@@ -639,32 +678,32 @@
   // ---------------------------------------------------------------- menu recolhido: abas da categoria num painel ao lado
   function fecharVoo(foco) {
     var v = document.getElementById('vg-voo'); if (!v) return;
-    var c = document.querySelector('#vg-menu .vg-cat.voa');
-    if (c) { c.classList.remove('voa'); var cb = c.querySelector('.vg-grupo-cab'); if (cb) { cb.setAttribute('aria-expanded', 'false'); if (foco) cb.focus(); } }
+    var c = document.querySelector('#vg-menu .voa');
+    if (c) { c.classList.remove('voa'); var cb = c.querySelector('.rt-area-cab, .vg-grupo-cab'); if (cb) { cb.setAttribute('aria-expanded', 'false'); if (foco) cb.focus(); } }
     v.remove();
   }
-  function abrirVoo(c, cab) {
-    vigiarRecolher(); var jaAberta = c.classList.contains('voa'); fecharVoo(false); if (jaAberta) return;
-    var bts = [].slice.call(c.querySelectorAll('.vg-grupo-itens .tab-btn')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
+  function abrirVoo(c, cab, pelaPassagem) {
+    vigiarRecolher(); var jaAberta = c.classList.contains('voa'); fecharVoo(false); if (jaAberta && !pelaPassagem) return;
+    var bts = [].slice.call(c.querySelectorAll('.rt-subs .tab-btn, .vg-grupo-itens .tab-btn')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
     if (!bts.length) return;
     var v = document.createElement('div'); v.id = 'vg-voo'; v.className = 'vg-voo'; v.setAttribute('role', 'menu');
-    var tit = (cab.querySelector('.gl-cat-tit span') || cab).textContent.trim();
+    var tit = (cab.querySelector(':scope > span') || cab.querySelector('.gl-cat-tit span') || cab).textContent.trim();
     v.setAttribute('aria-label', tit);
     v.innerHTML = '<div class="vg-voo-t">' + esc(tit) + '</div>';
     bts.forEach(function (b) {
       var o = document.createElement('button'); o.type = 'button'; o.setAttribute('role', 'menuitem');
       if (b.classList.contains('active')) o.className = 'on';
       var ic = b.querySelector('svg.gl-ic'), sp = b.querySelector(':scope > span');
-      o.innerHTML = (ic ? ic.outerHTML : '') + '<span>' + esc((sp && sp.textContent.trim()) || b.title || b.getAttribute('aria-label') || '') + '</span>';
+      o.innerHTML = '<span>' + esc((sp && sp.textContent.trim()) || b.title || b.getAttribute('aria-label') || '') + '</span>';
       o.addEventListener('click', function (e) { e.stopPropagation(); fecharVoo(false); b.click(); });
       v.appendChild(o);
     });
     document.body.appendChild(v);
     c.classList.add('voa'); cab.setAttribute('aria-expanded', 'true');
     var ts = document.getElementById('tabstrip').getBoundingClientRect(), r = cab.getBoundingClientRect();
-    v.style.left = (ts.right + 8) + 'px';
-    v.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - v.offsetHeight - 8)) + 'px';
-    var p = v.querySelector('button.on') || v.querySelector('button'); if (p) p.focus();
+    v.style.left = (ts.right + 14) + 'px';
+    v.style.top = Math.max(8, Math.min(r.top + r.height / 2 - 22, innerHeight - v.offsetHeight - 8)) + 'px';
+    if (!pelaPassagem) { var p = v.querySelector('button.on') || v.querySelector('button'); if (p) p.focus(); }
   }
   document.addEventListener('keydown', function (ev) {
     var v = document.getElementById('vg-voo'); if (!v) return;
@@ -677,7 +716,18 @@
   });
   window.addEventListener('resize', function () { fecharVoo(false); });
   document.addEventListener('click', function (ev) { var v = document.getElementById('vg-voo');
-    if (v && !v.contains(ev.target) && !(ev.target.closest && ev.target.closest('.vg-cat.voa > .vg-grupo-cab'))) fecharVoo(false); }, true);
+    if (v && !v.contains(ev.target) && !(ev.target.closest && ev.target.closest('.voa > .rt-area-cab, .vg-cat.voa > .vg-grupo-cab'))) fecharVoo(false); }, true);
+  // menu recolhido: passar o mouse na área já mostra o submenu (e sai quando o mouse vai para outro lugar)
+  var tVoo = null;
+  document.addEventListener('mouseover', function (ev) {
+    var ts = document.getElementById('tabstrip'); if (!ts || !ts.classList.contains('collapsed')) return;
+    var cab = ev.target.closest && ev.target.closest('.rt-area > .rt-area-cab');
+    var v = document.getElementById('vg-voo');
+    if (cab) { clearTimeout(tVoo); if (!cab.parentNode.classList.contains('voa')) abrirVoo(cab.parentNode, cab, true); return; }
+    if (v && (v.contains(ev.target))) { clearTimeout(tVoo); return; }
+    if (v && ev.target.closest && ev.target.closest('#tabstrip')) { clearTimeout(tVoo); tVoo = setTimeout(function () { fecharVoo(false); }, 120); return; }
+    if (v) { clearTimeout(tVoo); tVoo = setTimeout(function () { fecharVoo(false); }, 260); }
+  });
   var vooObs = null;
   function vigiarRecolher() { var ts = document.getElementById('tabstrip'); if (vooObs || !ts) return;
     vooObs = new MutationObserver(function () { if (!ts.classList.contains('collapsed')) fecharVoo(false); }); vooObs.observe(ts, { attributes: true, attributeFilter: ['class'] }); }
@@ -687,8 +737,21 @@
     var t = ev.target;
     var ea = t.closest && t.closest('.vg-aba-est');
     if (ea) { ev.stopPropagation(); ev.preventDefault(); confirmarFavorito(ea.dataset.k, ea.dataset.rot); return; }
-    var cab = t.closest && t.closest('.vg-cat > .vg-grupo-cab');
+    var acab = t.closest && t.closest('.rt-area > .rt-area-cab');
     var ts0 = document.getElementById('tabstrip');
+    if (acab && ts0 && ts0.classList.contains('collapsed')) { ev.stopPropagation(); abrirVoo(acab.parentNode, acab, false); return; }
+    if (acab) {
+      var ar = acab.parentNode, id = ar.dataset.area, abrir = !ar.classList.contains('aberta');
+      S.areas = S.areas || {}; S.areas[id] = abrir; gravarLS('rt-areas', S.areas);
+      // abrir uma área fechada que não está em uso leva ao primeiro item dela (como no Rito)
+      if (abrir && !ar.querySelector('.rt-subs .tab-btn.active')) {
+        var prim = [].slice.call(ar.querySelectorAll('.rt-subs .tab-btn')).filter(function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); })[0];
+        if (prim) prim.click();
+      }
+      aplicarAberturas();
+      return;
+    }
+    var cab = t.closest && t.closest('.vg-cat > .vg-grupo-cab');
     if (cab && ts0 && ts0.classList.contains('collapsed')) { ev.stopPropagation(); abrirVoo(cab.parentNode, cab); return; }
     if (cab) {
       var c = cab.parentNode; c.classList.toggle('aberto');
@@ -696,6 +759,8 @@
       ariaCategorias();
       return;
     }
+    var subA = t.closest && t.closest('.rt-subs .tab-btn');   // escolher uma página do submenu deixa a área aberta
+    if (subA) { var arA = subA.closest('.rt-area'); if (arA) { S.areas = S.areas || {}; S.areas[arA.dataset.area] = true; gravarLS('rt-areas', S.areas); } }
     var promo = t.closest && t.closest('.vg-promo');
     if (promo) { P().selectTab(promo.dataset.vgTab, { destino: promo.dataset.vgDest }); return; }
     var fav = t.closest && t.closest('.vg-fav-item');

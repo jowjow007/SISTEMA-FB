@@ -157,3 +157,34 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
+
+/* Véu das janelas por cima (23/12/2026, padrão Rito): o fundo atrás de uma janela escurece e ganha um leve desfoque. */
+(function () {
+  'use strict';
+  try {
+    var st = document.createElement('style');
+    st.textContent = '.rt-veu{-webkit-backdrop-filter:blur(5px) saturate(.9)!important;backdrop-filter:blur(5px) saturate(.9)!important;}'
+      + '@media (prefers-reduced-transparency:reduce){.rt-veu{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;}}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+  var SEL = '[class*="ackdrop"],[id*="ackdrop"],[class*="verlay"],[id*="verlay"],[class*="fundo"],[id*="fundo"],[class*="modal"],[id*="modal"],[class*="ightbox"],[class*="visor"],[id*="visor"]';
+  var pend = 0;
+  function alfa(c) { var m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; var p = m[1].split(','); return p.length > 3 ? parseFloat(p[3]) : 1; }
+  function marcar() {
+    pend = 0;
+    var W = window.innerWidth, H = window.innerHeight;
+    document.querySelectorAll(SEL).forEach(function (el) {
+      if (el.classList.contains('rt-veu')) return;
+      var cs = getComputedStyle(el); if (cs.position !== 'fixed' || cs.display === 'none') return;
+      var a = alfa(cs.backgroundColor); if (a < 0.08 || a > 0.97) return;
+      var r = el.getBoundingClientRect(); if (r.width < W * 0.9 || r.height < H * 0.9) return;
+      el.classList.add('rt-veu');
+    });
+  }
+  function agendar() { if (!pend) pend = setTimeout(marcar, 150); }
+  function iniciar() {
+    agendar();
+    new MutationObserver(agendar).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
