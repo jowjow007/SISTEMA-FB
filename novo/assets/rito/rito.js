@@ -2,7 +2,7 @@
    VERSÃO NOVA (/novo/) — peças do visual no padrão do Rito (23/12/2026). Estilos em rito.css.
    - Lateral: marca no topo, rótulo "Atendimento", alça de recolher na borda, cartão do usuário (foto, nome, cargo, sair),
      nome ao passar o mouse com o menu recolhido.
-   - Topo: data, equipe online (verde/amarelo), chave sol/lua no centro, + Novo como botão principal.
+   - Topo: equipe online (verde/amarelo) e chave sol/lua no centro. Perfil com foto e + Novo ficam onde estavam.
    - Véu: janelas por cima escurecem e desfocam o que fica atrás.
    Não move os botões que outras partes da casca reposicionam sozinhas (busca, Assistente, Agenda, + Novo, marca):
    usa a ordem do CSS e, para o + Novo e a marca, uma cópia que aciona o original.
@@ -14,7 +14,6 @@
   var DESK = window.matchMedia('(min-width:861px)');
   var IC = function (n, c) { return window.FBIcone ? window.FBIcone(n, c) : ''; };
   var P = function () { return window.__fbPortal; };
-  var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   var PAPEL = { admin: 'Administrador', gestor: 'Gestor', cliente: 'Cliente', membro: 'Membro', conselheiro: 'Conselheiro', sindico: 'Síndico' };
   var SOL = '<svg class="tema-icone-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
   var LUA = '<svg class="tema-icone-lua" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
@@ -26,8 +25,7 @@
     var tb = $('topbar'); if (!tb) return;
     if (!$('rt-top-esq')) {
       var esq = document.createElement('div'); esq.id = 'rt-top-esq'; esq.className = 'rt-top-esq';
-      var d = new Date();
-      esq.innerHTML = '<span class="rt-data" title="Hoje">' + IC('calendar-days') + d.getDate().toString().padStart(2, '0') + ' ' + MESES[d.getMonth()] + '</span><div class="rt-online" id="rt-online" aria-live="polite"></div>';
+      esq.innerHTML = '<div class="rt-online" id="rt-online" aria-live="polite"></div>';
       tb.insertBefore(esq, tb.firstChild);
       var e1 = document.createElement('div'); e1.className = 'rt-esp rt-esp1'; tb.insertBefore(e1, esq.nextSibling);
       var meio = document.createElement('div'); meio.id = 'rt-top-meio'; meio.className = 'rt-top-meio';
@@ -47,21 +45,6 @@
       new MutationObserver(pintarTema).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       pintarTema();
     }
-    // + Novo no topo: aciona o botão original (que continua na lateral, escondido) e põe o menu embaixo deste
-    if (!$('rt-novo')) {
-      var nv = document.createElement('button'); nv.type = 'button'; nv.id = 'rt-novo'; nv.className = 'rt-novo';
-      nv.setAttribute('aria-haspopup', 'menu'); nv.setAttribute('aria-controls', 'pt-menu-novo');
-      nv.innerHTML = IC('plus') + '<span>Novo</span>';
-      nv.addEventListener('click', function (ev) {
-        ev.stopPropagation(); var o = $('pt-novo'); if (!o) return; o.click();
-        var m = $('pt-menu-novo'); if (!m || !m.classList.contains('on')) return;
-        var r = nv.getBoundingClientRect();
-        m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8)) + 'px';
-        m.style.top = Math.round(r.bottom + 6) + 'px';
-      });
-      tb.appendChild(nv);
-    }
-    var nvo = $('pt-novo'), nvt = $('rt-novo'); if (nvo && nvt) nvt.style.display = nvo.style.display === 'none' ? 'none' : '';
   }
   function pintarTema() {
     var b = $('rt-tema'); if (!b) return; var e = escuro();
@@ -103,36 +86,6 @@
       new MutationObserver(pintarAlca).observe(ts, { attributes: true, attributeFilter: ['class'] });
       pintarAlca();
     }
-    // rodapé: cartão do usuário (a foto e o nome continuam sendo pintados pela casca no mesmo botão)
-    var rod = $('rt-rodape');
-    if (!rod) {
-      rod = document.createElement('div'); rod.id = 'rt-rodape'; rod.className = 'rt-rodape';
-      rod.innerHTML = '<div class="rt-cartao"><button type="button" class="rt-sair" id="rt-sair" title="Sair da conta" aria-label="Sair da conta">' + IC('log-out') + '</button></div>';
-      ts.appendChild(rod);
-      $('rt-sair').addEventListener('click', function () { var b = $('mobile-logout-btn'); if (b) b.click(); });
-    }
-    var av = $('gl-topo-perfil'), cartao = rod.querySelector('.rt-cartao');
-    if (av && av.parentNode !== cartao) {
-      cartao.insertBefore(av, cartao.firstChild);
-      if (!av.dataset.rt) {
-        av.dataset.rt = '1';
-        // o painel do perfil abre para cima do cartão (antes abria embaixo do topo)
-        av.addEventListener('click', function () { setTimeout(function () {
-          var pop = $('gl-perfil-pop'); if (!pop || pop.hidden) return; var rr = av.getBoundingClientRect();
-          pop.style.right = 'auto'; pop.style.left = Math.round(rr.left) + 'px';
-          pop.style.top = Math.max(8, Math.round(rr.top - pop.offsetHeight - 10)) + 'px';
-        }, 0); });
-      }
-    }
-    if (av) {
-      var nome = av.querySelector('.gl-topo-nome'), quem = av.querySelector('.rt-quem');
-      if (!quem) { quem = document.createElement('span'); quem.className = 'rt-quem'; av.appendChild(quem); }
-      if (nome && nome.parentNode !== quem) quem.insertBefore(nome, quem.firstChild);
-      var cg = quem.querySelector('.rt-cargo'); if (!cg) { cg = document.createElement('span'); cg.className = 'rt-cargo'; quem.appendChild(cg); }
-      var pf = P() && P().perfil && P().perfil();
-      var txt = pf ? (pf.cargo || PAPEL[pf.role] || 'Membro') : '';
-      if (cg.textContent !== txt) cg.textContent = txt;
-    }
   }
   function pintarAlca() {
     var ts = $('tabstrip'), a = ts && ts.querySelector('.rt-alca'); if (!a) return;
@@ -155,11 +108,9 @@
   }
   document.addEventListener('mouseover', function (ev) {
     var ts = $('tabstrip'); if (!ts || !ts.classList.contains('collapsed') || !DESK.matches) { esconderDica(); return; }
-    var t = ev.target.closest && ev.target.closest('#tabstrip .vg-grupo-itens > .vg-linha > .tab-btn, #tabstrip .vg-home, #tabstrip #pt-nav-mapa, #rt-marca, #gl-topo-perfil, #rt-sair, #tabstrip .vg-fav-item');
+    var t = ev.target.closest && ev.target.closest('#tabstrip .vg-grupo-itens > .vg-linha > .tab-btn, #tabstrip .vg-home, #tabstrip #pt-nav-mapa, #rt-marca, #tabstrip .vg-fav-item');
     if (!t || t.closest('.rt-area')) { esconderDica(); return; }
     if (t.id === 'rt-marca') return mostrarDica(t, 'Fonseca e Braga', 'Portal do escritório');
-    if (t.id === 'gl-topo-perfil') { var pf = P() && P().perfil && P().perfil(); return mostrarDica(t, pf ? (pf.displayName || pf.email || '') : 'Meu perfil', pf ? (pf.cargo || PAPEL[pf.role] || '') : ''); }
-    if (t.id === 'rt-sair') return mostrarDica(t, 'Sair da conta');
     var sp = t.querySelector(':scope > span'); mostrarDica(t, (sp && sp.textContent.trim()) || t.title || t.getAttribute('aria-label') || '');
   });
   document.addEventListener('scroll', esconderDica, true);
