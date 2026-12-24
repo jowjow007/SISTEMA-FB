@@ -193,6 +193,7 @@
       <button class="send-btn" id="btn-enviar" title="Enviar">➤</button>
     </div>
     <div class="composer-hint">Enter envia • Shift+Enter quebra linha</div>
+    <div class="composer-hint" title="CPF, CNPJ, RG, OAB, e-mail, telefone, CEP, cartão, conta bancária e chave Pix são trocados por marcadores antes de ir para o Google e voltam no lugar na resposta. Nomes e números de processo continuam indo.">&#128274; Documentos, telefones, e-mails e contas são escondidos antes de ir para a IA</div>
   </div>
 </div>
 
@@ -201,6 +202,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
 <script src="gemini-config.js"></script>
+<script src="sigilo.js?v=410"></script>
 <script>
 (function(){
   "use strict";
@@ -310,11 +312,18 @@
     if (!GEMINI_WORKER_URL || GEMINI_WORKER_URL === 'COLE_AQUI_A_URL_DO_SEU_WORKER'){
       return Promise.reject(new Error('O endereço do Worker ainda não foi configurado em tools/assistente-ia/gemini-config.js.'));
     }
+    // v410: sigilo antes da IA (sigilo.js). CPF, CNPJ, RG, OAB, e-mail, telefone, CEP, cartão, conta e Pix viram
+    // marcadores antes de sair do navegador e voltam no lugar na resposta. Sem o sigilo.js carregado, não envia.
+    if (!window.SIGILO || !SIGILO.ativo){
+      return Promise.reject(new Error('A proteção de dados pessoais não carregou neste navegador. Recarregue a página (Ctrl+F5) e tente de novo.'));
+    }
+    var mapa = SIGILO.novoMapa();
+    var conteudos = historico.filter(function(m){ return !m.erro; }).map(function(m){
+      return { role: m.role, parts: [{ text: SIGILO.ocultar(m.texto, mapa) }] };
+    });
     var body = {
-      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: historico.filter(function(m){ return !m.erro; }).map(function(m){
-        return { role: m.role, parts: [{ text: m.texto }] };
-      }),
+      system_instruction: { parts: [{ text: SYSTEM_PROMPT + (SIGILO.total(mapa) ? '\n\n' + SIGILO.AVISO_MARCADORES : '') }] },
+      contents: conteudos,
       generationConfig: { temperature: 0.7, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } }
     };
     if (comBusca) body.tools = [{ google_search: {} }];
@@ -338,7 +347,7 @@
     }).then(function(data){
       var cand = data.candidates && data.candidates[0];
       var texto = cand && cand.content && cand.content.parts
-        ? cand.content.parts.map(function(p){ return p.text || ''; }).join('')
+        ? SIGILO.revelar(cand.content.parts.map(function(p){ return p.text || ''; }).join(''), mapa)
         : '';
       if (!texto){
         var motivo = cand && cand.finishReason;

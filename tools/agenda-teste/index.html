@@ -1748,6 +1748,7 @@ function renderProcessos(){
 var abaCaso = 'atividades';
 function abrirCaso(id, aba){
   var k = caso(id); if (!k) return; if (aba) abaCaso = aba;
+  if (abaCaso === 'cnj' && !temCnj(k)) abaCaso = 'atividades';
   var hk = historico('k:' + id, function(){ return db.collection(COLS.atividades).where('casoId', '==', id); }, function(){ inval(); if ($('#fundo-caso')) abrirCaso(id); });
   var velho = $('#fundo-caso'); if (velho) velho.remove();
   var ats = (ix().porCaso.get(k.id) || []).filter(function(a){ return !a.paiId; }).sort(function(x, y){ return (x.concluida - y.concluida) || (x.data || '9').localeCompare(y.data || '9'); });
@@ -1775,6 +1776,8 @@ function abrirCaso(id, aba){
   } else if (abaCaso === 'publicacoes'){
     corpo = k.numero ? (pubs.length ? pubs.map(function(p){ return '<div class="cm"><div class="q"><span><b>' + dataBR(p.disponibilizacao) + '</b> · ' + esc(p.fonte) + ' · ' + esc(p.tipoAto) + '</span><span class="pill ' + p.status + '">' + p.status.toUpperCase() + '</span></div>' + esc(p.texto) + '</div>'; }).join('')
       : '<div class="aviso">Nenhuma publicação recebida para este número.</div>') : '<div class="aviso">Casos sem número de processo não recebem publicações.</div>';
+  } else if (abaCaso === 'cnj'){
+    corpo = htmlCnj(k);
   } else {
     corpo = '<dl class="ficha" style="margin-top:0;"><dt>Número interno</dt><dd>' + (codCaso(k) ? '<span class="cod" style="font-size:.86rem;">' + codCaso(k) + '</span>' : '<span class="sutil">ainda sem número</span>') + '</dd>' +
       '<dt>Tipo</dt><dd>' + (k.tipo === 'processo' ? 'Processo judicial' : 'Caso / consultivo') + '</dd>' + (k.sistema ? '<dt>Sistema</dt><dd>' + esc(k.sistema) + '</dd>' : '') +
@@ -1799,6 +1802,7 @@ function abrirCaso(id, aba){
       '<div><b>Responsável:</b> ' + esc(usuario(k.responsavel).nome) + ' &nbsp; <b>Fase:</b> ' + esc(k.fase) + ' &nbsp; <span class="pill ' + (k.status === 'arquivado' ? 'arquivado' : k.tipo) + '">' + (k.status === 'arquivado' ? 'ARQUIVADO' : 'ATIVO') + '</span></div></div>' +
     '<div class="abas" style="margin-left:0;"><button data-ab="atividades" class="' + (abaCaso === 'atividades' ? 'on' : '') + '">Atividades <span class="n">' + ats.length + '</span></button>' +
       '<button data-ab="publicacoes" class="' + (abaCaso === 'publicacoes' ? 'on' : '') + '">Publicações' + (pubs.length ? ' <span class="n">' + pubs.length + '</span>' : '') + '</button>' +
+      (temCnj(k) ? '<button data-ab="cnj" class="' + (abaCaso === 'cnj' ? 'on' : '') + '" title="Andamentos no DataJud, a base pública do CNJ">Tribunal (CNJ)' + (DJ[k.id] && DJ[k.id].novos ? ' <span class="n">' + DJ[k.id].novos + ' novo' + (DJ[k.id].novos > 1 ? 's' : '') + '</span>' : '') + '</button>' : '') +
       '<button data-ab="linha" class="' + (abaCaso === 'linha' ? 'on' : '') + '">Linha do tempo' + (LINHA[k.id] && LINHA[k.id].itens.length ? ' <span class="n">' + LINHA[k.id].itens.length + '</span>' : '') + '</button>' +
       '<button data-ab="dados" class="' + (abaCaso === 'dados' ? 'on' : '') + '">Dados</button></div>' +
     '<div class="aba" style="margin-left:0;">' + corpo + '</div>', (k.tipo === 'processo' ? 'tarefa' : 'compromisso') + ' largo');
@@ -1811,9 +1815,63 @@ function abrirCaso(id, aba){
   $$('[data-at]', f).forEach(function(r){ r.onclick = function(){ f.remove(); abrirDetalhe(r.getAttribute('data-at')); }; });
   $$('[data-cli]', f).forEach(function(r){ r.onclick = function(){ f.remove(); abrirCliente(r.getAttribute('data-cli')); }; });
   if ($('#k-novaat', f)) $('#k-novaat', f).onclick = function(){ f.remove(); formAtividade(null, {casoId:k.id, responsavel:k.responsavel}); };
+  if ($('#k-cnj-novo', f)) $('#k-cnj-novo', f).onclick = function(){ carregarCnj(k, true); };
+  if ($('#k-cnj-mais', f)) $('#k-cnj-mais', f).onclick = function(){ DJ[k.id].lim += 200; abrirCaso(k.id); };
   if ($('#k-linha-mais', f)) $('#k-linha-mais', f).onclick = function(){ LINHA[k.id].lim += 300; abrirCaso(k.id); };
 }
 var LINHA = {};
+// ================= v410: ANDAMENTOS PELO DATAJUD (CNJ) =================
+// O Worker portal-fb-datajud (tools/agenda-teste/datajud-worker.js) consulta a API pública do DataJud pelo número do
+// processo e devolve os andamentos. Nada é gravado no Firestore: o que fica guardado é só, neste navegador, a data do
+// andamento mais novo que a pessoa já viu, para marcar como NOVO o que chegou depois.
+var DATAJUD_URL = 'https://portal-fb-datajud.jowjow07.workers.dev';
+var DJ = {};
+function temCnj(k){ return k && k.tipo === 'processo' && soDig(k.numero).length === 20; }
+function djVisto(id, v){ var c = 'fbAgDjVisto:' + id; try { if (v) localStorage.setItem(c, v); return localStorage.getItem(c) || ''; } catch (e) { return ''; } }
+function djQuando(iso){ var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + (/T00:00:00(\.0+)?Z$/.test(iso) ? '' : ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})); }
+function carregarCnj(k, novo){
+  var st = DJ[k.id] = {pronto:false, carregando:true, lim:200, novos:(DJ[k.id] && DJ[k.id].novos) || 0, inicio:Date.now()};
+  if ($('#fundo-caso')) abrirCaso(k.id);
+  var u = auth.currentUser;
+  (u ? u.getIdToken() : Promise.reject(new Error('Faça login no portal.'))).then(function(tk){
+    return fetch(DATAJUD_URL, {method:'POST', headers:{'Content-Type':'application/json', 'Authorization':'Bearer ' + tk}, body:JSON.stringify({numero:soDig(k.numero), novo:!!novo})});
+  }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('Erro ' + r.status + ' ao consultar o CNJ.')); return j; }); })
+    .then(function(j){
+      var visto = djVisto(k.id), movs = j.movimentos || [];
+      movs.forEach(function(m){ m.novo = !!visto && m.data > visto; });
+      st.novos = movs.filter(function(m){ return m.novo; }).length;
+      st.visto = visto; st.dados = j;
+      if (movs.length && (!visto || movs[0].data > visto)) djVisto(k.id, movs[0].data);   // da próxima vez, só o que vier depois é NOVO
+    }).catch(function(e){
+      st.erro = /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Não foi possível falar com o serviço do CNJ. Confira a internet; se continuar, o serviço (Worker portal-fb-datajud) pode ainda não estar instalado.' : e.message;
+    }).then(function(){ st.pronto = true; st.carregando = false; if ($('#fundo-caso')) abrirCaso(k.id); });
+}
+function htmlCnj(k){
+  var st = DJ[k.id];
+  if (!st){ setTimeout(function(){ carregarCnj(k, false); }, 0); return '<p class="aviso">Consultando o CNJ…</p>'; }
+  if (st.carregando) return '<p class="aviso">Consultando o DataJud (CNJ)… às vezes leva até meio minuto.</p>';
+  var btn = '<button class="btn sec mini" id="k-cnj-novo" title="Consulta o CNJ agora, sem usar a cópia guardada">Consultar de novo</button>';
+  if (st.erro) return '<p class="aviso">' + esc(st.erro) + '</p>' + btn;
+  var j = st.dados;
+  var rodape = '<p class="sutil" style="font-size:.75rem;margin-top:10px;">Fonte: DataJud, a base pública do CNJ. Costuma atrasar alguns dias e mostra só o nome de cada andamento, não o texto da decisão. Para o texto, veja Publicações ou o processo no tribunal.</p>';
+  if (!j.encontrado) return '<div class="aviso">O CNJ não encontrou este número no DataJud (' + esc(j.tribunal) + '). Processos muito novos, em segredo de justiça ou de sistemas que ainda não mandam dados ao CNJ podem não aparecer. Confira também se o número do cadastro está certo.</div>' + btn + rodape;
+  var movs = j.movimentos || [];
+  var cab = '<div class="cm" style="background:transparent;padding:0 0 8px;margin:0;">' +
+    '<div><b>' + esc(j.classe || 'Processo') + '</b>' + (j.grau ? ' · ' + esc(j.grau) : '') + ' · ' + esc(j.tribunal) + '</div>' +
+    (j.orgao ? '<div class="sutil">' + esc(j.orgao) + '</div>' : '') +
+    (j.assuntos && j.assuntos.length ? '<div class="sutil">Assunto: ' + esc(j.assuntos.join(', ')) + '</div>' : '') +
+    ((j.graus || []).length > 1 ? '<div class="sutil">Também em: ' + j.graus.slice(1).map(function(g){ return esc(g.grau + (g.orgao ? ' (' + g.orgao + ')' : '')); }).join('; ') + '</div>' : '') +
+    (j.sigilo ? '<div class="vermelho" style="font-size:.8rem;">O CNJ marca este processo com nível de sigilo ' + esc(j.sigilo) + '.</div>' : '') +
+    '<div class="sutil" style="font-size:.75rem;margin-top:4px;">' + (j.ajuizamento ? 'Ajuizado em ' + dataBR(j.ajuizamento) + ' · ' : '') + (j.atualizadoEm ? 'tribunal atualizou no CNJ em ' + djQuando(j.atualizadoEm) + ' · ' : '') +
+      'consultado ' + (j.consultadoEm ? 'em ' + djQuando(j.consultadoEm) : '') + (j.doCache ? ' (cópia de até 3 h)' : '') + '</div></div>';
+  var lista = !movs.length ? '<div class="aviso">O CNJ tem este processo, mas sem andamentos.</div>' :
+    (st.novos ? '<p style="margin:0 0 8px;"><span class="pill nova">' + st.novos + ' NOVO' + (st.novos > 1 ? 'S' : '') + '</span> <span class="sutil">desde a última vez que você abriu esta aba</span></p>' : '') +
+    movs.slice(0, st.lim).map(function(m){
+      return '<div class="cm"' + (m.novo ? ' style="border-left:3px solid var(--red-bright);"' : '') + '><div class="q"><span><b>' + djQuando(m.data) + '</b>' + (m.grau && (j.graus || []).length > 1 ? ' · ' + esc(m.grau) : '') + '</span>' +
+        (m.novo ? '<span class="pill nova">NOVO</span>' : '') + '</div><div>' + esc(m.nome) + (m.compl ? ' <span class="sutil">· ' + esc(m.compl) + '</span>' : '') + '</div></div>';
+    }).join('') + (movs.length > st.lim ? '<button class="btn sec mini" id="k-cnj-mais">Mostrar mais (' + (movs.length - st.lim).toLocaleString('pt-BR') + ')</button> ' : '');
+  return cab + lista + '<div style="margin-top:8px;">' + btn + '</div>' + rodape;
+}
 function formCaso(k, pre){
   var novo = !k; k = k || Object.assign({tipo:'processo', titulo:'', clientes:[], contraria:'', contrariaIds:[], numero:'', tribunal:'', orgao:'', sistema:'', distribuicao:'', area:'Cível', fase:'Inicial', responsavel:EU, status:'ativo', valor:'', obs:'', etiquetas:[]}, pre || {});
   var cls = k.clientes.slice(), contraIds = (k.contrariaIds || []).slice();
