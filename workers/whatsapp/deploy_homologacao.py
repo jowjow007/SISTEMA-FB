@@ -1,0 +1,186 @@
+"""Deploy only the existing FB SAC development Worker. No data migrations or sends."""
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+WORKER = "portal-fb-whatsapp-dev"
+DB_ID = "5fc782c4-a605-4e80-b7cf-d9e3b30e59af"
+INBOUND, DLQ = "fb-wa-in-dev", "fb-wa-in-dlq-dev"
+BASE = "https://portal-fb-whatsapp-dev.jowjow07.workers.dev"
+ROOT = Path(__file__).resolve().parent
+BRANCH = "refs/heads/feature/fb-whatsapp-ai"
+FIXED = {
+    "PORTAL_ORIGIN": "https://portal-fb-sac-dev.pages.dev",
+    "FIREBASE_PROJECT_ID": "fb-sac---teste",
+    "STAGE": "homologacao",
+    "META_API_VERSION": "v27.0",
+    "META_SEND_ENABLED": "false",
+    "AI_DRAFT_ENABLED": "false",
+    "OPENAI_SYNTHETIC_LAB_ENABLED": "false",
+    "ANTHROPIC_SYNTHETIC_LAB_ENABLED": "false",
+    "GEMINI_SYNTHETIC_LAB_ENABLED": "true",
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
+}
+SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")
+
+
+def fail(message):
+    raise SystemExit(message)
+
+
+def api(method, path, body=None):
+    account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+    request = urllib.request.Request(
+        "https://api.cloudflare.com/client/v4/accounts/" + account + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"],
+                 "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        fail(f"Cloudflare API: HTTP {exc.code}; no response body printed.")
+    except (OSError, ValueError):
+        fail("Cloudflare API unavailable or invalid response.")
+    if not result.get("success"):
+        fail("Cloudflare API rejected request.")
+    return result["result"]
+
+
+def find_queue(name):
+    result = api("GET", "/queues?" + urllib.parse.urlencode({"name": name}))
+    exact = [q for q in result if q.get("queue_name") == name]
+    if len(exact) > 1:
+        fail("Ambiguous queue; no deployment.")
+    return exact[0] if exact else None
+
+
+def verify_queue(q, name):
+    if not q:
+        return
+    consumers, producers = q.get("consumers", []), q.get("producers", [])
+    if name == DLQ and (consumers or producers):
+        fail("DLQ already has bindings; review before continuing.")
+    if name == INBOUND and (any(c.get("script_name") != WORKER or c.get("type") != "worker" for c in consumers)
+        or any(p.get("script") != WORKER or p.get("type") != "worker" for p in producers)):
+        fail("Inbound queue is bound to another service; no deployment.")
+    if q.get("consumers_total_count", len(consumers)) != len(consumers) or q.get("producers_total_count", len(producers)) != len(producers):
+        fail("Incomplete queue metadata; no deployment.")
+
+
+def config():
+    return {"name": WORKER, "main": "worker.js", "compatibility_date": "2026-12-24",
+            "keep_vars": True, "workers_dev": True, "vars": FIXED,
+            "d1_databases": [{"binding": "DB", "database_name": "fb-whatsapp-dev", "database_id": DB_ID,
+                              "migrations_dir": "migrations"}],
+            "queues": {"producers": [{"binding": "INBOUND_QUEUE", "queue": INBOUND}],
+                       "consumers": [{"queue": INBOUND, "max_retries": 5, "dead_letter_queue": DLQ}]}}
+
+
+def main():
+    if os.getenv("GITHUB_REF") != BRANCH or os.getenv("GITHUB_REPOSITORY") != "jowjow007/SISTEMA-FB":
+        fail("Only the authorized repository and homologation branch may deploy.")
+    if not os.getenv("CLOUDFLARE_API_TOKEN") or not os.getenv("CLOUDFLARE_ACCOUNT_ID"):
+        print("Deployment skipped: awaiting Cloudflare authorization.")
+        return
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", os.environ["CLOUDFLARE_ACCOUNT_ID"]):
+        fail("Invalid Cloudflare account identifier.")
+    supplied = {name: os.getenv(name, "") for name in SECRET_NAMES}
+    if any(supplied.values()) and not all(supplied.values()):
+        fail("Webhook credentials incomplete; no changes.")
+    if all(supplied.values()):
+        if not re.fullmatch(r"[0-9]{10,20}", supplied["META_PHONE_NUMBER_ID"]) or not re.fullmatch(r"[0-9]{10,15}", supplied["TEST_RECIPIENTS"]):
+            fail("Configure exactly one test phone ID and one allowlisted recipient.")
+        if len(supplied["META_VERIFY_TOKEN"]) < 32 or len(supplied["META_APP_SECRET"]) < 16:
+            fail("Invalid webhook secret configuration.")
+    settings = api("GET", f"/workers/scripts/{WORKER}/settings")
+    bindings = {b.get("name"): b for b in settings.get("bindings", [])}
+    if bindings.get("DB", {}).get("database_id") != DB_ID:
+        fail("Existing Worker does not bind the expected D1 database.")
+    for name in ("STAGE", "FIREBASE_PROJECT_ID", "PORTAL_ORIGIN"):
+        if bindings.get(name, {}).get("text") != FIXED[name]:
+            fail("Existing Worker is not the expected homologation environment.")
+    if bindings.get("GEMINI_API_KEY", {}).get("type") != "secret_text":
+        fail("Existing Gemini secret missing; no deployment.")
+    for name, b in bindings.items():
+        if b.get("type") not in ("plain_text", "secret_text") and name not in ("DB", "INBOUND_QUEUE"):
+            fail("Unexpected resource binding; review before deploying.")
+    if any(name in FIXED and b.get("type") == "secret_text" for name, b in bindings.items()):
+        fail("Existing secret conflicts with config; no deployment.")
+    if all(supplied.values()) and any(name in bindings and bindings[name].get("type") != "secret_text" for name in SECRET_NAMES):
+        fail("Existing plaintext webhook variable must be reviewed before replacing.")
+    if "INBOUND_QUEUE" in bindings and bindings["INBOUND_QUEUE"].get("queue_name") != INBOUND:
+        fail("Existing inbound queue binding does not match.")
+    for name in (DLQ, INBOUND):
+        verify_queue(find_queue(name), name)
+    for name in (DLQ, INBOUND):
+        if find_queue(name) is None:
+            api("POST", "/queues", {"queue_name": name, "settings": {"message_retention_period": 86400}})
+            print(f"Created queue: {name}")
+        else:
+            print(f"Queue already exists: {name}")
+    # Use a temporary configuration; no credentials are written to the repository.
+    cfg_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", dir=ROOT, delete=False) as cfg:
+            cfg_path = Path(cfg.name)
+            json.dump(config(), cfg)
+        with tempfile.TemporaryDirectory() as temp:
+            command = ["npx", "--yes", "wrangler@4", "deploy", "--config", str(cfg_path)]
+            if all(supplied.values()):
+                secret_file = Path(temp) / "secrets.json"
+                secret_file.write_text(json.dumps(supplied), encoding="utf-8")
+                secret_file.chmod(0o600)
+                command += ["--secrets-file", str(secret_file)]
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600,
+                env={**os.environ, "WRANGLER_SEND_METRICS": "false", "CI": "true"})
+            if result.returncode:
+                fail(f"Wrangler deployment failed (exit {result.returncode}); output suppressed to protect secrets.")
+    finally:
+        if cfg_path is not None:
+            cfg_path.unlink(missing_ok=True)
+    with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
+        if not json.load(response).get("ok"):
+            fail("Worker health check failed.")
+    after = api("GET", f"/workers/scripts/{WORKER}/settings")
+    current = {b.get("name"): b for b in after.get("bindings", [])}
+    if any(current.get(name, {}).get("text") != value for name, value in FIXED.items()):
+        fail("Post-deploy safety flags not verified.")
+    if current.get("GEMINI_API_KEY", {}).get("type") != "secret_text":
+        fail("Existing Gemini secret not verified.")
+    if current.get("DB", {}).get("database_id") != DB_ID:
+        fail("Post-deploy D1 binding not verified.")
+    if current.get("INBOUND_QUEUE", {}).get("queue_name") != INBOUND:
+        fail("Post-deploy queue binding not verified.")
+    q = find_queue(INBOUND)
+    if not q or not any(c.get("script_name") == WORKER and c.get("dead_letter_queue") == DLQ
+                       and c.get("settings", {}).get("max_retries") == 5 for c in q.get("consumers", [])):
+        fail("Post-deploy queue consumer not verified.")
+    if all(supplied.values()):
+        if any(current.get(name, {}).get("type") != "secret_text" for name in SECRET_NAMES):
+            fail("Webhook secrets not verified.")
+        challenge = secrets.token_hex(12)
+        query = urllib.parse.urlencode({"hub.mode": "subscribe", "hub.verify_token": supplied["META_VERIFY_TOKEN"], "hub.challenge": challenge})
+        try:
+            with urllib.request.urlopen(BASE + "/webhook/meta?" + query, timeout=30) as response:
+                if response.read().decode() != challenge:
+                    fail("Webhook challenge mismatch.")
+        except (OSError, ValueError):
+            fail("Webhook challenge failed (URL and token suppressed).")
+        print("Webhook challenge verified. Configure the Meta app callback in the official dashboard.")
+    else:
+        print("Webhook credentials not supplied; no Meta configuration performed.")
+    print("Homologation Worker and queues verified; outbound sending remains disabled.")
+
+
+if __name__ == "__main__":
+    main()
