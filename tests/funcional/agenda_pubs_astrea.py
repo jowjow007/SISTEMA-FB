@@ -50,7 +50,14 @@ with sync_playwright() as p:
         ok(a.evaluate("document.getElementById('cp-bar').style.width") == '100%' and a.inner_text('#cp-pct').startswith('100%') and a.inner_text('#cp-etapa').startswith('Pronto'), 'barra chega a 100% e diz Pronto')
         ok('Das 9 não tratadas: 4 já foram tratadas' in t and '1 repetidas' in t and '3 também estão pendentes' in t and '1 não foram encontradas' in t, 'resumo certo')
         ok(a.evaluate("document.querySelectorAll('[data-cp]:checked').length") == 4 and a.inner_text('#cp-res').count('texto diferente') == 1, 'a de texto diferente vem desmarcada, com aviso')
-        a.click('#cp-ok'); a.wait_for_timeout(900); X = dict(F.listar('agTeste_publicacoes')); s = {k: v['status'] for k, v in X.items()}
+        # gravação mais lenta de propósito, para ver a barra trabalhando
+        a.evaluate("(function(){ var W = firebase.firestore.WriteBatch.prototype; window.__commit = W.commit; W.commit = function(){ var b = this; return new Promise(function(r){ setTimeout(r, 700); }).then(function(){ return window.__commit.call(b); }); }; })()")
+        a.click('#cp-ok'); a.wait_for_timeout(250)
+        ok(a.inner_text('#cp-etapa').startswith('Gravando') and a.evaluate("document.querySelector('.ck').disabled") and a.is_disabled('#cp-ok'), 'marcar: barra mostra Gravando e trava a lista: ' + a.inner_text('#cp-etapa'))
+        F.esperar(a, "!document.getElementById('cp-ok')", 10000)
+        ok('4 publicações marcadas' in a.inner_text('body'), 'avisa quantas foram marcadas')
+        a.evaluate("(function(){ firebase.firestore.WriteBatch.prototype.commit = window.__commit; })()")
+        a.wait_for_timeout(300); X = dict(F.listar('agTeste_publicacoes')); s = {k: v['status'] for k, v in X.items()}
         ok(s == {'djen1': 'tratada', 'djen2': 'nova', 'djen3': 'descartada', 'djen4': 'tratada', 'djen4b': 'nova', 'djen5': 'nova', 'djen6': 'nova', 'astp6': 'descartada', 'djen7': 'nova'}, 'marca só o certo: ' + str(s))
         ok(X['djen1']['tratadaPor'] == U['ana'] and X['djen1']['tratadaEm'].startswith('2026-12-11') and X['djen1']['tratamentos'][0]['marcadaPor'] == U['chefe'], 'guarda quem tratou no Astrea e quem marcou aqui')
         # internet travada: antes ficava "Comparando..." para sempre; agora avisa e para
@@ -60,6 +67,17 @@ with sync_playwright() as p:
         F.esperar(a, "/Parou/.test(document.getElementById('cp-etapa').textContent)", 10000)
         ok('demorou demais' in a.inner_text('#cp-st') and 'Conferir com o Astrea' in a.inner_text('#cp-st'), 'travou: avisa e diz o que fazer')
         a.click('#cp-c'); a.evaluate("(function(){ firebase.firestore.Query.prototype.get = window.__get; })()")
+        # erro ao gravar: antes dizia "marcadas" mesmo assim; agora lista as que falharam e elas continuam não tratadas
+        a.evaluate("(function(){ window.CP_LIMITE = 0; var W = firebase.firestore.WriteBatch.prototype; window.__commit = W.commit; W.commit = function(){ var e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return Promise.reject(e); }; })()")
+        preparar(); a.wait_for_timeout(1500)
+        a.click('#subnav button[data-sub="publicacoes"]'); a.click('#pb-conf'); F.esperar(a, "document.querySelector('[data-cp]')", 10000)
+        a.click('#cp-ok'); F.esperar(a, "/não foram gravadas/.test(document.getElementById('cp-st').textContent)", 10000)
+        t = a.inner_text('#cp-st'); print('  ', t.replace(chr(10), ' | '), flush=True)
+        ok('4 não foram gravadas' in t and 'sem permissão' in t and 'com erro' in a.inner_text('#cp-etapa'), 'erro ao gravar: mostra quais e por quê')
+        s = {k: v['status'] for k, v in F.listar('agTeste_publicacoes')}
+        ok(set(s.values()) == {'nova'}, 'nada foi gravado como tratada: ' + str(s))
+        a.evaluate("(function(){ firebase.firestore.WriteBatch.prototype.commit = window.__commit; })()"); a.click('#cp-c'); a.wait_for_timeout(1200)
+        ok(a.evaluate("document.querySelectorAll('.fundo-modal').length") == 0 and {k: v['status'] for k, v in F.listar('agTeste_publicacoes')} == s, 'depois de fechar, a tela não grava nada escondido')
         ctx.close()
     ok(not erros, 'sem erros de script ' + '; '.join(erros[:3])); b.close()
 print('RESULTADO:', 'TUDO OK' if not falhas else '%d FALHA(S)' % len(falhas)); sys.exit(1 if falhas else 0)

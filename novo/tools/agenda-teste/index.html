@@ -2102,7 +2102,8 @@ function conferirPubsAstrea(){
     '<div class="aviso" id="cp-st" style="margin-top:8px;"></div>' +
     '<div class="form-acoes"><button class="btn sec" id="cp-c">Fechar</button><button class="btn" id="cp-ok" style="display:none;">Marcar as selecionadas</button></div>', 'neutro largo');
   var st = $('#cp-st', f), novas = D.publicacoes.filter(function(p){ return p.status === 'nova'; }), L = [], pend = 0, fora = 0, ultima = '', parou = false, t0 = Date.now();
-  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ parou = true; f.remove(); };
+  var gravandoCp = false;
+  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ if (gravandoCp && !confirm('Ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; as outras continuam não tratadas)')) return; parou = true; f.remove(); };
   // barra: etapa atual, percentual e tempo que falta (estimado pelo ritmo até agora)
   function prog(pct, txt){ if (parou) throw new Error('parou'); pct = Math.max(0, Math.min(100, pct)); $('#cp-bar', f).style.width = pct + '%';
     var seg = (Date.now() - t0) / 1000, resta = pct > 3 ? Math.round(seg * (100 - pct) / pct) : 0;
@@ -2158,13 +2159,32 @@ function conferirPubsAstrea(){
     $('#cp-ok', f).style.display = '';
   }).catch(function(e){ if (parou) return; console.error(e); $('#cp-etapa', f).textContent = 'Parou.'; $('#cp-bar', f).style.background = '#757575';
     st.innerHTML = 'Não foi possível comparar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : esc(e.message) + '. Confira a internet e clique de novo em <b>Conferir com o Astrea</b>.'); });
-  $('#cp-ok', f).onclick = function(){ var n = 0, q = agora();
-    L.forEach(function(x, i){ if (!$('[data-cp="' + i + '"]', f).checked) return; var p = achar('publicacoes', x.p.id); if (!p || p.status !== 'nova') return; n++;
-      var a = x.a || {}, desc = x.rep || a.status === 'rejeitada', txt = x.rep ? 'Repetida: a mesma publicação veio do DJEN' : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea' + (a.nota ? ': ' + a.nota : '');
+  // Marcar: grava só as marcadas, de poucas em poucas, com barra, tempo e lista do que deu erro (antes não mostrava nada e dizia "marcadas" mesmo se falhasse)
+  $('#cp-ok', f).onclick = function(){ var q = agora(), sel = [], bt = this;
+    L.forEach(function(x, i){ if (!$('[data-cp="' + i + '"]', f).checked) return; var p = achar('publicacoes', x.p.id); if (!p || p.status !== 'nova') return;
+      var antes = JSON.stringify(semId(p)), a = x.a || {}, desc = x.rep || a.status === 'rejeitada', txt = x.rep ? 'Repetida: a mesma publicação veio do DJEN' : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea' + (a.nota ? ': ' + a.nota : '');
       p.status = desc ? 'descartada' : 'tratada'; p.tratadaPor = x.rep ? EU : a.quem || 'ex:Astrea'; p.tratadaEm = x.rep ? q : a.quando || a.lancamento || a.data || q; p.obs = x.rep ? txt : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea';
-      p.tratamentos = (p.tratamentos || []).concat([{tipo:x.rep ? 'descarte' : 'astrea', por:p.tratadaPor, em:p.tratadaEm, txt:txt, marcadaPor:EU, marcadaEm:q}]); });
-    if (!n) return toast('Marque ao menos uma.');
-    this.disabled = true; Promise.resolve(salvar()).then(function(){ f.remove(); render(); toast(n + ' publicaç' + (n === 1 ? 'ão marcada' : 'ões marcadas') + '.'); }); };
+      p.tratamentos = (p.tratamentos || []).concat([{tipo:x.rep ? 'descarte' : 'astrea', por:p.tratadaPor, em:p.tratadaEm, txt:txt, marcadaPor:EU, marcadaEm:q}]);
+      sel.push({p:p, antes:antes}); });
+    if (!sel.length) return toast('Marque ao menos uma.');
+    var lotes = [], erros = [], feitas = 0; for (var i = 0; i < sel.length; i += 20) lotes.push(sel.slice(i, i + 20));
+    bt.disabled = true; $$('.ck', f).forEach(function(c){ c.disabled = true; }); gravandoCp = true; parou = false; t0 = Date.now();
+    $('#cp-bar', f).style.background = ''; st.textContent = '';
+    prog(1, 'Gravando 0 de ' + sel.length + ' publicações…');
+    fila(lotes, 3, function(l){ var lote = db.batch();
+      l.forEach(function(x){ lote.set(db.collection(COLS.publicacoes).doc(x.p.id), JSON.parse(JSON.stringify(semId(x.p)))); });
+      return comLimite(function(){ return lote.commit(); }, 'gravação').then(function(){ feitas += l.length; l.forEach(function(x){ BASE.publicacoes[x.p.id] = JSON.stringify(semId(x.p)); }); },
+        function(e){ if (parou) throw e; l.forEach(function(x){ erros.push({p:x.p, msg:e.code === 'permission-denied' ? 'sem permissão' : e.message}); var o = JSON.parse(x.antes); Object.keys(x.p).forEach(function(c){ if (c !== 'id') delete x.p[c]; }); Object.assign(x.p, o); }); }); },
+      function(n){ prog(100 * n / lotes.length, 'Gravando ' + feitas + ' de ' + sel.length + ' publicações' + (erros.length ? ' · ' + erros.length + ' com erro' : '') + '…'); })
+    .catch(function(e){ if (!parou) erros.push({p:null, msg:e.message}); })
+    .then(function(){ gravandoCp = false; render(); if (parou) return;
+      if (!erros.length){ f.remove(); toast(feitas + ' publicaç' + (feitas === 1 ? 'ão marcada' : 'ões marcadas') + '.'); return; }
+      $('#cp-etapa', f).textContent = feitas + ' gravada' + (feitas === 1 ? '' : 's') + ', ' + erros.length + ' com erro'; $('#cp-bar', f).style.background = '#757575';
+      st.innerHTML = '<b class="vermelho">' + erros.length + ' não foram gravadas</b> e continuam como não tratadas:<ul style="margin:6px 0 0 18px;">' + erros.slice(0, 15).map(function(x){
+        return '<li>' + (x.p ? dataBR(x.p.disponibilizacao) + ' · ' + esc(fmtCnj(x.p.numero) || 'sem nº') + ': ' : '') + esc(x.msg) + '</li>'; }).join('') + (erros.length > 15 ? '<li>… e mais ' + (erros.length - 15) + '</li>' : '') +
+        '</ul>Confira a internet e clique de novo em <b>Conferir com o Astrea</b> para tentar as que faltaram.';
+      bt.style.display = 'none'; });
+  };
 }
 function renderPublicacoes(){
   var b = norm(F_PUB.busca), st = F_PUB.status === 'todas' ? '' : F_PUB.status, uf = F_PUB.uf || '';
