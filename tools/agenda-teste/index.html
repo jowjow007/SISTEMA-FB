@@ -2039,30 +2039,55 @@ function conferirPubsAstrea(){
   if (!podeTratarPub()) return toast('Seu perfil só consulta as publicações.');
   var f = modal('<div class="m-topo"><h2>Conferir com o Astrea</h2><div class="m-icos"><button id="cp-x">' + ic('x', 19) + '</button></div></div>' +
     '<p class="aviso">Procura as publicações <b>não tratadas</b> daqui no histórico do Astrea (último backup importado). Você confere a lista antes de marcar.</p>' +
-    '<div id="cp-res"></div><div class="aviso" id="cp-st" style="margin-top:8px;">Comparando…</div>' +
+    '<div id="cp-res"></div><div id="cp-prog" style="margin-top:10px;"><div style="height:12px;border-radius:6px;background:rgba(127,127,127,.18);overflow:hidden;"><i id="cp-bar" style="display:block;height:100%;width:0;background:var(--acc,#b3261e);border-radius:6px;transition:width .3s;"></i></div>' +
+    '<div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:13px;"><span id="cp-etapa">Começando…</span><span id="cp-pct" style="white-space:nowrap;font-weight:600;">0%</span></div></div>' +
+    '<div class="aviso" id="cp-st" style="margin-top:8px;"></div>' +
     '<div class="form-acoes"><button class="btn sec" id="cp-c">Fechar</button><button class="btn" id="cp-ok" style="display:none;">Marcar as selecionadas</button></div>', 'neutro largo');
-  var st = $('#cp-st', f), novas = D.publicacoes.filter(function(p){ return p.status === 'nova'; }), L = [], pend = 0, fora = 0, ultima = '';
-  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ f.remove(); };
+  var st = $('#cp-st', f), novas = D.publicacoes.filter(function(p){ return p.status === 'nova'; }), L = [], pend = 0, fora = 0, ultima = '', parou = false, t0 = Date.now();
+  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ parou = true; f.remove(); };
+  // barra: etapa atual, percentual e tempo que falta (estimado pelo ritmo até agora)
+  function prog(pct, txt){ if (parou) throw new Error('parou'); pct = Math.max(0, Math.min(100, pct)); $('#cp-bar', f).style.width = pct + '%';
+    var seg = (Date.now() - t0) / 1000, resta = pct > 3 ? Math.round(seg * (100 - pct) / pct) : 0;
+    $('#cp-pct', f).textContent = Math.round(pct) + '%' + (pct < 100 && resta >= 3 ? ' · faltam ' + (resta < 60 ? 'uns ' + resta + ' s' : 'uns ' + Math.ceil(resta / 60) + ' min') : '');
+    if (txt) $('#cp-etapa', f).textContent = txt; }
+  // cada consulta tem limite de tempo: se a internet travar, tenta de novo 1 vez e depois avisa (antes ficava "Comparando…" para sempre)
+  function comLimite(fn, rot){ function uma(){ return Promise.race([fn(), new Promise(function(_, no){ setTimeout(function(){ no(new Error('demorou demais em: ' + rot)); }, window.CP_LIMITE || 40000); })]); }
+    return uma().catch(function(e){ if (parou || e.code === 'permission-denied') throw e; return uma(); }); }
+  // roda de poucos em poucos (sem disparar tudo de uma vez) e avisa a cada um que termina
+  function fila(itens, conc, fn, cada){ var i = 0, feitos = 0; return new Promise(function(ok, no){ if (!itens.length) return ok();
+    function prox(){ if (parou) return no(new Error('parou')); if (i >= itens.length) return; var x = itens[i++];
+      fn(x).then(function(){ feitos++; try { cada(feitos); } catch (e){ return no(e); } if (feitos === itens.length) ok(); else prox(); }, no); }
+    for (var k = 0; k < Math.min(conc, itens.length); k++) prox(); }); }
   function chave(n, d){ return soDig(n) + '|' + (d || ''); }
   var nums = {}; novas.forEach(function(p){ var n = soDig(p.numero); if (n) nums[n] = 1; }); nums = Object.keys(nums);
   var lotes = []; for (var i = 0; i < nums.length; i += 10) lotes.push(nums.slice(i, i + 10));
-  var G = {}, AQ = {};
+  var G = {}, AQ = {}, pares = [], textos = {};
   D.publicacoes.forEach(function(p){ if (!/^astp/.test(p.id)){ var k = chave(p.numero, p.disponibilizacao); (AQ[k] = AQ[k] || []).push(p); } });
-  Promise.all(lotes.map(function(l){ return db.collection(COL_PUBA).where('numero', 'in', l).get(); })).then(function(rs){
-    rs.forEach(function(s){ s.forEach(function(d){ var x = Object.assign({id:d.id}, d.data()), k = chave(x.numero, x.data); (G[k] = G[k] || []).push(x); }); });
-    return db.collection(COL_PUBA).orderBy('data', 'desc').limit(1).get();
-  }).then(function(s){ s.forEach(function(d){ ultima = d.data().data || ''; });
-    var pares = [], textos = {};
+  prog(1, 'Etapa 1 de 3 · Procurando ' + novas.length + ' publicações no histórico do Astrea…');
+  fila(lotes, 3, function(l){ return comLimite(function(){ return db.collection(COL_PUBA).where('numero', 'in', l).get(); }, 'histórico do Astrea').then(function(s){
+      s.forEach(function(d){ var x = Object.assign({id:d.id}, d.data()), k = chave(x.numero, x.data); (G[k] = G[k] || []).push(x); }); }); },
+    function(n){ prog(1 + 39 * n / lotes.length, 'Etapa 1 de 3 · Histórico do Astrea: ' + n + ' de ' + lotes.length + ' grupos de processos'); }).then(function(){
+    return comLimite(function(){ return db.collection(COL_PUBA).orderBy('data', 'desc').limit(1).get(); }, 'data do último backup');
+  }).then(function(s){ s.forEach(function(d){ ultima = d.data().data || ''; }); prog(42, 'Etapa 2 de 3 · Separando as que já foram tratadas…');
     novas.forEach(function(p){ var k = chave(p.numero, p.disponibilizacao);
       if (/^astp/.test(p.id)){ var ig = (AQ[k] || []).filter(function(q){ return mesmoTexto(p.texto, q.texto) || mesmoTexto(q.texto, p.texto); })[0];
         if (ig) L.push({p:p, rep:true, certo:true}); else pend++; return; }
       var g = soDig(p.numero) ? G[k] : null; if (!g) { fora++; return; }
       if (g.some(function(x){ return x.status === 'recebida'; })){ pend++; return; }
       pares.push({p:p, g:g, k:k}); g.forEach(function(x){ textos[x.id] = ''; }); });
-    return Promise.all(Object.keys(textos).map(function(id){ return db.collection(COL_PUBT).doc(id).get().then(function(d){ textos[id] = d.exists ? d.data().texto || '' : ''; }); })).then(function(){
-      pares.forEach(function(x){ var ig = x.g.filter(function(a){ return mesmoTexto(x.p.texto, textos[a.id]) || mesmoTexto(textos[a.id], x.p.texto); })[0];
-        L.push({p:x.p, a:ig || x.g[0], certo:!!ig || (AQ[x.k] || []).length <= x.g.length}); }); });
+    var ids = Object.keys(textos);
+    prog(45, 'Etapa 2 de 3 · Baixando o texto de ' + ids.length + ' publicações do Astrea…');
+    return fila(ids, 6, function(id){ return comLimite(function(){ return db.collection(COL_PUBT).doc(id).get(); }, 'texto das publicações').then(function(d){ textos[id] = d.exists ? d.data().texto || '' : ''; }); },
+      function(n){ prog(45 + 45 * n / ids.length, 'Etapa 2 de 3 · Textos do Astrea: ' + n + ' de ' + ids.length); });
   }).then(function(){
+    // comparação em pedaços, para a tela não congelar
+    return new Promise(function(ok, no){ var j = 0; (function passo(){ try {
+      for (var fim = Math.min(j + 20, pares.length); j < fim; j++){ var x = pares[j], ig = x.g.filter(function(a){ return mesmoTexto(x.p.texto, textos[a.id]) || mesmoTexto(textos[a.id], x.p.texto); })[0];
+        L.push({p:x.p, a:ig || x.g[0], certo:!!ig || (AQ[x.k] || []).length <= x.g.length}); }
+      prog(90 + 10 * (pares.length ? j / pares.length : 1), 'Etapa 3 de 3 · Comparando os textos: ' + j + ' de ' + pares.length);
+      if (j < pares.length) setTimeout(passo, 0); else ok(); } catch (e){ no(e); } })(); });
+  }).then(function(){
+    prog(100, 'Pronto em ' + Math.max(1, Math.round((Date.now() - t0) / 1000)) + ' s');
     L.sort(function(a, b){ return (a.certo === b.certo ? 0 : a.certo ? 1 : -1) || (b.p.disponibilizacao || '').localeCompare(a.p.disponibilizacao || ''); });
     var nT = L.filter(function(x){ return !x.rep; }).length, nR = L.length - nT;
     st.innerHTML = 'Das ' + novas.length + ' não tratadas: <b>' + nT + '</b> já foram tratadas no Astrea' + (nR ? ', <b>' + nR + '</b> repetidas (a mesma veio também do DJEN)' : '') + ', <b>' + pend + '</b> também estão pendentes no Astrea e <b>' + fora + '</b> não foram encontradas lá.' +
@@ -2073,7 +2098,8 @@ function conferirPubsAstrea(){
         '<br><span class="sutil">' + (x.rep ? 'Repetida: a mesma publicação veio do DJEN' : (a.status === 'rejeitada' ? 'Rejeitada' : 'Tratada') + ' no Astrea' + (a.quem ? ' por ' + esc(usuario(a.quem).nome) + (a.quemFonte === 'estimado' ? ' (estimado)' : '') : '') + (a.quando ? ' em ' + dataBR(a.quando.slice(0, 10)) : '')) +
         (x.certo ? '' : ' · <b class="vermelho">texto diferente: confira antes de marcar</b>') + '</span></span></label>'; }).join('') + '</div>';
     $('#cp-ok', f).style.display = '';
-  }).catch(function(e){ console.error(e); st.textContent = 'Não foi possível comparar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message); });
+  }).catch(function(e){ if (parou) return; console.error(e); $('#cp-etapa', f).textContent = 'Parou.'; $('#cp-bar', f).style.background = '#757575';
+    st.innerHTML = 'Não foi possível comparar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : esc(e.message) + '. Confira a internet e clique de novo em <b>Conferir com o Astrea</b>.'); });
   $('#cp-ok', f).onclick = function(){ var n = 0, q = agora();
     L.forEach(function(x, i){ if (!$('[data-cp="' + i + '"]', f).checked) return; var p = achar('publicacoes', x.p.id); if (!p || p.status !== 'nova') return; n++;
       var a = x.a || {}, desc = x.rep || a.status === 'rejeitada', txt = x.rep ? 'Repetida: a mesma publicação veio do DJEN' : desc ? 'Rejeitada no Astrea' : 'Tratada no Astrea' + (a.nota ? ': ' + a.nota : '');
