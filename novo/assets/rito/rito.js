@@ -196,13 +196,14 @@
     }
     // seções que levam a outra ferramenta só aparecem se a pessoa tem acesso a ela
     function conferir() { bar.querySelectorAll('button[data-rt-ir]').forEach(function (b) { var m = botaoMenu(b._rt); b.hidden = !(m && m.style.display !== 'none'); }); }
-    conferir(); setTimeout(conferir, 3000); setTimeout(conferir, 10000);
+    conferir(); bar._conferir = conferir;
   }
 
   // ---------------------------------------------------------------- início
   function ciclo() {
     if (!DESK.matches) return;
     montarTopo(); montarLateral(); espelharOnline(); montarAdmin();
+    var ba = document.querySelector('#admin-view .rt-config-barra'); if (ba && ba._conferir && $('admin-view').offsetParent) ba._conferir();
   }
   function iniciar() {
     ciclo();
