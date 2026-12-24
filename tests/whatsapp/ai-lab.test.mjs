@@ -73,3 +73,42 @@ test('Worker requires allowed origin and authentication before lab',async()=>{
  const r=await worker.fetch(new Request('https://worker.example/api/ai-lab',{headers:{Origin:env.PORTAL_ORIGIN}}),env);
  assert.equal(r.status,403);assert.equal(queries.length,0);
 });
+const multi={ANTHROPIC_SYNTHETIC_LAB_ENABLED:'true',ANTHROPIC_MODEL:'claude-test',ANTHROPIC_API_KEY:'fake-claude',GEMINI_SYNTHETIC_LAB_ENABLED:'true',GEMINI_MODEL:'gemini-test',GEMINI_API_KEY:'fake-gemini'};
+test('Provider catalog indicates configuration independently and never exposes keys',async()=>{
+ const {env}=fixture();
+ const r=await handleSyntheticLab(new Request('https://worker.example/api/ai-lab'),{...env,...multi,GEMINI_SYNTHETIC_LAB_ENABLED:'false'},'admin',forbidden,DATE);
+ assert.deepEqual(r.providers.map(p=>[p.id,p.enabled]),[['openai',true],['claude',true],['gemini',false],['none',true],['ollama',false]]);
+ assert.ok(!JSON.stringify(r).includes('fake-claude'));
+});
+test('Claude and Gemini receive only the identical fixed synthetic context through official endpoints',async()=>{
+ const {env,sql}=fixture();const input=buildSyntheticRequest('condominio','test').request;
+ for(const provider of ['claude','gemini']){
+  const r=await handleSyntheticLab(req({caseId:'condominio',provider}),{...env,...multi,OPENAI_SYNTHETIC_LAB_ENABLED:'false'},'admin',async(url,o)=>{
+   const b=JSON.parse(o.body);assert.equal(o.redirect,'error');assert.ok(!o.body.includes('NAO PODE SAIR'));assert.ok(!o.body.includes('DEMO-OUTRO'));assert.equal(o.headers.Authorization,undefined);
+   if(provider==='claude'){
+    assert.equal(url,'https://api.anthropic.com/v1/messages');assert.equal(o.headers['x-api-key'],'fake-claude');assert.equal(b.system,input.instructions);assert.equal(b.messages[0].content,input.input);assert.equal(b.max_tokens,600);
+    return Response.json({stop_reason:'end_turn',content:[{type:'thinking',thinking:'PRIVATE'},{type:'text',text:'Claude fictício'}],usage:{input_tokens:100,output_tokens:10}});
+   }
+   assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent');assert.equal(o.headers['x-goog-api-key'],'fake-gemini');assert.equal(b.systemInstruction.parts[0].text,input.instructions);assert.equal(b.contents[0].parts[0].text,input.input);assert.equal(b.generationConfig.maxOutputTokens,600);
+   return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{thought:true,text:'PRIVATE'},{text:'Gemini fictício'}]}}],usageMetadata:{promptTokenCount:100,candidatesTokenCount:10,totalTokenCount:110}});
+  },DATE);
+  assert.equal(r.status,200);assert.equal(r.provider,provider);assert.equal(r.usage.total_tokens,110);assert.ok(!JSON.stringify(r).includes('PRIVATE'));
+ }
+ assert.equal(sql.prepare('SELECT attempts FROM wa_ai_lab_usage').get().attempts,2);
+});
+test('Unconfigured and planned providers refuse calls; no-IA is local even at quota cap',async()=>{
+ const {env,queries}=fixture();
+ for(const provider of ['claude','gemini','ollama','__proto__','https://example.org',{}]){
+  const r=await handleSyntheticLab(req({caseId:'reuniao',provider}),env,'admin',forbidden,DATE);
+  assert.ok([400,503].includes(r.status));
+ }
+ const r=await handleSyntheticLab(req({caseId:'reuniao',provider:'none'}),env,'admin',forbidden,DATE);
+ assert.equal(r.status,200);assert.equal(r.provider,'none');assert.equal(queries.length,0);
+});
+test('All providers share quota; no fallback or retry after incomplete output',async()=>{
+ const {env,sql}=fixture();sql.prepare('INSERT INTO wa_ai_lab_usage VALUES (?,?)').run('2026-12-24',19);
+ let calls=0;
+ const r=await handleSyntheticLab(req({caseId:'reuniao',provider:'claude'}),{...env,...multi},'admin',async()=>{calls++;return Response.json({stop_reason:'max_tokens',content:[{type:'text',text:'Incomplete'}]});},DATE);
+ assert.equal(r.status,502);assert.equal(calls,1);
+ assert.equal((await handleSyntheticLab(req({caseId:'reuniao',provider:'gemini'}),{...env,...multi},'admin',forbidden,DATE)).status,429);
+});

@@ -2,9 +2,9 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const setStatus=(msg,error=false)=>{$('status').textContent=msg;$('status').classList.toggle('error',error);};
 let settings,auth,firebase,me,selected=null,items=[],departments=[],busy=false,polling=false,epoch=0,selectionEpoch=0;
-let labCases=[],labEnabled=false,labGeneration=0,labBusy=false;
+let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 function clear(){
-  labGeneration++;labCases=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;if($('aiLab').open)$('aiLab').close();$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
+  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;if($('aiLab').open)$('aiLab').close();$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
   epoch++;selectionEpoch++;selected=null;items=[];departments=[];me=null;
   for(const id of ['inbox','timeline','details','approval'])$(id).replaceChildren();
   $('threadHead').textContent='Selecione uma conversa';$('compose').hidden=true;$('body').value='';
@@ -71,31 +71,35 @@ function showCase(){
   const selected=labCases.find(c=>c.id===$('labCase').value);
   $('labMessage').textContent=selected?.message||'';
   $('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
+  labEnabled=labProviders.some(p=>p.id===$('labProvider').value&&p.enabled);
   $('labRun').disabled=!selected||!labEnabled||labBusy;
 }
 async function openLab(){
-  const ver=++labGeneration;labCases=[];labEnabled=false;labBusy=false;$('labCase').replaceChildren();showCase();
+  const ver=++labGeneration;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('labCase').replaceChildren();$('labProvider').replaceChildren();$('labProvider').disabled=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();
   $('aiLab').showModal();labStatus('Consultando configuração…');
   try{
     const data=await api('/api/ai-lab');if(ver!==labGeneration||!$('aiLab').open)return;
-    labCases=data.cases;labEnabled=data.enabled;
+    labCases=data.cases;labProviders=data.providers;
+    for(const p of labProviders){const option=el('option','',p.label+(p.planned?' — infraestrutura pendente':!p.enabled?' — não configurado':''));option.value=p.id;option.disabled=!p.enabled;$('labProvider').append(option);}
+    $('labProvider').value=(labProviders.find(p=>p.enabled)||{}).id||'';
     for(const c of labCases){const option=el('option','',c.title);option.value=c.id;$('labCase').append(option);}
-    showCase();labStatus(labEnabled?'Pronto para teste. Limite: '+data.dailyLimit+' chamadas por dia UTC.':'API ainda desativada. Configure a chave no Worker de teste.',!labEnabled);
+    showCase();labStatus('Selecione um provedor disponível. Limite compartilhado: '+data.dailyLimit+' chamadas externas por dia UTC.');
   }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
 }
 async function runLab(){
   if(labBusy||!labEnabled||!labCases.some(c=>c.id===$('labCase').value))return;
-  labBusy=true;const ver=labGeneration,id=$('labCase').value;$('labCase').disabled=true;showCase();labStatus('Gerando resposta fictícia…');
+  labBusy=true;const ver=labGeneration,id=$('labCase').value,provider=$('labProvider').value;$('labCase').disabled=true;$('labProvider').disabled=true;showCase();labStatus('Gerando resposta fictícia…');
   try{
-    const data=await api('/api/ai-lab',{caseId:id});if(ver!==labGeneration||!$('aiLab').open)return;
-    if(!data.synthetic)throw new Error('Resposta fora do laboratório.');
+    const data=await api('/api/ai-lab',{caseId:id,provider});if(ver!==labGeneration||!$('aiLab').open)return;
+    if(!data.synthetic||data.provider!==provider)throw new Error('Resposta fora do laboratório.');
+    $('labResultTitle').textContent='Sugestão — '+labProviders.find(p=>p.id===provider).label;
     $('labOutput').textContent=data.output;
     $('labSources').replaceChildren(...data.sources.map(s=>el('li','',s.id+' — '+s.text)));
     if(!data.sources.length)$('labSources').append(el('li','','Nenhuma fonte recuperada.'));
-    $('labUsage').textContent='Modelo: '+data.model+' · '+(data.usage.total_tokens??'—')+' tokens · '+data.attempts+'/'+data.dailyLimit+' tentativas de hoje (UTC).';
+    $('labUsage').textContent=provider==='none'?'Texto-modelo local · nenhuma chamada externa.':'Modelo: '+data.model+' · '+(data.usage.total_tokens??'—')+' tokens · '+data.attempts+'/'+data.dailyLimit+' tentativas de hoje (UTC).';
     $('labResult').hidden=false;labStatus('Teste concluído. Avalie o texto; não há opção de envio ao WhatsApp.');
   }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
-  finally{if(ver===labGeneration){labBusy=false;$('labCase').disabled=false;$('labRun').disabled=!labEnabled;}}
+  finally{if(ver===labGeneration){labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;$('labRun').disabled=!labEnabled;}}
 }
 async function start(){
   try{
@@ -115,8 +119,9 @@ async function start(){
     $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
     $('openLab').addEventListener('click',openLab);
     $('closeLab').addEventListener('click',()=>$('aiLab').close());
-    $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;showCase();labStatus('');});
+    $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();labStatus('');});
     $('labCase').addEventListener('change',showCase);
+    $('labProvider').addEventListener('change',showCase);
     $('labRun').addEventListener('click',runLab);
     $('logout').addEventListener('click',()=>firebase.signOut(auth));
     $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
