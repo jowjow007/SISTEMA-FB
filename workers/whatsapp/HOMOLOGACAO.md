@@ -33,3 +33,6 @@ O aplicativo Meta já existe; o número de teste foi disponibilizado, mas o prim
 
 ## Testes
 `node --test tests/whatsapp/*.test.mjs` (Node 24); `python tests/whatsapp/import_test.py`; `python tests/whatsapp/history_test.py`. Testes locais usam SQLite em memória, HTTP simulado e dados fictícios; não provam integração efetiva com Cloudflare/Firebase/Meta. Realizar testes de integração e navegador antes de habilitar qualquer envio.
+
+## 5. Laboratório OpenAI com conteúdo sintético
+O [laboratório separado](AI-LAB.md) implementa chamadas à Responses API somente com exemplos fixos fictícios. Aplicar também a migração 0003 no banco exclusivamente de homologação. A integração com conversas reais permanece local; o laboratório não lê histórico ou contatos, nem insere respostas na fila de envio. Ambos os flags de IA ficam desligados por padrão. Ver roteiro específico antes de habilitar o laboratório.
