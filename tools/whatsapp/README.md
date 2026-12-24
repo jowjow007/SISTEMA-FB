@@ -1,0 +1,28 @@
+# FB WhatsApp AI — primeira entrega (homologação)
+
+Novo módulo independente, em branch de desenvolvimento. Nenhuma configuração em produção é alterada. Não há conexão real, envio externo, credenciais ou dados de clientes neste repositório. Interface original do Portal FB; integração e fluxo de atendimento inspirados pelo Rito (licença MIT, veja workers/whatsapp/NOTICE.md).
+
+## Demonstração local
+Na raiz do projeto: `python -m http.server 8080`, depois abrir `http://localhost:8080/tools/whatsapp/`.
+O navegador usa apenas dados sintéticos em memória. É possível pesquisar, filtrar, assumir/soltar, transferir, finalizar, simular mensagem, registrar nota privada, usar resposta rápida e testar a aprovação de uma sugestão fictícia. Para aprovar, troque de Atendente para Advogado revisor. Não é autenticação real.
+
+## Pipeline histórico
+`python scripts/digisac-importer/importar.py "/caminho/privado/chamados.csv"` (só relatório agregado).
+Opcional: `--private-jsonl /caminho/privado/chamados.jsonl` cria arquivo novo, privado, fora de qualquer repositório Git. Nunca versionar exportações ou usar dados reais no simulador. O CSV de relatório de chamados é metadata administrativa + alguns resumos, **não transcrições de mensagens**. Solicitar exportação adicional das mensagens com datas, autores, anexos e IDs. Não marcar resumos como conhecimento validado por padrão. O JSONL é artefato de staging; ainda não há carga no D1 em produção.
+
+## Backend de teste (ainda não implantado)
+`workers/whatsapp/` contém Worker, configuração de exemplo, migração D1, autenticação Firebase (JWT assinado + cadastro ativo + acesso específico D1) e rotas iniciais. O administrador precisa criar o acesso D1 por UID em ambiente de teste; clientes externos ficam excluídos. O webhook Meta exige assinatura HMAC com App Secret e o ID do número configurado. Eventos são registrados no banco antes do ACK e encaminhados à Queue, com deduplicação por ID. A rota de envio está **desativada** deliberadamente; não conectar número de produção. IDs de mídia são preservados, mas o download para R2, verificação de malware, o fluxo de modelos aprovados e envio real ainda precisam de implementação.
+
+Antes de publicar: provisionar Firebase de teste, D1, Queue/DLQ, segredos no Cloudflare, instalar ferramentas de teste, executar migrações somente no ambiente de teste. Separar permissões por cliente antes de disponibilizar dados reais. Não usar links públicos. Autorização explícita antes de mudar menus, regras, Workers, main ou Meta. Não há página publicada, nem mudança de DNS.
+
+## Testes locais
+- `node --test tests/whatsapp/core.test.mjs` (Node 24+, SQLite em memória).
+- `python tests/whatsapp/import_test.py` (Python 3.12+, dados fictícios).
+- Abrir o simulador local e verificar filtros, transferência, nota, aprovação independente e chegada de nova mensagem.
+
+## Próximas etapas
+1. Integrar interface ao Firebase e API de teste; autorização granular por cliente, departamento e ações. Testar revogação e isolamento com emulador.
+2. Recebimento/armazenamento de mídias, outbox com estados de incerteza, deduplicação e reconciliação. Templates Meta e janela de 24 h. Testar número separado.
+3. Importação privada e conferência dos dados (contatos, chamados, históricos integrais, anexos). Relacionar cliente por confirmação humana. Não inferir mensagens de resumos.
+4. RAG privado com filtros antes/depois da pesquisa, fontes, aprovação por advogado, limites e testes de vazamento. Inicialmente apenas sugestões.
+5. Google Drive com acesso restrito. Migração do número somente após validar titularidade WABA, grupos, backup e contingência.

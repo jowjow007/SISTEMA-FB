@@ -1,0 +1,16 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE wa_access(uid TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','supervisor','agent','reviewer')), active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE wa_client_access(uid TEXT NOT NULL REFERENCES wa_access(uid), client_id TEXT NOT NULL, PRIMARY KEY(uid,client_id));
+CREATE TABLE wa_departments(id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE wa_contacts(id TEXT PRIMARY KEY, phone TEXT NOT NULL UNIQUE, name TEXT NOT NULL, client_id TEXT);
+CREATE TABLE wa_conversations(id TEXT PRIMARY KEY, contact_id TEXT NOT NULL REFERENCES wa_contacts(id), phone_number_id TEXT NOT NULL, department_id TEXT REFERENCES wa_departments(id), assigned_uid TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','waiting','resolved')), ai_paused INTEGER NOT NULL DEFAULT 1, last_inbound INTEGER, updated_at INTEGER NOT NULL, UNIQUE(contact_id,phone_number_id));
+CREATE TABLE wa_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES wa_conversations(id), provider_id TEXT UNIQUE, direction TEXT NOT NULL CHECK(direction IN ('in','out')), kind TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', media_id TEXT, created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'received', author_uid TEXT);
+CREATE INDEX wa_message_conv ON wa_messages(conversation_id,created_at,id);
+CREATE TABLE wa_notes(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES wa_conversations(id), author_uid TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE wa_suggestions(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES wa_conversations(id), body TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('draft','approved','rejected','stale')), source_ids TEXT NOT NULL DEFAULT '[]', created_by TEXT NOT NULL, approved_by TEXT, context_id TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE wa_events(id TEXT PRIMARY KEY, payload TEXT NOT NULL, received_at INTEGER NOT NULL, processed_at INTEGER);
+CREATE TABLE wa_outbox(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES wa_conversations(id), message_id TEXT NOT NULL REFERENCES wa_messages(id), state TEXT NOT NULL CHECK(state IN ('pending','sending','sent','uncertain','failed')), created_at INTEGER NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE wa_audit(id TEXT PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, object_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE wa_tickets(source_id TEXT PRIMARY KEY, contact_id TEXT REFERENCES wa_contacts(id), source TEXT NOT NULL, client_id TEXT, department TEXT, opened_at TEXT NOT NULL, closed_at TEXT, summary TEXT, subject TEXT, knowledge_status TEXT NOT NULL DEFAULT 'pending_review');
+CREATE TABLE wa_knowledge(id TEXT PRIMARY KEY, client_id TEXT, scope TEXT NOT NULL CHECK(scope IN ('client','institutional')), text TEXT NOT NULL, source_ref TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','validated','superseded')), CHECK((scope='client' AND client_id IS NOT NULL) OR (scope='institutional' AND client_id IS NULL)));
+INSERT INTO wa_departments VALUES ('recepcao','Recepção'),('condominial','Condominial'),('empresarial','Empresarial'),('contencioso','Contencioso');
