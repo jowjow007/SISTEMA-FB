@@ -32,3 +32,6 @@ Veja [o roteiro de staging privado](../../scripts/whatsapp-history/README.md). O
 
 ## Segunda entrega — interface conectada e envio de teste
 A página [homologacao.html](homologacao.html) usa login Firebase e API do Worker quando configurada. O [roteiro de ativação](../../workers/whatsapp/HOMOLOGACAO.md) descreve recursos separados, permissões, webhook, envio com aprovação e recuperação lexical inicial e rascunho local (sem envio a IA externa). Os flags de envio e IA ficam desativados por padrão; não houve implantação. O texto anterior sobre envio desativado descreve a primeira entrega, não o novo caminho opt-in exclusivo de teste.
+
+## Laboratório OpenAI (dados fictícios)
+O administrador de homologação pode acessar um laboratório separado na interface conectada. Três cenários fixos exemplificam recuperação de fontes e geração de texto pela Responses API quando configurada. Não há entrada livre, acesso ao histórico nem envio ao WhatsApp. Consulte [o roteiro de ativação](../../workers/whatsapp/AI-LAB.md). Testes locais simulam a API; não houve chamada real ou implantação.
