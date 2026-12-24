@@ -90,8 +90,7 @@ def main():
     if os.getenv("GITHUB_REF") != BRANCH or os.getenv("GITHUB_REPOSITORY") != "jowjow007/SISTEMA-FB":
         fail("Only the authorized repository and homologation branch may deploy.")
     if not os.getenv("CLOUDFLARE_API_TOKEN") or not os.getenv("CLOUDFLARE_ACCOUNT_ID"):
-        print("Deployment skipped: awaiting Cloudflare authorization.")
-        return
+        fail("Deployment blocked: awaiting Cloudflare authorization.")
     if not re.fullmatch(r"[0-9a-fA-F]{32}", os.environ["CLOUDFLARE_ACCOUNT_ID"]):
         fail("Invalid Cloudflare account identifier.")
     supplied = {name: os.getenv(name, "") for name in SECRET_NAMES}
