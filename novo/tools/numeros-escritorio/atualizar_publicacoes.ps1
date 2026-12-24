@@ -180,9 +180,6 @@ Write-Host ("Total publicacoes (dedup final): " + $totalPub + " | dias corridos:
 Write-Host ("Media mensal: " + $mediaMensalTxt + " | dia util: " + $mediaDiaUtilTxt + " | dia corrido: " + $mediaDiaCorridoTxt)
 
 # ---------- 5) Regrava index.html (regex ancoradas em rotulo/estrutura, nunca em valor) ----------
-$html = Get-Content -Path $IndexPath -Raw -Encoding UTF8
-$original = $html
-$falhas = New-Object System.Collections.Generic.List[string]
 $RegexOpts = [System.Text.RegularExpressions.RegexOptions]::Singleline
 
 function Apply-Replace {
@@ -203,53 +200,74 @@ function Apply-Replace {
     return $rx.Replace($Texto, $Replacement)
 }
 
-# 5.1 Periodo no subtitulo da secao
-$pattern1 = '(Movimenta..es publicadas no Di.rio de Justi.a Eletr.nico Nacional . OAB 163\.443/MG, )\d{2}/\d{2}/\d{4}( a )\d{2}/\d{2}/\d{4}(\.)'
-$repl1 = '${1}' + $dataIniBr + '${2}' + $dataFimBr + '${3}'
-$html = Apply-Replace -Texto $html -Pattern $pattern1 -Replacement $repl1 -Nome "periodo-subtitulo" -Opts $RegexOpts -Falhas $falhas
+# As mesmas trocas valem para a pagina do portal e para a da versao nova (/novo/), que tem o mesmo conteudo com outro visual
+function Regravar-Numeros {
+    param([string]$html, [System.Collections.Generic.List[string]]$falhas)
+    # 5.1 Periodo no subtitulo da secao
+    $pattern1 = '(Movimenta..es publicadas no Di.rio de Justi.a Eletr.nico Nacional . OAB 163\.443/MG, )\d{2}/\d{2}/\d{4}( a )\d{2}/\d{2}/\d{4}(\.)'
+    $repl1 = '${1}' + $dataIniBr + '${2}' + $dataFimBr + '${3}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern1 -Replacement $repl1 -Nome "periodo-subtitulo" -Opts $RegexOpts -Falhas $falhas
 
-# 5.2 KPI: total de publicacoes
-$pattern2 = '(<div class="kpi-value">)[\d.,]+(</div>\s*<div class="kpi-label">Publica..es no per.odo</div>)'
-$repl2 = '${1}' + $totalPubTxt + '${2}'
-$html = Apply-Replace -Texto $html -Pattern $pattern2 -Replacement $repl2 -Nome "kpi-total" -Opts $RegexOpts -Falhas $falhas
+    # 5.2 KPI: total de publicacoes
+    $pattern2 = '(<div class="kpi-value">)[\d.,]+(</div>\s*<div class="kpi-label">Publica..es no per.odo</div>)'
+    $repl2 = '${1}' + $totalPubTxt + '${2}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern2 -Replacement $repl2 -Nome "kpi-total" -Opts $RegexOpts -Falhas $falhas
 
-# 5.3 KPI: media mensal + rodape (dia util / dia corrido)
-$pattern3 = '(<div class="kpi-value">)[\d.,]+(</div>\s*<div class="kpi-label">M.dia mensal</div>\s*<div class="kpi-foot">)[^<]*(</div>)'
-# "útil" e "·" (middle dot) construidos por codigo de caractere, pelo mesmo motivo do "Março" acima
-$util = [char]0x00FA + "til"
-$middot = [char]0x00B7
-$textoRodapeMedia = $mediaDiaUtilTxt + " por dia " + $util + " " + $middot + " " + $mediaDiaCorridoTxt + " por dia corrido"
-$repl3 = '${1}' + $mediaMensalTxt + '${2}' + $textoRodapeMedia + '${3}'
-$html = Apply-Replace -Texto $html -Pattern $pattern3 -Replacement $repl3 -Nome "kpi-media-mensal" -Opts $RegexOpts -Falhas $falhas
+    # 5.3 KPI: media mensal + rodape (dia util / dia corrido)
+    $pattern3 = '(<div class="kpi-value">)[\d.,]+(</div>\s*<div class="kpi-label">M.dia mensal</div>\s*<div class="kpi-foot">)[^<]*(</div>)'
+    # "útil" e "·" (middle dot) construidos por codigo de caractere, pelo mesmo motivo do "Março" acima
+    $util = [char]0x00FA + "til"
+    $middot = [char]0x00B7
+    $textoRodapeMedia = $mediaDiaUtilTxt + " por dia " + $util + " " + $middot + " " + $mediaDiaCorridoTxt + " por dia corrido"
+    $repl3 = '${1}' + $mediaMensalTxt + '${2}' + $textoRodapeMedia + '${3}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern3 -Replacement $repl3 -Nome "kpi-media-mensal" -Opts $RegexOpts -Falhas $falhas
 
-# 5.4 KPI: dias com publicacao / dias corridos + rodape percentual
-$pattern4 = '(<div class="kpi-value">)\d+( <span style="font-size:1rem;color:var\(--muted\);font-weight:600">/ )\d+(</span></div>\s*<div class="kpi-label">Dias com publica..o</div>\s*<div class="kpi-foot">)\d+(% dos dias corridos do per.odo</div>)'
-$repl4 = '${1}' + $diasComPub + '${2}' + $diasCorridos + '${3}' + $pctDiasComPub + '${4}'
-$html = Apply-Replace -Texto $html -Pattern $pattern4 -Replacement $repl4 -Nome "kpi-dias-com-pub" -Opts $RegexOpts -Falhas $falhas
+    # 5.4 KPI: dias com publicacao / dias corridos + rodape percentual
+    $pattern4 = '(<div class="kpi-value">)\d+( <span style="font-size:1rem;color:var\(--muted\);font-weight:600">/ )\d+(</span></div>\s*<div class="kpi-label">Dias com publica..o</div>\s*<div class="kpi-foot">)\d+(% dos dias corridos do per.odo</div>)'
+    $repl4 = '${1}' + $diasComPub + '${2}' + $diasCorridos + '${3}' + $pctDiasComPub + '${4}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern4 -Replacement $repl4 -Nome "kpi-dias-com-pub" -Opts $RegexOpts -Falhas $falhas
 
-# 5.5 Titulo do grafico de tendencia
-$pattern5 = '(<h3>Publica..es por dia . )[^<]+(</h3>)'
-$repl5 = '${1}' + $tituloTrend + '${2}'
-$html = Apply-Replace -Texto $html -Pattern $pattern5 -Replacement $repl5 -Nome "trend-titulo" -Opts $RegexOpts -Falhas $falhas
+    # 5.5 Titulo do grafico de tendencia
+    $pattern5 = '(<h3>Publica..es por dia . )[^<]+(</h3>)'
+    $repl5 = '${1}' + $tituloTrend + '${2}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern5 -Replacement $repl5 -Nome "trend-titulo" -Opts $RegexOpts -Falhas $falhas
 
-# 5.6 Rodape do grafico: data final + media diaria na legenda tracejada
-$pattern6 = '(<div class="trend-foot">\s*<span>)\d{2}/\d{2}/\d{4}(</span>\s*<span>Linha tracejada: m.dia di.ria \()[\d.,]+(\)</span>\s*<span>)\d{2}/\d{2}/\d{4}(</span>\s*</div>)'
-$repl6 = '${1}' + $dataIniBr + '${2}' + $mediaDiaCorridoTxt + '${3}' + $dataFimBr + '${4}'
-$html = Apply-Replace -Texto $html -Pattern $pattern6 -Replacement $repl6 -Nome "trend-rodape" -Opts $RegexOpts -Falhas $falhas
+    # 5.6 Rodape do grafico: data final + media diaria na legenda tracejada
+    $pattern6 = '(<div class="trend-foot">\s*<span>)\d{2}/\d{2}/\d{4}(</span>\s*<span>Linha tracejada: m.dia di.ria \()[\d.,]+(\)</span>\s*<span>)\d{2}/\d{2}/\d{4}(</span>\s*</div>)'
+    $repl6 = '${1}' + $dataIniBr + '${2}' + $mediaDiaCorridoTxt + '${3}' + $dataFimBr + '${4}'
+    $html = Apply-Replace -Texto $html -Pattern $pattern6 -Replacement $repl6 -Nome "trend-rodape" -Opts $RegexOpts -Falhas $falhas
 
-# 5.7 const DAILY / DAILY_AVG (replacement builds a huge literal - escapes $ so .NET doesn't hunt for group refs in it)
-$pattern7 = 'const DAILY = \[.*?\];'
-$repl7 = ('const DAILY = ' + $dailyJs + ';') -replace '\$', '$$$$'
-$html = Apply-Replace -Texto $html -Pattern $pattern7 -Replacement $repl7 -Nome "const-daily" -Opts $RegexOpts -Falhas $falhas
+    # 5.7 const DAILY / DAILY_AVG (replacement builds a huge literal - escapes $ so .NET doesn't hunt for group refs in it)
+    $pattern7 = 'const DAILY = \[.*?\];'
+    $repl7 = ('const DAILY = ' + $dailyJs + ';') -replace '\$', '$$$$'
+    $html = Apply-Replace -Texto $html -Pattern $pattern7 -Replacement $repl7 -Nome "const-daily" -Opts $RegexOpts -Falhas $falhas
 
-$pattern7b = 'const DAILY_AVG = [\d.,]+;'
-$repl7b = 'const DAILY_AVG = ' + $mediaDiaCorridoJs + ';'
-$html = Apply-Replace -Texto $html -Pattern $pattern7b -Replacement $repl7b -Nome "const-daily-avg" -Opts $RegexOpts -Falhas $falhas
+    $pattern7b = 'const DAILY_AVG = [\d.,]+;'
+    $repl7b = 'const DAILY_AVG = ' + $mediaDiaCorridoJs + ';'
+    $html = Apply-Replace -Texto $html -Pattern $pattern7b -Replacement $repl7b -Nome "const-daily-avg" -Opts $RegexOpts -Falhas $falhas
 
-# 5.8 const MONTHS
-$pattern8 = 'const MONTHS = \[.*?\];'
-$repl8 = ('const MONTHS = ' + $monthsJs + ';') -replace '\$', '$$$$'
-$html = Apply-Replace -Texto $html -Pattern $pattern8 -Replacement $repl8 -Nome "const-months" -Opts $RegexOpts -Falhas $falhas
+    # 5.8 const MONTHS
+    $pattern8 = 'const MONTHS = \[.*?\];'
+    $repl8 = ('const MONTHS = ' + $monthsJs + ';') -replace '\$', '$$$$'
+    $html = Apply-Replace -Texto $html -Pattern $pattern8 -Replacement $repl8 -Nome "const-months" -Opts $RegexOpts -Falhas $falhas
+    return $html
+}
+
+$html = Get-Content -Path $IndexPath -Raw -Encoding UTF8
+$original = $html
+$falhas = New-Object System.Collections.Generic.List[string]
+$html = Regravar-Numeros $html $falhas
+
+# Versao nova: se a pagina dela mudou de estrutura, so avisa e segue publicando a do portal
+$NovoPath = Join-Path $RepoDir "novo\tools\numeros-escritorio\index.html"
+$htmlNovo = $null
+if (Test-Path $NovoPath) {
+    $origNovo = Get-Content -Path $NovoPath -Raw -Encoding UTF8
+    $falhasNovo = New-Object System.Collections.Generic.List[string]
+    $htmlNovo = Regravar-Numeros $origNovo $falhasNovo
+    if ($falhasNovo.Count -gt 0) { Write-Warning ("Versao nova (/novo/): ancoras nao casaram (" + ($falhasNovo -join ", ") + "). So o portal sera atualizado."); $htmlNovo = $null }
+    elseif ($htmlNovo -eq $origNovo) { $htmlNovo = $null }
+}
 
 if ($falhas.Count -gt 0) {
     Write-Warning ("As seguintes ancoras NAO casaram (pagina pode ter mudado de estrutura manualmente): " + ($falhas -join ", "))
@@ -258,7 +276,7 @@ if ($falhas.Count -gt 0) {
     exit 1
 }
 
-if ($html -eq $original) {
+if ($html -eq $original -and -not $htmlNovo) {
     Write-Host "Nenhuma mudanca de conteudo detectada - pulando escrita/commit."
     Stop-Transcript | Out-Null
     exit 0
@@ -268,7 +286,8 @@ if ($html -eq $original) {
 # Esta pagina e publicada no site aberto. So os totais do DJEN podem ir para ela: nunca nomes de clientes
 # nem numeros de processo. E o commit so acontece na branch main sem outras alteracoes preparadas,
 # para nao publicar trabalho em andamento de outra branch.
-if ($html -match '\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}' -or $html -match 'topClientes(Demais|Condo)\s*"?\s*:') {
+$tudoJunto = $html + [string]$htmlNovo
+if ($tudoJunto -match '\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}' -or $tudoJunto -match 'topClientes(Demais|Condo)\s*"?\s*:') {
     Write-Warning 'O HTML contem numero de processo ou lista de clientes. Nada foi gravado nem publicado.'
     Stop-Transcript | Out-Null
     exit 1
@@ -284,16 +303,18 @@ if ($branchAtual -ne 'main' -or -not [string]::IsNullOrWhiteSpace(($preparados -
 }
 
 Set-Content -Path $IndexPath -Value $html -Encoding UTF8 -NoNewline
+if ($htmlNovo) { Set-Content -Path $NovoPath -Value $htmlNovo -Encoding UTF8 -NoNewline }
 
 # ---------- 6) Commit + push ----------
 Push-Location $RepoDir
 try {
-    git add "tools/numeros-escritorio/index.html"
-    $statusPorcelain = git status --porcelain "tools/numeros-escritorio/index.html"
+    $paginas = @("tools/numeros-escritorio/index.html", "novo/tools/numeros-escritorio/index.html") | Where-Object { Test-Path (Join-Path $RepoDir $_) }
+    git add -- $paginas
+    $statusPorcelain = git status --porcelain -- $paginas
     if ([string]::IsNullOrWhiteSpace($statusPorcelain)) {
         Write-Host "Sem diferencas apos git add - nada a commitar."
     } else {
-        git commit -m ("Atualiza numeros de publicacoes DJEN (automatico, " + $DataFim + ")") --author="jowjo <jowjow07@gmail.com>" -- "tools/numeros-escritorio/index.html" | Out-Null
+        git commit -m ("Atualiza numeros de publicacoes DJEN (automatico, " + $DataFim + ")") --author="jowjo <jowjow07@gmail.com>" -- $paginas | Out-Null
         if ($SemPublicar) {
             Write-Host "Commit feito SEM publicar (-SemPublicar). Confira com: git show --stat HEAD"
         } else {
