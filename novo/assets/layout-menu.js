@@ -19,51 +19,155 @@
   var P = function () { return window.__fbPortal; };
 
   // ---------------------------------------------------------------- configuração do menu (ordem e categorias)
-  // f = pasta da ferramenta; d = destino interno (só para itens promovidos); rot = nome do item promovido.
-  // 23/12/2026: organização no padrão do Rito — 4 grupos (Atendimento, Jurídico, Gestão, Escritório) com separação por traço;
-  // cada grupo tem itens soltos ou ÁREAS (area) que abrem submenu. Nenhuma aba some: tudo o que existia continua aqui.
-  var MENU = [
+  // f = pasta da ferramenta; d = destino interno (só para itens promovidos); rot = nome do item (promovido ou renomeado).
+  // Cada grupo tem itens soltos ou ÁREAS (area) que abrem submenu. Nenhuma aba some: aba fora da configuração entra no fim.
+  // 24/12/2026: a organização é feita pelo administrador em Administração › Organizar menu e fica em configPortal/menuNovo
+  // (regra já existente: todos os ativos leem, só o admin grava). Sem nada salvo vale MENU_PADRAO, a organização aprovada
+  // em 24/12/2026. Mudar a organização não amplia permissão: cada item continua aparecendo só para quem tem a aba (e, nos
+  // destinos internos, só com a liberação confirmada pela ferramenta).
+  var MENU_PADRAO = [
     { id: 'atendimento', rot: 'Atendimento', itens: [
-      { f: 'assistente-ia' },
-      { f: 'agenda-teste', d: 'agenda', rot: 'Agenda' },
-      { area: 'clientes', rot: 'Clientes', ic: 'users', itens: [{ f: 'agenda-teste', d: 'clientes', rot: 'Clientes' }, { f: 'arquivos' }, { f: 'documentos' }] },
-      { area: 'condominios', rot: 'Condomínios', ic: 'building-2', itens: [{ f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Notificações' },
-        { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' },
-        { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do Setor' }] },
-      { area: 'emails', rot: 'E-mails', ic: 'mail', itens: [{ f: 'conferencia-emails' }, { f: 'gmail' }] }
+      { area: 'clientes', rot: 'Clientes', ic: 'users', itens: [{ f: 'agenda-teste', d: 'clientes', rot: 'Clientes' }, { f: 'documentos' }] },
+      { area: 'emails', rot: 'E-mails', ic: 'mail', itens: [{ f: 'conferencia-emails' }, { f: 'gmail' }] },
+      { f: 'zapsign-teste' }
     ] },
     { id: 'juridico', rot: 'Jurídico', itens: [
-      { area: 'processos', rot: 'Processos', ic: 'briefcase-business', itens: [{ f: 'agenda-teste', d: 'processos', rot: 'Todos os processos' }, { f: 'agenda-teste', d: 'publicacoes', rot: 'Publicações' },
-        { f: 'validacoes' }, { f: 'matriz-demandas' }, { f: 'calculadoras' }] },
-      { area: 'pecas', rot: 'Peças e petições', ic: 'file-signature', itens: [{ f: 'redacao' }, { f: 'peticoes' }, { f: 'contratos' }, { f: 'zapsign-teste' }] },
-      { f: 'sistemas' }
+      { f: 'agenda-teste', d: 'agenda', rot: 'Tarefas' },
+      { area: 'processos', rot: 'Processos', ic: 'briefcase-business', itens: [{ f: 'agenda-teste', d: 'processos', rot: 'Todos os processos' }] },
+      { f: 'agenda-teste', d: 'publicacoes', rot: 'Publicações' },
+      { f: 'validacoes' },
+      { area: 'pecas', rot: 'Peças e petições', ic: 'file-signature', itens: [{ f: 'redacao' }, { f: 'peticoes' }] },
+      { f: 'contratos' }, { f: 'matriz-demandas' }, { f: 'calculadoras' }, { f: 'assistente-ia' }
     ] },
-    { id: 'gestao', rot: 'Gestão', itens: [
-      { area: 'financeiro', rot: 'Financeiro', ic: 'wallet', itens: [{ f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'remuneracao' }] },
-      { area: 'relatorios', rot: 'Relatórios', ic: 'chart-pie', itens: [{ f: 'numeros-escritorio' }, { f: 'agenda-teste', d: 'relatorios', rot: 'Relatórios da agenda' }] },
-      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' }] },
-      { area: 'compras', rot: 'Compras e patrimônio', ic: 'shopping-cart', itens: [{ f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] }
+    { id: 'condominios', rot: 'Condomínios', itens: [
+      { f: 'condominios', d: 'consultar', rot: 'Condomínios Atendidos' }, { f: 'condominios', d: 'notificacao', rot: 'Notificações' },
+      { f: 'condominios', d: 'sessoes', rot: 'Sessões de Julgamento' }, { f: 'condominios', d: 'procedimentos', rot: 'Procedimentos do Setor' }
+    ] },
+    { id: 'financeiro', rot: 'Financeiro', itens: [
+      { f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' }, { f: 'remuneracao' }
     ] },
     { id: 'escritorio', rot: 'Escritório', itens: [
       { area: 'equipe', rot: 'Equipe', ic: 'users-round', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }] },
-      { f: 'chat' },
-      { f: 'minhas-anotacoes' },
-      { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] },
       { f: 'sugestoes' },
-      { area: 'config', rot: 'Configurações', ic: 'settings-2', itens: [{ admin: true, rot: 'Administração do Portal' }, { f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' },
-        { f: 'admin-seguranca' }] }
+      { area: 'config', rot: 'Configurações', ic: 'settings-2', itens: [{ f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' }, { f: 'admin-seguranca' }] },
+      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }] },
+      { area: 'compras', rot: 'Compras e patrimônio', ic: 'shopping-cart', itens: [{ f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
+      { f: 'sistemas' },
+      { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] }
+    ] },
+    { id: 'chat', rot: 'Chat', itens: [{ f: 'chat' }] },
+    { id: 'minhas-anotacoes', rot: 'Minhas Anotações', itens: [{ f: 'minhas-anotacoes' }] },
+    { id: 'administracao-do-portal', rot: 'Administração do Portal', itens: [{ admin: true, rot: 'Administração do Portal' }] },
+    { id: 'arquivos', rot: 'Arquivos', itens: [{ f: 'arquivos' }] },
+    { id: 'relatorios', rot: 'Relatórios', itens: [
+      { area: 'condominiais', rot: 'Condominiais', ic: 'folder', itens: [{ f: 'condominios', d: 'relatorios', rot: 'Relatórios Condominiais' }] },
+      { area: 'relatorios-2', rot: 'Empresariais', ic: 'chart-pie', itens: [] },
+      { area: 'gerais', rot: 'Gerais', ic: 'folder', itens: [{ f: 'numeros-escritorio' }, { f: 'agenda-teste', d: 'relatorios', rot: 'Relatórios da agenda' }] }
     ] }
   ];
-  // visão "plana" (grupo > itens), usada por quem só precisa dos itens (Todas as páginas, Novo, cabeçalho)
-  var MENU_PLANO = MENU.map(function (c) {
-    var it = []; c.itens.forEach(function (x) { if (x.area) x.itens.forEach(function (y) { it.push(y); }); else it.push(x); });
-    return { id: c.id, rot: c.rot, itens: it };
-  });
+  // botões do topo e da engrenagem (não são abas): lado = onde ficam; fixo = não pode sair do portal
+  var BOTOES = {
+    busca: { lado: 'topo', rot: 'Busca', sel: '#topbar > .search-box' },
+    assistente: { lado: 'topo', rot: 'Assistente', sel: '#gl-assist-btn', texto: 1 },
+    agenda: { lado: 'topo', rot: 'Agenda', sel: '#pt-agenda-btn', texto: 1 },
+    online: { lado: 'topo', rot: 'Pessoas online', sel: '#rt-top-esq' },
+    tema: { lado: 'topo', rot: 'Tema claro / escuro', sel: '#rt-top-meio' },
+    globo: { lado: 'topo', rot: 'Dados do escritório', sel: '#user-menu-wrap > .company-badge-wrap' },
+    sistemas: { lado: 'topo', rot: 'Sistemas liberados', sel: '#sistemas-status-btn' },
+    comunicados: { lado: 'topo', rot: 'Comunicados', sel: '#comunicados-btn' },
+    mencoes: { lado: 'topo', rot: 'Menções', sel: '#mencoes-btn' },
+    'perfil-foto': { lado: 'topo', rot: 'Perfil (foto)', sel: '#gl-topo-perfil' },
+    'tema-eng': { lado: 'eng', rot: 'Tema' },
+    'sugestoes-eng': { lado: 'eng', rot: 'Sugestões' },
+    'holerites-meus': { lado: 'eng', rot: 'Meus holerites' },
+    logomarcas: { lado: 'eng', rot: 'Logomarcas e papéis de parede' },
+    'baixar-sistema': { lado: 'eng', rot: 'Baixar o sistema do escritório' },
+    'voltar-atual': { lado: 'eng', rot: 'Voltar ao portal atual' },
+    sair: { lado: 'eng', rot: 'Sair', fixo: 1 }
+  };
+  var TOPO_PADRAO = ['busca', 'assistente', 'agenda', 'online', 'tema', 'globo', 'sistemas', 'comunicados', 'mencoes', 'perfil-foto'].map(function (k) { return { botao: k }; });
+  var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'voltar-atual' }, { botao: 'sair' }];
   var CATEGORIA_SOBRAS = 'escritorio';
+  // confere e limpa uma organização (vinda do banco, do cache ou do organizador): só formatos conhecidos, nomes curtos, sem repetir aba
+  var RX_PASTA = /^[a-z0-9][a-z0-9-]{0,60}$/, RX_DEST = /^[a-z0-9_][a-z0-9_.-]{0,60}$/, RX_IC = /^[a-z0-9-]{1,40}$/;
+  function txtCfg(s) { return typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 48) : ''; }
+  function limparCfg(c) {
+    // cópia neste documento: o organizador roda num quadro (outro "realm"), e o banco só aceita objetos e listas daqui
+    try { c = JSON.parse(JSON.stringify(c)); } catch (e) { return null; }
+    if (!c || typeof c !== 'object' || !Array.isArray(c.menu)) return null;
+    var vistos = {}, ids = {};
+    function idUnico(s, pref) {
+      var b = String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || pref, k = b, i = 2;
+      while (ids[k]) k = b + '-' + (i++); ids[k] = 1; return k;
+    }
+    function aba(x) {
+      if (!x || typeof x !== 'object') return null;
+      if (x.admin === true) { if (vistos.__admin__) return null; vistos.__admin__ = 1; return { admin: true, rot: txtCfg(x.rot) || 'Administração do Portal' }; }
+      if (typeof x.f !== 'string' || !RX_PASTA.test(x.f)) return null;
+      var o = { f: x.f };
+      if (x.d != null && x.d !== '') { if (typeof x.d !== 'string' || !RX_DEST.test(x.d)) return null; o.d = x.d; }
+      var k = o.f + '|' + (o.d || ''); if (vistos[k]) return null; vistos[k] = 1;
+      var r = txtCfg(x.rot); if (r) o.rot = r;
+      return o;
+    }
+    var menu = c.menu.slice(0, 40).map(function (g) {
+      if (!g || typeof g !== 'object' || !Array.isArray(g.itens)) return null;
+      var itens = g.itens.slice(0, 80).map(function (x) {
+        if (x && typeof x === 'object' && x.area != null) {
+          if (!Array.isArray(x.itens)) return null;
+          return { area: idUnico(x.area, 'area'), rot: txtCfg(x.rot) || 'Área', ic: typeof x.ic === 'string' && RX_IC.test(x.ic) ? x.ic : 'folder', itens: x.itens.slice(0, 80).map(aba).filter(Boolean) };
+        }
+        return aba(x);
+      }).filter(Boolean);
+      return { id: idUnico(g.id || g.rot, 'grupo'), rot: txtCfg(g.rot) || 'Grupo', itens: itens };
+    }).filter(Boolean);
+    if (!menu.length) return null;
+    function lado(lista, qual) {
+      return (Array.isArray(lista) ? lista : []).slice(0, 40).map(function (x) {
+        if (!x || typeof x !== 'object' || x.admin) return null;
+        if (typeof x.botao === 'string') {
+          var b = BOTOES.hasOwnProperty(x.botao) ? BOTOES[x.botao] : null;
+          if (!b || b.lado !== qual || vistos['b:' + x.botao]) return null;
+          vistos['b:' + x.botao] = 1; var o = { botao: x.botao }, r = txtCfg(x.rot); if (r && r !== b.rot) o.rot = r; return o;
+        }
+        return aba(x);
+      }).filter(Boolean);
+    }
+    var topo = lado(c.topo, 'topo'), eng = lado(c.engrenagem, 'eng');
+    var tirados = (Array.isArray(c.tirados) ? c.tirados : []).map(function (x) {
+      var k = x && typeof x.botao === 'string' && BOTOES.hasOwnProperty(x.botao) ? x.botao : '';
+      if (!k || BOTOES[k].fixo || vistos['b:' + k]) return null; vistos['b:' + k] = 1; return { botao: k };
+    }).filter(Boolean);
+    // botão que não está em lugar nenhum (ex.: botão novo do portal) fica no lugar de sempre (na engrenagem, antes de Sair)
+    Object.keys(BOTOES).forEach(function (k) {
+      if (vistos['b:' + k]) return;
+      var l = BOTOES[k].lado === 'topo' ? topo : eng, iSair = -1;
+      l.forEach(function (x, i) { if (x.botao === 'sair') iSair = i; });
+      if (l === eng && iSair >= 0) l.splice(iSair, 0, { botao: k }); else l.push({ botao: k });
+    });
+    return { menu: menu, topo: topo, engrenagem: eng, tirados: tirados };
+  }
+  function padrao() { return limparCfg(JSON.parse(JSON.stringify({ menu: MENU_PADRAO, topo: TOPO_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
+  // organização em uso: cópia do banco guardada neste navegador (o menu já abre certo) ou o padrão; o banco confirma em seguida
+  var CFG = null, CFG_META = null, MENU = null, MENU_PLANO = null;
+  var ROT_CFG = {};
+  function usarCfg(c) {
+    CFG = c; MENU = c.menu; ROT_CFG = {};
+    var nomear = function (x) { if (x && x.f && !x.d && x.rot) ROT_CFG[x.f] = x.rot; };
+    c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(nomear); else nomear(x); }); });
+    c.topo.concat(c.engrenagem).forEach(nomear);
+    // visão "plana" (grupo > itens), usada por quem só precisa dos itens (Todas as páginas, Novo, cabeçalho)
+    MENU_PLANO = MENU.map(function (g) {
+      var it = []; g.itens.forEach(function (x) { if (x.area) x.itens.forEach(function (y) { it.push(y); }); else it.push(x); });
+      return { id: g.id, rot: g.rot, itens: it };
+    });
+  }
+  usarCfg(limparCfg(lerLS('vg-menu-cfg', null)) || padrao());
   var RENOMEAR = { 'agenda-teste': 'Controle Jurídico', 'peticoes': 'Formatador F&B', 'contratos': 'Contratos e Propostas', 'validacoes': 'Validações Processuais',
     'zapsign-teste': 'Assinaturas Digitais', 'academia-teste': 'Academia F&B', 'organograma': 'Equipe e Organograma', 'numeros-escritorio': 'Números do Escritório',
     'remuneracao': 'Remuneração Variável', 'monitor-pcs': 'Computadores', 'admin-seguranca': 'Segurança', 'minhas-anotacoes': 'Minhas Anotações', 'conferencia-emails': 'Conferência de E-mails' };
-  function nomeAba(t) { return (t && RENOMEAR[pasta(t.url)]) || (t && t.label) || ''; }   // aba nova que ainda não está na configuração: entra no fim de Escritório (não some)
+  // nome da aba: o da organização (renomeada em Organizar menu) > o desta lista > o cadastrado no portal
+  function nomeAba(t) { var f = t ? pasta(t.url) : ''; return (f && ROT_CFG[f]) || (f && RENOMEAR[f]) || (t && t.label) || ''; }   // aba nova que ainda não está na configuração: entra no fim de Escritório (não some)
 
   // destinos internos (sub-abas) de cada ferramenta: favoritos, busca, link direto e "onde estou".
   // nav: a ferramenta tem window.fbNav (abre e diz se está liberado); sel: botão da própria página; sub: sub-aba restrita do portal
@@ -102,7 +206,12 @@
   // ferramentas que só existem pelos itens promovidos (sem item principal): sem destino, abrem o primeiro liberado
   var SO_PROMOVIDOS = { condominios: 1, gestao: 1, 'agenda-teste': 1 };
   // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
-  window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); } };
+  window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); },
+    // Administração › Organizar menu (organizar-menu.html): lê a organização em uso, grava a nova e mostra a tela de cada item
+    config: function () { return JSON.parse(JSON.stringify(CFG)); }, padrao: function () { return padrao(); }, meta: function () { return CFG_META ? JSON.parse(JSON.stringify(CFG_META)) : null; },
+    botoes: function () { return JSON.parse(JSON.stringify(BOTOES)); }, soPromovidos: function () { return Object.keys(SO_PROMOVIDOS); }, sobras: function () { return CATEGORIA_SOBRAS; },
+    abas: function () { var p = P(); return p ? p.abas().map(function (t) { return { id: t.id, f: pasta(t.url), rot: nomeAba(t), label: t.label || '' }; }).filter(function (x) { return x.f; }) : []; },
+    rotDestino: function (f, d) { return rotuloDestino(f, d); }, salvar: function (c) { return salvarCfg(c); }, previa: function (lista, i) { abrirPrevia(lista, i); }, limpar: function (c) { return limparCfg(c); } };
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
@@ -284,7 +393,7 @@
     if (!promo && i.f && SO_PROMOVIDOS[i.f]) promo = promovidos(i.f)[0];
     var cat = null;
     MENU_PLANO.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
-    if (!cat) cat = MENU_PLANO.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0];
+    if (!cat) cat = MENU_PLANO.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0] || MENU_PLANO[MENU_PLANO.length - 1];
     var rot = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
     return { cat: cat ? cat.rot : '', rot: rot, det: det && det !== rot ? det : '', f: i.f, d: i.d, chave: promo ? i.f + '|' + promo.d : i.f };
   }
@@ -541,24 +650,27 @@
       var t = porPasta[it.f]; if (!t || !p.permitida(t.id)) return;
       if (!it.d) {
         var b = botoes[t.id];
-        if (!b) {   // abas que o portal põe na engrenagem (Aniversariantes, Sugestões)
-          b = document.createElement('button'); b.type = 'button'; b.className = 'tab-btn'; b.dataset.tabId = t.id;
+        if (!b) {   // abas que o portal põe na engrenagem (Aniversariantes, Sugestões, Meu Perfil)
+          b = document.createElement('button'); b.type = 'button'; b.className = 'tab-btn'; b.dataset.tabId = t.id; b.dataset.vgCriado = '1';
           b.innerHTML = p.icone(t.label) + '<span>' + esc(t.label) + '</span>';
           b.title = t.label;
           b.addEventListener('click', function () { p.selectTab(t.id); });
         }
-        if (RENOMEAR[it.f]) { var sp = b.querySelector('span'); if (sp) sp.textContent = RENOMEAR[it.f]; b.title = RENOMEAR[it.f]; }
+        var nm = it.rot || RENOMEAR[it.f];
+        if (nm) { var sp = b.querySelector('span'); if (sp && sp.textContent !== nm) sp.textContent = nm; b.title = nm; }
         cx.appendChild(b); usados[t.id] = 1; return;
       }
       var bp = document.createElement('button'); bp.type = 'button'; bp.className = 'tab-btn vg-item vg-promo';
-      bp.dataset.vgTab = t.id; bp.dataset.vgDest = it.d; bp.dataset.vgPasta = it.f; bp.title = it.rot;
-      bp.innerHTML = p.icone(it.rot) + '<span>' + esc(it.rot) + '</span>';
+      var rp = it.rot || rotuloDestino(it.f, it.d) || it.d;
+      bp.dataset.vgTab = t.id; bp.dataset.vgDest = it.d; bp.dataset.vgPasta = it.f; bp.title = rp;
+      bp.innerHTML = p.icone(rp) + '<span>' + esc(rp) + '</span>';
       bp.style.display = 'none';   // aparece quando a ferramenta confirmar o acesso
       cx.appendChild(bp);
       if (SO_PROMOVIDOS[it.f]) usados[t.id] = 1;
     }
-    MENU.forEach(function (c) {
-      var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat aberto'; cat.dataset.cat = c.id;
+    MENU.forEach(function (c, ci) {
+      var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat aberto' + (ci === 0 ? ' vg-cat-primeira' : ''); cat.dataset.cat = c.id;
+      if (c.itens.length === 1 && !c.itens[0].area && norm(nomeDoItem(c.itens[0], porPasta)) === norm(c.rot)) cat.classList.add('vg-cat-solo');
       var idItens = 'vg-cat-' + c.id;
       cat.innerHTML = '<div class="rt-grupo-rot" aria-hidden="true">' + esc(c.rot) + '</div><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
       var cx = cat.querySelector('.vg-grupo-itens');
@@ -575,7 +687,13 @@
       raiz.appendChild(cat);
     });
     // abas que não estão na configuração: entram no fim de Escritório (para não sumirem)
-    var sobras = raiz.querySelector('.vg-cat[data-cat="' + CATEGORIA_SOBRAS + '"] .vg-grupo-itens');
+    var sobras = raiz.querySelector('.vg-cat[data-cat="' + CATEGORIA_SOBRAS + '"] .vg-grupo-itens') || [].slice.call(raiz.querySelectorAll('.vg-cat .vg-grupo-itens')).pop();
+    // abas levadas para o topo ou a engrenagem (atalhos montados por aplicarTopo e pela engrenagem): saem da lateral no
+    // computador; no celular (sem topo de atalhos nem engrenagem) continuam no menu, no fim de Escritório
+    CFG.topo.concat(CFG.engrenagem).forEach(function (x) {
+      if (!x.f || x.d) return; var t = porPasta[x.f]; if (!t || usados[t.id]) return;
+      usados[t.id] = 1; if (botoes[t.id]) { botoes[t.id].classList.add('vg-fora-lateral'); sobras.appendChild(botoes[t.id]); }
+    });
     Object.keys(botoes).forEach(function (id) {
       var b = botoes[id];
       if (usados[id]) return;
@@ -608,7 +726,230 @@
     estrelasAbas();
     aplicarAberturas();
     marcar();
+    aplicarTopo();
   }
+  // nome que o item mostra na lateral (para comparar com o nome do grupo)
+  function nomeDoItem(it, porPasta) {
+    if (it.admin) return it.rot || 'Administração';
+    if (it.rot) return it.rot;
+    if (it.d) return rotuloDestino(it.f, it.d) || it.d;
+    var t = porPasta[it.f]; return RENOMEAR[it.f] || (t && t.label) || it.f;
+  }
+  // nova organização (salva agora ou chegada do banco): troca a lateral sem recarregar a página
+  function remontar() {
+    var lista = $('tabstrip-list'), raiz = lista && lista.querySelector('#vg-menu'); if (!raiz) return;
+    S.montando = true;
+    [].slice.call(raiz.querySelectorAll('.tab-btn[data-tab-id]')).forEach(function (b) {
+      if (b.dataset.vgCriado) return;   // criados para abas da engrenagem: a montagem cria de novo se precisar
+      b.classList.remove('vg-oculto'); b.classList.remove('vg-fora-lateral'); lista.appendChild(b);
+    });
+    raiz.remove();
+    S.montando = false;
+    montar();
+  }
+
+  // ---------------------------------------------------------------- topo e engrenagem (Organizar menu)
+  // Os botões continuam sendo os do portal: aqui só se esconde o que foi tirado, troca o nome mostrado e põe atalhos de abas.
+  // Esconder um botão não muda permissão nenhuma (a janela e os dados continuam com as regras de sempre).
+  function lerOrig(el, k, v) { if (el.dataset[k] === undefined) el.dataset[k] = v == null ? '' : v; return el.dataset[k]; }
+  function renomearBotao(el, b, rot) {
+    var tit = lerOrig(el, 'vgTitOrig', el.getAttribute('title')), ar = lerOrig(el, 'vgAriaOrig', el.getAttribute('aria-label'));
+    var sp = b.texto ? el.querySelector(':scope > span:last-of-type') : null, sTx = sp ? lerOrig(el, 'vgTxtOrig', sp.textContent) : '';
+    var nt = rot || tit, na = rot || ar;
+    if ((el.getAttribute('title') || '') !== nt) { if (nt) el.setAttribute('title', nt); else el.removeAttribute('title'); }
+    if ((el.getAttribute('aria-label') || '') !== na) { if (na) el.setAttribute('aria-label', na); else el.removeAttribute('aria-label'); }
+    if (sp) { var tx = rot || sTx; if (sp.textContent !== tx) sp.textContent = tx; }
+  }
+  function nomeDaAbaCfg(x, t) { return x.rot || (x.d ? rotuloDestino(x.f, x.d) || x.d : nomeAba(t)); }
+  var topoObs = null, tTopo = 0;
+  function aplicarTopo() {
+    var p = P(), tb = $('topbar'); if (!p || !p.perfil() || !tb || !CFG) return;
+    var fora = {}; CFG.tirados.forEach(function (x) { fora[x.botao] = 1; });
+    var nomes = {}; CFG.topo.forEach(function (x) { if (x.botao) nomes[x.botao] = x.rot || ''; });
+    Object.keys(BOTOES).forEach(function (k) {
+      var b = BOTOES[k]; if (b.lado !== 'topo' || !b.sel) return;
+      var el = document.querySelector(b.sel); if (!el) return;
+      if (el.classList.contains('vg-cfg-oculto') !== !!fora[k]) el.classList.toggle('vg-cfg-oculto', !!fora[k]);
+      if (nomes[k] || el.dataset.vgTitOrig !== undefined) renomearBotao(el, b, nomes[k]);
+    });
+    // atalhos de abas no topo (ao lado da Agenda), só para quem tem a aba (e, no destino interno, a liberação confirmada)
+    var abas = p.abas(), lista = [];
+    CFG.topo.forEach(function (x) {
+      if (!x.f) return;
+      var t = abas.filter(function (a) { return pasta(a.url) === x.f; })[0]; if (!t || !p.permitida(t.id)) return;
+      lista.push({ tabId: t.id, f: x.f, d: x.d || '', rot: nomeDaAbaCfg(x, t), ic: G().icone(x.d ? x.f + '|' + x.d : x.f) || 'folder' });
+    });
+    var cx = $('vg-topo-atalhos');
+    if (!lista.length) { if (cx) cx.remove(); return; }
+    if (!cx) { cx = document.createElement('div'); cx.id = 'vg-topo-atalhos'; cx.className = 'vg-topo-atalhos'; cx.setAttribute('role', 'group'); cx.setAttribute('aria-label', 'Atalhos'); }
+    var ref = $('pt-agenda-btn') || $('gl-assist-btn') || tb.querySelector('.search-box');
+    if (ref && ref.parentNode === tb) { if (ref.nextElementSibling !== cx) tb.insertBefore(cx, ref.nextSibling); }
+    else if (cx.parentNode !== tb) tb.appendChild(cx);
+    var html = lista.map(function (a) {
+      return '<button type="button" class="gl-secundario vg-topo-atalho" data-vg-tab="' + esc(a.tabId) + '" data-vg-dest="' + esc(a.d) + '" data-vg-pasta="' + esc(a.f) + '" title="' + esc(a.rot) + '">' + lucide(a.ic) + '<span>' + esc(a.rot) + '</span></button>';
+    }).join('');
+    if (cx._vgHtml !== html) { cx._vgHtml = html; cx.innerHTML = html; }
+    cx.querySelectorAll('.vg-topo-atalho').forEach(function (b) {
+      var ok = !b.dataset.vgDest || destinoLiberado(b.dataset.vgTab, b.dataset.vgPasta, b.dataset.vgDest) === true;
+      if (b.hidden !== !ok) b.hidden = !ok;
+    });
+    if (!topoObs) {   // o portal refaz partes do topo (sino, megafone, Agenda): reaplica, no máximo uma vez por quadro
+      topoObs = new MutationObserver(function () { if (!tTopo) tTopo = requestAnimationFrame(function () { tTopo = 0; aplicarTopo(); }); });
+      topoObs.observe(tb, { childList: true, subtree: true });
+    }
+  }
+  document.addEventListener('click', function (ev) {
+    var a = ev.target.closest && ev.target.closest('.vg-topo-atalho'); if (!a) return;
+    ev.preventDefault(); P().selectTab(a.dataset.vgTab, a.dataset.vgDest ? { destino: a.dataset.vgDest } : {});
+  });
+  // engrenagem: o portal monta os botões de sempre; com uma organização diferente da padrão, ficam na ordem e com os nomes dela
+  function iguais(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.__fbMenuEngrenagem = function (dd) {
+    var p = P(); if (!dd || !p || !p.perfil() || !CFG) return;
+    var pd = padrao(), tirEng = CFG.tirados.filter(function (x) { return BOTOES[x.botao].lado === 'eng'; });
+    if (iguais(CFG.engrenagem, pd.engrenagem) && !tirEng.length) return;
+    var abas = p.abas(), achados = {}, porAba = {};
+    [].slice.call(dd.children).forEach(function (el) {
+      var k = '', tx = (el.textContent || '').trim();
+      if (el.id === 'theme-toggle') k = 'tema-eng';
+      else if (el.classList.contains('logout-item')) k = 'sair';
+      else if (el.dataset && el.dataset.tabId) {
+        var t = abas.filter(function (a) { return a.id === el.dataset.tabId; })[0], f = t ? pasta(t.url) : '';
+        if (f === 'sugestoes') k = 'sugestoes-eng'; else if (f) { porAba[f] = el; return; }
+      }
+      else if (/^Meus holerites/.test(tx)) k = 'holerites-meus';
+      else if (/^Logomarcas/.test(tx)) k = 'logomarcas';
+      else if (/^Baixar o sistema/.test(tx)) k = 'baixar-sistema';
+      else if (/^Voltar ao portal atual/.test(tx)) k = 'voltar-atual';
+      if (k) achados[k] = el;
+    });
+    while (dd.firstChild) dd.removeChild(dd.firstChild);
+    var divisoria = function () { var d = document.createElement('div'); d.className = 'user-menu-divider'; dd.appendChild(d); };
+    var postos = [];
+    CFG.engrenagem.forEach(function (x) {
+      if (x.botao) {
+        var el = achados[x.botao]; if (!el) return;   // botão que essa pessoa não tem (ex.: holerites só para CLT)
+        if (x.rot) { var sp = el.querySelector('span:last-of-type') || el.querySelector('span'); if (el.id === 'theme-toggle') sp = el.querySelector('#theme-label'); if (sp) sp.textContent = x.rot; }
+        postos.push({ k: x.botao, el: el }); return;
+      }
+      var t = abas.filter(function (a) { return pasta(a.url) === x.f && p.permitida(a.id); })[0]; if (!t) return;
+      var b = !x.d && porAba[x.f];
+      if (!b) {
+        b = document.createElement('button'); b.type = 'button'; if (!x.d) b.dataset.tabId = t.id;
+        b.innerHTML = p.icone(t.label) + '<span></span>';
+        b.addEventListener('click', function () { p.selectTab(t.id, x.d ? { destino: x.d } : {}); if (p.fecharEngrenagem) p.fecharEngrenagem(); });
+      }
+      var s2 = b.querySelector('span:last-of-type'); if (s2) s2.textContent = nomeDaAbaCfg(x, t);
+      postos.push({ k: '', el: b });
+    });
+    postos.forEach(function (x, i) {
+      if (x.k === 'sair' && i > 0) divisoria();
+      dd.appendChild(x.el);
+      if (x.k === 'tema-eng' && i < postos.length - 1) divisoria();
+    });
+  };
+
+  // ---------------------------------------------------------------- organização salva no banco (configPortal/menuNovo)
+  var cfgUnsub = null;
+  function aplicarNova(c) {
+    if (!c) return;
+    gravarLS('vg-menu-cfg', c);
+    if (iguais(c, CFG)) return;
+    usarCfg(c);
+    remontar();
+    var p = P(); if (p && p.refazerEngrenagem) p.refazerEngrenagem();
+    aplicarTopo();
+  }
+  function ouvirCfg() {
+    if (cfgUnsub) return;
+    try {
+      cfgUnsub = firebase.firestore().collection('configPortal').doc('menuNovo').onSnapshot(function (doc) {
+        var d = doc.exists ? doc.data() : null;
+        CFG_META = d ? { por: d.por && typeof d.por.nome === 'string' ? d.por.nome.slice(0, 80) : '', em: d.atualizadoEm && d.atualizadoEm.toMillis ? d.atualizadoEm.toMillis() : null } : null;
+        aplicarNova((d && limparCfg(d)) || padrao());
+      }, function (e) { console.warn('organização do menu:', e && e.message); });
+    } catch (e) {}
+  }
+  function pararCfg() { if (cfgUnsub) { try { cfgUnsub(); } catch (e) {} cfgUnsub = null; } }
+  function salvarCfg(c) {
+    var p = P(), perf = p && p.perfil();
+    if (!perf || perf.role !== 'admin') return Promise.reject(new Error('Só o administrador muda a organização do menu.'));
+    var limpo = limparCfg(c);
+    if (!limpo) return Promise.reject(new Error('A organização veio vazia ou com formato desconhecido.'));
+    var u = firebase.auth().currentUser;
+    return firebase.firestore().collection('configPortal').doc('menuNovo').set({
+      versao: 2, menu: limpo.menu, topo: limpo.topo, engrenagem: limpo.engrenagem, tirados: limpo.tirados,
+      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), por: { uid: u ? u.uid : '', nome: String(perf.displayName || perf.email || '').slice(0, 80) }
+    }).then(function () { aplicarNova(limpo); return JSON.parse(JSON.stringify(limpo)); });
+  }
+
+  // ---------------------------------------------------------------- prévia: a ferramenta de verdade numa janela por cima (Organizar menu)
+  function abrirPrevia(lista, i0) {
+    if (!Array.isArray(lista) || !lista.length) return;
+    var i = Math.max(0, Math.min(lista.length - 1, +i0 || 0)), p = P();
+    var velho = $('vg-previa'); if (velho) velho.remove();
+    var v = document.createElement('div'); v.id = 'vg-previa'; v.className = 'vg-previa';
+    var origem = document.activeElement, vez = 0;
+    function vazio(tit, txt) { return '<div class="vg-previa-vazio"><b>' + esc(tit) + '</b>' + esc(txt || '') + '</div>'; }
+    function abrirDestinoNaPrevia(ifr, f, d, meu) {
+      var de = destino(f, d); if (!de) return;
+      var base = d.split('.')[0], t0 = Date.now();
+      (function laco() {
+        if (meu !== vez || !document.contains(ifr)) return;
+        var w = null; try { w = ifr.contentWindow && ifr.contentDocument && ifr.contentDocument.readyState === 'complete' ? ifr.contentWindow : null; } catch (e) {}
+        var feito = false;
+        try {
+          if (w && de.nav && w.fbNav && w.fbNav.disponivel(de.sel ? base : d) !== null) {
+            if (w.fbNav.abrir(de.sel ? base : d) !== false && de.sel) setTimeout(function () { try { var el = ifr.contentDocument.querySelector(de.sel); if (el) el.click(); } catch (e) {} }, 400);
+            feito = true;
+          } else if (w && !de.nav && de.sel) { var el = w.document.querySelector(de.sel); if (visivel(el)) { el.click(); feito = true; } }
+        } catch (e) {}
+        if (!feito && Date.now() - t0 < 20000) setTimeout(laco, 200);
+      })();
+    }
+    function mostrar() {
+      vez++;
+      var it = lista[i] || {}, rot = String(it.rot || ''), cam = String(it.cam || '');
+      var t = it.f && RX_PASTA.test(it.f) ? abaDaPasta(it.f) : null, d = typeof it.d === 'string' && RX_DEST.test(it.d) ? it.d : '';
+      var url = t && p.urlDaAba ? p.urlDaAba(t.id) : '';
+      v.innerHTML = '<div class="vg-previa-caixa" role="dialog" aria-modal="true" aria-label="Prévia: ' + esc(rot) + '">'
+        + '<div class="vg-previa-cab"><div class="vg-previa-tit"><b>' + esc(rot) + '</b><small>' + esc(cam) + (it.desc ? ' · ' + esc(it.desc) : '') + '</small></div>'
+        + (t ? '<button type="button" class="gl-secundario" data-abrir>Abrir no portal</button>' : '')
+        + '<button type="button" class="vg-previa-bt" data-ant title="Anterior (seta para a esquerda)" aria-label="Anterior">←</button>'
+        + '<button type="button" class="vg-previa-bt" data-prox title="Próxima (seta para a direita)" aria-label="Próxima">→</button>'
+        + '<button type="button" class="vg-previa-bt" data-fechar title="Fechar (Esc)" aria-label="Fechar">✕</button></div>'
+        + '<div class="vg-previa-corpo"></div>'
+        + '<div class="vg-previa-pe"><span>' + (i + 1) + ' de ' + lista.length + '</span><span>← → passa para a próxima · Esc fecha</span></div></div>';
+      var corpo = v.querySelector('.vg-previa-corpo');
+      if (it.admin) corpo.innerHTML = vazio('Administração do Portal', 'É a tela em que você está agora.');
+      else if (url) {
+        var ifr = document.createElement('iframe'); ifr.title = 'Prévia: ' + rot; ifr.src = url;
+        corpo.appendChild(ifr);
+        if (d) { var meu = vez; ifr.addEventListener('load', function () { abrirDestinoNaPrevia(ifr, it.f, d, meu); }); }
+      } else if (it.botao) corpo.innerHTML = vazio('Este item não tem uma tela própria', it.desc ? String(it.desc).charAt(0).toUpperCase() + String(it.desc).slice(1) + '.' : '');
+      else corpo.innerHTML = vazio('Aba não encontrada', 'Esta aba não existe no portal ou não está liberada para a sua conta.');
+      var fc = v.querySelector('[data-fechar]'); if (fc) fc.focus();
+    }
+    function fechar() { vez++; v.remove(); document.removeEventListener('keydown', tecla, true); if (origem && document.contains(origem)) try { origem.focus(); } catch (e) {} }
+    function tecla(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(); }
+      else if (e.key === 'ArrowRight' && !/input|textarea|select/i.test((e.target && e.target.tagName) || '')) { i = (i + 1) % lista.length; mostrar(); }
+      else if (e.key === 'ArrowLeft' && !/input|textarea|select/i.test((e.target && e.target.tagName) || '')) { i = (i - 1 + lista.length) % lista.length; mostrar(); }
+    }
+    v.addEventListener('click', function (e) {
+      if (e.target === v || e.target.closest('[data-fechar]')) return fechar();
+      if (e.target.closest('[data-prox]')) { i = (i + 1) % lista.length; mostrar(); return; }
+      if (e.target.closest('[data-ant]')) { i = (i - 1 + lista.length) % lista.length; mostrar(); return; }
+      if (e.target.closest('[data-abrir]')) {
+        var it = lista[i] || {}, t = abaDaPasta(it.f); fechar();
+        if (t) p.selectTab(t.id, it.d ? { destino: it.d } : {});
+      }
+    });
+    document.addEventListener('keydown', tecla, true);
+    document.body.appendChild(v);
+    mostrar();
+  }
+  window.__fbMenuPreviaAberta = function () { return !!$('vg-previa'); };
   function aplicarAberturas() {
     var lista = $('tabstrip-list'); if (!lista) return;
     S.areas = S.areas || lerLS('rt-areas', {});
@@ -633,11 +974,13 @@
     });
     esconderVazios(lista);
     desenharFavoritos();
+    aplicarTopo();
     if (pendente && tentativas++ < 120) setTimeout(atualizarDisponiveis, 1000);
   }
 
+  var NO_COMPUTADOR = window.matchMedia('(min-width:861px)');
   function esconderVazios(lista) {
-    var vis = function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto'); };
+    var vis = function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto') && !(NO_COMPUTADOR.matches && b.classList.contains('vg-fora-lateral')); };
     lista.querySelectorAll('.rt-area').forEach(function (ar) {
       var tem = Array.prototype.some.call(ar.querySelectorAll('.rt-subs .tab-btn'), vis);
       ar.style.display = tem ? '' : 'none';
@@ -799,8 +1142,9 @@
     });
     if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(function (u) {
       S.uid = u ? u.uid : null; S.favs = []; if (u) carregarFavoritos();
+      if (u) ouvirCfg(); else pararCfg();   // organização do menu (Administração › Organizar menu): muda na hora para todos
       var t0 = Date.now();
-      (function esperarPortal() { var p = P(); if (p && p.perfil()) { montar(); return; } if (Date.now() - t0 < 30000) setTimeout(esperarPortal, 200); })();
+      (function esperarPortal() { var p = P(); if (p && p.perfil()) { montar(); if (p.refazerEngrenagem) p.refazerEngrenagem(); return; } if (Date.now() - t0 < 30000) setTimeout(esperarPortal, 200); })();
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

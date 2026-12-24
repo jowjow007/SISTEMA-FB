@@ -1243,7 +1243,7 @@
 <link rel="stylesheet" href="assets/glass/glass.css?v=12">
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
-<link rel="stylesheet" href="assets/rito/rito.css?v=3">
+<link rel="stylesheet" href="assets/rito/rito.css?v=4">
 </head>
 <body>
 
@@ -1505,7 +1505,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v414</span>
+      <span class="version-tag">v415</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -4741,7 +4741,16 @@
     icone: function(rotulo){ try { return iconeSvg(escolherIcone(rotulo)); } catch(e) { return ''; } },
     ativa: function(){ return activeTabId; },
     slug: function(id){ return tabSlugs[id] || ''; },
-    fecharMenuMobile: function(){ fecharMenuMobile(); }
+    fecharMenuMobile: function(){ fecharMenuMobile(); },
+    // Administração › Organizar menu (layout-menu.js): refaz a engrenagem com a organização nova, endereço da aba para a prévia
+    refazerEngrenagem: function(){
+      if (!currentProfile || !ultimosMenuTabs) return;
+      renderUserMenu(ultimosMenuTabs);
+      Array.prototype.forEach.call(els.userMenuDropdown.querySelectorAll('button'), function(b){ b.classList.toggle('active', !!activeTabId && b.dataset.tabId === activeTabId); });
+      els.userMenuBtn.classList.toggle('is-active-source', els.userMenuDropdown.querySelector('button.active') != null);
+    },
+    fecharEngrenagem: function(){ closeUserMenu(); },
+    urlDaAba: function(id){ const t = tabsCatalog.find(function(x){ return x.id === id; }); return t && currentProfile ? buildToolUrl(t) : ''; }
   };
   function acharTabPermitida(regraFn){
     const allowed = tabsCatalog.filter(function(t){ return (currentProfile.tabs || []).indexOf(t.id) !== -1; });
@@ -4773,8 +4782,11 @@
   els.mhSearchBtn.addEventListener('click', function(){
     els.tabstripPanel.classList.add('mobile-open');
     els.tabstripBackdrop.classList.add('show');
+    els.drawerGlobalSearch.focus();
+  });
   // Ligações de voz (chamadas.js, v367): só equipe (cliente não liga). Quem ligou registra o resultado na conversa
   // do Chat — o iframe do Chat já existe, porque a ligação começa por lá.
+  // 24/12/2026: estava dentro do clique da lupa do celular (sobra de mesclagem) e as ligações não iniciavam na versão nova.
   function iniciarChamadas(){
     if (!window.FBChamadas || !currentProfile || ehContaCliente(currentProfile.role)) return;
     window.FBChamadas.iniciar({
@@ -4785,8 +4797,6 @@
       }
     });
   }
-    els.drawerGlobalSearch.focus();
-  });
   els.mbnMenu.addEventListener('click', function(){
     els.tabstripPanel.classList.add('mobile-open');
     els.tabstripBackdrop.classList.add('show');
@@ -4918,7 +4928,9 @@
     }
   }
 
+  var ultimosMenuTabs = null;
   function renderUserMenu(menuTabs){
+    ultimosMenuTabs = menuTabs;
     els.userMenuDropdown.innerHTML = '';
 
     const themeBtn = document.createElement('button');
@@ -5008,6 +5020,8 @@
       Promise.race([window.__fbPresencaSair(), new Promise(function(r){ setTimeout(r, 1500); })]).then(function(){ auth.signOut(); });
     });
     els.userMenuDropdown.appendChild(sairBtn);
+    // versão nova: ordem, nomes e itens da engrenagem vêm da organização do menu (Administração › Organizar menu)
+    if (window.__fbMenuEngrenagem) { try { window.__fbMenuEngrenagem(els.userMenuDropdown); } catch (e) { console.warn('engrenagem:', e && e.message); } }
     renderMobileMais(menuTabs);
   }
 
@@ -6836,9 +6850,9 @@
 <script src="assets/glass/abas.js?v=3"></script>
 <script src="assets/glass/ponte.js?v=6"></script>
 <script src="assets/layout-visao-geral.js?v=14"></script>
-<script src="assets/layout-menu.js?v=19"></script>
+<script src="assets/layout-menu.js?v=20"></script>
 <script src="assets/proto/proto.js?v=3"></script>
 <script src="assets/proto/detalhes.js?v=1"></script>
-<script src="assets/rito/rito.js?v=3"></script>
+<script src="assets/rito/rito.js?v=4"></script>
 </body>
 </html>

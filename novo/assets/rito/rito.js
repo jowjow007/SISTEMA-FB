@@ -79,6 +79,13 @@
     } else if (home) {
       var rot = ts.querySelector('.rt-rot-inicio'); if (rot.nextElementSibling !== home) ts.insertBefore(rot, home);
     }
+    // o rótulo acima do Início é o nome do 1º grupo do menu (Administração › Organizar menu pode renomear ou trocar a ordem)
+    var ri = ts.querySelector('.rt-rot-inicio'), g1 = ts.querySelector('#vg-menu .vg-cat-primeira');
+    if (ri && g1) {
+      var n1 = g1.classList.contains('vg-cat-solo') ? '' : ((g1.querySelector(':scope > .rt-grupo-rot') || {}).textContent || '');
+      if (ri.textContent !== n1) ri.textContent = n1;
+      if (ri.hidden !== !n1) ri.hidden = !n1;
+    }
     if (!ts.querySelector('.rt-alca')) {
       var a = document.createElement('button'); a.type = 'button'; a.className = 'rt-alca';
       a.addEventListener('click', function () { esconderDica(); var o = $('sidebar-toggle'); if (o) o.click(); setTimeout(pintarAlca, 30); });
@@ -140,6 +147,7 @@
     { sep: 1 },
     { sub: 'usuarios', rot: 'Usuários', ic: 'users', ajuda: 'Quem acessa o portal, tipo de usuário e quais abas cada pessoa vê.' },
     { sub: 'abas', rot: 'Abas', ic: 'layout-grid', ajuda: 'Ferramentas do portal: nome, endereço, ordem e quem pode abrir.' },
+    { org: 1, rot: 'Organizar menu', ic: 'workflow', ajuda: 'Grupos, áreas e nomes do menu lateral, do topo e da engrenagem. Ao salvar, muda para todos (cada pessoa continua vendo só o que tem liberado).' },
     { sel: '[data-vg-pasta="gestao"][data-vg-dest="senhas"]', rot: 'Senhas', ic: 'key-round' },
     { pasta: 'admin-seguranca', rot: 'Segurança', ic: 'shield-check' },
     { pasta: 'monitor-pcs', rot: 'Computadores', ic: 'monitor' },
@@ -177,9 +185,10 @@
       var b = it.sub ? orig[it.sub] : document.createElement('button');
       if (!b) return;
       b.type = 'button'; b.innerHTML = IC(it.ic) + '<span>' + it.rot + '</span>'; b.title = it.ajuda || ('Abrir ' + it.rot);
-      if (it.sub) { b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); }); if (b.classList.contains('active')) marcarSub(b, it); }
+      if (it.sub) { b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); mostrarOrganizar(false); }); if (b.classList.contains('active')) marcarSub(b, it); }
       else if (it.abrir) b.addEventListener('click', it.abrir);
-      else if (it.pend) { b.classList.add('rt-pend'); b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(it); }); }
+      else if (it.org) { b.id = 'rt-adm-org-bt'; b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); mostrarOrganizar(true); }); }
+      else if (it.pend) { b.classList.add('rt-pend'); b.addEventListener('click', function () { marcarSub(b, it); mostrarOrganizar(false); mostrarPendente(it); }); }
       else { b.dataset.rtIr = '1'; b.addEventListener('click', function () { var m = botaoMenu(it); if (m) m.click(); }); b._rt = it; }
       bar.appendChild(b);
     });
@@ -194,6 +203,19 @@
       cx.innerHTML = '<div class="rt-adm-pend-ic">' + IC(it.ic) + '</div><h3></h3><p class="rt-adm-pend-txt"></p><p class="rt-adm-pend-aviso">Ainda não está configurado no portal.</p>';
       cx.querySelector('h3').textContent = it.rot; cx.querySelector('.rt-adm-pend-txt').textContent = it.ajuda;
     }
+    // Organizar menu (24/12/2026): o organizador (organizar-menu.html) num quadro; ele lê e grava pela casca (layout-menu.js)
+    function alturaOrg() { var q = $('rt-adm-org'); if (!q || q.hidden) return; var t = q.getBoundingClientRect().top; q.style.setProperty('--rt-org-h', Math.max(560, Math.round(innerHeight - t - 28)) + 'px'); }
+    function mostrarOrganizar(sim) {
+      var q = $('rt-adm-org');
+      if (!sim) { if (q) { q.hidden = true; var f0 = q.querySelector('iframe'); if (f0) f0.remove(); } return; }
+      if (!q) { q = document.createElement('div'); q.id = 'rt-adm-org'; q.className = 'rt-adm-org'; ajuda.parentNode.insertBefore(q, ajuda.nextSibling); }
+      ['admin-sub-usuarios', 'admin-sub-abas'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
+      var pd = $('rt-adm-pend'); if (pd) pd.hidden = true;
+      q.hidden = false;
+      if (!q.querySelector('iframe')) { var f = document.createElement('iframe'); f.className = 'rt-org-quadro'; f.title = 'Organizar o menu do portal'; f.src = 'organizar-menu.html?v=1'; q.appendChild(f); }
+      alturaOrg();
+    }
+    window.addEventListener('resize', alturaOrg);
     // seções que levam a outra ferramenta só aparecem se a pessoa tem acesso a ela
     function conferir() { bar.querySelectorAll('button[data-rt-ir]').forEach(function (b) { var m = botaoMenu(b._rt); b.hidden = !(m && m.style.display !== 'none'); }); }
     conferir(); bar._conferir = conferir;
