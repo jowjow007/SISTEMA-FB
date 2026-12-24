@@ -29,3 +29,6 @@ Antes de publicar: provisionar Firebase de teste, D1, Queue/DLQ, segredos no Clo
 
 ## Histórico do aparelho (alternativa ao backup Digisac)
 Veja [o roteiro de staging privado](../../scripts/whatsapp-history/README.md). O importador local adicional reconhece TXT Android/iOS em formato dia/mês e CSV canônico, oferece prévia de contagens sem armazenar dados, cria SQLite privado opcional e coloca todas as conversas em revisão, sem ativar RAG. Não interpreta backups Google criptografados diretamente. A carga no backend, associação segura por cliente e validação do formato efetivamente recebido continuam pendentes.
+
+## Segunda entrega — interface conectada e envio de teste
+A página [homologacao.html](homologacao.html) usa login Firebase e API do Worker quando configurada. O [roteiro de ativação](../../workers/whatsapp/HOMOLOGACAO.md) descreve recursos separados, permissões, webhook, envio com aprovação e recuperação lexical inicial e rascunho local (sem envio a IA externa). Os flags de envio e IA ficam desativados por padrão; não houve implantação. O texto anterior sobre envio desativado descreve a primeira entrega, não o novo caminho opt-in exclusivo de teste.
