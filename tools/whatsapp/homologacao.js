@@ -15,7 +15,7 @@ async function api(path,body){
   const token=await user.getIdToken();
   const r=await fetch(settings.apiOrigin+path,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
   let data;try{data=await r.json();}catch{throw new Error('Backend não respondeu corretamente.');}
-  if(!r.ok){const msg=data.error||(data.code?'Meta recusou o envio (código '+data.code+').':data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');throw new Error(msg);}
+  if(!r.ok){const msg=data.error||(data.code?'Meta recusou o envio (código '+data.code+').':data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
   return data;
 }
 function button(label,fn,disabled=false){const b=el('button','',label);b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;}
@@ -40,7 +40,7 @@ async function mutate(action,body={}){
   finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
 }
 function renderThread(data){
-  const c=data.conversation,owner=c.assigned_uid===me.uid,manager=['admin','supervisor'].includes(me.role),canOperate=owner||me.role==='admin',reviewer=['admin','supervisor','reviewer'].includes(me.role);
+  const c=data.conversation,owner=c.assigned_uid===me.uid,manager=['admin','supervisor'].includes(me.role),canOperate=(owner||me.role==='admin')&&c.status!=='resolved',reviewer=['admin','supervisor','reviewer'].includes(me.role);
   $('threadHead').replaceChildren(el('div','avatar',c.name.slice(0,2).toUpperCase()),el('h2','',c.name),button(owner?'Liberar':'Assumir',()=>mutate(owner?'release':'assign'),!owner&&!!c.assigned_uid&&!manager));
   const all=[...data.messages.map(m=>({...m,what:'message'})),...data.notes.map(m=>({...m,what:'note'}))].sort((a,b)=>a.created_at-b.created_at);
   const tl=$('timeline'),bottom=tl.scrollHeight-tl.clientHeight-tl.scrollTop<80;
@@ -64,12 +64,12 @@ function renderThread(data){
   }
   if(!ap.children.length)ap.append(el('p','muted','Nenhuma sugestão.'));
 }
-async function refreshThread(){const id=selected,ver=selectionEpoch,e=epoch;if(!id)return;try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selectionEpoch&&id===selected)renderThread(data);}catch(err){if(e===epoch&&ver===selectionEpoch){$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Atendimento indisponível';throw err;}}}
+async function refreshThread(){const id=selected,ver=selectionEpoch,e=epoch;if(!id)return;try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selectionEpoch&&id===selected)renderThread(data);}catch(err){if(e===epoch&&ver===selectionEpoch){if([403,404].includes(err.status))$('body').value='';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Atendimento indisponível';throw err;}}}
 async function refresh(){
   if(!me||polling)return;polling=true;const e=epoch;
-  try{const result=await api('/api/inbox');if(e!==epoch)return;items=result.items;if(selected&&!items.some(i=>i.id===selected)){selected=null;departmentChoice=null;selectionEpoch++;$('threadHead').textContent='Selecione uma conversa';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;}
+  try{const result=await api('/api/inbox');if(e!==epoch)return;items=result.items;if(selected&&!items.some(i=>i.id===selected)){$('body').value='';selected=null;departmentChoice=null;selectionEpoch++;$('threadHead').textContent='Selecione uma conversa';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;}
     renderList();await refreshThread();
-  }finally{polling=false;}
+  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}finally{polling=false;}
 }
 function labStatus(message,error=false){$('labStatus').textContent=message;$('labStatus').classList.toggle('error',error);}
 function showCase(){

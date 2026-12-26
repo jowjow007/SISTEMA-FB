@@ -7,7 +7,7 @@ export async function authorize(request,env) {
   try {
     const [h,p,s,...extra]=token.split('.'); if (!s || extra.length) return null;
     const header=decode(h), claim=decode(p), now=Math.floor(Date.now()/1000);
-    if(header.alg!=='RS256'||!header.kid||claim.aud!==env.FIREBASE_PROJECT_ID||claim.iss!=='https://securetoken.google.com/'+env.FIREBASE_PROJECT_ID||!claim.sub||claim.sub.length>128||!(claim.exp>now)||!(claim.iat<=now+60))return null;
+    if(header.alg!=='RS256'||!header.kid||claim.aud!==env.FIREBASE_PROJECT_ID||claim.iss!=='https://securetoken.google.com/'+env.FIREBASE_PROJECT_ID||typeof claim.sub!=='string'||!claim.sub||claim.sub.length>128||!Number.isSafeInteger(claim.exp)||claim.exp<=now||!Number.isSafeInteger(claim.iat)||claim.iat>now+60||claim.iat>claim.exp)return null;
     if(!cachedKeys||until<Date.now()||!cachedKeys.keys.some(k=>k.kid===header.kid)){
       const r=await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');if(!r.ok)return null;cachedKeys=await r.json();until=Date.now()+300000;
     }

@@ -35,6 +35,8 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
  try{
   assert.equal((await call('agent','me',undefined,{origin:'https://wrong.example'})).status,403);
   assert.equal((await call('agent','me',undefined,{token:jwt('agent',{exp:1})})).status,403);
+  assert.equal((await call('agent','me',undefined,{token:jwt('agent',{iat:'100'})})).status,403);
+  assert.equal((await call('agent','me',undefined,{token:jwt('agent',{sub:123})})).status,403);
   await expect('inactive','me',undefined,403);await expect('wrongadmin','me',undefined,403);
   assert.deepEqual((await expect('agent','inbox')).items.map(c=>c.id),['a']);
   assert.deepEqual((await expect('other','inbox')).items.map(c=>c.id),['b']);
@@ -65,6 +67,13 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   assert.equal((await expect('agent','conversations/a')).conversation.status,'open');
   await expect('agent','conversations/a/status',{status:'resolved'});
   assert.equal((await expect('agent','conversations/a')).conversation.status,'resolved');
+  await expect('agent','conversations/a/draft',{body:'Não permitido'},409);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM wa_audit WHERE action='draft'").get().n,2);
+  await expect('agent','conversations/a/status',{status:'open'});
+  await expect('agent','conversations/a/draft',{body:'Após reabertura'});
+  sql.prepare("UPDATE wa_access SET active=0 WHERE uid='agent'").run();
+  await expect('agent','inbox',undefined,403);
+  await expect('agent','conversations/a',undefined,403);
   assert.equal(sql.prepare("SELECT COUNT(*) n FROM wa_messages WHERE direction='out'").get().n,0);
   assert.equal(unexpected,0);
  }finally{globalThis.fetch=oldFetch;sql.close();}

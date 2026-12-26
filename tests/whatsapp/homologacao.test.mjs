@@ -73,3 +73,48 @@ test('Webhook rejeita assinatura falsa, filtra contatos e processa fila somente 
  let ack=false;await worker.queue({messages:[{body:events[0],ack(){ack=true},retry(){throw Error('retry');}}]},e);assert.equal(ack,true);
  assert.equal(a.sql.prepare("SELECT count(*) AS n FROM wa_messages WHERE provider_id='new'").get().n,1);
 });
+
+test('Webhook minimiza campos, tolera formatos inválidos e revalida lista na fila',async()=>{
+ const a=fixture(),events=[],e={...env,DB:a.db,META_APP_SECRET:'test-secret',INBOUND_QUEUE:{send:x=>events.push(x)}};
+ const payload={object:'whatsapp_business_account',entry:[null,{changes:[null,{field:'messages',value:{metadata:{phone_number_id:number,display_phone_number:'PRIVATE'},contacts:[null,{wa_id:phone,profile:{name:'Fictício',private:'PRIVATE'}}],messages:[null,{id:'media',from:phone,type:'document',timestamp:'1900000000',document:{id:'media-ref',caption:'Fictício',filename:'PRIVATE',sha256:'PRIVATE'},context:{from:'PRIVATE'}},{id:'location',from:phone,type:'location',location:{latitude:123,longitude:456,name:'PRIVATE'}}],statuses:[null,{id:'status1',recipient_id:phone,status:'failed',timestamp:'1900000000',errors:[{code:141006,title:'PRIVATE'}]}]}}]}]};
+ const raw=JSON.stringify(payload),signature='sha256='+createHmac('sha256','test-secret').update(raw).digest('hex');
+ const req=()=>new Request('https://example.test/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':signature}});
+ assert.equal((await worker.fetch(req(),e)).status,200);
+ const stored=a.sql.prepare('SELECT payload FROM wa_events').get().payload;
+ assert.ok(!stored.includes('PRIVATE'));assert.ok(!stored.includes('latitude'));assert.ok(stored.includes('media-ref'));
+ let ack=0;await worker.queue({messages:[{body:events[0],ack(){ack++;},retry(){throw Error('retry');}}]},{...e,TEST_RECIPIENTS:'5500000000002'});
+ assert.equal(ack,1);
+ assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_messages WHERE provider_id IN ('media','location')").get().n,0);
+ assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_delivery_status").get().n,0);
+});
+
+test('Repetição de ID de mensagem não cria contato, não reabre e não invalida aprovação',async()=>{
+ const a=fixture(),m={id:'m-in',phone:'5500000000002',name:'Fictício',kind:'text',body:'Duplicada',mediaId:null,at:Date.now()};
+ a.sql.prepare("UPDATE wa_conversations SET status='resolved'").run();
+ await persistInbound(a.db,m,number);
+ await persistInbound(a.db,{...m,phone},number);
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_contacts').get().n,1);
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_conversations').get().n,1);
+ assert.equal(a.sql.prepare("SELECT status FROM wa_conversations").get().status,'resolved');
+ assert.equal(a.sql.prepare("SELECT state FROM wa_suggestions").get().state,'approved');
+});
+
+test('Fila repete falha de armazenamento sem duplicar mensagem e confirma somente após persistência',async()=>{
+ const a=fixture(),events=[],e={...env,DB:a.db,META_APP_SECRET:'test-secret',INBOUND_QUEUE:{send:x=>events.push(x)}};
+ const payload={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:number},messages:[{id:'retry-event',from:phone,type:'text',text:{body:'Fictício'}}]}}]}]};
+ const raw=JSON.stringify(payload),signature='sha256='+createHmac('sha256','test-secret').update(raw).digest('hex');
+ assert.equal((await worker.fetch(new Request('https://example.test/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':signature}}),e)).status,200);
+ let ack=0,retry=0;const message={body:events[0],ack(){ack++;},retry(){retry++;}};
+ await worker.queue({messages:[message]},{...e,DB:{...a.db,batch(){throw Error('simulated storage outage');}}});
+ assert.equal(retry,1);assert.equal(ack,0);assert.equal(a.sql.prepare('SELECT processed_at FROM wa_events').get().processed_at,null);
+ await worker.queue({messages:[message]},e);await worker.queue({messages:[message]},e);
+ assert.equal(ack,2);assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_messages WHERE provider_id='retry-event'").get().n,1);
+});
+
+test('Envio aprovado em conversa finalizada não chama provedor',async()=>{
+ const a=fixture();let calls=0;const sender=async()=>{calls++;throw Error('not allowed');};
+ a.sql.prepare("UPDATE wa_conversations SET status='resolved'").run();
+ assert.equal((await sendApproved(a.db,env,a.u,{...a.c,status:'resolved'},'s1',sender)).status,409);
+ assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',sender)).status,409);
+ assert.equal(calls,0);
+});
