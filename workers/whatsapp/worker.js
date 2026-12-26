@@ -84,7 +84,7 @@ export default {
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
     if(action==='notes'){const t=text(b.body);if(!t)return respond({error:'Nota inválida'},400);await stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),id,u.uid,t,now()).run();await audit(db,u.uid,'note',id);return respond({ok:true});}
-    if(action==='assign'){const updated=await stmt(db,'UPDATE wa_conversations SET assigned_uid=?,ai_paused=1 WHERE id=? AND (assigned_uid IS NULL OR assigned_uid=? OR ?=1)',u.uid,id,u.uid,['admin','supervisor'].includes(u.role)?1:0).run();if(!updated.meta.changes)return respond({error:'Já atribuído'},409);await audit(db,u.uid,'assign',id);return respond({ok:true});}
+    if(action==='assign'){const updated=await stmt(db,"UPDATE wa_conversations SET assigned_uid=?,ai_paused=1,status=CASE WHEN status='waiting' THEN 'open' ELSE status END,updated_at=? WHERE id=? AND (assigned_uid IS NULL OR assigned_uid=? OR ?=1)",u.uid,now(),id,u.uid,['admin','supervisor'].includes(u.role)?1:0).run();if(!updated.meta.changes)return respond({error:'Já atribuído'},409);await audit(db,u.uid,'assign',id);return respond({ok:true});}
     if(action==='release'||action==='transfer'||action==='status'){
       if(c.assigned_uid!==u.uid&&!['admin','supervisor'].includes(u.role))return respond({error:'Assuma o atendimento primeiro'},403);
       let sql,args;
