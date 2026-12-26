@@ -131,7 +131,12 @@ def main():
         verify_queue(find_queue(name), name)
     event_file = os.getenv("GITHUB_EVENT_PATH")
     event = json.loads(Path(event_file).read_text()) if event_file else {}
-    audit_only = (event.get("head_commit") or {}).get("message", "").startswith("[audit]")
+    commit_message = (event.get("head_commit") or {}).get("message", "")
+    if commit_message.startswith("[synthetic-e2e]"):
+        verify_deployment(supplied)
+        synthetic_e2e(supplied)
+        return
+    audit_only = commit_message.startswith("[audit]")
     if audit_only:
         print("Read-only audit of already deployed resources.")
         diagnose_webhook_logs(settings)
@@ -262,6 +267,53 @@ def verify_meta_subscription_and_signature(supplied):
         if not success:
             fail("Synthetic webhook signature check failed; no data or secrets printed.")
         print("Synthetic webhook signature check:", "valid accepted without persistence" if valid else "invalid rejected")
+
+
+def synthetic_e2e(supplied):
+    import hashlib
+    import hmac
+    import time
+    if not all(supplied.values()):
+        fail("Synthetic test requires configured secrets.")
+    # The only recipient is the explicitly configured test allowlist.
+    # This is not a WhatsApp send and never calls the Graph messages endpoint.
+    provider_id = "wamid.FB_SAC_SYNTHETIC_20261226_01"
+    who = supplied["TEST_RECIPIENTS"]
+    payload = {"object":"whatsapp_business_account","entry":[{"id":"933560529784366","changes":[{"field":"messages","value":{
+        "metadata":{"phone_number_id":supplied["META_PHONE_NUMBER_ID"]},
+        "contacts":[{"wa_id":who,"profile":{"name":"Teste sintético FB SAC"}}],
+        "messages":[{"from":who,"id":provider_id,"timestamp":str(int(time.time())),
+            "type":"text","text":{"body":"TESTE SINTÉTICO FB SAC - recebimento e fila de homologação. Nenhuma mensagem real foi enviada."}}]
+    }}]}]}
+    body=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
+    signature="sha256="+hmac.new(supplied["META_APP_SECRET"].encode(),body,hashlib.sha256).hexdigest()
+    request=urllib.request.Request(BASE+"/webhook/meta",data=body,method="POST",
+        headers={"User-Agent":"FB-SAC-Homologacao/1.0","Content-Type":"application/json","X-Hub-Signature-256":signature})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=30) as response:
+            if response.status!=200 or response.read(128)!=b"OK":
+                fail("Synthetic test not accepted for queue processing.")
+    except urllib.error.HTTPError as exc:
+        fail(f"Synthetic test HTTP {exc.code}; no payload printed.")
+    except OSError:
+        fail("Synthetic test connection failed.")
+    print("One synthetic inbound event accepted for the queue; no real WhatsApp sent.")
+    event_id=hashlib.sha256(body).hexdigest()
+    for _ in range(5):
+        time.sleep(3)
+        try:
+            result=api("POST",f"/d1/database/{DB_ID}/query",{
+                "sql":"SELECT (SELECT COUNT(*) FROM wa_messages WHERE provider_id = ? AND direction = 'in') AS messages, (SELECT COUNT(*) FROM wa_events WHERE id = ? AND processed_at IS NOT NULL) AS processed",
+                "params":[provider_id,event_id]})
+        except SystemExit as exc:
+            print("D1 read unavailable with limited token:",str(exc))
+            print("Confirm the TESTE SINTÉTICO FB SAC message in the authenticated development portal.")
+            return
+        rows = result[0].get("results",[]) if isinstance(result,list) and result else []
+        if rows and rows[0].get("messages")==1 and rows[0].get("processed")==1:
+            print("Synthetic test end-to-end verified: one inbound message persisted, queue event processed.")
+            return
+    fail("Synthetic event accepted but persistence was not confirmed within the check window.")
 
 
 def verify_deployment(supplied):
