@@ -39,12 +39,12 @@ const labels={pending:'Pendente',accepted:'Aceita pela API',sent:'Enviada',deliv
 async function mutate(action,body={}){
   if(busy||!selected)return false;
   const id=selected,old=epoch;busy=true;
-  try{await api('/api/conversations/'+id+'/'+action,body);if(old===epoch){if(id===selected&&action==='transfer')departmentChoice=null;setStatus('Operação registrada.');}return true;}
+  try{await api('/api/conversations/'+id+'/'+action,body);if(old===epoch){if(id===selected&&action==='transfer')departmentChoice=null;setStatus(action==='messages'?'Mensagem enviada ao WhatsApp.':'Operação registrada.');}return true;}
   catch(e){if(old===epoch)setStatus(e.message,true);return false;}
   finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
 }
 function renderThread(data){
-  const c=data.conversation,owner=c.assigned_uid===me.uid,manager=['admin','supervisor'].includes(me.role),canOperate=(owner||me.role==='admin')&&c.status!=='resolved',reviewer=['admin','supervisor','reviewer'].includes(me.role);
+  const c=data.conversation,owner=c.assigned_uid===me.uid,manager=['admin','supervisor'].includes(me.role),canOperate=(owner||me.role==='admin')&&c.status!=='resolved';
   $('threadHead').replaceChildren(el('div','avatar',c.name.slice(0,2).toUpperCase()),el('h2','',c.name),button(owner?'Liberar':'Assumir',()=>mutate(owner?'release':'assign'),!owner&&!!c.assigned_uid&&!manager));
   const all=[...data.messages.map(m=>({...m,what:'message'})),...data.notes.map(m=>({...m,what:'note'}))].sort((a,b)=>a.created_at-b.created_at);
   const tl=$('timeline'),bottom=tl.scrollHeight-tl.clientHeight-tl.scrollTop<80;
@@ -56,14 +56,15 @@ function renderThread(data){
   const transfer=button('Transferir',()=>mutate('transfer',{department:dep.value}),(!owner&&!manager)||!dep.value);
   dep.addEventListener('change',()=>{departmentChoice=dep.value;transfer.disabled=(!owner&&!manager)||!dep.value;});
   const d=detail('Departamento','');d.append(dep,transfer);$('details').append(d,button(c.status==='resolved'?'Reabrir':'Finalizar',()=>mutate('status',{status:c.status==='resolved'?'open':'resolved'}),!owner&&!manager));
-  $('compose').hidden=false;sac?.canOperate(canOperate);$('generate').disabled=!canOperate||!data.canGenerate;$('saveDraft').disabled=!canOperate;
+  $('compose').hidden=false;sac?.canOperate(canOperate);$('generate').disabled=!canOperate||!data.canGenerate;
+  // Direct reply (no second-person approval). The server re-checks every condition.
+  const lastIn=data.messages.filter(m=>m.direction==='in').at(-1);
+  const sendReason=c.status==='resolved'?'Reabra o atendimento para responder.':!canOperate?'Assuma o atendimento para responder.':!data.canSend?'Envio não habilitado para este contato.':!lastIn?.provider_id?.startsWith('wamid.')?'Aguardando uma mensagem real do contato.':(!Number.isFinite(c.last_inbound)||c.last_inbound>Date.now()||Date.now()-c.last_inbound>=86400000)?'Janela de 24 h fechada.':'';
+  $('sendNow').disabled=!!sendReason;$('sendHint').textContent=sendReason;
   const ap=$('approval');ap.replaceChildren();
-  for(const s of data.suggestions){const box=el('div','approval');box.append(el('p','',s.body),el('small','',(s.kind==='ai'?'Rascunho local':'Rascunho manual')+' · '+({draft:'Pendente',approved:'Aprovada',rejected:'Rejeitada',stale:'Contexto alterado'}[s.state]||s.state)));
-    if(s.kind==='ai'){let sources=[];try{sources=JSON.parse(s.source_ids);}catch{}box.append(el('p','muted',sources.length?'Fontes recuperadas: '+sources.join(', '):'Sem fontes recuperadas — revisar com atenção.'));}
-    const actions=el('div','actions');
-    if(s.state==='draft'&&s.created_by!==me.uid&&reviewer){actions.append(button('Aprovar',()=>mutate('approve',{id:s.id})),button('Rejeitar',()=>mutate('reject',{id:s.id})));}
-    const already=data.messages.some(m=>m.id==='approved-'+s.id);
-    if(s.state==='approved'&&canOperate&&!already){actions.append(button('Enviar ao WhatsApp de teste',()=>{if(confirm('Enviar esta mensagem aprovada ao contato de teste?'))mutate('messages',{id:s.id});},!data.canSend||!data.messages.filter(m=>m.direction==='in').at(-1)?.provider_id?.startsWith('wamid.')||!Number.isFinite(c.last_inbound)||c.last_inbound>Date.now()||Date.now()-c.last_inbound>=86400000));}
+  for(const s of data.suggestions.filter(x=>x.state!=='rejected')){const box=el('div','approval');box.append(el('p','',s.body),el('small','',s.kind==='ai'?'Sugestão da IA':'Rascunho salvo'));
+    if(s.kind==='ai'){let sources=[];try{sources=JSON.parse(s.source_ids);}catch{}box.append(el('p','muted',sources.length?'Fontes recuperadas: '+sources.join(', '):'Sem fontes recuperadas — confira com atenção.'));}
+    const actions=el('div','actions');actions.append(button('Usar no texto',()=>{$('body').value=s.body;$('body').focus();},!canOperate));
     box.append(actions);ap.append(box);
   }
   if(!ap.children.length)ap.append(el('p','muted','Nenhuma sugestão.'));
@@ -137,7 +138,7 @@ async function start(){
     $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
     $('search').addEventListener('input',()=>{if(sac?.enabled())sac.search();else renderList();});$('queueFilter').addEventListener('change',renderList);$('departmentFilter').addEventListener('change',renderList);
     $('generate').addEventListener('click',()=>mutate('generate'));
-    $('composer').addEventListener('submit',async ev=>{ev.preventDefault();const body=$('body').value.trim();if(!body)return;const action=ev.submitter?.value;if(!['notes','draft'].includes(action))return;const id=selected,ver=selectionEpoch,original=$('body').value;const ok=await mutate(action,{body});if(ok&&id===selected&&ver===selectionEpoch&&$('body').value===original)$('body').value='';});
+    $('composer').addEventListener('submit',async ev=>{ev.preventDefault();const body=$('body').value.trim();if(!body)return;const action=ev.submitter?.value;if(!['notes','send'].includes(action))return;const id=selected,ver=selectionEpoch,original=$('body').value;const ok=action==='send'?await mutate('messages',{body,requestId:crypto.randomUUID()}):await mutate('notes',{body});if(ok&&id===selected&&ver===selectionEpoch&&$('body').value===original)$('body').value='';});
     setInterval(()=>{if(!document.hidden&&!busy)refresh().catch(e=>setStatus(e.message,true));},5000);
   }catch{setStatus('Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
 }

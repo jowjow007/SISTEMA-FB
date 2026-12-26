@@ -20,42 +20,42 @@ export async function recordStatus(db,s){
        error_code=(SELECT error_code FROM wa_delivery_status WHERE provider_id=?) WHERE provider_id=? AND direction='out'`,s.id,s.id,s.id)
   ]);
 }
-export async function sendApproved(db,env,u,c,sid,fetcher=fetch){
+// Direct reply by the operator: no second-person approval (decision of 26/12/2026).
+// Kept safeguards: homologation allowlist, real inbound (wamid) inside the 24 h window,
+// assignment (or admin), open conversation, and one outbox per request id (never resent automatically).
+export async function sendDirect(db,env,u,c,input,fetcher=fetch){
+  const body=typeof input?.body==='string'?input.body.trim():'';
+  const requestId=typeof input?.requestId==='string'?input.requestId:'';
+  if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
+  if(!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
   if(!allowedTest(env,c))return {error:'Envio não habilitado para este número de teste',status:403};
   if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
   const latest=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
   if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Recebimento real do número de teste ainda não confirmado',status:409};
   if(!withinWindow(c.last_inbound))return {error:'Janela de 24 h fechada; modelos ainda não habilitados',status:409};
   if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Assuma o atendimento antes de enviar',status:403};
-  const s=await stmt(db,"SELECT * FROM wa_suggestions WHERE id=? AND conversation_id=? AND state='approved' AND approved_by IS NOT NULL AND approved_by<>created_by",sid,c.id).first();
-  if(!s)return {error:'Aprovação independente obrigatória',status:409};
-  const at=Date.now(), mid='approved-'+sid;
-  // Atomic reservation: only a current approved draft, assigned to this user or admin, may create one outbox.
+  const at=Date.now(), mid='out-'+requestId;
+  // Atomic reservation: conversation still open, assigned to this user (or admin), latest inbound real and inside the window.
   await db.batch([
     stmt(db,`INSERT OR IGNORE INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status,author_uid)
-      SELECT ?,q.conversation_id,'out','text',q.body,?,'pending',? FROM wa_suggestions q
-      JOIN wa_conversations c ON c.id=q.conversation_id JOIN wa_contacts ct ON ct.id=c.contact_id
-      WHERE q.id=? AND c.id=? AND c.phone_number_id=? AND ct.phone=?
-      AND q.state='approved' AND q.approved_by IS NOT NULL AND q.approved_by<>q.created_by
+      SELECT ?,c.id,'out','text',?,?,'pending',? FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+      WHERE c.id=? AND c.phone_number_id=? AND ct.phone=?
       AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?
-      AND EXISTS(SELECT 1 FROM wa_messages m WHERE m.id=q.context_id AND m.direction='in' AND m.provider_id LIKE 'wamid.%')
-      AND q.context_id IS (SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1)`,
-      mid,at,u.uid,sid,c.id,c.phone_number_id,c.phone,u.role==='admin'?1:0,u.uid,at,at-86400000),
-    stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at,suggestion_id)
-      SELECT ?,conversation_id,id,'pending',?,? FROM wa_messages WHERE id=? AND status='pending'`,mid,at,sid,mid)
+      AND (SELECT provider_id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1) LIKE 'wamid.%'`,
+      mid,body,at,u.uid,c.id,c.phone_number_id,c.phone,u.role==='admin'?1:0,u.uid,at,at-86400000),
+    stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at)
+      SELECT ?,conversation_id,id,'pending',? FROM wa_messages WHERE id=? AND conversation_id=? AND author_uid=? AND status='pending'`,mid,at,mid,c.id,u.uid)
   ]);
-  const claimed=await stmt(db,`UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending'
-    AND EXISTS(SELECT 1 FROM wa_suggestions q JOIN wa_conversations c ON c.id=q.conversation_id
-      WHERE q.id=? AND q.state='approved' AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?
-      AND EXISTS(SELECT 1 FROM wa_messages m WHERE m.id=q.context_id AND m.direction='in' AND m.provider_id LIKE 'wamid.%')
-      AND q.context_id IS (SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1))`,
-    mid,sid,u.role==='admin'?1:0,u.uid,Date.now(),Date.now()-86400000).run();
-  if(!claimed.meta.changes)return {error:'Envio já reservado ou contexto alterado; confira a linha do tempo',status:409};
+  const claimed=await stmt(db,`UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending' AND conversation_id=?
+    AND EXISTS(SELECT 1 FROM wa_conversations c WHERE c.id=wa_outbox.conversation_id AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?)`,
+    mid,c.id,u.role==='admin'?1:0,u.uid,Date.now(),Date.now()-86400000).run();
+  if(!claimed.meta.changes)return {error:'Envio já registrado ou atendimento alterado; confira a linha do tempo',status:409};
+  const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',mid).first();
   let state='uncertain',providerId=null,code=null;
   try{
     const r=await fetcher('https://graph.facebook.com/'+env.META_API_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
       method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN,'Content-Type':'application/json'},
-      body:JSON.stringify(textPayload(c.phone,s.body)),signal:AbortSignal.timeout(15000),redirect:'error'
+      body:JSON.stringify(textPayload(c.phone,sent.body)),signal:AbortSignal.timeout(15000),redirect:'error'
     });
     const data=await r.json();
     if(r.ok&&typeof data.messages?.[0]?.id==='string'&&data.messages[0].id){providerId=data.messages[0].id;state='sent';}

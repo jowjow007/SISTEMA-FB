@@ -1,8 +1,8 @@
 import {validSignature,readMeta,sanitizedMeta} from './meta.js';
-import {allowedTest,recordStatus,sendApproved} from './send.js';
+import {allowedTest,recordStatus,sendDirect} from './send.js';
 import {aiEnabled,generateDraft} from './knowledge.js';
 import {handleSyntheticLab} from './ai-lab.js';
-import {authorize,canReview,scope,scopeArgs} from './auth.js';
+import {authorize,scope,scopeArgs} from './auth.js';
 import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
@@ -82,7 +82,7 @@ export default {
     if(p==='/api/me'&&req.method==='GET')return respond({uid:u.uid,role:u.role,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
-    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|draft|generate|approve|reject))?$/);
+    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate))?$/);
     if(!m)return respond({error:'Rota não encontrada'},404);
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
     if(req.method==='GET'&&!action)return respond({conversation:c,messages:(await stmt(db,'SELECT * FROM wa_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results.reverse(),notes:(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results,suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c)});
@@ -114,28 +114,8 @@ export default {
       if(!result.meta.changes)return respond({error:'Contexto mudou; gere novamente'},409);
       await audit(db,u.uid,'ai_draft',sid);return respond({id:sid});
     }
-    if(action==='reject'){if(!canReview(u))return respond({error:'Revisor obrigatório'},403);
-      const changed=await stmt(db,"UPDATE wa_suggestions SET state='rejected',approved_by=? WHERE id=? AND conversation_id=? AND state='draft' AND created_by<>?",u.uid,String(b.id),id,u.uid).run();
-      if(!changed.meta.changes)return respond({error:'Revisão independente necessária'},409);await audit(db,u.uid,'reject',String(b.id));return respond({ok:true});}
-    if(action==='draft'){
-      if(c.assigned_uid!==u.uid&&u.role!=='admin')return respond({error:'Assuma o atendimento antes de redigir'},403);
-      if(c.status==='resolved')return respond({error:'Reabra o atendimento antes de redigir'},409);
-      const t=text(b.body);if(!t)return respond({error:'Rascunho inválido'},400);
-      const sid=uuid(),at=now();
-      // Snapshot context and assignment at insertion, not from a stale earlier read.
-      const result=await db.batch([
-        stmt(db,`INSERT INTO wa_suggestions(id,conversation_id,body,state,created_by,context_id,created_at)
-          SELECT ?,c.id,?,'draft',?,(SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1),?
-          FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
-          WHERE c.id=? AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND ct.client_id IS ? AND `+scope(u),
-          sid,t,u.uid,at,id,u.role==='admin'?1:0,u.uid,c.client_id,...scopeArgs(u)),
-        stmt(db,`INSERT INTO wa_audit SELECT ?,?,'draft',?,? WHERE EXISTS(SELECT 1 FROM wa_suggestions WHERE id=?)`,uuid(),u.uid,sid,at,sid)
-      ]);
-      if(!result[0].meta.changes)return respond({error:'Atendimento mudou; revise novamente'},409);
-      return respond({id:sid});
-    }
-    if(action==='approve'){if(!canReview(u))return respond({error:'Revisor obrigatório'},403);const s=await stmt(db,"SELECT * FROM wa_suggestions WHERE id=? AND conversation_id=? AND state='draft'",String(b.id),id).first();if(!s||s.created_by===u.uid)return respond({error:'Revisão independente necessária'},409);const last=await stmt(db,"SELECT id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",id).first();if((last?.id||null)!==s.context_id){await stmt(db,"UPDATE wa_suggestions SET state='stale' WHERE id=?",s.id).run();return respond({error:'Nova mensagem; revise novamente'},409);}const changed=await stmt(db,"UPDATE wa_suggestions SET state='approved',approved_by=? WHERE id=? AND state='draft' AND context_id IS (SELECT id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1)",u.uid,s.id,id).run();if(!changed.meta.changes)return respond({error:'Contexto ou revisão mudou'},409);await audit(db,u.uid,'approve',id);return respond({ok:true,sending:false});}
-    if(action==='messages'){const sid=text(b.id,128);if(!sid)return respond({error:'ID de sugestão aprovada obrigatório'},400);const result=await sendApproved(db,env,u,c,sid);const {status,...value}=result;return respond(value,status);}
+    // Direct reply by the operator; no second-person approval (26/12/2026).
+    if(action==='messages'){const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId});const {status,...value}=result;return respond(value,status);}
     return respond({error:'Rota não encontrada'},404);
   }catch{return respond({error:'Falha ao processar solicitação'},500);}
  },

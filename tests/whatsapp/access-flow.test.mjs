@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import worker from '../../workers/whatsapp/worker.js';
 
-test('Fluxo autenticado de homologação: escopo, atribuição, revisão independente, transferência e bloqueio de envio',async()=>{
+test('Fluxo autenticado de homologação: escopo, atribuição, envio direto sem revisão, transferência e bloqueio de envio',async()=>{
  const sql=new DatabaseSync(':memory:');
  for(const file of ['0001.sql','0002_homologacao.sql','0003_ai_lab.sql'])sql.exec(readFileSync(new URL('../../workers/whatsapp/migrations/'+file,import.meta.url),'utf8'));
  const db={prepare(q){return {bind(...args){return {run(){return {meta:{changes:Number(sql.prepare(q).run(...args).changes)}};},first(){return sql.prepare(q).get(...args)||null;},all(){return {results:sql.prepare(q).all(...args)};}};}}},async batch(stmts){sql.exec('BEGIN');try{const r=stmts.map(s=>s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
@@ -44,20 +44,17 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   await expect('other','conversations/a',undefined,404);
   await expect('other','conversations/a/notes',{body:'Fictício'},404);
   await expect('agent','conversations/unknown/assign',{},404);
-  await expect('agent','conversations/a/draft',{body:'Fictício'},403);
+  await expect('agent','conversations/a/messages',{body:'Fictício',requestId:'req-00000001'},403);
+  for(const old of ['draft','approve','reject'])await expect('agent','conversations/a/'+old,{body:'Fictício',id:'x'},404);
   await expect('agent','conversations/a/assign',{});
   await expect('review','conversations/a/assign',{},409);
   await expect('agent','conversations/a/notes',{body:'Nota fictícia'});
-  const draft=await expect('agent','conversations/a/draft',{body:'Resposta fictícia'});
-  await expect('agent','conversations/a/approve',{id:draft.id},403);
-  await expect('review','conversations/a/approve',{id:draft.id});
   const thread=await expect('agent','conversations/a');
   assert.equal(thread.canSend,false);assert.equal(thread.canGenerate,false);assert.equal(thread.notes.length,1);
-  assert.equal(thread.suggestions[0].state,'approved');
-  assert.notEqual((await call('agent','conversations/a/messages',{id:draft.id})).status,200);
-  const adminDraft=await expect('admin','conversations/a/draft',{body:'Outra resposta fictícia'});
-  await expect('admin','conversations/a/approve',{id:adminDraft.id},409);
-  await expect('review','conversations/a/reject',{id:adminDraft.id});
+  assert.equal(thread.suggestions.length,0);
+  // Envio direto continua barrado pelo modo de teste (META_SEND_ENABLED=false), para atendente e admin.
+  await expect('agent','conversations/a/messages',{body:'Resposta fictícia',requestId:'req-00000002'},403);
+  await expect('admin','conversations/a/messages',{body:'Outra resposta fictícia',requestId:'req-00000003'},403);
   await expect('agent','conversations/a/transfer',{department:'invalido'},400);
   await expect('agent','conversations/a/transfer',{department:'condominial'});
   const transferred=(await expect('review','conversations/a')).conversation;
@@ -67,8 +64,7 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   assert.equal((await expect('agent','conversations/a')).conversation.status,'open');
   await expect('agent','conversations/a/status',{status:'resolved'});
   assert.equal((await expect('agent','conversations/a')).conversation.status,'resolved');
-  await expect('agent','conversations/a/draft',{body:'Não permitido'},409);
-  assert.equal(sql.prepare("SELECT count(*) AS n FROM wa_audit WHERE action='draft'").get().n,2);
+  assert.notEqual((await call('agent','conversations/a/messages',{body:'Não permitido',requestId:'req-00000004'})).status,200);
   // Extended SAC: scoped indicators, search, tags, case profile, quick replies,
   // and triage preview. No external service or user-supplied real data.
   assert.equal((await expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),1);
@@ -140,7 +136,7 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   await expect('admin','google/config',{calendarId:'test@group.calendar.google.com'});
   assert.equal((await expect('admin','google/config')).folderId,'test-folder-12345');
   await expect('agent','conversations/a/status',{status:'open'});
-  await expect('agent','conversations/a/draft',{body:'Após reabertura'});
+  await expect('agent','conversations/a/notes',{body:'Após reabertura'});
   sql.prepare("UPDATE wa_access SET active=0 WHERE uid='agent'").run();
   await expect('agent','inbox',undefined,403);
   await expect('agent','conversations/a',undefined,403);

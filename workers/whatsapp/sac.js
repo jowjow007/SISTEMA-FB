@@ -55,8 +55,7 @@ export async function sacApi(req,env,u){
   const totals=(await stmt(db,'SELECT c.status,count(*) AS n FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+where+' GROUP BY c.status',...args).all()).results;
   const sectors=(await stmt(db,"SELECT coalesce(d.name,'Sem departamento') AS name,c.status,count(*) AS n FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_departments d ON c.department_id=d.id WHERE "+where+" GROUP BY d.name,c.status ORDER BY name",...args).all()).results;
   const priority=(await stmt(db,"SELECT coalesce(p.priority,'normal') AS priority,count(*) AS n FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_sac_profile p ON p.conversation_id=c.id WHERE "+where+" GROUP BY p.priority",...args).all()).results;
-  const review=await stmt(db,"SELECT count(*) AS n FROM wa_suggestions s JOIN wa_conversations c ON c.id=s.conversation_id JOIN wa_contacts ct ON ct.id=c.contact_id WHERE s.state='draft' AND "+where,...args).first();
-  return response({totals,sectors,priority,pendingReview:review.n});
+  return response({totals,sectors,priority});
  }
  if(p==='/api/sac/catalog'&&req.method==='GET'){
   const custom=(await stmt(db,'SELECT id,title,body FROM wa_sac_quick ORDER BY title LIMIT 100').all()).results;

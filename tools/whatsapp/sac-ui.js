@@ -14,7 +14,7 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
  function addToDraft(body){
   if(!allowed||!getCurrent().selected)return;
   const field=$('body'),newValue=field.value.trim()?field.value+'\n'+body:body;
-  if(newValue.length>4096){setStatus('O limite do rascunho é 4096 caracteres.',true);return;}
+  if(newValue.length>4096){setStatus('O limite da resposta é 4096 caracteres.',true);return;}
   field.value=newValue;field.focus();
  }
  function clear(){
@@ -61,7 +61,7 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   $('sacReport').showModal();const target=$('reportContent');target.replaceChildren(text('p','muted','Carregando indicadores…'));
   try{const d=await api('/api/sac/overview');if(!$('sacReport').open)return;
    const stats=el('div','report-stats');
-   for(const [label,n] of [['Abertos',d.totals.find(x=>x.status==='open')?.n||0],['Fila',d.totals.find(x=>x.status==='waiting')?.n||0],['Finalizados',d.totals.find(x=>x.status==='resolved')?.n||0],['Revisão',d.pendingReview],['Urgentes',d.priority.find(x=>x.priority==='urgente')?.n||0]]){const c=el('div','report-card');c.append(text('strong','',String(n)),text('span','',label));stats.append(c);}
+   for(const [label,n] of [['Abertos',d.totals.find(x=>x.status==='open')?.n||0],['Fila',d.totals.find(x=>x.status==='waiting')?.n||0],['Finalizados',d.totals.find(x=>x.status==='resolved')?.n||0],['Urgentes',d.priority.find(x=>x.priority==='urgente')?.n||0]]){const c=el('div','report-card');c.append(text('strong','',String(n)),text('span','',label));stats.append(c);}
    const table=el('table','report-table'),head=el('tr');for(const h of ['Departamento','Situação','Atendimentos'])head.append(text('th','',h));table.append(head);
    for(const s of d.sectors){const row=el('tr');for(const v of [s.name,labels[s.status]||s.status,String(s.n)])row.append(text('td','',v));table.append(row);}
    target.replaceChildren(stats,text('h3','sac-subtitle','Por departamento'),table);
@@ -70,7 +70,7 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
  function renderQuick(){
   const target=$('quickList');target.replaceChildren();if(!catalog)return;
   for(const q of catalog.quick){const card=el('div','quick-card');card.append(text('h3','',q.title),text('p','',q.body));
-   const controls=el('div','actions');controls.append(button('Inserir no rascunho',()=>{addToDraft(q.body);$('sacQuick').close();},!allowed||!selected));
+   const controls=el('div','actions');controls.append(button('Inserir na resposta',()=>{addToDraft(q.body);$('sacQuick').close();},!allowed||!selected));
    if(catalog.canManage&&q.id.includes('-')&&q.id.length===36)controls.append(button('Excluir',async()=>{if(!confirm('Excluir esta resposta rápida?'))return;try{await api('/api/sac/quick',{action:'delete',id:q.id});await load();renderQuick();}catch(e){showError(e);}}));
    card.append(controls);target.append(card);
   }

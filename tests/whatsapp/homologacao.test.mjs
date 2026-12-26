@@ -4,9 +4,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHmac} from 'node:crypto';
 import worker,{persistInbound} from '../../workers/whatsapp/worker.js';
-import {allowedTest,recordStatus,sendApproved} from '../../workers/whatsapp/send.js';
+import {allowedTest,recordStatus,sendDirect} from '../../workers/whatsapp/send.js';
 import {retrieve,generateDraft,aiEnabled} from '../../workers/whatsapp/knowledge.js';
 const phone='5500000000001', number='123456', uid='agent', rev='reviewer';
+const msg=(requestId='req-00000001',body='Resposta fictícia')=>({body,requestId});
 const env={STAGE:'homologacao',META_SEND_ENABLED:'true',META_API_VERSION:'v25.0',META_PHONE_NUMBER_ID:number,META_ACCESS_TOKEN:'fake',TEST_RECIPIENTS:phone,AI_DRAFT_ENABLED:'true'};
 function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -23,32 +24,43 @@ test('Envio desativado por padrão e limitado ao ambiente, ID e destinatário',(
  const {c}=fixture();assert.equal(allowedTest(env,c),true);
  for(const change of [{META_SEND_ENABLED:'false'},{STAGE:'production'},{TEST_RECIPIENTS:''},{META_PHONE_NUMBER_ID:'999'},{META_ACCESS_TOKEN:''}])assert.equal(allowedTest({...env,...change},c),false);
 });
-test('Envio aprovado é reservado uma única vez e reconcilia webhook precoce',async()=>{
+test('Envio direto (sem aprovação) é reservado uma única vez por pedido e reconcilia webhook precoce',async()=>{
  const {db,sql,c,u}=fixture();let calls=0;
- const fetcher=async(url,options)=>{calls++;assert.equal(JSON.parse(options.body).to,phone);await recordStatus(db,{id:'wamid.fake',status:'failed',timestamp:String(Date.now()/1000),errors:[{code:130497}]});return Response.json({messages:[{id:'wamid.fake'}]});};
- const r=await sendApproved(db,env,u,c,'s1',fetcher);assert.equal(r.ok,true);assert.equal(sql.prepare("SELECT status,error_code FROM wa_messages WHERE id='approved-s1'").get().error_code,130497);
- assert.equal(sql.prepare("SELECT status FROM wa_messages WHERE id='approved-s1'").get().status,'failed');
- assert.equal((await sendApproved(db,env,u,c,'s1',fetcher)).status,409);assert.equal(calls,1);
+ const fetcher=async(url,options)=>{calls++;const sent=JSON.parse(options.body);assert.equal(sent.to,phone);assert.equal(sent.text.body,'Resposta fictícia');await recordStatus(db,{id:'wamid.fake',status:'failed',timestamp:String(Date.now()/1000),errors:[{code:130497}]});return Response.json({messages:[{id:'wamid.fake'}]});};
+ const r=await sendDirect(db,env,u,c,msg(),fetcher);assert.equal(r.ok,true);assert.equal(sql.prepare("SELECT status,error_code FROM wa_messages WHERE id='out-req-00000001'").get().error_code,130497);
+ assert.equal(sql.prepare("SELECT status FROM wa_messages WHERE id='out-req-00000001'").get().status,'failed');
+ assert.equal(sql.prepare("SELECT author_uid FROM wa_messages WHERE id='out-req-00000001'").get().author_uid,uid);
+ assert.equal((await sendDirect(db,env,u,c,msg(),fetcher)).status,409);assert.equal(calls,1);
  await recordStatus(db,{id:'wamid.fake',status:'sent',timestamp:'1900000000'});assert.equal(sql.prepare("SELECT status FROM wa_delivery_status").get().status,'failed');
+ assert.equal(sql.prepare("SELECT count(*) n FROM wa_suggestions WHERE state='approved'").get().n,1,'envio não depende nem altera sugestões');
+});
+test('Atendente responsável envia direto, sem segunda pessoa; admin envia sem assumir',async()=>{
+ const a=fixture();a.sql.prepare('DELETE FROM wa_suggestions').run();let calls=0;const ok=async()=>{calls++;return Response.json({messages:[{id:'wamid.ok'+calls}]});};
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg('req-agent-001'),ok)).ok,true);
+ assert.equal((await sendDirect(a.db,env,{uid:'boss',role:'admin'},a.c,msg('req-admin-001','Outra resposta'),ok)).ok,true);
+ assert.equal(calls,2);assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_outbox WHERE state='sent'").get().n,2);
 });
 test('Falha de rede não dispara novo envio; rejeição Meta preserva código',async()=>{
  const a=fixture();let calls=0;const f=async()=>{calls++;throw Error('timeout');};
- assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',f)).state,'uncertain');
- await sendApproved(a.db,env,a.u,a.c,'s1',f);assert.equal(calls,1);
- const b=fixture();const r=await sendApproved(b.db,env,b.u,b.c,'s1',async()=>Response.json({error:{code:130497}},{status:400}));
- assert.equal(r.code,130497);assert.equal(b.sql.prepare("SELECT error_code FROM wa_messages WHERE id='approved-s1'").get().error_code,130497);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg(),f)).state,'uncertain');
+ await sendDirect(a.db,env,a.u,a.c,msg(),f);assert.equal(calls,1);
+ const b=fixture();const r=await sendDirect(b.db,env,b.u,b.c,msg(),async()=>Response.json({error:{code:130497}},{status:400}));
+ assert.equal(r.code,130497);assert.equal(b.sql.prepare("SELECT error_code FROM wa_messages WHERE id='out-req-00000001'").get().error_code,130497);
 });
-test('Bloqueia aprovação própria, envio fora da janela, contato e responsável incorretos',async()=>{
+test('Bloqueia texto vazio ou longo, pedido sem identificador, fora da janela e responsável incorreto',async()=>{
  const a=fixture();const f=async()=>{throw Error('não deveria chamar');};
- assert.equal((await sendApproved(a.db,env,{uid:'other',role:'agent'},a.c,'s1',f)).status,403);
- assert.equal((await sendApproved(a.db,env,a.u,{...a.c,last_inbound:0},'s1',f)).status,409);
- a.sql.prepare("UPDATE wa_suggestions SET approved_by=created_by WHERE id='s1'").run();
- assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',f)).status,409);
+ assert.equal((await sendDirect(a.db,env,{uid:'other',role:'agent'},a.c,msg(),f)).status,403);
+ assert.equal((await sendDirect(a.db,env,a.u,{...a.c,last_inbound:0},msg(),f)).status,409);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg('req-00000001','   '),f)).status,400);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg('req-00000001','x'.repeat(4097)),f)).status,400);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,{body:'Fictício'},f)).status,400);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg('bad id!'),f)).status,400);
+ for(const change of [{META_SEND_ENABLED:'false'},{TEST_RECIPIENTS:'5500000000009'}])assert.equal((await sendDirect(a.db,{...env,...change},a.u,a.c,msg(),f)).status,403);
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
 });
-test('Nova entrada torna aprovação antiga obsoleta inclusive se o timestamp for anterior',async()=>{
+test('Nova entrada marca sugestão antiga como obsoleta',async()=>{
  const a=fixture();await persistInbound(a.db,{id:'late',phone,name:'Fictício',kind:'text',body:'Nova',mediaId:null,at:1},number);
  assert.equal(a.sql.prepare("SELECT state FROM wa_suggestions").get().state,'stale');
- assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',()=>{throw Error('não');})).status,409);
 });
 test('RAG filtra cliente e estado antes da geração, nunca envia para Meta',async()=>{
  const a=fixture();const add=a.sql.prepare('INSERT INTO wa_knowledge VALUES (?,?,?,?,?,?)');
@@ -111,16 +123,16 @@ test('Fila repete falha de armazenamento sem duplicar mensagem e confirma soment
  assert.equal(ack,2);assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_messages WHERE provider_id='retry-event'").get().n,1);
 });
 
-test('Envio aprovado em conversa finalizada não chama provedor',async()=>{
+test('Envio em conversa finalizada não chama provedor',async()=>{
  const a=fixture();let calls=0;const sender=async()=>{calls++;throw Error('not allowed');};
  a.sql.prepare("UPDATE wa_conversations SET status='resolved'").run();
- assert.equal((await sendApproved(a.db,env,a.u,{...a.c,status:'resolved'},'s1',sender)).status,409);
- assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',sender)).status,409);
+ assert.equal((await sendDirect(a.db,env,a.u,{...a.c,status:'resolved'},msg(),sender)).status,409);
+ assert.equal((await sendDirect(a.db,env,a.u,a.c,msg('req-00000002'),sender)).status,409);
  assert.equal(calls,0);
 });
 
 test('Não envia resposta quando a última entrada não tem identificador Meta',async()=>{
  const a=fixture();a.sql.prepare("UPDATE wa_messages SET provider_id='synthetic-fixture' WHERE id='in1'").run();
- const res=await sendApproved(a.db,env,a.u,a.c,'s1',()=>{throw Error('envio proibido');});
+ const res=await sendDirect(a.db,env,a.u,a.c,msg(),()=>{throw Error('envio proibido');});
  assert.equal(res.status,409);assert.match(res.error,/Recebimento real/);assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
 });
