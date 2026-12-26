@@ -166,6 +166,30 @@ def main():
     verify_deployment(supplied)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def probe(path):
+    # Identify the integration honestly, per Cloudflare's HTTP client guidance.
+    # No redirects: the verification secret must never go to a different host.
+    request = urllib.request.Request(BASE + path, headers={"User-Agent": "FB-SAC-Homologacao-Healthcheck/1.0"})
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.read(4096)
+    except urllib.error.HTTPError as exc:
+        body = exc.read(4096).decode("utf-8", errors="replace").lower()
+        kind = ("worker-token-rejected" if body.strip() == "forbidden"
+                else "cloudflare-1010" if "1010" in body and "cloudflare" in body
+                else "cloudflare-challenge" if exc.headers.get("cf-mitigated") == "challenge"
+                else "other")
+        fail(f"Probe HTTP {exc.code}; response classification: {kind}; no secret or body printed.")
+    except OSError:
+        fail("Probe connection failed; URL suppressed.")
+
+
 def verify_deployment(supplied):
     after = api("GET", f"/workers/scripts/{WORKER}/settings")
     current = {b.get("name"): b for b in after.get("bindings", [])}
@@ -191,23 +215,17 @@ def verify_deployment(supplied):
             fail("Webhook secrets not verified.")
         print("Verified all four webhook secret bindings; values are not printed.")
     try:
-        with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
-            if not json.load(response).get("ok"):
-                fail("Worker health check failed.")
-    except urllib.error.HTTPError as exc:
-        fail(f"Cloudflare configuration verified, but HTTP health check was refused ({exc.code}); no security settings changed.")
-    except (OSError, ValueError):
-        fail("Cloudflare configuration verified, but HTTP health check did not complete.")
+        if not json.loads(probe("/health")).get("ok"):
+            fail("Worker health check failed.")
+    except ValueError:
+        fail("Worker health response was not JSON.")
+    print("Public health endpoint verified.")
     if all(supplied.values()):
-        challenge = secrets.token_hex(12)
+        challenge = str(secrets.randbelow(900000000) + 100000000)
         query = urllib.parse.urlencode({"hub.mode": "subscribe", "hub.verify_token": supplied["META_VERIFY_TOKEN"], "hub.challenge": challenge})
-        try:
-            with urllib.request.urlopen(BASE + "/webhook/meta?" + query, timeout=30) as response:
-                if response.read().decode() != challenge:
-                    fail("Webhook challenge mismatch.")
-        except (OSError, ValueError):
-            fail("Webhook challenge failed (URL and token suppressed).")
-        print("Webhook challenge verified. Configure the Meta app callback in the official dashboard.")
+        if probe("/webhook/meta?" + query) != challenge.encode():
+            fail("Webhook challenge mismatch.")
+        print("Webhook challenge verified with the GitHub secret. Configure the Meta app callback in the official dashboard.")
     else:
         print("Webhook credentials not supplied; no Meta configuration performed.")
     print("Homologation Worker and queues verified; outbound sending remains disabled.")
