@@ -27,11 +27,14 @@ FIXED = {
     "ANTHROPIC_SYNTHETIC_LAB_ENABLED": "false",
     "GEMINI_SYNTHETIC_LAB_ENABLED": "true",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    # Atendimento aberto (26/12/2026): recebe de qualquer pessoa no número autorizado; a equipe
+    # responde só dentro da janela de 24 h da Meta. Sem campanhas nem modelos.
+    "OPEN_INBOX": "true",
 }
-TEST_PHONE_ID = "1462421340295416"
-TEST_WABA_ID = "933560529784366"
-TEST_APP_ID = "2431339657636941"
-TEST_BUSINESS_ID = "2144156482903223"
+# Número do financeiro registrado na API oficial em 26/12/2026 (conta nova do WhatsApp Business).
+PHONE_ID = "1457957514075499"
+WABA_ID = "1483206954002977"
+APP_ID = "2431339657636941"
 SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")
 
 
@@ -110,7 +113,7 @@ def main():
         fail("Webhook credentials incomplete; no changes.")
     if all(supplied.values()):
         if not re.fullmatch(r"[0-9]{10,20}", supplied["META_PHONE_NUMBER_ID"]) or not re.fullmatch(r"[0-9]{10,15}", supplied["TEST_RECIPIENTS"]):
-            fail("Configure exactly one test phone ID and one allowlisted recipient.")
+            fail("Configure exactly one phone ID and one test recipient.")
         if len(supplied["META_VERIFY_TOKEN"]) < 32 or len(supplied["META_APP_SECRET"]) < 16:
             fail("Invalid webhook secret configuration.")
     # Optional sending credential: read-only Meta preflight before any change.
@@ -119,7 +122,7 @@ def main():
         if not all(supplied.values()) or len(access) < 20 or any(c.isspace() for c in access):
             fail("Meta sending credentials incomplete or invalid.")
         verify_meta_token(access, supplied["META_PHONE_NUMBER_ID"])
-        print("Meta preflight verified for the authorized test phone, account, app and business.")
+        print("Meta preflight verified for the authorized phone, account and app.")
     else:
         print("No Meta access token supplied; sending remains disabled.")
     settings = api("GET", f"/workers/scripts/{WORKER}/settings")
@@ -199,27 +202,43 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def verify_meta_token(token, phone_id):
     """Read-only preflight; never print response bodies or credential."""
-    if phone_id != TEST_PHONE_ID:
-        fail("Meta token may only be configured for the authorized test phone.")
-    def get(path):
+    if phone_id != PHONE_ID:
+        fail("Meta token may only be configured for the authorized phone (update the META_PHONE_NUMBER_ID secret).")
+    def get(path, step):
         req = urllib.request.Request("https://graph.facebook.com/v27.0/" + path,
                                      headers={"Authorization": "Bearer " + token, "User-Agent": "FB-SAC-Homologacao/1.0"})
         try:
             with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
                 return json.load(response)
+        except urllib.error.HTTPError as exc:
+            # Only the numeric Meta error code is printed (e.g. 190 invalid token, 200/10 missing permission, 100 no access).
+            try:
+                code = json.loads(exc.read(4096) or b"{}").get("error", {}).get("code")
+            except ValueError:
+                code = None
+            fail(f"Meta preflight ({step}) failed: HTTP {exc.code}, Meta error code {code if isinstance(code, int) else 'n/a'}. "
+                 "Check that the token was generated for the new WhatsApp account; no body printed.")
         except (OSError, ValueError):
-            fail("Meta preflight failed. Verify the token, permissions and account health.")
-    result = get(phone_id + "?fields=health_status")
+            fail(f"Meta preflight ({step}) unavailable; no body printed.")
+    result = get(phone_id + "?fields=health_status", "phone health")
     status = result.get("health_status", {})
-    expected = {"PHONE_NUMBER": TEST_PHONE_ID, "WABA": TEST_WABA_ID,
-                "APP": TEST_APP_ID, "BUSINESS": TEST_BUSINESS_ID}
-    if result.get("id") != phone_id or status.get("can_send_message") != "AVAILABLE" or not all(
-        any(e.get("entity_type") == kind and e.get("id") == ident and e.get("can_send_message") == "AVAILABLE"
-            for e in status.get("entities", [])) for kind, ident in expected.items()):
-        fail("Meta preflight: the authorized test account is not available.")
-    apps = get(TEST_WABA_ID + "/subscribed_apps")
-    if not any(x.get("whatsapp_business_api_data", {}).get("id") == TEST_APP_ID for x in apps.get("data", [])):
-        fail("Meta preflight: requested app subscription is not confirmed.")
+    entities = status.get("entities", [])
+    ok = lambda value: value in ("AVAILABLE", "LIMITED")
+    # Only entity types, states and numeric error codes are printed (no names or bodies).
+    print("Meta health:", json.dumps({"phone": status.get("can_send_message"), "entities": [
+        {"type": e.get("entity_type"), "state": e.get("can_send_message"),
+         "codes": [x.get("error_code") for x in e.get("errors", []) if isinstance(x.get("error_code"), int)]}
+        for e in entities]}))
+    expected = {"PHONE_NUMBER": PHONE_ID, "WABA": WABA_ID, "APP": APP_ID}
+    missing = [kind for kind, ident in expected.items()
+               if not any(e.get("entity_type") == kind and e.get("id") == ident and ok(e.get("can_send_message")) for e in entities)]
+    if not any(e.get("entity_type") == "BUSINESS" and ok(e.get("can_send_message")) for e in entities):
+        missing.append("BUSINESS")
+    if result.get("id") != phone_id or not ok(status.get("can_send_message")) or missing:
+        fail("Meta preflight: authorized number not available for sending; check: " + (", ".join(missing) or "PHONE"))
+    apps = get(WABA_ID + "/subscribed_apps", "webhook subscription")
+    if not any(x.get("whatsapp_business_api_data", {}).get("id") == APP_ID for x in apps.get("data", [])):
+        fail("Meta preflight: app not subscribed to the new WhatsApp account (turn on 'Assinar webhooks').")
 
 
 def probe(path):
@@ -280,7 +299,7 @@ def verify_meta_subscription_and_signature(supplied):
     import hashlib
     if not all(supplied.values()):
         fail("Webhook credentials missing.")
-    app_id = "2431339657636941"
+    app_id = APP_ID
     opener = urllib.request.build_opener(NoRedirect())
     req = urllib.request.Request(f"https://graph.facebook.com/v27.0/{app_id}/subscriptions",
         headers={"Authorization":"Bearer "+app_id+"|"+supplied["META_APP_SECRET"],"User-Agent":"FB-SAC-Homologacao/1.0"})
@@ -323,7 +342,7 @@ def synthetic_e2e(supplied):
     # This is not a WhatsApp send and never calls the Graph messages endpoint.
     provider_id = "wamid.FB_SAC_SYNTHETIC_20261226_01"
     who = supplied["TEST_RECIPIENTS"]
-    payload = {"object":"whatsapp_business_account","entry":[{"id":"933560529784366","changes":[{"field":"messages","value":{
+    payload = {"object":"whatsapp_business_account","entry":[{"id":WABA_ID,"changes":[{"field":"messages","value":{
         "metadata":{"phone_number_id":supplied["META_PHONE_NUMBER_ID"]},
         "contacts":[{"wa_id":who,"profile":{"name":"Teste sintético FB SAC"}}],
         "messages":[{"from":who,"id":provider_id,"timestamp":str(int(time.time())),

@@ -72,7 +72,7 @@ export async function replyState(db,env,u,c){
  if(c.status==='resolved')return {canReply:false,reason:'Reabra a conversa para responder.'};
  if(c.assigned_uid&&c.assigned_uid!==u.uid&&u.role!=='admin')return {canReply:false,reason:'Está com '+await teamName(db,c.assigned_uid)+'. Puxe para você para responder.',pull:true};
  if(sim)return env.STAGE==='homologacao'&&u.role==='admin'?{canReply:true,reason:'',simulated:true}:{canReply:false,reason:'Conversa de teste do simulador.'};
- if(!allowedTest(env,c))return {canReply:false,reason:'Envio não habilitado para este contato no ambiente de teste.'};
+ if(!allowedTest(env,c))return {canReply:false,reason:'Envio não habilitado para este contato.'};
  const lastIn=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
  if(!lastIn?.provider_id?.startsWith('wamid.'))return {canReply:false,reason:'Aguardando uma mensagem real do contato.'};
  if(!withinWindow(c.last_inbound))return {canReply:false,reason:'Passaram 24 h da última mensagem do cliente: o WhatsApp só deixa responder com modelo aprovado.'};

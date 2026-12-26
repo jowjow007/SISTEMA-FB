@@ -1,5 +1,5 @@
 import {validSignature,readMeta,sanitizedMeta} from './meta.js';
-import {allowedTest,recordStatus,sendDirect} from './send.js';
+import {allowedTest,recordStatus,sendDirect,inboundAllowed} from './send.js';
 import {aiEnabled,generateDraft} from './knowledge.js';
 import {handleSyntheticLab} from './ai-lab.js';
 import {authorize,scope,scopeArgs} from './auth.js';
@@ -37,9 +37,9 @@ async function webhook(req,env,url){
   if(!await validSignature(env.META_APP_SECRET,raw,req.headers.get('X-Hub-Signature-256')))return new Response('Forbidden',{status:403});
   let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch{return new Response('Bad request',{status:400});}
   if(payload?.object!=='whatsapp_business_account')return new Response('Ignored');
-  // Never retain events for other business numbers; test recipients are optionally restricted on inbound too.
-  const allowed=new Set((env.TEST_RECIPIENTS||'').split(',').map(x=>x.trim()).filter(x=>/^\d{10,15}$/.test(x)));
-  if(env.STAGE!=='homologacao'||!allowed.size)return new Response('Ignored');
+  // Never retain events for other business numbers. Open inbox: anyone; otherwise only the test list.
+  const allowed=inboundAllowed(env);
+  if(env.STAGE!=='homologacao'||(allowed&&!allowed.size))return new Response('Ignored');
   const sanitized=sanitizedMeta(payload,env.META_PHONE_NUMBER_ID,allowed);
   if(!sanitized.entry.length)return new Response('Ignored');
   const filtered=JSON.stringify(sanitized);
@@ -52,11 +52,11 @@ async function webhook(req,env,url){
 async function processEvent(env,eventId){
   const e=await stmt(env.DB,'SELECT payload,processed_at FROM wa_events WHERE id=?',eventId).first();
   if(!e||e.processed_at)return;
-  // Recheck the current allowlist on queue retries and older stored events.
-  const allowed=new Set((env.TEST_RECIPIENTS||'').split(',').map(x=>x.trim()).filter(x=>/^\d{10,15}$/.test(x)));
+  // Recheck the current allowlist (or open inbox) on queue retries and older stored events.
+  const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao')throw Error('Wrong stage');
   const payload=sanitizedMeta(JSON.parse(e.payload),env.META_PHONE_NUMBER_ID,allowed);
-  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(env.STAGE==='homologacao'&&(env.TEST_RECIPIENTS||'').split(',').map(x=>x.trim()).includes(m.phone))await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);
+  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone))await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);
   for(const entry of payload.entry||[])for(const change of entry.changes||[]){
     const v=change.value;if(v?.metadata?.phone_number_id!==env.META_PHONE_NUMBER_ID)continue;
     for(const s of v.statuses||[])if(['sent','delivered','read','failed'].includes(s.status)){

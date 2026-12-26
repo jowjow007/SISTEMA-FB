@@ -9,6 +9,8 @@ export async function validSignature(secret, raw, header) {
 const array=v=>Array.isArray(v)?v:[];
 const bounded=(v,max)=>typeof v==='string'?v.slice(0,max):'';
 const validId=v=>typeof v==='string'&&v.length>0&&v.length<=512;
+// allowed: Set com os números autorizados, ou null no atendimento aberto (qualquer número válido).
+const permitted=(allowed,v)=>typeof v==='string'&&/^\d{10,15}$/.test(v)&&(!allowed||allowed.has(v));
 const types=new Set(['text','interactive','button','image','video','audio','document','sticker','location','contacts','reaction','order','system','unsupported','unknown']);
 export function sanitizedMeta(payload,expectedNumber,allowed){
   const changes=[];
@@ -17,7 +19,7 @@ export function sanitizedMeta(payload,expectedNumber,allowed){
     if(change?.field!=='messages'||v?.metadata?.phone_number_id!==expectedNumber)continue;
     const messages=[];
     for(const m of array(v.messages)){
-      if(!allowed.has(m?.from)||!validId(m?.id))continue;
+      if(!permitted(allowed,m?.from)||!validId(m?.id))continue;
       const type=types.has(m.type)?m.type:'unknown';
       const timestamp=bounded(m.timestamp,20);
       const safe={id:m.id,from:m.from,type,timestamp};
@@ -29,7 +31,7 @@ export function sanitizedMeta(payload,expectedNumber,allowed){
     }
     const phones=new Set(messages.map(m=>m.from));
     const contacts=array(v.contacts).filter(c=>phones.has(c?.wa_id)).map(c=>({wa_id:c.wa_id,profile:{name:bounded(c.profile?.name,200)}}));
-    const statuses=array(v.statuses).filter(s=>allowed.has(s?.recipient_id)&&validId(s?.id)&&['sent','delivered','read','failed'].includes(s.status))
+    const statuses=array(v.statuses).filter(s=>permitted(allowed,s?.recipient_id)&&validId(s?.id)&&['sent','delivered','read','failed'].includes(s.status))
       .map(s=>({id:s.id,recipient_id:s.recipient_id,status:s.status,timestamp:bounded(s.timestamp,20),errors:Number.isInteger(s.errors?.[0]?.code)?[{code:s.errors[0].code}]:[]}));
     if(messages.length||statuses.length)changes.push({field:'messages',value:{metadata:{phone_number_id:expectedNumber},contacts,messages,statuses}});
   }

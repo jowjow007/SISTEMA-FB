@@ -134,5 +134,34 @@ test('Envio em conversa finalizada não chama provedor',async()=>{
 test('Não envia resposta quando a última entrada não tem identificador Meta',async()=>{
  const a=fixture();a.sql.prepare("UPDATE wa_messages SET provider_id='synthetic-fixture' WHERE id='in1'").run();
  const res=await sendDirect(a.db,env,a.u,a.c,msg(),()=>{throw Error('envio proibido');});
- assert.equal(res.status,409);assert.match(res.error,/Recebimento real/);assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
+ assert.equal(res.status,409);assert.match(res.error,/ainda não escreveu pelo WhatsApp/);assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
+});
+
+test('Atendimento aberto: recebe e responde qualquer número válido, só no número configurado e em homologação',async()=>{
+ const a=fixture(),events=[],open={...env,OPEN_INBOX:'true',TEST_RECIPIENTS:''},e={...open,DB:a.db,META_APP_SECRET:'test-secret',INBOUND_QUEUE:{send:x=>events.push(x)}};
+ const ts=String(Math.floor(Date.now()/1000));
+ const payload={object:'whatsapp_business_account',entry:[{changes:[
+  {field:'messages',value:{metadata:{phone_number_id:number},contacts:[{wa_id:'5500000000003',profile:{name:'Desconhecido'}}],messages:[{id:'wamid.novo',from:'5500000000003',type:'text',text:{body:'Olá, financeiro'},timestamp:ts},{id:'wamid.ruim',from:'abc',type:'text',text:{body:'NUMERO INVALIDO'},timestamp:ts}],statuses:[{id:'wamid.out',recipient_id:'5500000000003',status:'delivered',timestamp:ts}]}},
+  {field:'messages',value:{metadata:{phone_number_id:'999'},messages:[{id:'wamid.outro',from:'5500000000004',type:'text',text:{body:'OUTRO NUMERO'},timestamp:ts}]}}]}]};
+ const raw=JSON.stringify(payload),signature='sha256='+createHmac('sha256','test-secret').update(raw).digest('hex');
+ assert.equal((await worker.fetch(new Request('https://example.test/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':signature}}),e)).status,200);
+ const stored=a.sql.prepare('SELECT payload FROM wa_events').get().payload;
+ assert.ok(!stored.includes('NUMERO INVALIDO'));assert.ok(!stored.includes('OUTRO NUMERO'));assert.ok(stored.includes('wamid.out'));
+ let ack=0;await worker.queue({messages:[{body:events[0],ack(){ack++;},retry(){throw Error('retry');}}]},e);assert.equal(ack,1);
+ const c=a.sql.prepare("SELECT c.*,ct.phone,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone='5500000000003'").get();
+ assert.equal(a.sql.prepare("SELECT body FROM wa_messages WHERE provider_id='wamid.novo'").get().body,'Olá, financeiro');
+ assert.equal(c.client_id,null);
+ assert.equal(allowedTest(open,c),true);
+ for(const change of [{OPEN_INBOX:'false'},{STAGE:'production'},{META_PHONE_NUMBER_ID:'999'},{META_SEND_ENABLED:'false'}])assert.equal(allowedTest({...open,...change},c),false);
+ assert.equal(allowedTest(open,{...c,phone:'sim:34999990000'}),false);
+ // Resposta da equipe: janela de 24 h aberta pela mensagem real do contato.
+ let sent=null;const r=await sendDirect(a.db,open,{uid:'davi',role:'agent'},{...c},msg('req-open-0001','Bom dia!'),async(url,o)=>{sent=JSON.parse(o.body);return Response.json({messages:[{id:'wamid.resp'}]});});
+ assert.equal(r.ok,true);assert.equal(sent.to,'5500000000003');
+ // Fora da janela de 24 h, nada vai para a Meta.
+ a.sql.prepare("UPDATE wa_conversations SET last_inbound=? WHERE id=?").run(Date.now()-25*3600*1000,c.id);
+ const old=a.sql.prepare('SELECT c.*,ct.phone,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE c.id=?').get(c.id);
+ assert.equal((await sendDirect(a.db,open,{uid:'davi',role:'agent'},old,msg('req-open-0002','Oi'),async()=>{throw Error('não chamar');})).status,409);
+ // Sem OPEN_INBOX, o mesmo evento seria ignorado (lista de teste vazia).
+ const closed={...e,OPEN_INBOX:'false'};
+ assert.equal(await (await worker.fetch(new Request('https://example.test/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':signature}}),closed)).text(),'Ignored');
 });

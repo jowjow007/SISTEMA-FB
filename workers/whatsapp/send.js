@@ -1,10 +1,16 @@
 import {textPayload,withinWindow} from './meta.js';
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
+// Atendimento aberto (decisão de 26/12/2026, número do financeiro na API oficial): recebe de qualquer
+// pessoa e a equipe responde dentro da janela de 24 h da Meta. Sem OPEN_INBOX, vale a lista de teste.
+export const openInbox=env=>env.STAGE==='homologacao'&&env.OPEN_INBOX==='true';
+export const testRecipients=env=>new Set((env.TEST_RECIPIENTS||'').split(',').map(x=>x.trim()).filter(x=>/^\d{10,15}$/.test(x)));
+// null = qualquer número válido (atendimento aberto); Set = somente a lista de teste.
+export const inboundAllowed=env=>openInbox(env)?null:testRecipients(env);
 export function allowedTest(env,c){
   return env.STAGE==='homologacao' && env.META_SEND_ENABLED==='true' &&
     /^\d+$/.test(env.META_PHONE_NUMBER_ID||'') && c.phone_number_id===env.META_PHONE_NUMBER_ID &&
     !!env.META_ACCESS_TOKEN && /^v\d+\.\d+$/.test(env.META_API_VERSION||'') &&
-    (env.TEST_RECIPIENTS||'').split(',').map(x=>x.trim()).filter(x=>/^\d{10,15}$/.test(x)).includes(c.phone);
+    (openInbox(env)?/^\d{10,15}$/.test(c.phone||''):testRecipients(env).has(c.phone));
 }
 export async function recordStatus(db,s){
   if(typeof s.id!=='string'||!s.id||!['sent','delivered','read','failed'].includes(s.status))return;
@@ -31,10 +37,10 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   const requestId=typeof input?.requestId==='string'?input.requestId:'';
   if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
   if(!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
-  if(!allowedTest(env,c))return {error:'Envio não habilitado para este número de teste',status:403};
+  if(!allowedTest(env,c))return {error:'Envio não habilitado para este contato',status:403};
   if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
   const latest=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
-  if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Recebimento real do número de teste ainda não confirmado',status:409};
+  if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Este contato ainda não escreveu pelo WhatsApp; a resposta só é possível depois da mensagem dele',status:409};
   if(!withinWindow(c.last_inbound))return {error:'Janela de 24 h fechada; modelos ainda não habilitados',status:409};
   // Whoever answers a conversation without an owner becomes its owner (Rito model).
   if(!c.assigned_uid){
