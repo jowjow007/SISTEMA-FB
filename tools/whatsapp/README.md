@@ -41,3 +41,9 @@ A interface autenticada tem a marca oficial FB, busca de mensagens, etiquetas, p
 
 ## Operações de homologação
 O menu Operações oferece assistente em cenários fixos, planejamento de campanhas com segmentos fictícios e revisão independente, modelos de mensagem internos, canais lógicos de teste e status das integrações. Anexos lista referências com avaliação administrativa e prévia local de imagem/áudio (PDF: metadados); não há download Meta, upload, antivírus, transcrição nem armazenamento de arquivos. Não há envio de campanha, conexão de números extras, agendamento real ou chamada externa. As tabelas wa_ops_* são aditivas e exclusivas do D1 de homologação; não aplicam alterações a módulos existentes.
+
+### Google Drive e Agenda (homologação)
+
+No centro de Operações, o administrador encontra **Google Drive e Agenda**. Configure um cliente OAuth Web no projeto de teste, habilite as APIs Google Drive e Google Calendar e autorize a origem HTTPS `https://portal-fb-sac-dev.pages.dev`. Informe somente o Client ID público; a autenticação usa Google Identity Services no navegador, com `drive.file` e `calendar.app.created`. Use uma conta Google exclusiva de teste.
+
+Após consentimento, crie a pasta e a agenda secundária pelo portal. Os recursos são marcados e conferidos antes de cada operação. É possível criar um arquivo textual fictício e um evento fictício de 30 minutos sem convidados ou notificações, e consultar até 50 itens criados pelo aplicativo. Nenhum arquivo existente ou calendário principal é importado. O token de acesso fica em memória, é descartado ao sair do menu ou encerrar a sessão, e expira; não há sincronização de fundo ou refresh token. D1 armazena apenas identificadores por administrador, nunca tokens Google. Uma nova autorização pode ser necessária ao reabrir a integração. Sem consentimento real, os testes automatizados usam respostas simuladas, não comprovam chamadas reais ao Google.

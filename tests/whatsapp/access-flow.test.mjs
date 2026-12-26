@@ -127,6 +127,16 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   await expect('agent','ops/conversations/a/media',{id:'media-a',state:'reference_reviewed'});
   assert.equal((await expect('agent','ops/conversations/a/media')).items[0].state,'reference_reviewed');
   assert.equal(sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
+  await expect('agent','google/config',undefined,403);
+  assert.deepEqual(await expect('admin','google/config'),{clientId:'',folderId:null,calendarId:null});
+  await expect('admin','google/config',{clientId:'1234-abc.apps.googleusercontent.com'});
+  await expect('admin','google/config',{clientId:'1234-def.apps.googleusercontent.com'},409);
+  await expect('admin','google/config',{token:'not-allowed'},400);
+  await expect('admin','google/config',{calendarId:'primary'},400);
+  await expect('admin','google/config',{folderId:'test-folder-12345'});
+  await expect('admin','google/config',{folderId:'other-folder-12345'},409);
+  await expect('admin','google/config',{calendarId:'test@group.calendar.google.com'});
+  assert.equal((await expect('admin','google/config')).folderId,'test-folder-12345');
   await expect('agent','conversations/a/status',{status:'open'});
   await expect('agent','conversations/a/draft',{body:'Após reabertura'});
   sql.prepare("UPDATE wa_access SET active=0 WHERE uid='agent'").run();

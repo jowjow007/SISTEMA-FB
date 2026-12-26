@@ -61,7 +61,7 @@ export async function operationsApi(req,env,u){
   const channels=(await stmt(db,'SELECT id,name,department FROM wa_ops_channel ORDER BY name LIMIT 30').all()).results;
   return response({canManage:manager(u),canReview:canReview(u),uid:u.uid,scenarios:Object.entries(scenarios).map(([id,s])=>({id,title:s.title})),segments:Object.keys(segments),
    channels:[{id:'meta-test',name:'Número Meta de teste',department:'recepcao',mode:'test',configured:!!env.META_PHONE_NUMBER_ID},...channels.map(c=>({...c,mode:'synthetic',configured:false}))],
-   integrations:{meta:'webhook de teste',sending:false,aiConversation:false,geminiLab:env.GEMINI_SYNTHETIC_LAB_ENABLED==='true',drive:'não conectado',calendar:'não conectado',media:'referências apenas'}});
+   integrations:{meta:'webhook de teste',sending:false,aiConversation:false,geminiLab:env.GEMINI_SYNTHETIC_LAB_ENABLED==='true',drive:'OAuth disponível; requer autorização no menu Google',calendar:'OAuth disponível; requer autorização no menu Google',media:'referências apenas'}});
  }
  if(p==='/api/ops/assistant'&&req.method==='POST'){
   const b=await parse(req);if(!b||Object.keys(b).length!==1||typeof b.scenario!=='string')return error('Somente cenário fictício predefinido');

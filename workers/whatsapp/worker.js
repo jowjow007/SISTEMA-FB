@@ -5,6 +5,7 @@ import {handleSyntheticLab} from './ai-lab.js';
 import {authorize,canReview,scope,scopeArgs} from './auth.js';
 import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
+import {googleSettingsApi} from './google-settings.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -72,6 +73,7 @@ export default {
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
+    if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/sac/')){const {status,value}=await sacApi(req,env,u);return respond(value,status);}
     if(p==='/api/ai-lab'){const result=await handleSyntheticLab(req,env,u.role);const {status,...value}=result;return respond(value,status);}

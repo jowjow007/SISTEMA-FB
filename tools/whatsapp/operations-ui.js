@@ -1,5 +1,7 @@
+import {createGoogleUI} from './google-ui.js';
 // Test-only operational center. All dynamic text goes through textContent.
 export function createOperationsUI({api,el,button,setStatus,getCurrent}){
+ const google=createGoogleUI({api,el,button});
  const $=id=>document.getElementById(id);
  let catalog=null,selected=null,view=0,blobUrl=null,tab='assistant';
  const depts={recepcao:'Recepção',condominial:'Condominial',empresarial:'Empresarial',contencioso:'Contencioso'};
@@ -14,7 +16,7 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
  const isCurrent=n=>$('opsDialog').open&&n===view;
  function releasePreview(){if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}$('localPreview').replaceChildren();$('localMedia').value='';}
  function clear(){
-  view++;catalog=null;selected=null;
+  google.clear();view++;catalog=null;selected=null;
   for(const id of ['opsDialog','mediaDialog'])if($(id).open)$(id).close();
   for(const id of ['openOps','openMedia'])$(id).hidden=true;
   for(const id of ['opsContent','mediaContent','opsTabs'])$(id).replaceChildren();releasePreview();
@@ -30,6 +32,7 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
    return f;
  }
  async function render(name){
+  if(name!=='google')google.clear();
   const n=++view;tab=name;const t=$('opsContent');t.replaceChildren(note('Carregando…'));
   for(const b of $('opsTabs').children)b.classList.toggle('active',b.dataset.tab===name);
   try{
@@ -63,6 +66,8 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
     t.replaceChildren(title('Canais de atendimento'),note('Somente o número Meta de teste está configurado. Canais adicionais são representações fictícias, sem registro de telefone ou credencial.'));
     for(const c of d.channels){const card=el('div','quick-card');card.append(el('h3','',c.name),note(depts[c.department]+' · '+(c.mode==='test'?(c.configured?'Webhook configurado; envio desativado':'Configuração pendente'):'Canal simulado, não conectado')));t.append(card);}
     if(d.canManage){const label=input('input',{maxLength:60,required:true,placeholder:'Ex.: Canal empresarial fictício'}),dep=selectOptions(Object.entries(depts));t.append(title('Adicionar canal fictício'),submitForm([field('Nome do canal',label),field('Departamento',dep)],'Adicionar canal',async()=>{await api('/api/ops/channels',{name:label.value,department:dep.value});await render(name);}));}
+   }else if(name==='google'){
+    await google.render(t,()=>isCurrent(n));
    }else{
     const d=await api('/api/ops/catalog');if(!isCurrent(n))return;
     t.replaceChildren(title('Integrações'),note('Estado configurado nesta homologação, sem consultar serviços externos.'));
@@ -73,7 +78,7 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
  }
  async function open(){
   await load();if(!catalog)return;
-  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],['integrations','Integrações']];
+  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],...(getCurrent().me?.role==='admin'?[['google','Google Drive e Agenda']]:[]),['integrations','Integrações']];
   $('opsTabs').replaceChildren(...names.map(([id,label])=>{const b=button(label,()=>render(id));b.dataset.tab=id;return b;}));$('opsDialog').showModal();await render(names.some(x=>x[0]===tab)?tab:'assistant');
  }
  async function openMedia(){
@@ -94,7 +99,7 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
   if(f.type==='application/pdf'){$('localPreview').append(note('PDF identificado. Conteúdo não executado nem carregado; conferência documental permanece manual.'));return;}
   blobUrl=URL.createObjectURL(f);const x=el(f.type.startsWith('image/')?'img':'audio','local-media');x.src=blobUrl;if(x.tagName==='AUDIO')x.controls=true;else x.alt='Prévia local da imagem de teste';$('localPreview').append(x);
  });
- $('openOps').addEventListener('click',open);$('closeOps').addEventListener('click',()=>$('opsDialog').close());$('opsDialog').addEventListener('close',()=>{view++;$('opsContent').replaceChildren();});
+ $('openOps').addEventListener('click',open);$('closeOps').addEventListener('click',()=>$('opsDialog').close());$('opsDialog').addEventListener('close',()=>{google.clear();view++;$('opsContent').replaceChildren();});
  $('openMedia').addEventListener('click',openMedia);$('closeMedia').addEventListener('click',()=>$('mediaDialog').close());$('mediaDialog').addEventListener('close',()=>{releasePreview();$('mediaContent').replaceChildren();});
  return {load,clear,select};
 }
