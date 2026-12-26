@@ -134,6 +134,7 @@ def main():
     audit_only = (event.get("head_commit") or {}).get("message", "").startswith("[audit]")
     if audit_only:
         print("Read-only audit of already deployed resources.")
+        diagnose_webhook_logs(settings)
         verify_deployment(supplied)
         return
     for name in (DLQ, INBOUND):
@@ -188,6 +189,40 @@ def probe(path):
         fail(f"Probe HTTP {exc.code}; response classification: {kind}; no secret or body printed.")
     except OSError:
         fail("Probe connection failed; URL suppressed.")
+
+
+def diagnose_webhook_logs(settings):
+    # Read only aggregates for our Worker, no request URLs or contents.
+    import time
+    obs = settings.get("observability") or {}
+    logs = obs.get("logs") or {}
+    print("Worker logs enabled:", bool(logs.get("enabled", obs.get("enabled", False))))
+    end = int(time.time()*1000)
+    params = {
+        "queryId": "fb-sac-webhook-diagnostics",
+        "timeframe": {"from": end-15*60*1000, "to": end},
+        "dry": True, "view": "calculations", "ignoreSeries": True, "limit": 10,
+        "parameters": {"calculations": [{"operator":"count", "alias":"requests"}],
+            "filters": [
+                {"key":"$metadata.service","operation":"eq","type":"string","value":WORKER},
+                {"key":"$workers.event.request.path","operation":"eq","type":"string","value":"/webhook/meta"},
+                {"key":"$workers.event.request.method","operation":"eq","type":"string","value":"GET"}
+            ],
+            "groupBys": [{"type":"number","value":"$workers.event.response.status"}]
+        }
+    }
+    try:
+        result = api("POST", "/workers/observability/telemetry/query", params)
+    except SystemExit as exc:
+        print("Observability query unavailable:", str(exc))
+        return
+    for calculation in result.get("calculations", []):
+        for aggregate in calculation.get("aggregates", []):
+            # Group key is only HTTP status, numeric values only.
+            groups = aggregate.get("groups", [])
+            print("Webhook GET aggregate:", json.dumps({"groups":groups if all(isinstance(g, dict) and all(isinstance(v,(int,float)) for v in g.values()) for g in groups) else [], "count":aggregate.get("count"), "value":aggregate.get("value")}))
+    if not any(x.get("aggregates") for x in result.get("calculations", [])):
+        print("No matching GET invocation aggregates returned; absence is inconclusive.")
 
 
 def verify_deployment(supplied):
