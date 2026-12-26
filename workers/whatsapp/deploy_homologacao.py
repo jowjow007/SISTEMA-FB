@@ -136,6 +136,7 @@ def main():
         print("Read-only audit of already deployed resources.")
         diagnose_webhook_logs(settings)
         verify_deployment(supplied)
+        verify_meta_subscription_and_signature(supplied)
         return
     for name in (DLQ, INBOUND):
         if find_queue(name) is None:
@@ -223,6 +224,44 @@ def diagnose_webhook_logs(settings):
             print("Webhook GET aggregate:", json.dumps({"groups":groups if all(isinstance(g, dict) and all(isinstance(v,(int,float)) for v in g.values()) for g in groups) else [], "count":aggregate.get("count"), "value":aggregate.get("value")}))
     if not any(x.get("aggregates") for x in result.get("calculations", [])):
         print("No matching GET invocation aggregates returned; absence is inconclusive.")
+
+
+def verify_meta_subscription_and_signature(supplied):
+    import hmac
+    import hashlib
+    if not all(supplied.values()):
+        fail("Webhook credentials missing.")
+    app_id = "2431339657636941"
+    opener = urllib.request.build_opener(NoRedirect())
+    req = urllib.request.Request(f"https://graph.facebook.com/v27.0/{app_id}/subscriptions",
+        headers={"Authorization":"Bearer "+app_id+"|"+supplied["META_APP_SECRET"],"User-Agent":"FB-SAC-Homologacao/1.0"})
+    try:
+        with opener.open(req, timeout=30) as res:
+            data = json.load(res)
+        matches = [x for x in data.get("data",[]) if x.get("object")=="whatsapp_business_account"]
+        fields = [f.get("name") if isinstance(f,dict) else f for x in matches for f in x.get("fields",[])]
+        print("Meta app WhatsApp subscription:", json.dumps({"found":bool(matches),"active":any(x.get("active") is True for x in matches),"callback_matches":any(x.get("callback_url")==BASE+"/webhook/meta" for x in matches),"messages_subscribed":"messages" in fields}))
+    except urllib.error.HTTPError as exc:
+        print(f"Meta app subscription read unavailable: HTTP {exc.code}; body suppressed.")
+    except (OSError,ValueError):
+        print("Meta app subscription read unavailable; no credentials printed.")
+    # Empty synthetic event: no recipients, messages, DB writes or queue entries.
+    body = b'{"object":"whatsapp_business_account","entry":[]}'
+    signature = "sha256="+hmac.new(supplied["META_APP_SECRET"].encode(),body,hashlib.sha256).hexdigest()
+    for valid in (False,True):
+        req = urllib.request.Request(BASE+"/webhook/meta",data=body,method="POST",
+            headers={"User-Agent":"FB-SAC-Homologacao/1.0","Content-Type":"application/json",
+                     "X-Hub-Signature-256":signature if valid else "sha256="+"0"*64})
+        try:
+            with opener.open(req,timeout=30) as res:
+                success = valid and res.status==200 and res.read(128)==b"Ignored"
+        except urllib.error.HTTPError as exc:
+            success = not valid and exc.code==403 and exc.read(128).strip()==b"Forbidden"
+        except OSError:
+            success = False
+        if not success:
+            fail("Synthetic webhook signature check failed; no data or secrets printed.")
+        print("Synthetic webhook signature check:", "valid accepted without persistence" if valid else "invalid rejected")
 
 
 def verify_deployment(supplied):
