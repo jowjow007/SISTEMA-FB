@@ -1,11 +1,12 @@
 import {createOperationsUI} from './operations-ui.js';
-// Original FB interface; all user content is rendered as text, not HTML.
+// Ficha, etiquetas, histórico, painel gerencial e triagem (FB SAC). Respostas rápidas
+// ficam em homologacao.js, no padrão do Rito. Todo conteúdo vai por textContent.
 export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
  const $=id=>document.getElementById(id);
  const ops=createOperationsUI({api,el,button,setStatus,getCurrent});
- let catalog=null,selected=null,revision=0,allowed=false,triageDraft='',timer=null;
+ let catalog=null,selected=null,revision=0,allowed=false,triageDraft='';
  const labels={normal:'Normal',alta:'Alta',urgente:'Urgente',open:'Aberto',waiting:'Fila',resolved:'Finalizado'};
- const actions={assign:'Assumido',release:'Liberado',transfer:'Transferido',status:'Situação alterada',draft:'Rascunho criado',approve:'Resposta aprovada',reject:'Resposta rejeitada',note:'Nota interna',profile:'Ficha atualizada',tag_add:'Etiqueta adicionada',tag_remove:'Etiqueta removida',ai_draft:'Rascunho local'};
+ const actions={assign:'Conversa puxada',release:'Conversa solta',transfer:'Transferida de setor',sector:'Setor alterado',handover:'Passada para outra pessoa',status:'Situação alterada',note:'Nota interna',profile:'Ficha atualizada',tag_add:'Etiqueta adicionada',tag_remove:'Etiqueta removida',ai_draft:'Sugestão da IA',assign_on_reply:'Assumida ao responder',simulated_inbound:'Mensagem simulada',test_send_sent:'Mensagem enviada',test_send_failed:'Envio recusado pela Meta',test_send_uncertain:'Envio incerto'};
  const department={recepcao:'Recepção',condominial:'Condominial',empresarial:'Empresarial',contencioso:'Contencioso'};
  const text=(tag,cls,value)=>el(tag,cls,value);
  const showError=e=>setStatus(e.message,true);
@@ -15,27 +16,28 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   if(!allowed||!getCurrent().selected)return;
   const field=$('body'),newValue=field.value.trim()?field.value+'\n'+body:body;
   if(newValue.length>4096){setStatus('O limite da resposta é 4096 caracteres.',true);return;}
-  field.value=newValue;field.focus();
+  field.value=newValue;field.dispatchEvent(new Event('input'));field.focus();
  }
  function clear(){
   ops.clear();
-  revision++;selected=null;catalog=null;allowed=false;triageDraft='';clearTimeout(timer);
-  for(const id of ['sacReport','sacQuick','sacTriage'])if($(id).open)$(id).close();
-  for(const id of ['openReport','openQuick','tagFilterWrap','sacProfile','insertQuick','triage'])$(id).hidden=true;
-  for(const id of ['sacProfile','reportContent','quickList','triageContent','tagOptions'])$(id).replaceChildren();
-  $('tagFilter').value='';$('quickName').value='';$('quickBody').value='';
+  revision++;selected=null;catalog=null;allowed=false;triageDraft='';
+  for(const id of ['sacReport','sacTriage'])if($(id).open)$(id).close();
+  for(const id of ['tagFilterWrap','sacProfile','triage'])$(id).hidden=true;
+  for(const id of ['sacProfile','reportContent','triageContent','tagOptions'])$(id).replaceChildren();
+  $('tagFilter').replaceChildren(new Option('Todas as etiquetas',''));
  }
  async function load(){
   const epoch=getCurrent().epoch;
   try{const c=await api('/api/sac/catalog');if(epoch!==getCurrent().epoch)return;catalog=c;
-   for(const id of ['openReport','openQuick','tagFilterWrap'])$(id).hidden=false;
+   $('tagFilterWrap').hidden=false;
    $('tagOptions').replaceChildren(...c.labels.map(x=>new Option(x,x)));
+   const keep=$('tagFilter').value;$('tagFilter').replaceChildren(new Option('Todas as etiquetas',''),...c.labels.map(x=>new Option('Etiqueta: '+x,x)));$('tagFilter').value=keep;
    await ops.load();
   }catch(e){if(epoch===getCurrent().epoch)setStatus('Recursos adicionais indisponíveis; atendimento básico preservado.',true);}
  }
  async function select(id){
   ops.select(id);
-  if(id!==selected){allowed=false;$('insertQuick').disabled=true;$('triage').disabled=true;}selected=id;const ver=++revision;triageDraft='';$('sacProfile').replaceChildren();$('sacProfile').hidden=true;
+  if(id!==selected){allowed=false;$('triage').disabled=true;}selected=id;const ver=++revision;triageDraft='';$('sacProfile').replaceChildren();$('sacProfile').hidden=true;
   if(!id||!catalog)return;
   try{const data=await api('/api/sac/conversations/'+id);if(!current(id,ver))return;renderProfile(data,id,ver);}
   catch(e){if(current(id,ver))showError(e);}
@@ -50,7 +52,7 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   form.addEventListener('submit',async e=>{e.preventDefault();save.disabled=true;try{await api('/api/sac/conversations/'+id+'/profile',{priority:prio.value,summary:summary.value,follow_up:follow.value});if(current(id,ver)){setStatus('Ficha registrada.');await select(id);await refresh();}}catch(e){showError(e);save.disabled=false;}});
   target.append(form,text('h3','sac-subtitle','Etiquetas'));
   const tags=el('div','tag-list');for(const label of data.tags){const b=button(label+(data.canEdit?' ×':''),async()=>{try{await api('/api/sac/conversations/'+id+'/tag',{label,remove:true});if(current(id,ver)){await select(id);await refresh();}}catch(e){showError(e);}},!data.canEdit);b.className='tag-chip';tags.append(b);}
-  if(!data.tags.length)tags.append(text('p','muted','Sem etiquetas.'));
+  if(!data.tags.length)tags.append(text('p','muted pequeno','Sem etiquetas.'));
   target.append(tags);
   if(data.canEdit){const f=el('form','tag-form'),field=input('input',{maxLength:40,placeholder:'Nova etiqueta',required:true});field.setAttribute('list','tagOptions');const b=button('Adicionar',()=>{});b.type='submit';f.append(field,b);f.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/sac/conversations/'+id+'/tag',{label:field.value,remove:false});if(current(id,ver)){await select(id);await refresh();}}catch(e){showError(e);}});target.append(f);}
   const history=el('details','sac-history');history.append(text('summary','','Histórico de operações'));
@@ -62,33 +64,19 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   try{const d=await api('/api/sac/overview');if(!$('sacReport').open)return;
    const stats=el('div','report-stats');
    for(const [label,n] of [['Abertos',d.totals.find(x=>x.status==='open')?.n||0],['Fila',d.totals.find(x=>x.status==='waiting')?.n||0],['Finalizados',d.totals.find(x=>x.status==='resolved')?.n||0],['Urgentes',d.priority.find(x=>x.priority==='urgente')?.n||0]]){const c=el('div','report-card');c.append(text('strong','',String(n)),text('span','',label));stats.append(c);}
-   const table=el('table','report-table'),head=el('tr');for(const h of ['Departamento','Situação','Atendimentos'])head.append(text('th','',h));table.append(head);
+   const table=el('table','report-table'),head=el('tr');for(const h of ['Setor','Situação','Atendimentos'])head.append(text('th','',h));table.append(head);
    for(const s of d.sectors){const row=el('tr');for(const v of [s.name,labels[s.status]||s.status,String(s.n)])row.append(text('td','',v));table.append(row);}
-   target.replaceChildren(stats,text('h3','sac-subtitle','Por departamento'),table);
+   target.replaceChildren(stats,text('h3','sac-subtitle','Por setor'),table);
   }catch(e){target.replaceChildren(text('p','error',e.message));}
  }
- function renderQuick(){
-  const target=$('quickList');target.replaceChildren();if(!catalog)return;
-  for(const q of catalog.quick){const card=el('div','quick-card');card.append(text('h3','',q.title),text('p','',q.body));
-   const controls=el('div','actions');controls.append(button('Inserir na resposta',()=>{addToDraft(q.body);$('sacQuick').close();},!allowed||!selected));
-   if(catalog.canManage&&q.id.includes('-')&&q.id.length===36)controls.append(button('Excluir',async()=>{if(!confirm('Excluir esta resposta rápida?'))return;try{await api('/api/sac/quick',{action:'delete',id:q.id});await load();renderQuick();}catch(e){showError(e);}}));
-   card.append(controls);target.append(card);
-  }
-  $('quickForm').hidden=!catalog.canManage;
- }
- async function openQuick(){await load();renderQuick();if(!$('sacQuick').open)$('sacQuick').showModal();}
  async function triage(){
   const id=selected,ver=revision;if(!id)return;$('triageContent').replaceChildren(text('p','muted','Analisando localmente…'));$('useTriage').disabled=true;triageDraft='';$('sacTriage').showModal();
   try{const d=await api('/api/sac/conversations/'+id+'/triage',{});if(!current(id,ver)||!$('sacTriage').open)return;
-   const target=$('triageContent');target.replaceChildren(text('p','', 'Departamento sugerido: '+department[d.department]),text('p','','Prioridade: '+labels[d.priority]),text('p','triage-draft',d.draft));triageDraft=d.draft;$('useTriage').disabled=!allowed;
+   const target=$('triageContent');target.replaceChildren(text('p','', 'Setor sugerido: '+(department[d.department]||d.department)),text('p','','Prioridade: '+labels[d.priority]),text('p','triage-draft',d.draft));triageDraft=d.draft;$('useTriage').disabled=!allowed;
   }catch(e){$('triageContent').replaceChildren(text('p','error',e.message));}
  }
  $('openReport').addEventListener('click',report);$('closeReport').addEventListener('click',()=>$('sacReport').close());
- $('openQuick').addEventListener('click',openQuick);$('insertQuick').addEventListener('click',openQuick);$('closeQuick').addEventListener('click',()=>$('sacQuick').close());
- $('quickForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/sac/quick',{title:$('quickName').value,body:$('quickBody').value});$('quickName').value='';$('quickBody').value='';await load();renderQuick();}catch(e){showError(e);}});
  $('triage').addEventListener('click',triage);$('closeTriage').addEventListener('click',()=>$('sacTriage').close());
  $('useTriage').addEventListener('click',()=>{addToDraft(triageDraft);$('sacTriage').close();});
- function search(){clearTimeout(timer);timer=setTimeout(()=>refresh().catch(showError),250);}
- $('tagFilter').addEventListener('input',search);
- return {clear,load,select,search,enabled:()=>!!catalog,canOperate:v=>{allowed=v;$('insertQuick').hidden=!catalog;$('triage').hidden=!catalog;$('insertQuick').disabled=!v;$('triage').disabled=!v;}};
+ return {clear,load,select,enabled:()=>!!catalog,canOperate:v=>{allowed=v;$('triage').hidden=!catalog;$('triage').disabled=!v;}};
 }

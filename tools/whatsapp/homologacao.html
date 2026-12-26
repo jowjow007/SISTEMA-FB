@@ -1,29 +1,172 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Fonseca Braga SAC — Homologação</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="homologacao.css"></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Fonseca Braga SAC — Homologação</title>
+<link rel="preload" href="inter-tight.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="homologacao.css"></head>
 <body>
-<header class="fb-header"><img class="fb-logo" src="logo-fb.png" alt="Fonseca e Braga Sociedade de Advogados"><div class="product"><h1>Secretária FB</h1><p>Central de relacionamento</p></div><div class="env">Homologação · números autorizados</div></header>
-<section id="login" class="login panel"><h2>Acesso ao ambiente de teste</h2><p>Use a conta Firebase de homologação. Não utilize dados de clientes.</p><form id="loginForm"><label>E-mail<input id="email" type="email" required autocomplete="username"></label><label>Senha<input id="password" type="password" required autocomplete="current-password"></label><button class="primary">Entrar</button></form><a href="index.html">Abrir demonstração local</a></section>
-<div id="status" role="status" aria-live="polite"></div>
-<section id="session" class="session" hidden><span id="identity"></span><span id="sendState" class="send-state"></span><button id="openReport" hidden>Painel gerencial</button><button id="openQuick" hidden>Respostas rápidas</button><button id="openOps" hidden>Operações</button><button id="openLab" hidden>Laboratório de IA</button><button id="refresh">Atualizar</button><button id="logout">Sair</button></section>
-<main id="workspace" hidden>
-<aside><div class="section"><h2>Atendimentos</h2></div><label class="search">Buscar<input id="search" placeholder="Nome ou mensagem" autocomplete="off"></label><div id="inboxSummary" class="inbox-summary"></div><label class="search">Situação<select id="queueFilter"><option value="">Todos</option><option value="mine">Meus atendimentos</option><option value="waiting">Fila</option><option value="open">Abertos</option><option value="resolved">Finalizados</option></select></label><label class="search">Departamento<select id="departmentFilter"><option value="">Todos</option></select></label><label class="search" id="tagFilterWrap" hidden>Etiqueta<input id="tagFilter" placeholder="Todas" maxlength="40" list="tagOptions"><datalist id="tagOptions"></datalist></label><div id="inbox" class="inbox"></div></aside>
-<section class="thread"><div class="thread-head" id="threadHead">Selecione uma conversa</div><div class="timeline" id="timeline"></div><div class="compose" id="compose" hidden><div class="actions"><button id="insertQuick" hidden>Resposta rápida</button><button id="triage" hidden>Triagem assistida</button><button id="openMedia" hidden>Anexos</button><button id="generate">Gerar rascunho local</button></div><form id="composer"><textarea id="body" rows="3" placeholder="Escreva a resposta ou uma nota interna…" maxlength="4096" required></textarea><div class="compose-foot"><button type="submit" id="saveNote" value="notes">Salvar nota</button><span id="sendHint"></span><button class="primary" type="submit" id="sendNow" value="send">Enviar</button></div></form></div></section>
-<aside class="details"><h2>Detalhes do atendimento</h2><div id="details"></div><section id="sacProfile" class="sac-profile" hidden></section><div class="panel"><h3>Sugestões da IA</h3><div id="approval"></div></div></aside>
-</main>
-<dialog id="aiLab" aria-labelledby="labTitle">
-  <div class="lab-head"><h2 id="labTitle">Laboratório de IA</h2><button id="closeLab" type="button">Fechar</button></div>
+<!-- Visual e fluxo de atendimento adaptados do Rito (MIT) e ícones Lucide (ISC); ver workers/whatsapp/NOTICE.md -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.910a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+<symbol id="i-cel" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+<symbol id="i-sino" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M4 2C2.8 3.7 2 5.7 2 8"/><path d="M22 8c0-2.3-.8-4.3-2-6"/></symbol>
+<symbol id="i-mais" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-mao" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.340l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+<symbol id="i-pessoa" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-reabrir" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="i-nota" viewBox="0 0 24 24"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/></symbol>
+<symbol id="i-raio" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.020A1 1 0 0 0 11 14z"/></symbol>
+<symbol id="i-enviar" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-caixa" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/></symbol>
+<symbol id="i-lidas" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
+<symbol id="i-grafico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+<symbol id="i-brilho" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+<symbol id="i-sair" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+<symbol id="i-atualizar" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-agenda" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+<symbol id="i-frasco" viewBox="0 0 24 24"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></symbol>
+<symbol id="i-lapis" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+<symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+<symbol id="i-clipe" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+<symbol id="i-voltar" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+</defs></svg>
+
+<section id="login" class="login-tela">
+ <div class="login-cartao">
+  <img class="login-logo" src="logo-fb.png" alt="Fonseca e Braga Sociedade de Advogados">
+  <h1 class="marca">Fonseca Braga SAC</h1>
+  <p class="suave">Ambiente de homologação. Use a conta de teste e não use dados de clientes.</p>
+  <form id="loginForm"><label>E-mail<input id="email" type="email" required autocomplete="username"></label><label>Senha<input id="password" type="password" required autocomplete="current-password"></label><button class="btn-escuro">Entrar</button></form>
+  <p id="loginStatus" class="aviso erro" role="status" aria-live="polite" hidden></p>
+  <a href="index.html">Abrir demonstração local</a>
+ </div>
+</section>
+
+<div id="app" class="casca" hidden>
+ <aside class="lateral">
+  <div class="lateral-marca"><img src="logo-fb.png" alt="Fonseca e Braga"><div><small>Fonseca e Braga Advogados</small><strong>FB SAC</strong></div></div>
+  <nav class="lateral-menu">
+   <small>Atendimento</small>
+   <a class="ativo" href="#"><svg class="i"><use href="#i-msg"/></svg>WhatsApp</a>
+   <button type="button" id="openQuickMgr"><svg class="i"><use href="#i-raio"/></svg>Respostas rápidas</button>
+   <small>Gestão</small>
+   <button type="button" id="openReport"><svg class="i"><use href="#i-grafico"/></svg>Painel gerencial</button>
+   <button type="button" id="openOps" hidden><svg class="i"><use href="#i-agenda"/></svg>Operações</button>
+   <button type="button" id="openLab" hidden><svg class="i"><use href="#i-frasco"/></svg>Laboratório de IA</button>
+  </nav>
+  <div class="lateral-eu"><span id="euAvatar" class="avatar"></span><button type="button" id="meuNome" class="lateral-eu-nome" title="Mudar o nome que aparece nas mensagens"><strong id="euNome"></strong><small id="euPapel"></small></button><button type="button" id="logout" class="icone-btn" title="Sair" aria-label="Sair"><svg class="i"><use href="#i-sair"/></svg></button></div>
+ </aside>
+
+ <main class="principal">
+  <header class="topo"><span class="pill-topo"><svg class="i"><use href="#i-agenda"/></svg><span id="hoje"></span></span><span class="pill-topo">Homologação · números autorizados</span><span class="topo-esp"></span><button type="button" id="refresh" class="pill-topo botao"><svg class="i"><use href="#i-atualizar"/></svg>Atualizar</button></header>
+  <div class="titulo"><h1>WhatsApp</h1><span id="conexao" class="pill-conexao"></span></div>
+  <div id="status" class="aviso" role="status" aria-live="polite" hidden><span id="statusText"></span><button type="button" id="statusClose" aria-label="Fechar aviso"><svg class="i"><use href="#i-x"/></svg></button></div>
+
+  <section class="palco">
+   <div class="setores" id="setores"></div>
+   <form id="novoSetor" class="novo-setor" hidden><input id="novoSetorNome" maxlength="60" placeholder="Nome do setor (ex.: Previdenciário)" autocomplete="off"><div id="novoSetorCores" class="cores"></div><button type="submit" class="btn-escuro pequeno" id="salvarSetor" disabled>Salvar setor</button><button type="button" class="btn-borda pequeno" id="cancelarSetor">Cancelar</button></form>
+   <div class="inbox" id="inbox">
+    <section class="coluna lista">
+     <div class="lista-topo">
+      <div class="abas" id="abas" role="tablist"></div>
+      <label class="busca"><svg class="i"><use href="#i-busca"/></svg><input id="busca" placeholder="Buscar contato, telefone ou mensagem..." autocomplete="off" maxlength="100"></label>
+      <div class="filtro-etiqueta" id="tagFilterWrap" hidden><select id="tagFilter" aria-label="Etiqueta"><option value="">Todas as etiquetas</option></select></div>
+     </div>
+     <div class="conversas" id="conversas"></div>
+    </section>
+
+    <section class="coluna conversa" id="painel">
+     <div class="vazio" id="vazio"><svg class="i grande"><use href="#i-msg"/></svg><div class="vazio-titulo">Selecione uma conversa à esquerda</div><p>As mensagens do WhatsApp, transferências de setor e notas internas da equipe aparecem aqui.</p></div>
+     <div class="conv" id="conv" hidden>
+      <div class="conv-topo">
+       <div class="conv-esq"><button type="button" class="voltar icone-btn" id="voltarLista" aria-label="Voltar à lista"><svg class="i"><use href="#i-voltar"/></svg></button><button type="button" class="conv-contato" id="abrirContato" title="Ver o contato, a ficha e as sugestões"><span class="avatar" id="convAvatar"></span><span class="conv-nome"><span class="conv-linha"><span class="h2" id="convNome"></span><span id="convSelos"></span></span><span class="conv-sub" id="convSub"></span></span></button></div>
+       <div class="conv-acoes">
+        <select id="convSetor" aria-label="Setor da conversa"></select>
+        <button type="button" id="puxar" class="acao-escura"><svg class="i"><use href="#i-mao"/></svg><span>Puxar para mim</span></button>
+        <select id="convResp" aria-label="Responsável pela conversa" hidden></select>
+        <button type="button" id="resolver" class="acao-verde"><svg class="i"><use href="#i-ok"/></svg><span>Resolver</span></button>
+       </div>
+      </div>
+      <div class="mensagens" id="mensagens"></div>
+      <div class="composer">
+       <div class="composer-topo">
+        <div class="modo" role="tablist"><button type="button" id="modoMsg" class="ativo"><svg class="i"><use href="#i-msg"/></svg>Mensagem WhatsApp</button><button type="button" id="modoNota"><svg class="i"><use href="#i-nota"/></svg>Nota interna</button></div>
+        <div class="assinatura" id="assinatura"><span id="assinaturaTexto"></span><button type="button" id="assinaturaTroca" hidden></button></div>
+       </div>
+       <form id="composer" class="composer-linha">
+        <div class="seletor" id="seletor" hidden><div class="seletor-busca"><svg class="i"><use href="#i-busca"/></svg><input id="seletorBusca" placeholder="Buscar resposta (título, /atalho, texto)" autocomplete="off"><button type="button" class="icone-btn" id="seletorFechar" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="seletor-lista" id="seletorLista"></div><button type="button" class="seletor-gerenciar" id="seletorGerenciar">Gerenciar respostas rápidas</button></div>
+        <div class="barra" id="barra" hidden></div>
+        <button type="button" class="quadrado" id="btnRapidas" aria-label="Respostas rápidas (Ctrl+/)" title="Respostas rápidas (Ctrl+/ ou digite /)"><svg class="i laranja"><use href="#i-raio"/></svg></button>
+        <textarea id="body" rows="2" maxlength="4096" placeholder="Escreva sua resposta... (Enter envia, Shift+Enter quebra linha, / ou Ctrl+/ para respostas rápidas)"></textarea>
+        <button type="submit" class="btn-enviar" id="sendNow"><svg class="i"><use href="#i-enviar"/></svg><span id="sendLabel">Enviar</span></button>
+       </form>
+       <div class="composer-aviso" id="sendHint" hidden><span id="sendHintText"></span><button type="button" id="sendHintPull" hidden>Puxar para mim</button></div>
+      </div>
+     </div>
+    </section>
+   </div>
+  </section>
+ </main>
+
+ <aside class="gaveta" id="gaveta" hidden aria-label="Detalhe do contato">
+  <div class="gaveta-topo"><h2>Contato</h2><button type="button" class="icone-btn" id="fecharGaveta" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="gaveta-corpo">
+   <div id="details"></div>
+   <section id="sacProfile" class="sac-profile" hidden></section>
+   <section class="gaveta-bloco"><h3><svg class="i"><use href="#i-brilho"/></svg>Sugestões da IA</h3><div class="linha-botoes"><button type="button" id="generate" class="btn-borda pequeno">Gerar sugestão</button><button type="button" id="triage" class="btn-borda pequeno" hidden>Triagem assistida</button><button type="button" id="openMedia" class="btn-borda pequeno" hidden><svg class="i"><use href="#i-clipe"/></svg>Anexos recebidos</button></div><div id="approval"></div></section>
+  </div>
+ </aside>
+</div>
+
+<dialog id="simulador" class="dlg" aria-labelledby="simTitulo">
+ <div class="dlg-topo"><div><h2 id="simTitulo"><svg class="i laranja"><use href="#i-cel"/></svg>Testar atendimento (celular simulado do cliente)</h2><p class="suave">Escreva como se fosse um cliente mandando WhatsApp. Nada sai para a internet — cai direto no atendimento. Use só dados fictícios.</p></div><button type="button" class="icone-btn" data-fechar aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
+ <div class="dlg-corpo">
+  <div class="grade2"><label>Nome do cliente simulado<input id="simNome" maxlength="80" value="Cliente Teste"></label><label>WhatsApp (DDD + número)<input id="simNumero" maxlength="20" value="34 99999-0000"></label></div>
+  <div class="suave pequeno-rotulo">Clique num exemplo ou digite abaixo:</div>
+  <div class="exemplos" id="simExemplos"></div>
+  <form id="simForm" class="linha-form"><input id="simTexto" maxlength="2000" placeholder="Digite como se fosse o cliente..." autocomplete="off"><button type="submit" class="btn-escuro" id="simEnviar"><svg class="i"><use href="#i-enviar"/></svg>Simular envio</button></form>
+  <div class="sim-caminho" id="simCaminho" hidden></div>
+ </div>
+</dialog>
+
+<dialog id="numeros" class="dlg" aria-labelledby="numTitulo"><div class="dlg-topo"><h2 id="numTitulo"><svg class="i"><use href="#i-phone"/></svg>Números do escritório</h2><button type="button" class="icone-btn" data-fechar aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-corpo" id="numLista"></div></dialog>
+
+<dialog id="gerenciarRespostas" class="dlg largo" aria-labelledby="grTitulo">
+ <div class="dlg-topo"><div><h2 id="grTitulo"><svg class="i laranja"><use href="#i-raio"/></svg>Respostas rápidas</h2><p class="suave">Escolher uma resposta não envia: o texto vai para a caixa de mensagem para você conferir.</p></div><button type="button" class="icone-btn" data-fechar aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
+ <div class="dlg-corpo">
+  <div id="grLista" class="gr-lista"></div>
+  <form id="grForm" class="gr-form">
+   <h3 id="grFormTitulo">Nova resposta</h3>
+   <div class="grade2"><label>Título<input id="grTituloCampo" maxlength="80" required></label><label>Atalho (sem a barra)<input id="grAtalho" maxlength="30" placeholder="ex.: docs" autocomplete="off"></label></div>
+   <label>Categoria<input id="grCategoria" maxlength="40" placeholder="ex.: Documentos"></label>
+   <label>Texto<textarea id="grTexto" rows="4" maxlength="4000" required placeholder="Olá, {nome}! ..."></textarea></label>
+   <p class="suave pequeno">Variáveis: {nome} (primeiro nome do contato), {cliente} (nome completo), {atendente} (você), {escritorio}.</p>
+   <label class="marcar" id="grEscritorioRot"><input type="checkbox" id="grEscritorio"> Do escritório (todos veem)</label>
+   <div class="linha-botoes"><button type="submit" class="btn-escuro pequeno" id="grSalvar">Salvar resposta</button><button type="button" class="btn-borda pequeno" id="grCancelar" hidden>Cancelar edição</button></div>
+  </form>
+ </div>
+</dialog>
+
+<dialog id="nomeDlg" class="dlg" aria-labelledby="nomeTitulo"><div class="dlg-topo"><h2 id="nomeTitulo">Seu nome nas mensagens</h2><button type="button" class="icone-btn" data-fechar aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><form id="nomeForm" class="dlg-corpo"><p class="suave">Aparece para a equipe e, com a assinatura ligada, sai para o cliente como <b>*Primeiro nome:*</b>.</p><label>Nome<input id="nomeCampo" maxlength="80" required></label><div class="linha-botoes"><button type="submit" class="btn-escuro pequeno">Salvar</button></div></form></dialog>
+
+<dialog id="aiLab" class="dlg" aria-labelledby="labTitle">
+  <div class="lab-head dlg-topo"><h2 id="labTitle">Laboratório de IA</h2><button id="closeLab" type="button" class="icone-btn" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-corpo">
   <p class="muted">Somente exemplos fictícios pré-definidos. Não usa conversas, anexos ou dados de clientes; não envia mensagens ao WhatsApp.</p>
   <label for="labProvider">Provedor de IA</label><select id="labProvider"></select>
   <label for="labCase">Caso de teste</label><select id="labCase"></select>
   <div class="lab-block"><h3>Mensagem fictícia</h3><p id="labMessage"></p></div>
-  <button id="labRun" class="primary" type="button" disabled>Gerar resposta de teste</button>
+  <button id="labRun" class="btn-escuro pequeno" type="button" disabled>Gerar resposta de teste</button>
   <p id="labStatus" role="status" aria-live="polite"></p>
   <div id="labResult" hidden><div class="lab-block"><h3 id="labResultTitle">Sugestão para avaliação</h3><p id="labOutput"></p></div><h3>Fontes fictícias recuperadas</h3><ul id="labSources"></ul><p id="labUsage" class="muted"></p></div>
+  </div>
 </dialog>
-<dialog id="sacReport" aria-labelledby="reportTitle"><div class="lab-head"><h2 id="reportTitle">Painel gerencial</h2><button type="button" id="closeReport">Fechar</button></div><p class="muted">Indicadores dos atendimentos visíveis à sua função.</p><div id="reportContent" aria-live="polite"></div></dialog>
-<dialog id="sacQuick" aria-labelledby="quickTitle"><div class="lab-head"><h2 id="quickTitle">Respostas rápidas</h2><button type="button" id="closeQuick">Fechar</button></div><p class="muted">Insere o texto na resposta; você confere e clica em Enviar. Nenhum envio automático.</p><div id="quickList"></div><form id="quickForm" hidden><h3>Nova resposta rápida</h3><label>Título<input id="quickName" maxlength="80" required></label><label>Texto<textarea id="quickBody" maxlength="2000" required rows="4"></textarea></label><button class="primary">Salvar resposta</button></form></dialog>
-<dialog id="sacTriage" aria-labelledby="triageTitle"><div class="lab-head"><h2 id="triageTitle">Triagem assistida</h2><button type="button" id="closeTriage">Fechar</button></div><p class="muted">Prévia local por regras. Consulte e revise antes de encaminhar.</p><div id="triageContent"></div><button id="useTriage" type="button" class="primary" disabled>Inserir na resposta</button></dialog>
-<dialog id="opsDialog" aria-labelledby="opsTitle"><div class="lab-head"><h2 id="opsTitle">Operações de homologação</h2><button type="button" id="closeOps">Fechar</button></div><nav id="opsTabs" class="ops-tabs" aria-label="Recursos operacionais"></nav><div id="opsContent" aria-live="polite"></div></dialog>
-<dialog id="mediaDialog" aria-labelledby="mediaTitle"><div class="lab-head"><h2 id="mediaTitle">Anexos e documentos</h2><button type="button" id="closeMedia">Fechar</button></div><p class="muted">Referências de mídias recebidas. Arquivos da Meta não são baixados nesta etapa.</p><div id="mediaContent"></div><section class="lab-block"><h3>Prévia local de arquivo fictício</h3><label>Selecione imagem, áudio ou PDF de teste<input id="localMedia" type="file" accept="image/png,image/jpeg,image/webp,audio/mpeg,audio/ogg,audio/wav,application/pdf"></label><p class="muted">Somente no navegador; não é enviado ou armazenado no servidor. Limite de 10 MB.</p><div id="localPreview"></div></section></dialog>
-<footer>Ambiente isolado · Não utilize informações reais de clientes.</footer>
+<dialog id="sacReport" class="dlg largo" aria-labelledby="reportTitle"><div class="lab-head dlg-topo"><h2 id="reportTitle">Painel gerencial</h2><button type="button" id="closeReport" class="icone-btn" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-corpo"><p class="muted">Indicadores dos atendimentos visíveis à sua função.</p><div id="reportContent" aria-live="polite"></div></div></dialog>
+<dialog id="sacTriage" class="dlg" aria-labelledby="triageTitle"><div class="lab-head dlg-topo"><h2 id="triageTitle">Triagem assistida</h2><button type="button" id="closeTriage" class="icone-btn" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-corpo"><p class="muted">Prévia local por regras. Confira antes de usar.</p><div id="triageContent"></div><button id="useTriage" type="button" class="btn-escuro pequeno" disabled>Inserir na resposta</button></div></dialog>
+<dialog id="opsDialog" class="dlg largo" aria-labelledby="opsTitle"><div class="lab-head dlg-topo"><h2 id="opsTitle">Operações de homologação</h2><button type="button" id="closeOps" class="icone-btn" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-corpo"><nav id="opsTabs" class="ops-tabs" aria-label="Recursos operacionais"></nav><div id="opsContent" aria-live="polite"></div></div></dialog>
+<dialog id="mediaDialog" class="dlg largo" aria-labelledby="mediaTitle"><div class="lab-head dlg-topo"><h2 id="mediaTitle">Anexos e documentos</h2><button type="button" id="closeMedia" class="icone-btn" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-corpo"><p class="muted">Referências de mídias recebidas. Arquivos da Meta não são baixados nesta etapa.</p><div id="mediaContent"></div><section class="lab-block"><h3>Prévia local de arquivo fictício</h3><label>Selecione imagem, áudio ou PDF de teste<input id="localMedia" type="file" accept="image/png,image/jpeg,image/webp,audio/mpeg,audio/ogg,audio/wav,application/pdf"></label><p class="muted">Somente no navegador; não é enviado ou armazenado no servidor. Limite de 10 MB.</p><div id="localPreview"></div></section></div></dialog>
+<datalist id="tagOptions"></datalist>
 <script type="module" src="homologacao.js"></script></body></html>

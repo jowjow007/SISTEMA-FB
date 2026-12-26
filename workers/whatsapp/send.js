@@ -24,7 +24,10 @@ export async function recordStatus(db,s){
 // Kept safeguards: homologation allowlist, real inbound (wamid) inside the 24 h window,
 // assignment (or admin), open conversation, and one outbox per request id (never resent automatically).
 export async function sendDirect(db,env,u,c,input,fetcher=fetch){
-  const body=typeof input?.body==='string'?input.body.trim():'';
+  // prefix: team signature ("*Ana:*\n"), computed by the Worker; it is part of what the client receives.
+  const prefix=typeof input?.prefix==='string'&&input.prefix.length<=100?input.prefix:'';
+  const typed=typeof input?.body==='string'?input.body.trim():'';
+  const body=typed?prefix+typed:'';
   const requestId=typeof input?.requestId==='string'?input.requestId:'';
   if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
   if(!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
@@ -33,7 +36,13 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   const latest=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
   if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Recebimento real do número de teste ainda não confirmado',status:409};
   if(!withinWindow(c.last_inbound))return {error:'Janela de 24 h fechada; modelos ainda não habilitados',status:409};
-  if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Assuma o atendimento antes de enviar',status:403};
+  // Whoever answers a conversation without an owner becomes its owner (Rito model).
+  if(!c.assigned_uid){
+    const took=await stmt(db,"UPDATE wa_conversations SET assigned_uid=?,ai_paused=1,status='open',updated_at=? WHERE id=? AND assigned_uid IS NULL AND status<>'resolved'",u.uid,Date.now(),c.id).run();
+    if(took.meta.changes){c={...c,assigned_uid:u.uid,status:'open'};await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',crypto.randomUUID(),u.uid,'assign_on_reply',c.id,Date.now()).run();}
+    else c={...c,assigned_uid:(await stmt(db,'SELECT assigned_uid FROM wa_conversations WHERE id=?',c.id).first())?.assigned_uid??null};
+  }
+  if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Esta conversa está com outra pessoa; puxe para você antes de responder',status:403};
   const at=Date.now(), mid='out-'+requestId;
   // Atomic reservation: conversation still open, assigned to this user (or admin), latest inbound real and inside the window.
   await db.batch([

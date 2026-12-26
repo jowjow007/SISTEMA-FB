@@ -7,6 +7,7 @@ import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
+import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -74,24 +75,50 @@ export default {
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
+    await ensureInbox(db);
     if(p==='/api/meta-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await metaCheck(env));}
     if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/sac/')){const {status,value}=await sacApi(req,env,u);return respond(value,status);}
     if(p==='/api/ai-lab'){const result=await handleSyntheticLab(req,env,u.role);const {status,...value}=result;return respond(value,status);}
-    if(p==='/api/me'&&req.method==='GET')return respond({uid:u.uid,role:u.role,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});
+    if(p==='/api/wa/simulate'){
+      // "Testar atendimento": fictitious client message, administration only, homologation only. Never reaches Meta.
+      if(req.method!=='POST'||env.STAGE!=='homologacao'||u.role!=='admin')return respond({error:'Simulador restrito à administração em homologação'},403);
+      const raw=await req.text();if(raw.length>6000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}
+      if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
+      const name=text(b.name,80)||'Cliente simulado',digits=String(b.phone??'').replace(/\D/g,''),body=text(b.body,2000);
+      if(!body)return respond({error:'Escreva a mensagem do cliente simulado.'},400);
+      if(!/^\d{10,13}$/.test(digits))return respond({error:'WhatsApp simulado: DDD + número (10 a 13 dígitos).'},400);
+      await persistInbound(db,{id:'sim.'+uuid(),phone:'sim:'+digits,name:name.replace(/[<>\p{Cc}]/gu,''),kind:'text',body,mediaId:null,at:now()},SIMULATOR);
+      const conv=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone=? AND c.phone_number_id=?','sim:'+digits,SIMULATOR).first();
+      await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id});
+    }
+    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
+    if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
-    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate))?$/);
+    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate|sector|handover))?$/);
     if(!m)return respond({error:'Rota não encontrada'},404);
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
-    if(req.method==='GET'&&!action)return respond({conversation:c,messages:(await stmt(db,'SELECT * FROM wa_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results.reverse(),notes:(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results,suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c)});
+    if(req.method==='GET'&&!action){
+      const messages=(await stmt(db,'SELECT * FROM wa_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results.reverse();
+      const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
+      await markRead(db,u,id);
+      const simulated=c.phone_number_id===SIMULATOR;
+      return respond({conversation:{...c,phone:simulated?String(c.phone).replace(/^sim:/,''):c.phone,simulated,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
+        suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
+        people:await people(db,[...messages.map(x=>x.author_uid),...notes.map(x=>x.author_uid),c.assigned_uid]),
+        reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c)});
+    }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
+    if(action==='assign')return (r=>respond(r.value,r.status))(await pull(db,u,c));
+    if(action==='sector')return (r=>respond(r.value,r.status))(await changeSector(db,u,c,b.department));
+    if(action==='handover')return (r=>respond(r.value,r.status))(await handOver(db,u,c,b.uid));
     if(action==='notes'){const t=text(b.body);if(!t)return respond({error:'Nota inválida'},400);await stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),id,u.uid,t,now()).run();await audit(db,u.uid,'note',id);return respond({ok:true});}
-    if(action==='assign'){const updated=await stmt(db,"UPDATE wa_conversations SET assigned_uid=?,ai_paused=1,status=CASE WHEN status='waiting' THEN 'open' ELSE status END,updated_at=? WHERE id=? AND (assigned_uid IS NULL OR assigned_uid=? OR ?=1)",u.uid,now(),id,u.uid,['admin','supervisor'].includes(u.role)?1:0).run();if(!updated.meta.changes)return respond({error:'Já atribuído'},409);await audit(db,u.uid,'assign',id);return respond({ok:true});}
     if(action==='release'||action==='transfer'||action==='status'){
-      if(c.assigned_uid!==u.uid&&!['admin','supervisor'].includes(u.role))return respond({error:'Assuma o atendimento primeiro'},403);
+      // Resolver/Reabrir also works on a conversation without an owner (Rito); release/transfer need the owner or management.
+      if(c.assigned_uid!==u.uid&&!manager(u)&&!(action==='status'&&!c.assigned_uid))return respond({error:'Assuma o atendimento primeiro'},403);
       let sql,args;
       if(action==='release'){sql="UPDATE wa_conversations SET assigned_uid=NULL,ai_paused=1,status='waiting',updated_at=? WHERE id=? AND assigned_uid IS ?";args=[now(),id,c.assigned_uid];}
       if(action==='transfer'){const d=await stmt(db,'SELECT id FROM wa_departments WHERE id=?',String(b.department)).first();if(!d)return respond({error:'Departamento inválido'},400);
@@ -99,6 +126,8 @@ export default {
       if(action==='status'){if(!['open','waiting','resolved'].includes(b.status))return respond({error:'Status inválido'},400);
         sql='UPDATE wa_conversations SET status=?,ai_paused=1,updated_at=? WHERE id=? AND assigned_uid IS ?';args=[b.status,now(),id,c.assigned_uid];}
       const result=await stmt(db,sql,...args).run();if(!result.meta.changes)return respond({error:'Atendimento mudou'},409);
+      if(action==='release')await releaseNote(db,u,c);
+      if(action==='transfer')await stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),id,u.uid,'Transferida para o setor '+(await stmt(db,'SELECT name FROM wa_departments WHERE id=?',String(b.department)).first()).name+' e devolvida à fila.',now()).run();
       await audit(db,u.uid,action,id);return respond({ok:true});
     }
     if(action==='generate'){
@@ -115,7 +144,11 @@ export default {
       await audit(db,u.uid,'ai_draft',sid);return respond({id:sid});
     }
     // Direct reply by the operator; no second-person approval (26/12/2026).
-    if(action==='messages'){const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId});const {status,...value}=result;return respond(value,status);}
+    if(action==='messages'){
+      const prefix=await signaturePrefix(db,u);
+      if(c.phone_number_id===SIMULATOR){const r=await sendSimulated(db,env,u,c,b,prefix);return respond(r.value,r.status);}
+      const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId,prefix});const {status,...value}=result;return respond(value,status);
+    }
     return respond({error:'Rota não encontrada'},404);
   }catch{return respond({error:'Falha ao processar solicitação'},500);}
  },

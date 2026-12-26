@@ -1,5 +1,11 @@
 # Atribuição e referência
-O adaptador de mensagens e o fluxo de setores/assunção humana foram adaptados conceitualmente de Rito (https://github.com/matheusmongarde/rito), commit 46060192406c740ebd2e2896054c84594e681712, arquivos api/src/wa-provedores.js, api/src/webhook-whatsapp.js e api/src/atendimento.js. A implementação usa Web Crypto e D1 no lugar de Node/PostgreSQL. Interface original do Portal FB, sem cópia de marca ou imagens.
+O adaptador de mensagens e o fluxo de setores/assunção humana foram adaptados conceitualmente de Rito (https://github.com/matheusmongarde/rito), commit 46060192406c740ebd2e2896054c84594e681712, arquivos api/src/wa-provedores.js, api/src/webhook-whatsapp.js e api/src/atendimento.js. A implementação usa Web Crypto e D1 no lugar de Node/PostgreSQL.
+
+A tela de atendimento (tools/whatsapp/homologacao.*) reproduz o visual e o fluxo da caixa de WhatsApp do Rito (painel/src/pages/WhatsApp.tsx, AtendimentoWhatsapp.tsx, NumerosWhatsapp.tsx e estilos do painel, mesmo commit): puxar a conversa, assinatura com o nome de quem responde, setores, respostas rápidas com atalho e simulador de cliente. Foi reescrita em HTML/JS sem React; a marca e o nome "Rito" não são usados.
+
+Terceiros incluídos na tela:
+- Inter Tight (https://github.com/rsms/inter) e Bricolage Grotesque (https://github.com/ateliertriay/bricolage): SIL Open Font License 1.1, texto completo em tools/whatsapp/FONTES-OFL.txt.
+- Ícones Lucide (https://lucide.dev), desenhos copiados em SVG: licença ISC, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022.
 
 MIT License
 

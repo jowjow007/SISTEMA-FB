@@ -47,10 +47,16 @@ test('Fluxo autenticado de homologação: escopo, atribuição, envio direto sem
   await expect('agent','conversations/a/messages',{body:'Fictício',requestId:'req-00000001'},403);
   for(const old of ['draft','approve','reject'])await expect('agent','conversations/a/'+old,{body:'Fictício',id:'x'},404);
   await expect('agent','conversations/a/assign',{});
-  await expect('review','conversations/a/assign',{},409);
+  await expect('agent','conversations/a/assign',{},409);
+  // Modelo do Rito: quem vê a conversa pode puxá-la de um colega; fica uma nota automática.
+  await expect('review','conversations/a/assign',{});
+  await expect('agent','conversations/a/transfer',{department:'condominial'},403);
+  await expect('agent','conversations/a/assign',{});
   await expect('agent','conversations/a/notes',{body:'Nota fictícia'});
   const thread=await expect('agent','conversations/a');
-  assert.equal(thread.canSend,false);assert.equal(thread.canGenerate,false);assert.equal(thread.notes.length,1);
+  assert.equal(thread.canSend,false);assert.equal(thread.canGenerate,false);assert.equal(thread.notes.length,4);
+  assert.equal(thread.reply.canReply,false);
+  assert.ok(thread.notes.some(n=>/puxou a conversa \(estava com /.test(n.body)));
   assert.equal(thread.suggestions.length,0);
   // Envio direto continua barrado pelo modo de teste (META_SEND_ENABLED=false), para atendente e admin.
   await expect('agent','conversations/a/messages',{body:'Resposta fictícia',requestId:'req-00000002'},403);

@@ -1,145 +1,456 @@
+// FB SAC — atendimento WhatsApp no padrão do Rito (MIT; ver workers/whatsapp/NOTICE.md).
+// Resposta direta pelo atendente, sem aprovação por segunda pessoa (26/12/2026).
+// Todo conteúdo dinâmico entra por textContent/nós de texto; nada vira HTML.
 import {createSacUI} from './sac-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
-const setStatus=(msg,error=false)=>{$('status').textContent=msg;$('status').classList.toggle('error',error);};
-let settings,auth,firebase,me,selected=null,items=[],departments=[],busy=false,polling=false,epoch=0,selectionEpoch=0,departmentChoice=null;
-let sac;
+const SVGNS='http://www.w3.org/2000/svg';
+const icon=(name,cls='')=>{const s=document.createElementNS(SVGNS,'svg');s.setAttribute('class',('i '+cls).trim());s.setAttribute('aria-hidden','true');const u=document.createElementNS(SVGNS,'use');u.setAttribute('href','#i-'+name);s.append(u);return s;};
+const ESCRITORIO='Fonseca e Braga';
+const ROLE={admin:'Administração',supervisor:'Gestão',agent:'Atendimento',reviewer:'Atendimento'};
+const TABS=[['aguardando','Fila'],['minhas','Meus'],['abertas','Abertas'],['resolvidas','Fim']];
+const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem não suportada',unsupported:'Mensagem não suportada'};
+const STATUS={pending:'Enviando…',accepted:'Aceita pela API',sent:'Enviada',delivered:'Entregue',read:'Lida',simulated:'Simulada · não sai do sistema'};
+const EXEMPLOS=['Oi, como está o andamento do meu processo?','Recebi uma notificação do condomínio e preciso falar com um advogado','Quanto custa uma consulta para revisar um contrato?','Pode me mandar o boleto dos honorários deste mês?','Quero falar com uma pessoa da equipe'];
+
+let settings,auth,firebase,sac;
+let me=null,meta=null,items=[],selected=null,detail=null;
+let view='abertas',sector='todos',mode='mensagem',busy=false,polling=false,epoch=0,selEpoch=0,newColor=null,searchTimer=null;
+let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[];
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
-function clear(){
-  sac?.clear();
-  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;if($('aiLab').open)$('aiLab').close();$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
-  epoch++;selectionEpoch++;selected=null;departmentChoice=null;items=[];departments=[];me=null;
-  for(const id of ['inbox','timeline','details','approval'])$(id).replaceChildren();
-  $('threadHead').textContent='Selecione uma conversa';$('compose').hidden=true;$('body').value='';
-  $('inboxSummary').replaceChildren();$('queueFilter').value='';$('departmentFilter').replaceChildren(new Option('Todos',''));$('search').value='';$('sendState').textContent='';$('identity').textContent='';$('workspace').hidden=true;$('session').hidden=true;$('login').hidden=false;
+
+function setStatus(msg,error=false){
+ if($('app').hidden){$('loginStatus').textContent=msg||'';$('loginStatus').hidden=!msg;return;}
+ const s=$('status');$('statusText').textContent=msg||'';s.classList.toggle('erro',!!error);s.hidden=!msg;
+ clearTimeout(setStatus.t);if(msg&&!error)setStatus.t=setTimeout(()=>{s.hidden=true;},6000);
 }
 async function api(path,body){
-  const user=auth.currentUser;if(!user)throw new Error('Sessão encerrada.');
-  const token=await user.getIdToken();
-  const r=await fetch(settings.apiOrigin+path,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
-  let data;try{data=await r.json();}catch{throw new Error('Backend não respondeu corretamente.');}
-  if(!r.ok){const msg=data.error||(data.code?'Meta recusou o envio (código '+data.code+').':data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
-  return data;
+ const user=auth.currentUser;if(!user)throw new Error('Sessão encerrada.');
+ const token=await user.getIdToken();
+ const r=await fetch(settings.apiOrigin+path,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
+ let data;try{data=await r.json();}catch{throw new Error('O servidor não respondeu corretamente.');}
+ if(!r.ok){const msg=data.error||(data.code?'A Meta recusou o envio (código '+data.code+').':data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
+ return data;
 }
 function button(label,fn,disabled=false){const b=el('button','',label);b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;}
-function renderList(){
-  const term=$('search').value.toLowerCase();
-  const state=$('queueFilter').value,dept=$('departmentFilter').value;
-  $('inboxSummary').replaceChildren(...[['Abertos','open'],['Fila','waiting'],['Finalizados','resolved']].map(([label,key])=>{const b=button(label+' '+items.filter(c=>c.status===key).length,()=>{$('queueFilter').value=key;renderList();});b.className='summary-count';return b;}));
-  $('inbox').replaceChildren(...items.filter(c=>(sac?.enabled()||c.name.toLowerCase().includes(term))&&(!dept||c.department_id===dept)&&(!state||(state==='mine'?c.assigned_uid===me?.uid:c.status===state))).map(c=>{
-    const b=button('',async()=>{selected=c.id;departmentChoice=null;selectionEpoch++;sac?.select(c.id);$('body').value='';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Carregando…';renderList();try{await refreshThread();}catch(e){setStatus(e.message,true);}});
-    b.className='contact'+(c.id===selected?' active':'');const label=el('span','contact-label',c.name);label.append(el('small','contact-status',({open:'Aberto',waiting:'Fila',resolved:'Finalizado'}[c.status]||c.status)));
-    b.append(el('span','avatar',c.name.slice(0,2).toUpperCase()),label);if(c.priority==='urgente'||c.priority==='alta')b.append(el('span','priority '+c.priority,c.priority==='urgente'?'Urgente':'Alta'));return b;
-  }));
-  if(!$('inbox').children.length)$('inbox').append(el('p','empty','Nenhum atendimento corresponde aos filtros.'));
+
+// ---------- formatação (como no Rito) ----------
+function initials(n){
+ const parts=String(n||'').replace(/\([^)]*\)/g,' ').replace(/[^\p{L}\s]/gu,' ').trim().split(/\s+/).filter(Boolean);
+ if(!parts.length)return (String(n||'').trim().slice(0,2)||'??').toUpperCase();
+ return parts.length===1?parts[0].slice(0,2).toUpperCase():(parts[0][0]+parts.at(-1)[0]).toUpperCase();
 }
-function detail(label,value){const d=el('div','detail-row');d.append(el('strong','',label),el('div','',value));return d;}
-const dates=t=>new Date(t).toLocaleString('pt-BR');
-const labels={pending:'Pendente',accepted:'Aceita pela API',sent:'Enviada',delivered:'Entregue',read:'Lida',failed:'Falhou',uncertain:'Entrega incerta',received:'Recebida'};
-async function mutate(action,body={}){
-  if(busy||!selected)return false;
-  const id=selected,old=epoch;busy=true;
-  try{await api('/api/conversations/'+id+'/'+action,body);if(old===epoch){if(id===selected&&action==='transfer')departmentChoice=null;setStatus(action==='messages'?'Mensagem enviada ao WhatsApp.':'Operação registrada.');}return true;}
-  catch(e){if(old===epoch)setStatus(e.message,true);return false;}
-  finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
+function tone(seed){let h=0;for(const ch of String(seed))h=(h*31+ch.charCodeAt(0))>>>0;return 'tom'+(h%6);}
+function avatar(target,name){target.textContent=initials(name);target.className='avatar '+tone(name);}
+function phoneBr(p){
+ const d=String(p||'').replace(/\D/g,'');
+ if(d.length===13&&d.startsWith('55'))return '+55 ('+d.slice(2,4)+') '+d.slice(4,9)+'-'+d.slice(9);
+ if(d.length===12&&d.startsWith('55'))return '+55 ('+d.slice(2,4)+') '+d.slice(4,8)+'-'+d.slice(8);
+ if(d.length===11)return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7);
+ if(d.length===10)return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6);
+ return String(p||'');
+}
+const firstName=n=>String(n||'').replace(/[*_~]/g,'').replace(/^((dr|dra|sr|sra)\.?\s+)+/i,'').trim().split(/\s+/)[0]||'Equipe';
+const clock=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+function shortTime(t){if(!t)return '';const d=new Date(t);return d.toDateString()===new Date().toDateString()?clock(t):d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});}
+function dayLabel(t){const d=new Date(t),today=new Date(),y=new Date(Date.now()-86400000);if(d.toDateString()===today.toDateString())return 'Hoje';if(d.toDateString()===y.toDateString())return 'Ontem';return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:d.getFullYear()===today.getFullYear()?undefined:'numeric'});}
+function waitText(t){const min=Math.max(0,Math.floor((Date.now()-t)/60000));if(min<1)return 'agora';if(min<60)return min+' min';const h=Math.floor(min/60);return h<24?h+' h':Math.floor(h/24)+' d';}
+// *negrito* _itálico_ ~riscado~ (formatação do WhatsApp), sem HTML.
+function waText(text){
+ const frag=document.createDocumentFragment(),re=/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;let last=0,m;
+ while((m=re.exec(text))){if(m.index>last)frag.append(text.slice(last,m.index));frag.append(el(m[0][0]==='*'?'strong':m[0][0]==='_'?'em':'s','',m[0].slice(1,-1)));last=m.index+m[0].length;}
+ if(last<text.length)frag.append(text.slice(last));return frag;
+}
+const selo=(cls,label,ico)=>{const s=el('span','selo '+cls);if(ico)s.append(icon(ico));s.append(label);return s;};
+const open=c=>c.status!=='resolved';
+const dept=id=>meta?.departments.find(d=>d.id===id);
+
+// ---------- lista ----------
+function inSector(c){return sector==='todos'||c.department_id===sector;}
+function inView(c,v=view){return v==='aguardando'?open(c)&&!c.assigned_uid:v==='minhas'?open(c)&&c.assigned_uid===me.uid:v==='abertas'?open(c):!open(c);}
+function renderSectors(){
+ const nodes=[],chip=(cls,label,fn)=>{const b=el('button','chip '+cls);b.type='button';if(label)b.append(label);b.addEventListener('click',fn);return b;};
+ nodes.push(chip(sector==='todos'?'ativo':'','Todos os setores ('+items.filter(open).length+')',()=>{sector='todos';renderAll();}));
+ for(const d of meta.departments){
+  const b=chip(sector===d.id?'ativo':'','',()=>{sector=d.id;renderAll();}),dot=el('span','ponto');dot.style.background=d.color;
+  b.append(dot,d.name,el('span','qtd',String(items.filter(c=>open(c)&&c.department_id===d.id).length)));nodes.push(b);
+ }
+ if(me.role==='admin'){const b=chip('tracejado','',toggleNewSector);b.append(icon('mais'),'Novo setor');nodes.push(b);}
+ const right=el('div','setores-dir');
+ const nb=chip('','',openNumbers);nb.append(icon('phone'),'Números'+(meta.numbers.length>1?' ('+meta.numbers.length+')':''));right.append(nb);
+ if(meta.simulator){const sb=chip('escuro','',openSimulator);sb.append(icon('cel'),'Testar atendimento');right.append(sb);}
+ if(!$('openOps').hidden){const ab=chip('','',()=>$('openOps').click());ab.append(icon('sino'),'Avisos aos clientes');right.append(ab);}
+ nodes.push(right);$('setores').replaceChildren(...nodes);
+}
+function renderTabs(){
+ const base=items.filter(inSector);
+ $('abas').replaceChildren(...TABS.map(([id,label])=>{const b=el('button',view===id?'ativo':'',label+' ('+base.filter(c=>inView(c,id)).length+')');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(view===id));b.addEventListener('click',()=>{view=id;renderAll();});return b;}));
+}
+function preview(c){const p=c.last_body||(c.last_kind&&c.last_kind!=='text'?'📎 '+(KIND[c.last_kind]||'Anexo'):'Sem mensagens');return p.replace(/\s+/g,' ');}
+function card(c){
+ const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';
+ const av=el('span');avatar(av,c.name||c.phone);
+ const body=el('div','cartao-corpo'),line=el('div','cartao-linha'),chips=el('div','cartao-selos');
+ line.append(el('span','cartao-nome',c.name||phoneBr(c.phone)),el('span','cartao-hora',shortTime(c.last_at||c.updated_at)));
+ if(c.simulated)chips.append(selo('teste','Teste','cel'));
+ const d=dept(c.department_id);if(d){const s=el('span','selo setor'),dot=el('span','ponto');dot.style.background=d.color;s.append(dot,d.name);chips.append(s);}
+ if(open(c)&&c.last_dir==='in')chips.append(selo('vez','Sua vez · '+waitText(c.last_at),'relogio'));
+ if(c.assigned_uid)chips.append(selo('cinza',c.assigned_uid===me.uid?'Com você':(c.assigned_name||'Com a equipe')));
+ if(c.priority==='urgente'||c.priority==='alta')chips.append(selo(c.priority,c.priority==='urgente'?'Urgente':'Alta'));
+ if(c.unread>0&&c.id!==selected)chips.append(el('span','naolidas',c.unread>99?'99+':String(c.unread)));
+ body.append(line,el('p','cartao-previa',preview(c)),chips);b.append(av,body);
+ b.addEventListener('click',()=>select(c.id));
+ return b;
+}
+function renderList(){
+ const list=items.filter(c=>inSector(c)&&inView(c));
+ if(!list.length){
+  const v=el('div','lista-vazia');v.append(icon('caixa'),el('div','',$('busca').value.trim()?'Nenhuma conversa com essa busca.':'Nenhuma conversa nesta fila.'));
+  if(meta.simulator){const b=el('button','chip');b.type='button';b.append(icon('cel'),'Simular mensagem de cliente');b.addEventListener('click',openSimulator);v.append(b);}
+  $('conversas').replaceChildren(v);return;
+ }
+ $('conversas').replaceChildren(...list.map(card));
+}
+function renderConnection(){
+ const n=meta.numbers[0],p=$('conexao');
+ p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');
+ p.textContent=!n?.connected?'WhatsApp desconectado':n.sending?'Conectado · API oficial da Meta':'Conectado · envio desativado';
+}
+function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderList();}
+
+// ---------- conversa ----------
+function deselect(){
+ selected=null;selEpoch++;detail=null;closePicker();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
+}
+async function select(id){
+ if(id===selected){$('inbox').classList.add('com-conversa');return;}
+ selected=id;selEpoch++;detail=null;closePicker();$('body').value='';autoGrow();setMode('mensagem',false);
+ const c=items.find(x=>x.id===id);if(c)c.unread=0;
+ $('inbox').classList.add('com-conversa');$('vazio').hidden=true;$('conv').hidden=false;
+ avatar($('convAvatar'),c?.name||'');$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
+ $('mensagens').replaceChildren(el('div','lista-vazia','Carregando conversa…'));$('mensagens').dataset.conv='';
+ renderList();sac?.select(id);
+ try{await refreshThread();}catch(e){setStatus(e.message,true);}
 }
 function renderThread(data){
-  const c=data.conversation,owner=c.assigned_uid===me.uid,manager=['admin','supervisor'].includes(me.role),canOperate=(owner||me.role==='admin')&&c.status!=='resolved';
-  $('threadHead').replaceChildren(el('div','avatar',c.name.slice(0,2).toUpperCase()),el('h2','',c.name),button(owner?'Liberar':'Assumir',()=>mutate(owner?'release':'assign'),!owner&&!!c.assigned_uid&&!manager));
-  const all=[...data.messages.map(m=>({...m,what:'message'})),...data.notes.map(m=>({...m,what:'note'}))].sort((a,b)=>a.created_at-b.created_at);
-  const tl=$('timeline'),bottom=tl.scrollHeight-tl.clientHeight-tl.scrollTop<80;
-  tl.replaceChildren(...all.map(m=>{const b=el('div','bubble '+(m.what==='note'?'note':m.direction),m.body||('Anexo '+m.kind+' (referência)'));b.append(el('small','',dates(m.created_at)+' · '+(m.what==='note'?'Nota privada':(labels[m.status]||m.status))+(m.error_code?' · Meta '+m.error_code:'')));return b;}));
-  if(bottom)tl.scrollTop=tl.scrollHeight;
-  $('details').replaceChildren(detail('Contato',c.name),detail('Responsável',owner?'Você':c.assigned_uid?'Outro operador':'Não atribuído'),detail('Cliente',c.client_id?'Vinculado':'Pendente de conferência'),detail('Situação',({open:'Aberto',waiting:'Fila',resolved:'Finalizado'}[c.status]||c.status)),detail('IA',data.canGenerate?'Rascunho local habilitado':'Desativada'));
-  const dep=el('select');dep.setAttribute('aria-label','Departamento');dep.append(new Option('Selecione',''));for(const d of departments)dep.append(new Option(d.name,d.id));
-  dep.value=departmentChoice??c.department_id??'';
-  const transfer=button('Transferir',()=>mutate('transfer',{department:dep.value}),(!owner&&!manager)||!dep.value);
-  dep.addEventListener('change',()=>{departmentChoice=dep.value;transfer.disabled=(!owner&&!manager)||!dep.value;});
-  const d=detail('Departamento','');d.append(dep,transfer);$('details').append(d,button(c.status==='resolved'?'Reabrir':'Finalizar',()=>mutate('status',{status:c.status==='resolved'?'open':'resolved'}),!owner&&!manager));
-  $('compose').hidden=false;sac?.canOperate(canOperate);$('generate').disabled=!canOperate||!data.canGenerate;
-  // Direct reply (no second-person approval). The server re-checks every condition.
-  const lastIn=data.messages.filter(m=>m.direction==='in').at(-1);
-  const sendReason=c.status==='resolved'?'Reabra o atendimento para responder.':!canOperate?'Assuma o atendimento para responder.':!data.canSend?'Envio não habilitado para este contato.':!lastIn?.provider_id?.startsWith('wamid.')?'Aguardando uma mensagem real do contato.':(!Number.isFinite(c.last_inbound)||c.last_inbound>Date.now()||Date.now()-c.last_inbound>=86400000)?'Janela de 24 h fechada.':'';
-  $('sendNow').disabled=!!sendReason;$('sendHint').textContent=sendReason;
-  const ap=$('approval');ap.replaceChildren();
-  for(const s of data.suggestions.filter(x=>x.state!=='rejected')){const box=el('div','approval');box.append(el('p','',s.body),el('small','',s.kind==='ai'?'Sugestão da IA':'Rascunho salvo'));
-    if(s.kind==='ai'){let sources=[];try{sources=JSON.parse(s.source_ids);}catch{}box.append(el('p','muted',sources.length?'Fontes recuperadas: '+sources.join(', '):'Sem fontes recuperadas — confira com atenção.'));}
-    const actions=el('div','actions');actions.append(button('Usar no texto',()=>{$('body').value=s.body;$('body').focus();},!canOperate));
-    box.append(actions);ap.append(box);
+ detail=data;const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
+ avatar($('convAvatar'),c.name||c.phone);$('convNome').textContent=c.name||phoneBr(c.phone);
+ const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));$('convSelos').replaceChildren(...selos);
+ $('convSub').textContent=phoneBr(c.phone)+(c.assigned_uid?' · Responsável: '+(mine?'você':c.assigned_name):' · Sem responsável');
+ const s=$('convSetor');
+ if(document.activeElement!==s){s.replaceChildren(new Option('Sem setor',''),...meta.departments.map(d=>new Option('Setor: '+d.name,d.id)));s.value=c.department_id||'';}
+ s.disabled=busy||(other&&!me.manager);
+ const p=$('puxar');p.className=mine?'acao-clara':'acao-escura';p.replaceChildren(icon(mine?'pessoa':'mao'),el('span','',mine?'Soltar conversa':'Puxar para mim'));
+ p.title=mine?'Devolve a conversa para a fila':other?'Está com '+c.assigned_name+': puxar tira dela(e) e passa para você':'Fica com você';p.disabled=busy;
+ const r=$('convResp');r.hidden=!me.manager;
+ if(me.manager&&document.activeElement!==r){r.replaceChildren(new Option('Sem responsável',''),...meta.team.map(m=>new Option(m.name,m.uid)));r.value=c.assigned_uid||'';}
+ r.disabled=busy;
+ const done=c.status==='resolved',rv=$('resolver');rv.className=done?'acao-ambar':'acao-verde';rv.replaceChildren(icon(done?'reabrir':'ok'),el('span','',done?'Reabrir':'Resolver'));rv.disabled=busy||(other&&!me.manager);
+ renderTimeline(data);renderComposer();renderDrawer();
+ sac?.canOperate(!done);
+}
+function renderTimeline(data){
+ const box=$('mensagens'),atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+ const all=[...data.messages.map(m=>({t:m.created_at,n:false,m})),...data.notes.map(m=>({t:m.created_at,n:true,m}))].sort((a,b)=>a.t-b.t);
+ const nodes=[];let lastDay='';
+ for(const it of all){
+  const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
+  const m=it.m;
+  if(it.n){const w=el('div','nota'),b=el('div','nota-caixa'),top=el('div','nota-topo'),l=el('span');l.append(icon('nota'),'Nota interna · '+(data.people[m.author_uid]||'Equipe')+' (não enviada ao cliente)');top.append(l,el('span','',clock(m.created_at)));b.append(top,el('p','',m.body));w.append(b);nodes.push(w);continue;}
+  const inn=m.direction==='in',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')),b=el('div','bolha');
+  if(!inn){const a=el('div','bolha-autor');a.append(icon('pessoa'),data.people[m.author_uid]||'Equipe');b.append(a);}
+  if(m.kind&&m.kind!=='text'){const at=el('div','anexo');at.append(icon('clipe'),(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado'));b.append(at);}
+  if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
+  const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
+  if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
+  b.append(foot);w.append(b);nodes.push(w);
+ }
+ if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));
+ box.replaceChildren(...nodes);
+ if(atBottom||box.dataset.conv!==data.conversation.id){box.scrollTop=box.scrollHeight;box.dataset.conv=data.conversation.id;}
+}
+function renderComposer(){
+ const rep=detail?.reply||{canReply:false,reason:''};
+ document.querySelector('.composer').classList.toggle('modo-nota',mode==='nota');
+ $('modoMsg').classList.toggle('ativo',mode==='mensagem');$('modoNota').classList.toggle('ativo',mode==='nota');
+ $('btnRapidas').hidden=mode!=='mensagem';$('assinatura').hidden=mode!=='mensagem';
+ $('assinaturaTexto').textContent=meta.sign?'Sai como "*'+firstName(me.name)+':* ..."':'Sai sem o seu nome';
+ const t=$('assinaturaTroca');t.hidden=me.role!=='admin';t.textContent=meta.sign?'tirar o nome':'assinar com o nome';
+ $('body').placeholder=mode==='nota'?'Escreva uma nota interna para os colegas do escritório (não vai para o cliente)...':'Escreva sua resposta... (Enter envia, Shift+Enter quebra linha, / ou Ctrl+/ para respostas rápidas)';
+ $('sendLabel').textContent=mode==='nota'?'Salvar nota':'Enviar';
+ const blocked=mode==='mensagem'&&!rep.canReply;
+ $('sendNow').disabled=busy||blocked||!$('body').value.trim();
+ $('sendHint').hidden=!blocked||!detail;$('sendHintText').textContent=rep.reason||'';$('sendHintPull').hidden=!rep.pull;
+}
+function setMode(m,focus=true){mode=m;closePicker();renderBar();if(detail)renderComposer();if(focus)$('body').focus();}
+function renderDrawer(){
+ if(!detail)return;const c=detail.conversation;
+ const head=el('div','contato-cab'),av=el('span'),t=el('div');avatar(av,c.name||c.phone);t.append(el('strong','',c.name||phoneBr(c.phone)),el('span','',phoneBr(c.phone)));head.append(av,t);
+ const dl=el('div','contato-dados'),row=(k,v)=>{const r=el('div');r.append(el('b','',k),el('span','',v));return r;};
+ dl.append(row('Cliente',c.client_id?'Vinculado':'Sem cliente vinculado'),row('Setor',dept(c.department_id)?.name||'Sem setor'),row('Responsável',c.assigned_uid?(c.assigned_uid===me.uid?'Você':c.assigned_name):'Sem responsável'),row('Situação',{open:'Aberta',waiting:'Na fila',resolved:'Resolvida'}[c.status]||c.status),row('Última mensagem do cliente',c.last_inbound?new Date(c.last_inbound).toLocaleString('pt-BR'):'—'));
+ $('details').replaceChildren(head,dl);
+ const owner=c.assigned_uid===me.uid||me.role==='admin';
+ $('generate').hidden=!detail.canGenerate;$('generate').disabled=busy||c.status==='resolved'||!owner;
+ const ap=$('approval');ap.replaceChildren();
+ for(const s of detail.suggestions.filter(x=>x.state!=='rejected'&&x.state!=='stale')){
+  const box=el('div','approval');box.append(el('p','',s.body),el('small','',s.kind==='ai'?'Sugestão da IA':'Rascunho salvo'));
+  if(s.kind==='ai'){let sources=[];try{sources=JSON.parse(s.source_ids);}catch{}box.append(el('small','',sources.length?'Fontes: '+sources.join(', '):'Sem fontes recuperadas — confira com atenção.'));}
+  const actions=el('div','actions');actions.append(button('Usar no texto',()=>{setMode('mensagem');$('body').value=s.body;autoGrow();renderComposer();$('gaveta').hidden=true;$('body').focus();},c.status==='resolved'));box.append(actions);ap.append(box);
+ }
+ if(!ap.children.length)ap.append(el('p','muted pequeno',detail.canGenerate?'Nenhuma sugestão ainda.':'A IA ainda não está ligada neste ambiente.'));
+}
+async function mutate(action,body={},okMsg){
+ if(busy||!selected)return false;const id=selected,old=epoch;busy=true;if(detail)renderComposer();
+ try{const r=await api('/api/conversations/'+id+'/'+action,body);if(old===epoch&&okMsg)setStatus(okMsg);return r||{ok:true};}
+ catch(e){if(old===epoch)setStatus(e.message,true);return false;}
+ finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
+}
+async function submit(){
+ const body=$('body').value.trim();if(!body||busy||!selected)return;
+ if(mode==='mensagem'&&!detail?.reply?.canReply){setStatus(detail?.reply?.reason||'Não é possível responder agora.',true);return;}
+ const id=selected,ver=selEpoch,original=$('body').value,nota=mode==='nota';
+ const ok=nota?await mutate('notes',{body},'Nota interna salva.'):await mutate('messages',{body,requestId:crypto.randomUUID()});
+ if(ok&&!nota)setStatus(ok.state==='simulated'?'Resposta registrada no simulador (não sai do sistema).':'Mensagem enviada ao WhatsApp.');
+ if(ok&&id===selected&&ver===selEpoch&&$('body').value===original){$('body').value='';autoGrow();renderBar();if(detail)renderComposer();}
+}
+function autoGrow(){const t=$('body');t.style.height='auto';t.style.height=Math.min(180,Math.max(44,t.scrollHeight+2))+'px';}
+
+// ---------- respostas rápidas (/atalho, Ctrl+/) ----------
+async function loadQuick(force=false){
+ if(quickLoaded&&!force)return;
+ const r=await api('/api/wa/quick');quick=r.items;quickOffice=r.canManageOffice;quickLoaded=true;
+}
+function filterQuick(list,term){
+ const t=String(term||'').trim().toLowerCase().replace(/^\//,'');if(!t)return list;
+ const pts=r=>(r.shortcut?.startsWith(t)?4:0)+(r.title.toLowerCase().includes(t)?2:0)+(r.body.toLowerCase().includes(t)||(r.category||'').toLowerCase().includes(t)?1:0);
+ return list.map(r=>[r,pts(r)]).filter(([,p])=>p>0).sort((a,b)=>b[1]-a[1]||b[0].uses-a[0].uses).map(([r])=>r);
+}
+function groupQuick(list){const g=new Map();for(const r of list){const k=r.category?.trim()||'Geral';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return [...g.entries()].sort(([a],[b])=>a==='Geral'?1:b==='Geral'?-1:a.localeCompare(b,'pt-BR'));}
+function fillQuick(text){
+ const c=detail?.conversation,first=s=>String(s||'').trim().split(/\s+/)[0]||'';
+ const v={nome:first(c?.name),cliente:String(c?.name||'').trim(),atendente:firstName(me.name),escritorio:ESCRITORIO};
+ return String(text).replace(/\{(nome|cliente|atendente|escritorio|escritório)\}/gi,(_,k)=>v[k.toLowerCase().replace('ó','o')]);
+}
+function quickItem(r,first){
+ const b=el('button','resposta'+(first?' primeira':''));b.type='button';const top=el('span');top.append(el('b','',r.title));if(r.shortcut)top.append(el('code','','/'+r.shortcut));b.append(top,el('small','',r.body));
+ b.addEventListener('click',()=>chooseQuick(r));return b;
+}
+function chooseQuick(r){
+ const text=fillQuick(r.body),field=$('body'),cur=field.value;
+ const value=/^\/\S*$/.test(cur.trim())?text:cur.trim()?cur.replace(/\s+$/,'')+'\n'+text:text;
+ if(value.length>4096){setStatus('O limite da resposta é 4096 caracteres.',true);return;}
+ field.value=value;closePicker();renderBar();autoGrow();if(detail)renderComposer();field.focus();
+ api('/api/wa/quick',{action:'use',id:r.id}).then(()=>{r.uses++;}).catch(()=>{});
+}
+const slashTerm=()=>{if(mode!=='mensagem')return null;const m=/^\/(\S*)$/.exec($('body').value);return m?m[1]:null;};
+async function renderBar(){
+ const term=slashTerm(),bar=$('barra');
+ if(term===null||!$('seletor').hidden){bar.hidden=true;barMatches=[];return;}
+ if(!quickLoaded){bar.replaceChildren(el('div','seletor-vazio','Carregando respostas...'));bar.hidden=false;try{await loadQuick();}catch(e){setStatus(e.message,true);}if(slashTerm()!==term)return;}
+ barMatches=filterQuick(quick,term).slice(0,6);
+ bar.replaceChildren(...(barMatches.length?barMatches.map((r,i)=>quickItem(r,i===0)):[el('div','seletor-vazio','Nenhuma resposta com /'+term+'.')]));bar.hidden=false;
+}
+function renderPicker(){
+ const list=filterQuick(quick,$('seletorBusca').value),box=$('seletorLista');
+ if(!list.length){const v=el('div','seletor-vazio');v.append(icon('raio'),el('div','',quick.length?'Nenhuma resposta com essa busca.':'Nenhuma resposta rápida ainda.'));box.replaceChildren(v);return list;}
+ const nodes=[];let first=true;for(const [g,rs] of groupQuick(list)){nodes.push(el('div','seletor-grupo',g));for(const r of rs){nodes.push(quickItem(r,first));first=false;}}
+ box.replaceChildren(...nodes);return list;
+}
+async function togglePicker(){
+ if(!$('seletor').hidden){closePicker();return;}
+ if(mode!=='mensagem')return;
+ $('seletor').hidden=false;$('barra').hidden=true;$('seletorBusca').value='';$('seletorLista').replaceChildren(el('div','seletor-vazio','Carregando...'));
+ try{await loadQuick();}catch(e){setStatus(e.message,true);}
+ renderPicker();$('seletorBusca').focus();
+}
+function closePicker(){$('seletor').hidden=true;}
+async function openQuickManager(){
+ try{await loadQuick(true);}catch(e){setStatus(e.message,true);return;}
+ closePicker();resetQuickForm();renderQuickManager();if(!$('gerenciarRespostas').open)$('gerenciarRespostas').showModal();
+}
+function renderQuickManager(){
+ const box=$('grLista');box.replaceChildren();
+ for(const [g,rs] of groupQuick(quick)){
+  const sec=el('div','gr-grupo');sec.append(el('h4','',g));
+  for(const r of rs){
+   const it=el('div','gr-item'),txt=el('div'),title=el('div');title.append(el('b','',r.title));if(r.shortcut)title.append(el('code','','/'+r.shortcut));title.append(selo(r.office?'cinza':'teste',r.office?'Escritório':'Só minha'));
+   txt.append(title,el('p','',r.body));it.append(txt);
+   const canEdit=!r.office||quickOffice;
+   if(canEdit){const e=el('button','icone-btn');e.type='button';e.title='Editar';e.setAttribute('aria-label','Editar '+r.title);e.append(icon('lapis'));e.addEventListener('click',()=>editQuick(r));
+    const d=el('button','icone-btn');d.type='button';d.title='Excluir';d.setAttribute('aria-label','Excluir '+r.title);d.append(icon('lixo'));d.addEventListener('click',async()=>{if(!confirm('Excluir a resposta "'+r.title+'"?'))return;try{await api('/api/wa/quick',{action:'delete',id:r.id});await loadQuick(true);renderQuickManager();}catch(err){setStatus(err.message,true);}});
+    it.append(e,d);}
+   sec.append(it);
   }
-  if(!ap.children.length)ap.append(el('p','muted','Nenhuma sugestão.'));
+  box.append(sec);
+ }
+ if(!quick.length)box.append(el('p','muted pequeno','Nenhuma resposta rápida ainda.'));
+ $('grEscritorioRot').hidden=!quickOffice||!!editingQuick;
 }
-async function refreshThread(){const id=selected,ver=selectionEpoch,e=epoch;if(!id)return;try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selectionEpoch&&id===selected)renderThread(data);}catch(err){if(e===epoch&&ver===selectionEpoch){if([403,404].includes(err.status)){$('body').value='';sac?.select(null);}$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Atendimento indisponível';throw err;}}}
-async function refresh(){
-  if(!me||polling)return;polling=true;const e=epoch;
-  try{const result=await api(sac?.enabled()?'/api/sac/search?'+new URLSearchParams({q:$('search').value.slice(0,100),tag:$('tagFilter').value.slice(0,40)}):'/api/inbox');if(e!==epoch)return;items=result.items;if(selected&&!items.some(i=>i.id===selected)&&!$('search').value&&!$('tagFilter').value){$('body').value='';selected=null;sac?.select(null);departmentChoice=null;selectionEpoch++;$('threadHead').textContent='Selecione uma conversa';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;}
-    renderList();await refreshThread();
-  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}finally{polling=false;}
+function resetQuickForm(){editingQuick=null;$('grFormTitulo').textContent='Nova resposta';$('grCancelar').hidden=true;for(const id of ['grTituloCampo','grAtalho','grCategoria','grTexto'])$(id).value='';$('grEscritorio').checked=false;$('grEscritorioRot').hidden=!quickOffice;}
+function editQuick(r){editingQuick=r;$('grFormTitulo').textContent='Editar resposta';$('grCancelar').hidden=false;$('grTituloCampo').value=r.title;$('grAtalho').value=r.shortcut||'';$('grCategoria').value=r.category||'';$('grTexto').value=r.body;$('grEscritorioRot').hidden=true;$('grTituloCampo').focus();}
+
+// ---------- setores, números, simulador, nome ----------
+function toggleNewSector(){
+ const f=$('novoSetor');f.hidden=!f.hidden;if(f.hidden)return;
+ newColor=meta.colors[0];$('novoSetorNome').value='';$('salvarSetor').disabled=true;
+ $('novoSetorCores').replaceChildren(...meta.colors.map(c=>{const b=el('button',c===newColor?'ativo':'');b.type='button';b.style.background=c;b.setAttribute('aria-label','Cor '+c);b.addEventListener('click',()=>{newColor=c;for(const x of $('novoSetorCores').children)x.classList.toggle('ativo',x===b);});return b;}));
+ $('novoSetorNome').focus();
 }
+function openNumbers(){
+ const box=$('numLista');box.replaceChildren();
+ for(const n of meta.numbers){const r=el('div','num-linha'),t=el('div');t.append(el('b','',n.name),el('small','',n.provider));r.append(t,selo(n.connected&&n.sending?'verde':'alta',!n.connected?'Desconectado':n.sending?'Envio habilitado':'Só recebimento'));box.append(r);}
+ if(meta.simulator){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Simulador'),el('small','','Para testar o atendimento sem sair do sistema'));r.append(t,selo('teste','Só administração'));box.append(r);}
+ box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o do financeiro), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
+ $('numeros').showModal();
+}
+function openSimulator(){
+ $('simExemplos').replaceChildren(...EXEMPLOS.map(x=>{const b=el('button','',x);b.type='button';b.addEventListener('click',()=>simulate(x));return b;}));
+ $('simCaminho').hidden=true;$('simTexto').value='';$('simulador').showModal();$('simTexto').focus();
+}
+async function simulate(text){
+ const body=String(text||'').trim();if(!body)return;$('simEnviar').disabled=true;
+ try{
+  const r=await api('/api/wa/simulate',{name:$('simNome').value,phone:$('simNumero').value,body});$('simTexto').value='';
+  const box=$('simCaminho'),title=el('strong');title.append(icon('brilho','laranja'),'Caminho da mensagem');
+  const step=(ico,t)=>{const s=el('div','sim-passo');s.append(icon(ico),t);return s;};
+  const go=el('button','btn-escuro pequeno','Abrir conversa no atendimento →');go.type='button';
+  go.addEventListener('click',async()=>{$('simulador').close();if(view==='minhas'||view==='resolvidas')view='aguardando';sector='todos';await refresh().catch(()=>{});select(r.conversationId);});
+  box.replaceChildren(title,step('caixa','Entrou no atendimento, na fila e sem responsável.'),step('mao','Quem responder primeiro fica com a conversa (ou alguém puxa para si).'),step('brilho','A resposta automática da IA entra na próxima etapa.'),go);box.hidden=false;
+  refresh().catch(()=>{});
+ }catch(e){setStatus(e.message,true);}finally{$('simEnviar').disabled=false;}
+}
+function renderMe(){$('euNome').textContent=me.name;$('euPapel').textContent=ROLE[me.role]||me.role;avatar($('euAvatar'),me.name);$('euAvatar').classList.add('avatar');}
+
+// ---------- laboratório de IA (exemplos fictícios) ----------
 function labStatus(message,error=false){$('labStatus').textContent=message;$('labStatus').classList.toggle('error',error);}
 function showCase(){
-  const selected=labCases.find(c=>c.id===$('labCase').value);
-  $('labMessage').textContent=selected?.message||'';
-  $('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
-  labEnabled=labProviders.some(p=>p.id===$('labProvider').value&&p.enabled);
-  $('labRun').disabled=!selected||!labEnabled||labBusy;
+ const c=labCases.find(x=>x.id===$('labCase').value);
+ $('labMessage').textContent=c?.message||'';$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
+ labEnabled=labProviders.some(p=>p.id===$('labProvider').value&&p.enabled);$('labRun').disabled=!c||!labEnabled||labBusy;
 }
 async function openLab(){
-  const ver=++labGeneration;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('labCase').replaceChildren();$('labProvider').replaceChildren();$('labProvider').disabled=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();
-  $('aiLab').showModal();labStatus('Consultando configuração…');
-  try{
-    const data=await api('/api/ai-lab');if(ver!==labGeneration||!$('aiLab').open)return;
-    labCases=data.cases;labProviders=data.providers;
-    for(const p of labProviders){const option=el('option','',p.label+(p.planned?' — infraestrutura pendente':!p.enabled?' — não configurado':''));option.value=p.id;option.disabled=!p.enabled;$('labProvider').append(option);}
-    $('labProvider').value=(labProviders.find(p=>p.enabled)||{}).id||'';
-    for(const c of labCases){const option=el('option','',c.title);option.value=c.id;$('labCase').append(option);}
-    showCase();labStatus('Selecione um provedor disponível. Limite compartilhado: '+data.dailyLimit+' chamadas externas por dia UTC.');
-  }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
+ const ver=++labGeneration;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('labCase').replaceChildren();$('labProvider').replaceChildren();$('labProvider').disabled=false;$('labCase').disabled=false;showCase();
+ $('aiLab').showModal();labStatus('Consultando configuração…');
+ try{
+  const data=await api('/api/ai-lab');if(ver!==labGeneration||!$('aiLab').open)return;
+  labCases=data.cases;labProviders=data.providers;
+  for(const p of labProviders){const o=el('option','',p.label+(p.planned?' — infraestrutura pendente':!p.enabled?' — não configurado':''));o.value=p.id;o.disabled=!p.enabled;$('labProvider').append(o);}
+  $('labProvider').value=(labProviders.find(p=>p.enabled)||{}).id||'';
+  for(const c of labCases){const o=el('option','',c.title);o.value=c.id;$('labCase').append(o);}
+  showCase();labStatus('Selecione um provedor disponível. Limite compartilhado: '+data.dailyLimit+' chamadas externas por dia UTC.');
+ }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
 }
 async function runLab(){
-  if(labBusy||!labEnabled||!labCases.some(c=>c.id===$('labCase').value))return;
-  labBusy=true;const ver=labGeneration,id=$('labCase').value,provider=$('labProvider').value;$('labCase').disabled=true;$('labProvider').disabled=true;showCase();labStatus('Gerando resposta fictícia…');
-  try{
-    const data=await api('/api/ai-lab',{caseId:id,provider});if(ver!==labGeneration||!$('aiLab').open)return;
-    if(!data.synthetic||data.provider!==provider)throw new Error('Resposta fora do laboratório.');
-    $('labResultTitle').textContent='Sugestão — '+labProviders.find(p=>p.id===provider).label;
-    $('labOutput').textContent=data.output;
-    $('labSources').replaceChildren(...data.sources.map(s=>el('li','',s.id+' — '+s.text)));
-    if(!data.sources.length)$('labSources').append(el('li','','Nenhuma fonte recuperada.'));
-    $('labUsage').textContent=provider==='none'?'Texto-modelo local · nenhuma chamada externa.':'Modelo: '+data.model+' · '+(data.usage.total_tokens??'—')+' tokens · '+data.attempts+'/'+data.dailyLimit+' tentativas de hoje (UTC).';
-    $('labResult').hidden=false;labStatus('Teste concluído. Avalie o texto; não há opção de envio ao WhatsApp.');
-  }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
-  finally{if(ver===labGeneration){labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;$('labRun').disabled=!labEnabled;}}
+ if(labBusy||!labEnabled||!labCases.some(c=>c.id===$('labCase').value))return;
+ labBusy=true;const ver=labGeneration,id=$('labCase').value,provider=$('labProvider').value;$('labCase').disabled=true;$('labProvider').disabled=true;showCase();labStatus('Gerando resposta fictícia…');
+ try{
+  const data=await api('/api/ai-lab',{caseId:id,provider});if(ver!==labGeneration||!$('aiLab').open)return;
+  if(!data.synthetic||data.provider!==provider)throw new Error('Resposta fora do laboratório.');
+  $('labResultTitle').textContent='Sugestão — '+labProviders.find(p=>p.id===provider).label;$('labOutput').textContent=data.output;
+  $('labSources').replaceChildren(...data.sources.map(s=>el('li','',s.id+' — '+s.text)));if(!data.sources.length)$('labSources').append(el('li','','Nenhuma fonte recuperada.'));
+  $('labUsage').textContent=provider==='none'?'Texto-modelo local · nenhuma chamada externa.':'Modelo: '+data.model+' · '+(data.usage.total_tokens??'—')+' tokens · '+data.attempts+'/'+data.dailyLimit+' tentativas de hoje (UTC).';
+  $('labResult').hidden=false;labStatus('Teste concluído. Avalie o texto; não há opção de envio ao WhatsApp.');
+ }catch(err){if(ver===labGeneration)labStatus(err.message,true);}
+ finally{if(ver===labGeneration){labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;$('labRun').disabled=!labEnabled;}}
+}
+
+// ---------- ciclo ----------
+function clear(){
+ sac?.clear();
+ labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
+ for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
+ epoch++;selEpoch++;selected=null;detail=null;items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
+ for(const id of ['conversas','mensagens','details','approval','setores','abas'])$(id).replaceChildren();
+ $('conv').hidden=true;$('vazio').hidden=false;$('gaveta').hidden=true;$('novoSetor').hidden=true;$('body').value='';$('busca').value='';
+ $('app').hidden=true;$('login').hidden=false;
+}
+async function refreshThread(){
+ const id=selected,ver=selEpoch,e=epoch;if(!id)return;
+ try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selEpoch&&id===selected)renderThread(data);}
+ catch(err){if(e===epoch&&ver===selEpoch&&id===selected){if([403,404].includes(err.status))deselect();throw err;}}
+}
+async function refresh(){
+ if(!me||polling)return;polling=true;const e=epoch;
+ try{
+  const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40)});
+  const r=await api('/api/wa/list?'+q);if(e!==epoch)return;
+  items=r.items;if(selected){const c=items.find(x=>x.id===selected);if(c)c.unread=0;}
+  renderAll();await refreshThread();
+ }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}
+ finally{polling=false;}
+}
+async function loadMeta(){meta=await api('/api/wa/meta');me={...me,name:meta.me.name,manager:meta.me.manager};renderMe();renderConnection();}
+function bind(){
+ $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
+ $('logout').addEventListener('click',()=>firebase.signOut(auth));
+ $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
+ $('statusClose').addEventListener('click',()=>setStatus(''));
+ for(const b of document.querySelectorAll('[data-fechar]'))b.addEventListener('click',()=>b.closest('dialog').close());
+ $('busca').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>refresh().catch(e=>setStatus(e.message,true)),250);});
+ $('tagFilter').addEventListener('change',()=>refresh().catch(e=>setStatus(e.message,true)));
+ $('novoSetorNome').addEventListener('input',()=>{$('salvarSetor').disabled=!$('novoSetorNome').value.trim();});
+ $('novoSetorNome').addEventListener('keydown',e=>{if(e.key==='Escape')$('novoSetor').hidden=true;});
+ $('cancelarSetor').addEventListener('click',()=>{$('novoSetor').hidden=true;});
+ $('novoSetor').addEventListener('submit',async e=>{e.preventDefault();$('salvarSetor').disabled=true;try{await api('/api/wa/sectors',{name:$('novoSetorNome').value,color:newColor});$('novoSetor').hidden=true;await loadMeta();renderAll();setStatus('Setor criado.');}catch(err){setStatus(err.message,true);$('salvarSetor').disabled=false;}});
+ $('puxar').addEventListener('click',()=>{if(!detail)return;const mine=detail.conversation.assigned_uid===me.uid;mutate(mine?'release':'assign',{},mine?'Conversa devolvida à fila.':'A conversa está com você.');});
+ $('sendHintPull').addEventListener('click',()=>mutate('assign',{},'A conversa está com você.'));
+ $('convSetor').addEventListener('change',e=>mutate('sector',{department:e.target.value},'Setor atualizado.'));
+ $('convResp').addEventListener('change',e=>mutate('handover',{uid:e.target.value},'Responsável atualizado.'));
+ $('resolver').addEventListener('click',()=>{if(!detail)return;const done=detail.conversation.status==='resolved';mutate('status',{status:done?'open':'resolved'},done?'Conversa reaberta.':'Conversa marcada como resolvida.');});
+ $('modoMsg').addEventListener('click',()=>setMode('mensagem'));$('modoNota').addEventListener('click',()=>setMode('nota'));
+ $('assinaturaTroca').addEventListener('click',async()=>{try{const r=await api('/api/wa/settings',{sign:!meta.sign});meta.sign=r.sign;renderComposer();setStatus(r.sign?'As mensagens voltam a sair com o nome de quem responde.':'As mensagens passam a sair sem o nome.');}catch(e){setStatus(e.message,true);}});
+ $('composer').addEventListener('submit',e=>{e.preventDefault();submit();});
+ $('body').addEventListener('input',()=>{autoGrow();renderBar();if(detail)renderComposer();});
+ $('body').addEventListener('keydown',e=>{
+  if(slashTerm()!==null&&barMatches[0]&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();chooseQuick(barMatches[0]);return;}
+  if(e.key==='Escape'&&slashTerm()!==null){$('body').value='';renderBar();return;}
+  if((e.ctrlKey||e.metaKey)&&e.key==='/'){e.preventDefault();togglePicker();return;}
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit();}
+ });
+ $('btnRapidas').addEventListener('click',togglePicker);
+ $('seletorFechar').addEventListener('click',closePicker);
+ $('seletorBusca').addEventListener('input',renderPicker);
+ $('seletorBusca').addEventListener('keydown',e=>{if(e.key==='Escape'){closePicker();$('body').focus();}if(e.key==='Enter'){e.preventDefault();const l=filterQuick(quick,$('seletorBusca').value);if(l[0])chooseQuick(l[0]);}});
+ $('seletorGerenciar').addEventListener('click',openQuickManager);$('openQuickMgr').addEventListener('click',openQuickManager);
+ $('grCancelar').addEventListener('click',()=>{resetQuickForm();renderQuickManager();});
+ $('grForm').addEventListener('submit',async e=>{e.preventDefault();
+  const payload={title:$('grTituloCampo').value,body:$('grTexto').value,category:$('grCategoria').value,shortcut:$('grAtalho').value};
+  try{if(editingQuick)await api('/api/wa/quick',{action:'update',id:editingQuick.id,...payload});else await api('/api/wa/quick',{action:'create',office:$('grEscritorio').checked,...payload});
+   await loadQuick(true);resetQuickForm();renderQuickManager();setStatus('Resposta rápida salva.');}catch(err){setStatus(err.message,true);}});
+ $('simForm').addEventListener('submit',e=>{e.preventDefault();simulate($('simTexto').value);});
+ $('meuNome').addEventListener('click',()=>{$('nomeCampo').value=me.name;$('nomeDlg').showModal();$('nomeCampo').focus();});
+ $('nomeForm').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/wa/me',{name:$('nomeCampo').value});me.name=r.name;$('nomeDlg').close();await loadMeta();renderAll();if(detail)renderComposer();setStatus('Nome atualizado.');}catch(err){setStatus(err.message,true);}});
+ $('abrirContato').addEventListener('click',()=>{$('gaveta').hidden=false;});$('fecharGaveta').addEventListener('click',()=>{$('gaveta').hidden=true;});
+ $('voltarLista').addEventListener('click',deselect);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('gaveta').hidden&&!document.querySelector('dialog[open]'))$('gaveta').hidden=true;});
+ document.addEventListener('click',e=>{if(!$('seletor').hidden&&!$('seletor').contains(e.target)&&!$('btnRapidas').contains(e.target))closePicker();});
+ $('generate').addEventListener('click',()=>mutate('generate',{},'Sugestão gerada. Confira antes de usar.'));
+ $('openLab').addEventListener('click',openLab);$('closeLab').addEventListener('click',()=>$('aiLab').close());
+ $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();labStatus('');});
+ $('labCase').addEventListener('change',showCase);$('labProvider').addEventListener('change',showCase);$('labRun').addEventListener('click',runLab);
 }
 async function start(){
-  try{
-    ({settings}=await import('./config.js'));
-    if(!settings.firebase?.projectId||!settings.firebase?.apiKey||!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
-    const app=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
-    firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
-    auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
-    await firebase.setPersistence(auth,firebase.browserSessionPersistence);
-    sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch})});
-    firebase.onAuthStateChanged(auth,async user=>{
-      clear();const e=epoch;if(!user)return;
-      try{const u=await api('/api/me'),ds=await api('/api/departments');if(e!==epoch)return;
-        if(u.stage!=='homologacao')throw new Error('Backend não está em homologação.');
-        me=u;departments=ds.items;for(const d of departments)$('departmentFilter').append(new Option(d.name,d.id));$('sendState').textContent=u.sending?'Envio de teste habilitado':'Envio WhatsApp desativado';$('openLab').hidden=u.role!=='admin';$('identity').textContent=user.email+' · '+me.role;$('workspace').hidden=false;$('session').hidden=false;$('login').hidden=true;setStatus('Ambiente de teste conectado.');await sac.load();await refresh();
-      }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
-    });
-    $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
-    $('openLab').addEventListener('click',openLab);
-    $('closeLab').addEventListener('click',()=>$('aiLab').close());
-    $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();labStatus('');});
-    $('labCase').addEventListener('change',showCase);
-    $('labProvider').addEventListener('change',showCase);
-    $('labRun').addEventListener('click',runLab);
-    $('logout').addEventListener('click',()=>firebase.signOut(auth));
-    $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
-    $('search').addEventListener('input',()=>{if(sac?.enabled())sac.search();else renderList();});$('queueFilter').addEventListener('change',renderList);$('departmentFilter').addEventListener('change',renderList);
-    $('generate').addEventListener('click',()=>mutate('generate'));
-    $('composer').addEventListener('submit',async ev=>{ev.preventDefault();const body=$('body').value.trim();if(!body)return;const action=ev.submitter?.value;if(!['notes','send'].includes(action))return;const id=selected,ver=selectionEpoch,original=$('body').value;const ok=action==='send'?await mutate('messages',{body,requestId:crypto.randomUUID()}):await mutate('notes',{body});if(ok&&id===selected&&ver===selectionEpoch&&$('body').value===original)$('body').value='';});
-    setInterval(()=>{if(!document.hidden&&!busy)refresh().catch(e=>setStatus(e.message,true));},5000);
-  }catch{setStatus('Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
+ const d=new Date();$('hoje').textContent=String(d.getDate()).padStart(2,'0')+' '+d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');
+ try{
+  ({settings}=await import('./config.js'));
+  if(!settings.firebase?.projectId||!settings.firebase?.apiKey||!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
+  const app=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+  firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+  auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
+  await firebase.setPersistence(auth,firebase.browserSessionPersistence);
+  sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch:selEpoch})});
+  bind();
+  firebase.onAuthStateChanged(auth,async user=>{
+   clear();const e=epoch;if(!user)return;
+   try{
+    const u=await api('/api/me');if(e!==epoch)return;
+    if(u.stage!=='homologacao')throw new Error('O servidor não está em homologação.');
+    me=u;await loadMeta();if(e!==epoch)return;
+    $('openLab').hidden=u.role!=='admin';$('app').hidden=false;$('login').hidden=true;
+    await sac.load();renderAll();await refresh();
+   }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
+  });
+  setInterval(()=>{if(!document.hidden&&!busy&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
+ }catch{setStatus('Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
 }
 start();

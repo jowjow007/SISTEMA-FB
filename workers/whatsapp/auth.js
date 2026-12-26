@@ -21,7 +21,10 @@ export async function authorize(request,env) {
     if(role!=='admin'&&!(f.tabs?.arrayValue?.values||[]).some(v=>v.stringValue==='fb-whatsapp'))return null;
     const access=await env.DB.prepare('SELECT role FROM wa_access WHERE uid=? AND active=1').bind(claim.sub).first();
     if(!access||access.role==='admin'&&role!=='admin')return null;
-    return {uid:claim.sub,role:access.role};
+    // Display name for the team (signature "*Nome:*", notes and the responsible list).
+    const name=[f.nome?.stringValue,f.name?.stringValue,f.displayName?.stringValue,claim.name,typeof claim.email==='string'?claim.email.split('@')[0]:'']
+      .find(v=>typeof v==='string'&&v.trim());
+    return {uid:claim.sub,role:access.role,name:(name||'Equipe').trim().replace(/[\p{Cc}<>*_~]/gu,'').slice(0,80)||'Equipe'};
   } catch {return null;}
 }
 export const canReview = u => ['admin','reviewer','supervisor'].includes(u.role);
