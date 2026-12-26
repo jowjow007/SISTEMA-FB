@@ -64,15 +64,23 @@ def find_queue(name):
     return exact[0] if exact else None
 
 
+def belongs_to_worker(binding):
+    # Queue API returns script for producers and script_name for consumers.
+    names = [binding[k] for k in ("script", "script_name", "worker_name") if binding.get(k)]
+    return bool(names) and all(name == WORKER for name in names) and binding.get("type") in (None, "worker")
+
+
 def verify_queue(q, name):
     if not q:
         return
     consumers, producers = q.get("consumers", []), q.get("producers", [])
     if name == DLQ and (consumers or producers):
         fail("DLQ already has bindings; review before continuing.")
-    if name == INBOUND and (any(c.get("script_name") != WORKER or c.get("type") != "worker" for c in consumers)
-        or any(p.get("script") != WORKER or p.get("type") != "worker" for p in producers)):
-        fail("Inbound queue is bound to another service; no deployment.")
+    if name == INBOUND and any(not belongs_to_worker(b) for b in consumers + producers):
+        # Only metadata shape and match booleans, never names or message bodies.
+        for b in consumers + producers:
+            print("Queue binding diagnostic:", json.dumps({"keys": sorted(b.keys()), "is_worker_type": b.get("type") == "worker", "has_target_name": any(b.get(k) == WORKER for k in ("script", "script_name", "worker_name"))}))
+        fail("Inbound queue binding cannot be safely attributed to the test Worker; no deployment.")
     if q.get("consumers_total_count", len(consumers)) != len(consumers) or q.get("producers_total_count", len(producers)) != len(producers):
         fail("Incomplete queue metadata; no deployment.")
 
@@ -121,6 +129,13 @@ def main():
         fail("Existing inbound queue binding does not match.")
     for name in (DLQ, INBOUND):
         verify_queue(find_queue(name), name)
+    event_file = os.getenv("GITHUB_EVENT_PATH")
+    event = json.loads(Path(event_file).read_text()) if event_file else {}
+    audit_only = (event.get("head_commit") or {}).get("message", "").startswith("[audit]")
+    if audit_only:
+        print("Read-only audit of already deployed resources.")
+        verify_deployment(supplied)
+        return
     for name in (DLQ, INBOUND):
         if find_queue(name) is None:
             api("POST", "/queues", {"queue_name": name, "settings": {"message_retention_period": 86400}})
@@ -148,6 +163,10 @@ def main():
         if cfg_path is not None:
             cfg_path.unlink(missing_ok=True)
     print("Wrangler deployment completed.")
+    verify_deployment(supplied)
+
+
+def verify_deployment(supplied):
     after = api("GET", f"/workers/scripts/{WORKER}/settings")
     current = {b.get("name"): b for b in after.get("bindings", [])}
     if any(current.get(name, {}).get("text") != value for name, value in FIXED.items()):
@@ -159,7 +178,7 @@ def main():
     if current.get("INBOUND_QUEUE", {}).get("queue_name") != INBOUND:
         fail("Post-deploy queue binding not verified.")
     q = find_queue(INBOUND)
-    if not q or not any(c.get("script_name") == WORKER and c.get("dead_letter_queue") == DLQ
+    if not q or not any(belongs_to_worker(c) and c.get("dead_letter_queue") == DLQ
                        and c.get("settings", {}).get("max_retries") == 5 for c in q.get("consumers", [])):
         fail("Post-deploy queue consumer not verified.")
     print("Verified D1 binding, Gemini secret, disabled send/AI flags, queue producer and consumer with five retries and DLQ.")
