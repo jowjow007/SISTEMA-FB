@@ -38,12 +38,15 @@ test('Fluxo autenticado de homologação: escopo, atribuição, envio direto sem
   assert.equal((await call('agent','me',undefined,{token:jwt('agent',{iat:'100'})})).status,403);
   assert.equal((await call('agent','me',undefined,{token:jwt('agent',{sub:123})})).status,403);
   await expect('inactive','me',undefined,403);await expect('wrongadmin','me',undefined,403);
-  assert.deepEqual((await expect('agent','inbox')).items.map(c=>c.id),['a']);
-  assert.deepEqual((await expect('other','inbox')).items.map(c=>c.id),['b']);
+  // Fila para a equipe toda (modelo do Rito): conversa sem cliente aparece para todos;
+  // conversa ligada a cliente continua só para quem tem acesso a ele.
+  assert.deepEqual((await expect('agent','inbox')).items.map(c=>c.id).sort(),['a','unknown']);
+  assert.deepEqual((await expect('other','inbox')).items.map(c=>c.id).sort(),['b','unknown']);
   assert.equal((await expect('admin','inbox')).items.length,3);
   await expect('other','conversations/a',undefined,404);
   await expect('other','conversations/a/notes',{body:'Fictício'},404);
-  await expect('agent','conversations/unknown/assign',{},404);
+  await expect('other','conversations/unknown');
+  await expect('agent','conversations/nao-existe/assign',{},404);
   await expect('agent','conversations/a/messages',{body:'Fictício',requestId:'req-00000001'},403);
   for(const old of ['draft','approve','reject'])await expect('agent','conversations/a/'+old,{body:'Fictício',id:'x'},404);
   await expect('agent','conversations/a/assign',{});
@@ -73,7 +76,7 @@ test('Fluxo autenticado de homologação: escopo, atribuição, envio direto sem
   assert.notEqual((await call('agent','conversations/a/messages',{body:'Não permitido',requestId:'req-00000004'})).status,200);
   // Extended SAC: scoped indicators, search, tags, case profile, quick replies,
   // and triage preview. No external service or user-supplied real data.
-  assert.equal((await expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),1);
+  assert.equal((await expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),2);
   assert.equal((await expect('admin','sac/overview')).totals.reduce((n,x)=>n+x.n,0),3);
   await expect('other','sac/conversations/a',undefined,404);
   await expect('other','sac/conversations/a/tag',{label:'Teste',remove:false},404);

@@ -28,5 +28,9 @@ export async function authorize(request,env) {
   } catch {return null;}
 }
 export const canReview = u => ['admin','reviewer','supervisor'].includes(u.role);
-export const scope = u => u.role==='admin'?'1=1':'((ct.client_id IS NULL AND c.assigned_uid=?) OR EXISTS (SELECT 1 FROM wa_client_access a WHERE a.uid=? AND a.client_id=ct.client_id))';
-export const scopeArgs = u => u.role==='admin'?[]:[u.uid,u.uid];
+// Modelo do Rito (decisão do escritório, 26/12/2026): a equipe toda vê a fila e as
+// conversas dos colegas. Conversa ligada a um cliente continua só para quem tem
+// acesso a esse cliente; o "Testar atendimento" da administração ('simulador') não
+// aparece para a equipe.
+export const scope = u => u.role==='admin'?'1=1':"(coalesce(c.phone_number_id,'')<>'simulador' AND (ct.client_id IS NULL OR EXISTS (SELECT 1 FROM wa_client_access a WHERE a.uid=? AND a.client_id=ct.client_id)))";
+export const scopeArgs = u => u.role==='admin'?[]:[u.uid];

@@ -10,6 +10,19 @@ const ESCRITORIO='Fonseca e Braga';
 const ROLE={admin:'Administração',supervisor:'Gestão',agent:'Atendimento',reviewer:'Atendimento'};
 const TABS=[['aguardando','Fila'],['minhas','Meus'],['abertas','Abertas'],['resolvidas','Fim']];
 const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem não suportada',unsupported:'Mensagem não suportada'};
+// Motivos mais comuns de recusa da Meta, em português simples.
+const META_ERRO={
+ 130497:'A Meta não deixa este número mandar mensagem para clientes deste país. Acontece com o número de teste da Meta; com o número do escritório registrado, isso não deve ocorrer.',
+ 131030:'O celular do cliente não está na lista de destinatários permitidos do número de teste (painel da Meta → WhatsApp → Configuração da API → Para).',
+ 131047:'Passaram 24 h da última mensagem do cliente: o WhatsApp só deixa responder com modelo aprovado.',
+ 131026:'O WhatsApp não conseguiu entregar: o número pode não ter WhatsApp ou o aplicativo do cliente está desatualizado.',
+ 131056:'Muitas mensagens seguidas para o mesmo cliente. Espere um pouco antes de tentar de novo.',
+ 131031:'A conta do WhatsApp da empresa está bloqueada na Meta.',
+ 133010:'O número do escritório ainda não está registrado na API da Meta.',
+ 190:'O acesso do sistema à Meta venceu ou foi revogado (token).',
+ 131000:'Erro interno da Meta. Tente de novo mais tarde.'
+};
+const metaErro=code=>META_ERRO[code]||'A Meta recusou a mensagem (código '+code+').';
 const STATUS={pending:'Enviando…',accepted:'Aceita pela API',sent:'Enviada',delivered:'Entregue',read:'Lida',simulated:'Simulada · não sai do sistema'};
 const EXEMPLOS=['Oi, como está o andamento do meu processo?','Recebi uma notificação do condomínio e preciso falar com um advogado','Quanto custa uma consulta para revisar um contrato?','Pode me mandar o boleto dos honorários deste mês?','Quero falar com uma pessoa da equipe'];
 
@@ -29,7 +42,7 @@ async function api(path,body){
  const token=await user.getIdToken();
  const r=await fetch(settings.apiOrigin+path,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
  let data;try{data=await r.json();}catch{throw new Error('O servidor não respondeu corretamente.');}
- if(!r.ok){const msg=data.error||(data.code?'A Meta recusou o envio (código '+data.code+').':data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
+ if(!r.ok){const msg=data.error||(data.code?metaErro(data.code):data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
  return data;
 }
 function button(label,fn,disabled=false){const b=el('button','',label);b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;}
@@ -163,6 +176,7 @@ function renderTimeline(data){
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
   if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
+  if(!inn&&m.status==='failed'&&m.error_code)b.append(el('div','bolha-erro',metaErro(m.error_code)));
   b.append(foot);w.append(b);nodes.push(w);
  }
  if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));

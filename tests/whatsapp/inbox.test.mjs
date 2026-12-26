@@ -46,7 +46,7 @@ test('Assinatura: primeiro nome sem Dr./Dra. e sem marcações',()=>{
  assert.equal(firstName('Dra. Ana Teste'),'Ana');assert.equal(firstName('dr Bruno'),'Bruno');assert.equal(firstName('*Carla*_x'),'Carlax');assert.equal(firstName(''),'Equipe');
 });
 
-test('Equipe, setores com cor, lista com não lidas e "Sua vez", sem alargar o acesso',async()=>{
+test('Equipe, setores com cor, lista com não lidas e "Sua vez"; cliente restrito continua restrito',async()=>{
  const t=setup();
  try{
   for(const uid of ['admin','sup','agent','other'])await t.expect(uid,'me');
@@ -54,7 +54,7 @@ test('Equipe, setores com cor, lista com não lidas e "Sua vez", sem alargar o a
   assert.equal(meta.me.name,'Carla Teste');assert.equal(meta.me.manager,false);assert.equal(meta.sign,true);assert.equal(meta.simulator,false);
   assert.ok(meta.departments.every(d=>/^#[0-9a-f]{6}$/.test(d.color)));
   assert.deepEqual(meta.team.map(x=>x.name),['Bruno Teste','Carla Teste','Davi Teste','Dra. Ana Teste']);
-  // Escopo igual ao da fila antiga: cada um só vê o que já via.
+  // Conversas ligadas a cliente: só quem tem acesso ao cliente.
   assert.deepEqual((await t.expect('agent','wa/list')).items.map(x=>x.id),['a']);
   assert.deepEqual((await t.expect('other','wa/list')).items.map(x=>x.id),['b']);
   assert.equal((await t.expect('admin','wa/list')).items.length,2);
@@ -200,5 +200,32 @@ test('Nome próprio na tela substitui o nome do cadastro',async()=>{
   await t.expect('agent','wa/me',{name:'Carlinha'});
   await t.expect('agent','me');
   assert.equal((await t.expect('agent','wa/meta')).me.name,'Carlinha');
+ }finally{t.restore();}
+});
+
+test('Fila para a equipe toda: contato sem cliente aparece para todos e qualquer um puxa; cliente restrito e teste da administração não',async()=>{
+ const t=setup();
+ try{
+  const now=Date.now();
+  t.sql.prepare('INSERT INTO wa_contacts VALUES (?,?,?,?)').run('ct-q','5500000000009','Contato Fictício Novo',null);
+  t.sql.prepare('INSERT INTO wa_conversations(id,contact_id,phone_number_id,last_inbound,updated_at) VALUES (?,?,?,?,?)').run('q','ct-q','test-number',now,now);
+  t.sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at) VALUES ('m-q','q','wamid.q','in','text','Olá, primeira mensagem fictícia',?)").run(now);
+  for(const uid of ['admin','sup','agent','other'])await t.expect(uid,'me');
+  assert.deepEqual((await t.expect('agent','wa/list')).items.map(x=>x.id).sort(),['a','q']);
+  assert.deepEqual((await t.expect('other','wa/list')).items.map(x=>x.id).sort(),['b','q']);
+  await t.expect('other','conversations/a',undefined,404);
+  // A Carla pega da fila; o Davi vê que está com ela e pode puxar (fica nota).
+  await t.expect('agent','conversations/q/assign',{});
+  const row=(await t.expect('other','wa/list')).items.find(x=>x.id==='q');
+  assert.equal(row.assigned_uid,'agent');assert.equal(row.assigned_name,'Carla Teste');
+  const seen=await t.expect('other','conversations/q');
+  assert.equal(seen.reply.canReply,false);assert.equal(seen.reply.pull,true);
+  await t.expect('other','conversations/q/assign',{});
+  assert.ok((await t.expect('agent','conversations/q')).notes.some(n=>/Davi Teste puxou a conversa \(estava com Carla Teste\)/.test(n.body)));
+  // Ligar a conversa a um cliente volta a restringir.
+  t.sql.prepare("UPDATE wa_contacts SET client_id='b' WHERE id='ct-q'").run();
+  await t.expect('agent','conversations/q',undefined,404);
+  assert.deepEqual((await t.expect('agent','wa/list')).items.map(x=>x.id),['a']);
+  assert.equal((await t.expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),1);
  }finally{t.restore();}
 });
