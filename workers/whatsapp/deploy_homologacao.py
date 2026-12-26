@@ -186,6 +186,10 @@ def verify_deployment(supplied):
     if not route.get("enabled"):
         fail("Worker workers.dev subdomain is not enabled.")
     print("Verified workers.dev subdomain enabled.")
+    if all(supplied.values()):
+        if any(current.get(name, {}).get("type") != "secret_text" for name in SECRET_NAMES):
+            fail("Webhook secrets not verified.")
+        print("Verified all four webhook secret bindings; values are not printed.")
     try:
         with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
             if not json.load(response).get("ok"):
@@ -195,8 +199,6 @@ def verify_deployment(supplied):
     except (OSError, ValueError):
         fail("Cloudflare configuration verified, but HTTP health check did not complete.")
     if all(supplied.values()):
-        if any(current.get(name, {}).get("type") != "secret_text" for name in SECRET_NAMES):
-            fail("Webhook secrets not verified.")
         challenge = secrets.token_hex(12)
         query = urllib.parse.urlencode({"hub.mode": "subscribe", "hub.verify_token": supplied["META_VERIFY_TOKEN"], "hub.challenge": challenge})
         try:
