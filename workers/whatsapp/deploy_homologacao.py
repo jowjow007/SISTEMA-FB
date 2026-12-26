@@ -68,15 +68,23 @@ def find_queue(name):
     return exact[0] if exact else None
 
 
+def belongs_to_worker(binding):
+    # Queue API returns script for producers and script_name for consumers.
+    names = [binding[k] for k in ("script", "script_name", "worker_name") if binding.get(k)]
+    return bool(names) and all(name == WORKER for name in names) and binding.get("type") in (None, "worker")
+
+
 def verify_queue(q, name):
     if not q:
         return
     consumers, producers = q.get("consumers", []), q.get("producers", [])
     if name == DLQ and (consumers or producers):
         fail("DLQ already has bindings; review before continuing.")
-    if name == INBOUND and (any(c.get("script_name") != WORKER or c.get("type") != "worker" for c in consumers)
-        or any(p.get("script") != WORKER or p.get("type") != "worker" for p in producers)):
-        fail("Inbound queue is bound to another service; no deployment.")
+    if name == INBOUND and any(not belongs_to_worker(b) for b in consumers + producers):
+        # Only metadata shape and match booleans, never names or message bodies.
+        for b in consumers + producers:
+            print("Queue binding diagnostic:", json.dumps({"keys": sorted(b.keys()), "is_worker_type": b.get("type") == "worker", "has_target_name": any(b.get(k) == WORKER for k in ("script", "script_name", "worker_name"))}))
+        fail("Inbound queue binding cannot be safely attributed to the test Worker; no deployment.")
     if q.get("consumers_total_count", len(consumers)) != len(consumers) or q.get("producers_total_count", len(producers)) != len(producers):
         fail("Incomplete queue metadata; no deployment.")
 
@@ -88,36 +96,6 @@ def config():
                               "migrations_dir": "migrations"}],
             "queues": {"producers": [{"binding": "INBOUND_QUEUE", "queue": INBOUND}],
                        "consumers": [{"queue": INBOUND, "max_retries": 5, "dead_letter_queue": DLQ}]}}
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def verify_meta_token(token, phone_id):
-    """Read-only preflight; never print response bodies or credential."""
-    if phone_id != TEST_PHONE_ID:
-        fail("Meta token may only be configured for the authorized test phone.")
-    def get(path):
-        req = urllib.request.Request("https://graph.facebook.com/v27.0/" + path,
-                                     headers={"Authorization": "Bearer " + token})
-        try:
-            with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
-                return json.load(response)
-        except (OSError, ValueError):
-            fail("Meta preflight failed. Verify the token, permissions and account health.")
-    result = get(phone_id + "?fields=health_status")
-    status = result.get("health_status", {})
-    expected = {"PHONE_NUMBER": TEST_PHONE_ID, "WABA": TEST_WABA_ID,
-                "APP": TEST_APP_ID, "BUSINESS": TEST_BUSINESS_ID}
-    if result.get("id") != phone_id or status.get("can_send_message") != "AVAILABLE" or not all(
-        any(e.get("entity_type") == kind and e.get("id") == ident and e.get("can_send_message") == "AVAILABLE"
-            for e in status.get("entities", [])) for kind, ident in expected.items()):
-        fail("Meta preflight: the authorized test account is not available.")
-    apps = get(TEST_WABA_ID + "/subscribed_apps")
-    if not any(x.get("whatsapp_business_api_data", {}).get("id") == TEST_APP_ID for x in apps.get("data", [])):
-        fail("Meta preflight: requested app subscription is not confirmed.")
 
 
 def main():
@@ -135,13 +113,13 @@ def main():
             fail("Configure exactly one test phone ID and one allowlisted recipient.")
         if len(supplied["META_VERIFY_TOKEN"]) < 32 or len(supplied["META_APP_SECRET"]) < 16:
             fail("Invalid webhook secret configuration.")
+    # Optional sending credential: read-only Meta preflight before any change.
     access = os.getenv("META_ACCESS_TOKEN", "")
     if access:
         if not all(supplied.values()) or len(access) < 20 or any(c.isspace() for c in access):
             fail("Meta sending credentials incomplete or invalid.")
         verify_meta_token(access, supplied["META_PHONE_NUMBER_ID"])
-        supplied["META_ACCESS_TOKEN"] = access
-        FIXED["META_SEND_ENABLED"] = "true"
+        print("Meta preflight verified for the authorized test phone, account, app and business.")
     else:
         print("No Meta access token supplied; sending remains disabled.")
     settings = api("GET", f"/workers/scripts/{WORKER}/settings")
@@ -158,12 +136,32 @@ def main():
             fail("Unexpected resource binding; review before deploying.")
     if any(name in FIXED and b.get("type") == "secret_text" for name, b in bindings.items()):
         fail("Existing secret conflicts with config; no deployment.")
-    if all(supplied.values()) and any(name in bindings and bindings[name].get("type") != "secret_text" for name in supplied):
+    if all(supplied.values()) and any(name in bindings and bindings[name].get("type") != "secret_text" for name in SECRET_NAMES):
         fail("Existing plaintext webhook variable must be reviewed before replacing.")
+    if access and "META_ACCESS_TOKEN" in bindings and bindings["META_ACCESS_TOKEN"].get("type") != "secret_text":
+        fail("Existing plaintext sending variable must be reviewed before replacing.")
     if "INBOUND_QUEUE" in bindings and bindings["INBOUND_QUEUE"].get("queue_name") != INBOUND:
         fail("Existing inbound queue binding does not match.")
     for name in (DLQ, INBOUND):
         verify_queue(find_queue(name), name)
+    event_file = os.getenv("GITHUB_EVENT_PATH")
+    event = json.loads(Path(event_file).read_text()) if event_file else {}
+    commit_message = (event.get("head_commit") or {}).get("message", "")
+    if commit_message.startswith("[synthetic-e2e]"):
+        verify_deployment(supplied)
+        synthetic_e2e(supplied)
+        return
+    audit_only = commit_message.startswith("[audit]")
+    if audit_only:
+        print("Read-only audit of already deployed resources.")
+        diagnose_webhook_logs(settings)
+        verify_deployment(supplied)
+        verify_meta_subscription_and_signature(supplied)
+        return
+    if access:
+        # Only a real deploy (not audit/synthetic modes) transfers the credential and enables manual test sending.
+        supplied["META_ACCESS_TOKEN"] = access
+        FIXED["META_SEND_ENABLED"] = "true"
     for name in (DLQ, INBOUND):
         if find_queue(name) is None:
             api("POST", "/queues", {"queue_name": name, "settings": {"message_retention_period": 86400}})
@@ -190,9 +188,179 @@ def main():
     finally:
         if cfg_path is not None:
             cfg_path.unlink(missing_ok=True)
-    with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
-        if not json.load(response).get("ok"):
-            fail("Worker health check failed.")
+    print("Wrangler deployment completed; current environment secrets synchronized.")
+    verify_deployment(supplied)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def verify_meta_token(token, phone_id):
+    """Read-only preflight; never print response bodies or credential."""
+    if phone_id != TEST_PHONE_ID:
+        fail("Meta token may only be configured for the authorized test phone.")
+    def get(path):
+        req = urllib.request.Request("https://graph.facebook.com/v27.0/" + path,
+                                     headers={"Authorization": "Bearer " + token, "User-Agent": "FB-SAC-Homologacao/1.0"})
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+                return json.load(response)
+        except (OSError, ValueError):
+            fail("Meta preflight failed. Verify the token, permissions and account health.")
+    result = get(phone_id + "?fields=health_status")
+    status = result.get("health_status", {})
+    expected = {"PHONE_NUMBER": TEST_PHONE_ID, "WABA": TEST_WABA_ID,
+                "APP": TEST_APP_ID, "BUSINESS": TEST_BUSINESS_ID}
+    if result.get("id") != phone_id or status.get("can_send_message") != "AVAILABLE" or not all(
+        any(e.get("entity_type") == kind and e.get("id") == ident and e.get("can_send_message") == "AVAILABLE"
+            for e in status.get("entities", [])) for kind, ident in expected.items()):
+        fail("Meta preflight: the authorized test account is not available.")
+    apps = get(TEST_WABA_ID + "/subscribed_apps")
+    if not any(x.get("whatsapp_business_api_data", {}).get("id") == TEST_APP_ID for x in apps.get("data", [])):
+        fail("Meta preflight: requested app subscription is not confirmed.")
+
+
+def probe(path):
+    # Identify the integration honestly, per Cloudflare's HTTP client guidance.
+    # No redirects: the verification secret must never go to a different host.
+    request = urllib.request.Request(BASE + path, headers={"User-Agent": "FB-SAC-Homologacao-Healthcheck/1.0"})
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.read(4096)
+    except urllib.error.HTTPError as exc:
+        body = exc.read(4096).decode("utf-8", errors="replace").lower()
+        kind = ("worker-token-rejected" if body.strip() == "forbidden"
+                else "cloudflare-1010" if "1010" in body and "cloudflare" in body
+                else "cloudflare-challenge" if exc.headers.get("cf-mitigated") == "challenge"
+                else "other")
+        fail(f"Probe HTTP {exc.code}; response classification: {kind}; no secret or body printed.")
+    except OSError:
+        fail("Probe connection failed; URL suppressed.")
+
+
+def diagnose_webhook_logs(settings):
+    # Read only aggregates for our Worker, no request URLs or contents.
+    import time
+    obs = settings.get("observability") or {}
+    logs = obs.get("logs") or {}
+    print("Worker logs enabled:", bool(logs.get("enabled", obs.get("enabled", False))))
+    end = int(time.time()*1000)
+    params = {
+        "queryId": "fb-sac-webhook-diagnostics",
+        "timeframe": {"from": end-15*60*1000, "to": end},
+        "dry": True, "view": "calculations", "ignoreSeries": True, "limit": 10,
+        "parameters": {"calculations": [{"operator":"count", "alias":"requests"}],
+            "filters": [
+                {"key":"$metadata.service","operation":"eq","type":"string","value":WORKER},
+                {"key":"$workers.event.request.path","operation":"eq","type":"string","value":"/webhook/meta"},
+                {"key":"$workers.event.request.method","operation":"eq","type":"string","value":"GET"}
+            ],
+            "groupBys": [{"type":"number","value":"$workers.event.response.status"}]
+        }
+    }
+    try:
+        result = api("POST", "/workers/observability/telemetry/query", params)
+    except SystemExit as exc:
+        print("Observability query unavailable:", str(exc))
+        return
+    for calculation in result.get("calculations", []):
+        for aggregate in calculation.get("aggregates", []):
+            # Group key is only HTTP status, numeric values only.
+            groups = aggregate.get("groups", [])
+            print("Webhook GET aggregate:", json.dumps({"groups":groups if all(isinstance(g, dict) and all(isinstance(v,(int,float)) for v in g.values()) for g in groups) else [], "count":aggregate.get("count"), "value":aggregate.get("value")}))
+    if not any(x.get("aggregates") for x in result.get("calculations", [])):
+        print("No matching GET invocation aggregates returned; absence is inconclusive.")
+
+
+def verify_meta_subscription_and_signature(supplied):
+    import hmac
+    import hashlib
+    if not all(supplied.values()):
+        fail("Webhook credentials missing.")
+    app_id = "2431339657636941"
+    opener = urllib.request.build_opener(NoRedirect())
+    req = urllib.request.Request(f"https://graph.facebook.com/v27.0/{app_id}/subscriptions",
+        headers={"Authorization":"Bearer "+app_id+"|"+supplied["META_APP_SECRET"],"User-Agent":"FB-SAC-Homologacao/1.0"})
+    try:
+        with opener.open(req, timeout=30) as res:
+            data = json.load(res)
+        matches = [x for x in data.get("data",[]) if x.get("object")=="whatsapp_business_account"]
+        fields = [f.get("name") if isinstance(f,dict) else f for x in matches for f in x.get("fields",[])]
+        print("Meta app WhatsApp subscription:", json.dumps({"found":bool(matches),"active":any(x.get("active") is True for x in matches),"callback_matches":any(x.get("callback_url")==BASE+"/webhook/meta" for x in matches),"messages_subscribed":"messages" in fields}))
+    except urllib.error.HTTPError as exc:
+        print(f"Meta app subscription read unavailable: HTTP {exc.code}; body suppressed.")
+    except (OSError,ValueError):
+        print("Meta app subscription read unavailable; no credentials printed.")
+    # Empty synthetic event: no recipients, messages, DB writes or queue entries.
+    body = b'{"object":"whatsapp_business_account","entry":[]}'
+    signature = "sha256="+hmac.new(supplied["META_APP_SECRET"].encode(),body,hashlib.sha256).hexdigest()
+    for valid in (False,True):
+        req = urllib.request.Request(BASE+"/webhook/meta",data=body,method="POST",
+            headers={"User-Agent":"FB-SAC-Homologacao/1.0","Content-Type":"application/json",
+                     "X-Hub-Signature-256":signature if valid else "sha256="+"0"*64})
+        try:
+            with opener.open(req,timeout=30) as res:
+                success = valid and res.status==200 and res.read(128)==b"Ignored"
+        except urllib.error.HTTPError as exc:
+            success = not valid and exc.code==403 and exc.read(128).strip()==b"Forbidden"
+        except OSError:
+            success = False
+        if not success:
+            fail("Synthetic webhook signature check failed; no data or secrets printed.")
+        print("Synthetic webhook signature check:", "valid accepted without persistence" if valid else "invalid rejected")
+
+
+def synthetic_e2e(supplied):
+    import hashlib
+    import hmac
+    import time
+    if not all(supplied.values()):
+        fail("Synthetic test requires configured secrets.")
+    # The only recipient is the explicitly configured test allowlist.
+    # This is not a WhatsApp send and never calls the Graph messages endpoint.
+    provider_id = "wamid.FB_SAC_SYNTHETIC_20261226_01"
+    who = supplied["TEST_RECIPIENTS"]
+    payload = {"object":"whatsapp_business_account","entry":[{"id":"933560529784366","changes":[{"field":"messages","value":{
+        "metadata":{"phone_number_id":supplied["META_PHONE_NUMBER_ID"]},
+        "contacts":[{"wa_id":who,"profile":{"name":"Teste sintético FB SAC"}}],
+        "messages":[{"from":who,"id":provider_id,"timestamp":str(int(time.time())),
+            "type":"text","text":{"body":"TESTE SINTÉTICO FB SAC - recebimento e fila de homologação. Nenhuma mensagem real foi enviada."}}]
+    }}]}]}
+    body=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
+    signature="sha256="+hmac.new(supplied["META_APP_SECRET"].encode(),body,hashlib.sha256).hexdigest()
+    request=urllib.request.Request(BASE+"/webhook/meta",data=body,method="POST",
+        headers={"User-Agent":"FB-SAC-Homologacao/1.0","Content-Type":"application/json","X-Hub-Signature-256":signature})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=30) as response:
+            if response.status!=200 or response.read(128)!=b"OK":
+                fail("Synthetic test not accepted for queue processing.")
+    except urllib.error.HTTPError as exc:
+        fail(f"Synthetic test HTTP {exc.code}; no payload printed.")
+    except OSError:
+        fail("Synthetic test connection failed.")
+    print("One synthetic inbound event accepted for the queue; no real WhatsApp sent.")
+    event_id=hashlib.sha256(body).hexdigest()
+    for _ in range(5):
+        time.sleep(3)
+        try:
+            result=api("POST",f"/d1/database/{DB_ID}/query",{
+                "sql":"SELECT (SELECT COUNT(*) FROM wa_messages WHERE provider_id = ? AND direction = 'in') AS messages, (SELECT COUNT(*) FROM wa_events WHERE id = ? AND processed_at IS NOT NULL) AS processed",
+                "params":[provider_id,event_id]})
+        except SystemExit as exc:
+            print("D1 read unavailable with limited token:",str(exc))
+            print("Confirm the TESTE SINTÉTICO FB SAC message in the authenticated development portal.")
+            return
+        rows = result[0].get("results",[]) if isinstance(result,list) and result else []
+        if rows and rows[0].get("messages")==1 and rows[0].get("processed")==1:
+            print("Synthetic test end-to-end verified: one inbound message persisted, queue event processed.")
+            return
+    fail("Synthetic event accepted but persistence was not confirmed within the check window.")
+
+
+def verify_deployment(supplied):
     after = api("GET", f"/workers/scripts/{WORKER}/settings")
     current = {b.get("name"): b for b in after.get("bindings", [])}
     if any(current.get(name, {}).get("text") != value for name, value in FIXED.items()):
@@ -204,21 +372,30 @@ def main():
     if current.get("INBOUND_QUEUE", {}).get("queue_name") != INBOUND:
         fail("Post-deploy queue binding not verified.")
     q = find_queue(INBOUND)
-    if not q or not any(c.get("script_name") == WORKER and c.get("dead_letter_queue") == DLQ
+    if not q or not any(belongs_to_worker(c) and c.get("dead_letter_queue") == DLQ
                        and c.get("settings", {}).get("max_retries") == 5 for c in q.get("consumers", [])):
         fail("Post-deploy queue consumer not verified.")
+    print("Verified D1 binding, Gemini secret, send/AI flags as configured, queue producer and consumer with five retries and DLQ.")
+    route = api("GET", f"/workers/scripts/{WORKER}/subdomain")
+    if not route.get("enabled"):
+        fail("Worker workers.dev subdomain is not enabled.")
+    print("Verified workers.dev subdomain enabled.")
     if all(supplied.values()):
         if any(current.get(name, {}).get("type") != "secret_text" for name in supplied):
             fail("Webhook secrets not verified.")
-        challenge = secrets.token_hex(12)
+        print(f"Verified {len(supplied)} secret bindings; values are not printed.")
+    try:
+        if not json.loads(probe("/health")).get("ok"):
+            fail("Worker health check failed.")
+    except ValueError:
+        fail("Worker health response was not JSON.")
+    print("Public health endpoint verified.")
+    if all(supplied.values()):
+        challenge = str(secrets.randbelow(900000000) + 100000000)
         query = urllib.parse.urlencode({"hub.mode": "subscribe", "hub.verify_token": supplied["META_VERIFY_TOKEN"], "hub.challenge": challenge})
-        try:
-            with urllib.request.urlopen(BASE + "/webhook/meta?" + query, timeout=30) as response:
-                if response.read().decode() != challenge:
-                    fail("Webhook challenge mismatch.")
-        except (OSError, ValueError):
-            fail("Webhook challenge failed (URL and token suppressed).")
-        print("Webhook challenge verified. Configure the Meta app callback in the official dashboard.")
+        if probe("/webhook/meta?" + query) != challenge.encode():
+            fail("Webhook challenge mismatch.")
+        print("Webhook challenge verified with the GitHub secret. Configure the Meta app callback in the official dashboard.")
     else:
         print("Webhook credentials not supplied; no Meta configuration performed.")
     print("Homologation Worker and queues verified. Controlled outbound sending: " + FIXED["META_SEND_ENABLED"] + ". No test message sent by deploy.")
