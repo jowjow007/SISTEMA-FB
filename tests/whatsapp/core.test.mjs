@@ -15,3 +15,6 @@ test('Simulador: revisão independente e invalidação após nova mensagem',()=>
 
 import {triagePreview} from '../../workers/whatsapp/sac.js';
 test('Triagem local sinaliza prioridade sem aconselhamento ou envio',()=>{assert.equal(triagePreview('Audiência urgente').priority,'urgente');assert.equal(triagePreview('Reunião de condomínio').department,'condominial');assert.equal(triagePreview('Contrato de empresa').department,'empresarial');assert.equal(triagePreview('Olá').department,'recepcao');assert.equal(triagePreview('Urgente').sending,false);});
+
+import {intakeScenario} from '../../workers/whatsapp/operations.js';
+test('Assistente usa somente cenários fixos, faz encaminhamento e não envia',()=>{for(const id of ['novo','urgente','existente','cobranca']){const s=intakeScenario(id);assert.equal(s.sending,false);assert.equal(s.mode,'synthetic');assert.ok(s.turns.length>=3);}assert.equal(intakeScenario('__proto__'),null);assert.equal(intakeScenario('real'),null);assert.equal(intakeScenario('urgente').priority,'urgente');});

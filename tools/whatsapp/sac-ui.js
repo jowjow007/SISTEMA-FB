@@ -1,6 +1,8 @@
+import {createOperationsUI} from './operations-ui.js';
 // Original FB interface; all user content is rendered as text, not HTML.
 export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
  const $=id=>document.getElementById(id);
+ const ops=createOperationsUI({api,el,button,setStatus,getCurrent});
  let catalog=null,selected=null,revision=0,allowed=false,triageDraft='',timer=null;
  const labels={normal:'Normal',alta:'Alta',urgente:'Urgente',open:'Aberto',waiting:'Fila',resolved:'Finalizado'};
  const actions={assign:'Assumido',release:'Liberado',transfer:'Transferido',status:'Situação alterada',draft:'Rascunho criado',approve:'Resposta aprovada',reject:'Resposta rejeitada',note:'Nota interna',profile:'Ficha atualizada',tag_add:'Etiqueta adicionada',tag_remove:'Etiqueta removida',ai_draft:'Rascunho local'};
@@ -16,6 +18,7 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   field.value=newValue;field.focus();
  }
  function clear(){
+  ops.clear();
   revision++;selected=null;catalog=null;allowed=false;triageDraft='';clearTimeout(timer);
   for(const id of ['sacReport','sacQuick','sacTriage'])if($(id).open)$(id).close();
   for(const id of ['openReport','openQuick','tagFilterWrap','sacProfile','insertQuick','triage'])$(id).hidden=true;
@@ -27,9 +30,11 @@ export function createSacUI({api,el,button,setStatus,refresh,getCurrent}){
   try{const c=await api('/api/sac/catalog');if(epoch!==getCurrent().epoch)return;catalog=c;
    for(const id of ['openReport','openQuick','tagFilterWrap'])$(id).hidden=false;
    $('tagOptions').replaceChildren(...c.labels.map(x=>new Option(x,x)));
+   await ops.load();
   }catch(e){if(epoch===getCurrent().epoch)setStatus('Recursos adicionais indisponíveis; atendimento básico preservado.',true);}
  }
  async function select(id){
+  ops.select(id);
   if(id!==selected){allowed=false;$('insertQuick').disabled=true;$('triage').disabled=true;}selected=id;const ver=++revision;triageDraft='';$('sacProfile').replaceChildren();$('sacProfile').hidden=true;
   if(!id||!catalog)return;
   try{const data=await api('/api/sac/conversations/'+id);if(!current(id,ver))return;renderProfile(data,id,ver);}

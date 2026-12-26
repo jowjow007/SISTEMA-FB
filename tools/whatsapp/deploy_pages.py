@@ -23,7 +23,7 @@ FIREBASE = "fb-sac---teste"
 REPO = "jowjow007/SISTEMA-FB"
 BRANCH = "refs/heads/feature/fb-whatsapp-ai"
 ASSETS = ("index.html", "app.js", "app.css", "model.js",
-          "homologacao.html", "homologacao.js", "homologacao.css", "sac-ui.js")
+          "homologacao.html", "homologacao.js", "homologacao.css", "sac-ui.js", "operations-ui.js")
 ROOT = Path(__file__).resolve().parent
 PUBLIC_FIELDS = {"apiKey", "authDomain", "projectId", "appId", "storageBucket",
                  "messagingSenderId", "measurementId"}

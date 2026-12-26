@@ -4,6 +4,7 @@ import {aiEnabled,generateDraft} from './knowledge.js';
 import {handleSyntheticLab} from './ai-lab.js';
 import {authorize,canReview,scope,scopeArgs} from './auth.js';
 import {sacApi} from './sac.js';
+import {operationsApi} from './operations.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -71,6 +72,7 @@ export default {
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
+    if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/sac/')){const {status,value}=await sacApi(req,env,u);return respond(value,status);}
     if(p==='/api/ai-lab'){const result=await handleSyntheticLab(req,env,u.role);const {status,...value}=result;return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET')return respond({uid:u.uid,role:u.role,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true',ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});
