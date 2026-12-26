@@ -223,19 +223,30 @@ def verify_meta_token(token, phone_id):
     result = get(phone_id + "?fields=health_status", "phone health")
     status = result.get("health_status", {})
     entities = status.get("entities", [])
-    ok = lambda value: value in ("AVAILABLE", "LIMITED")
-    # Only entity types, states and numeric error codes are printed (no names or bodies).
+    def short(text):
+        return " ".join(str(text or "").split())[:200]
+    # Entity types, states, numeric codes and Meta's generic error descriptions (no names, numbers or bodies).
     print("Meta health:", json.dumps({"phone": status.get("can_send_message"), "entities": [
         {"type": e.get("entity_type"), "state": e.get("can_send_message"),
          "codes": [x.get("error_code") for x in e.get("errors", []) if isinstance(x.get("error_code"), int)]}
         for e in entities]}))
+    # Identity is the hard gate: the token must point to exactly this phone, account and app.
     expected = {"PHONE_NUMBER": PHONE_ID, "WABA": WABA_ID, "APP": APP_ID}
     missing = [kind for kind, ident in expected.items()
-               if not any(e.get("entity_type") == kind and e.get("id") == ident and ok(e.get("can_send_message")) for e in entities)]
-    if not any(e.get("entity_type") == "BUSINESS" and ok(e.get("can_send_message")) for e in entities):
+               if not any(e.get("entity_type") == kind and e.get("id") == ident for e in entities)]
+    if not any(e.get("entity_type") == "BUSINESS" for e in entities):
         missing.append("BUSINESS")
-    if result.get("id") != phone_id or not ok(status.get("can_send_message")) or missing:
-        fail("Meta preflight: authorized number not available for sending; check: " + (", ".join(missing) or "PHONE"))
+    if result.get("id") != phone_id or missing:
+        fail("Meta preflight: token does not point to the authorized number; check: " + (", ".join(missing) or "PHONE"))
+    # A blocked state (e.g. payment method) only stops sending; receiving must not wait for it.
+    for e in entities:
+        if e.get("can_send_message") != "AVAILABLE":
+            for x in e.get("errors", []):
+                if isinstance(x.get("error_code"), int):
+                    print(f"Meta warning {e.get('entity_type')} {e.get('can_send_message')} {x['error_code']}: "
+                          f"{short(x.get('error_description'))} | {short(x.get('possible_solution'))}")
+    if status.get("can_send_message") == "BLOCKED":
+        print("Meta warning: sending is blocked by Meta for now; receiving will work. Fix the item above in WhatsApp Manager.")
     apps = get(WABA_ID + "/subscribed_apps", "webhook subscription")
     if not any(x.get("whatsapp_business_api_data", {}).get("id") == APP_ID for x in apps.get("data", [])):
         fail("Meta preflight: app not subscribed to the new WhatsApp account (turn on 'Assinar webhooks').")
