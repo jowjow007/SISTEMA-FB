@@ -5,6 +5,7 @@ import {handleSyntheticLab} from './ai-lab.js';
 import {authorize,canReview,scope,scopeArgs} from './auth.js';
 import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
+import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
@@ -73,11 +74,12 @@ export default {
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
+    if(p==='/api/meta-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await metaCheck(env));}
     if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/sac/')){const {status,value}=await sacApi(req,env,u);return respond(value,status);}
     if(p==='/api/ai-lab'){const result=await handleSyntheticLab(req,env,u.role);const {status,...value}=result;return respond(value,status);}
-    if(p==='/api/me'&&req.method==='GET')return respond({uid:u.uid,role:u.role,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true',ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});
+    if(p==='/api/me'&&req.method==='GET')return respond({uid:u.uid,role:u.role,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
     const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|draft|generate|approve|reject))?$/);

@@ -127,6 +127,8 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   await expect('agent','ops/conversations/a/media',{id:'media-a',state:'reference_reviewed'});
   assert.equal((await expect('agent','ops/conversations/a/media')).items[0].state,'reference_reviewed');
   assert.equal(sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
+  await expect('agent','meta-check',undefined,403);
+  assert.equal((await expect('admin','meta-check')).configured,false);
   await expect('agent','google/config',undefined,403);
   assert.deepEqual(await expect('admin','google/config'),{clientId:'',folderId:null,calendarId:null});
   await expect('admin','google/config',{clientId:'1234-abc.apps.googleusercontent.com'});

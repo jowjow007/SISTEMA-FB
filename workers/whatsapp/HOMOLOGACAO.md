@@ -36,3 +36,11 @@ O aplicativo Meta já existe; o número de teste foi disponibilizado, mas o prim
 
 ## 5. Laboratório OpenAI com conteúdo sintético
 O [laboratório separado](AI-LAB.md) implementa chamadas à Responses API somente com exemplos fixos fictícios. Aplicar também a migração 0003 no banco exclusivamente de homologação. A integração com conversas reais permanece local; o laboratório não lê histórico ou contatos, nem insere respostas na fila de envio. Ambos os flags de IA ficam desligados por padrão. Ver roteiro específico antes de habilitar o laboratório.
+
+## 6. Ativação controlada de envio após desbloqueio Meta (26/12/2026)
+
+A conta de teste foi liberada segundo consulta enviada pelo administrador, e a mensagem hello_world foi recebida no seu celular. Isso ainda não prova recebimento pelo Worker. O diagnóstico no menu Operações > Diagnóstico WhatsApp consulta o estado real quando houver credencial e conta registros recebidos/entregues apenas para o número de teste.
+
+Para ativar o envio manual revisado, cadastrar `META_ACCESS_TOKEN` **como segredo do ambiente GitHub Actions de homologação**, nunca no repositório ou chat. Usar token do app Fonseca Braga SAC com whatsapp_business_messaging e whatsapp_business_management, restrito aos ativos de teste. O deploy verifica a identidade de cada ativo no health_status e a inscrição do app na WABA antes de transferir o segredo ao Worker e habilitar envio. Sem token, permanece desligado. Token temporário expira; se a verificação falhar, renovar a credencial. O deploy não envia mensagens. Reexecutar o workflow FB SAC - homologacao no ramo feature/fb-whatsapp-ai após cadastrar o segredo.
+
+Responder ao hello_world usando somente o celular autorizado, texto fictício. O envio exige entrada recente com identificador Meta, janela aberta, aprovação independente e clique explícito. Nenhuma liberação de produção, ativação automática de campanhas, chamadas SIP, IA externa em conversas ou publicação do app está incluída.

@@ -14,7 +14,7 @@ function fixture(){
  const db={prepare(q){return {bind(...args){return {run(){const r=sql.prepare(q).run(...args);return {meta:{changes:Number(r.changes)}};},first(){return sql.prepare(q).get(...args)||null;},all(){return {results:sql.prepare(q).all(...args)};}};}}},async batch(stmts){sql.exec('BEGIN');try{const r=stmts.map(s=>s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const now=Date.now();sql.prepare('INSERT INTO wa_contacts VALUES (?,?,?,?)').run('contact',phone,'Fictício','client-a');
  sql.prepare("INSERT INTO wa_conversations(id,contact_id,phone_number_id,assigned_uid,last_inbound,updated_at) VALUES (?,?,?,?,?,?)").run('conv','contact',number,uid,now,now);
- sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at) VALUES ('in1','conv','m-in','in','text','Quero documentos da assembleia',?)").run(now);
+ sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at) VALUES ('in1','conv','wamid.fixture','in','text','Quero documentos da assembleia',?)").run(now);
  sql.prepare("INSERT INTO wa_suggestions(id,conversation_id,body,state,created_by,approved_by,context_id,created_at) VALUES ('s1','conv','Resposta fictícia','approved',?,?, 'in1',?)").run(uid,rev,now);
  const c={...sql.prepare('SELECT c.*,ct.phone,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON c.contact_id=ct.id').get()};
  return {db,sql,c,u:{uid,role:'agent'}};
@@ -89,7 +89,7 @@ test('Webhook minimiza campos, tolera formatos inválidos e revalida lista na fi
 });
 
 test('Repetição de ID de mensagem não cria contato, não reabre e não invalida aprovação',async()=>{
- const a=fixture(),m={id:'m-in',phone:'5500000000002',name:'Fictício',kind:'text',body:'Duplicada',mediaId:null,at:Date.now()};
+ const a=fixture(),m={id:'wamid.fixture',phone:'5500000000002',name:'Fictício',kind:'text',body:'Duplicada',mediaId:null,at:Date.now()};
  a.sql.prepare("UPDATE wa_conversations SET status='resolved'").run();
  await persistInbound(a.db,m,number);
  await persistInbound(a.db,{...m,phone},number);
@@ -117,4 +117,10 @@ test('Envio aprovado em conversa finalizada não chama provedor',async()=>{
  assert.equal((await sendApproved(a.db,env,a.u,{...a.c,status:'resolved'},'s1',sender)).status,409);
  assert.equal((await sendApproved(a.db,env,a.u,a.c,'s1',sender)).status,409);
  assert.equal(calls,0);
+});
+
+test('Não envia resposta quando a última entrada não tem identificador Meta',async()=>{
+ const a=fixture();a.sql.prepare("UPDATE wa_messages SET provider_id='synthetic-fixture' WHERE id='in1'").run();
+ const res=await sendApproved(a.db,env,a.u,a.c,'s1',()=>{throw Error('envio proibido');});
+ assert.equal(res.status,409);assert.match(res.error,/Recebimento real/);assert.equal(a.sql.prepare('SELECT count(*) n FROM wa_outbox').get().n,0);
 });

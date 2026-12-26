@@ -23,6 +23,8 @@ export async function recordStatus(db,s){
 export async function sendApproved(db,env,u,c,sid,fetcher=fetch){
   if(!allowedTest(env,c))return {error:'Envio não habilitado para este número de teste',status:403};
   if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
+  const latest=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
+  if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Recebimento real do número de teste ainda não confirmado',status:409};
   if(!withinWindow(c.last_inbound))return {error:'Janela de 24 h fechada; modelos ainda não habilitados',status:409};
   if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Assuma o atendimento antes de enviar',status:403};
   const s=await stmt(db,"SELECT * FROM wa_suggestions WHERE id=? AND conversation_id=? AND state='approved' AND approved_by IS NOT NULL AND approved_by<>created_by",sid,c.id).first();
@@ -36,6 +38,7 @@ export async function sendApproved(db,env,u,c,sid,fetcher=fetch){
       WHERE q.id=? AND c.id=? AND c.phone_number_id=? AND ct.phone=?
       AND q.state='approved' AND q.approved_by IS NOT NULL AND q.approved_by<>q.created_by
       AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?
+      AND EXISTS(SELECT 1 FROM wa_messages m WHERE m.id=q.context_id AND m.direction='in' AND m.provider_id LIKE 'wamid.%')
       AND q.context_id IS (SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1)`,
       mid,at,u.uid,sid,c.id,c.phone_number_id,c.phone,u.role==='admin'?1:0,u.uid,at,at-86400000),
     stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at,suggestion_id)
@@ -44,6 +47,7 @@ export async function sendApproved(db,env,u,c,sid,fetcher=fetch){
   const claimed=await stmt(db,`UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending'
     AND EXISTS(SELECT 1 FROM wa_suggestions q JOIN wa_conversations c ON c.id=q.conversation_id
       WHERE q.id=? AND q.state='approved' AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?
+      AND EXISTS(SELECT 1 FROM wa_messages m WHERE m.id=q.context_id AND m.direction='in' AND m.provider_id LIKE 'wamid.%')
       AND q.context_id IS (SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1))`,
     mid,sid,u.role==='admin'?1:0,u.uid,Date.now(),Date.now()-86400000).run();
   if(!claimed.meta.changes)return {error:'Envio já reservado ou contexto alterado; confira a linha do tempo',status:409};

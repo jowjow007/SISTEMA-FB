@@ -63,7 +63,7 @@ function renderThread(data){
     const actions=el('div','actions');
     if(s.state==='draft'&&s.created_by!==me.uid&&reviewer){actions.append(button('Aprovar',()=>mutate('approve',{id:s.id})),button('Rejeitar',()=>mutate('reject',{id:s.id})));}
     const already=data.messages.some(m=>m.id==='approved-'+s.id);
-    if(s.state==='approved'&&canOperate&&!already){actions.append(button('Enviar ao WhatsApp de teste',()=>{if(confirm('Enviar esta mensagem aprovada ao contato de teste?'))mutate('messages',{id:s.id});},!data.canSend));}
+    if(s.state==='approved'&&canOperate&&!already){actions.append(button('Enviar ao WhatsApp de teste',()=>{if(confirm('Enviar esta mensagem aprovada ao contato de teste?'))mutate('messages',{id:s.id});},!data.canSend||!data.messages.filter(m=>m.direction==='in').at(-1)?.provider_id?.startsWith('wamid.')||!Number.isFinite(c.last_inbound)||c.last_inbound>Date.now()||Date.now()-c.last_inbound>=86400000));}
     box.append(actions);ap.append(box);
   }
   if(!ap.children.length)ap.append(el('p','muted','Nenhuma sugestão.'));

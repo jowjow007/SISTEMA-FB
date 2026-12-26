@@ -64,21 +64,27 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
    }else if(name==='channels'){
     const d=await api('/api/ops/catalog');if(!isCurrent(n))return;catalog=d;
     t.replaceChildren(title('Canais de atendimento'),note('Somente o número Meta de teste está configurado. Canais adicionais são representações fictícias, sem registro de telefone ou credencial.'));
-    for(const c of d.channels){const card=el('div','quick-card');card.append(el('h3','',c.name),note(depts[c.department]+' · '+(c.mode==='test'?(c.configured?'Webhook configurado; envio desativado':'Configuração pendente'):'Canal simulado, não conectado')));t.append(card);}
+    for(const c of d.channels){const card=el('div','quick-card');card.append(el('h3','',c.name),note(depts[c.department]+' · '+(c.mode==='test'?(c.configured?(d.integrations.sending?'Webhook configurado; envio manual de teste':'Webhook configurado; envio desativado'):'Configuração pendente'):'Canal simulado, não conectado')));t.append(card);}
     if(d.canManage){const label=input('input',{maxLength:60,required:true,placeholder:'Ex.: Canal empresarial fictício'}),dep=selectOptions(Object.entries(depts));t.append(title('Adicionar canal fictício'),submitForm([field('Nome do canal',label),field('Departamento',dep)],'Adicionar canal',async()=>{await api('/api/ops/channels',{name:label.value,department:dep.value});await render(name);}));}
+   }else if(name==='meta'){
+    const d=await api('/api/meta-check');if(!isCurrent(n))return;
+    t.replaceChildren(title('Diagnóstico WhatsApp'),note('Somente consulta e contagem de mensagens do número autorizado. Não envia mensagens nem mostra credenciais.'));
+    const rows=[['Ambiente e número de teste',d.configured?'Confirmados':'Configuração pendente'],['Credencial de envio no Worker',d.credential?'Configurada':'Pendente — META_ACCESS_TOKEN'],['Saúde Meta',({available:'Disponível',blocked_or_unverified:'Bloqueio ou identidade não confirmada',unavailable:'Consulta indisponível',not_checked:'Aguardando credencial'})[d.graph]],['Inscrição do aplicativo',({confirmed:'Confirmada',not_confirmed:'Não confirmada',unavailable:'Consulta indisponível',not_checked:'Aguardando credencial'})[d.subscription]],['Mensagens recebidas (identificador Meta)',String(d.inbound)],['Janela de resposta',d.windowOpen?'Aberta':'Sem entrada recente confirmada'],['Envio autorizado no Worker',d.sending?'Habilitado com revisão independente':'Desativado'],['Mensagens enviadas / entregues',d.outbound+' / '+d.delivered]];
+    for(const [label,value] of rows){const card=el('div','ops-integration');card.append(el('strong','',label),note(value));t.append(card);}
+    t.append(button('Atualizar diagnóstico',()=>render('meta')));
    }else if(name==='google'){
     await google.render(t,()=>isCurrent(n));
    }else{
     const d=await api('/api/ops/catalog');if(!isCurrent(n))return;
     t.replaceChildren(title('Integrações'),note('Estado configurado nesta homologação, sem consultar serviços externos.'));
-    const list=[['WhatsApp Meta',d.integrations.meta],['Envio real','Desativado'],['IA nas conversas','Desativada'],['Gemini — laboratório fictício',d.integrations.geminiLab?'Habilitado':'Desativado'],['Google Drive',d.integrations.drive],['Agenda externa',d.integrations.calendar],['Anexos',d.integrations.media]];
+    const list=[['WhatsApp Meta',d.integrations.meta],['Envio de teste',d.integrations.sending?'Habilitado com revisão e lista autorizada':'Desativado'],['IA nas conversas','Desativada'],['Gemini — laboratório fictício',d.integrations.geminiLab?'Habilitado':'Desativado'],['Google Drive',d.integrations.drive],['Agenda externa',d.integrations.calendar],['Anexos',d.integrations.media]];
     for(const [name,value] of list){const card=el('div','ops-integration');card.append(el('strong','',name),note(value));t.append(card);}
    }
   }catch(e){if(isCurrent(n))t.replaceChildren(el('p','error',e.message));}
  }
  async function open(){
   await load();if(!catalog)return;
-  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],...(getCurrent().me?.role==='admin'?[['google','Google Drive e Agenda']]:[]),['integrations','Integrações']];
+  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],...(getCurrent().me?.role==='admin'?[['meta','Diagnóstico WhatsApp'],['google','Google Drive e Agenda']]:[]),['integrations','Integrações']];
   $('opsTabs').replaceChildren(...names.map(([id,label])=>{const b=button(label,()=>render(id));b.dataset.tab=id;return b;}));$('opsDialog').showModal();await render(names.some(x=>x[0]===tab)?tab:'assistant');
  }
  async function openMedia(){
