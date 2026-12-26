@@ -69,6 +69,29 @@ test('Fluxo autenticado de homologação: escopo, atribuição, revisão indepen
   assert.equal((await expect('agent','conversations/a')).conversation.status,'resolved');
   await expect('agent','conversations/a/draft',{body:'Não permitido'},409);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM wa_audit WHERE action='draft'").get().n,2);
+  // Extended SAC: scoped indicators, search, tags, case profile, quick replies,
+  // and triage preview. No external service or user-supplied real data.
+  assert.equal((await expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),1);
+  assert.equal((await expect('admin','sac/overview')).totals.reduce((n,x)=>n+x.n,0),3);
+  await expect('other','sac/conversations/a',undefined,404);
+  await expect('other','sac/conversations/a/tag',{label:'Teste',remove:false},404);
+  await expect('agent','sac/quick',{title:'Resposta teste',body:'Fictício'},403);
+  const quick=await expect('admin','sac/quick',{title:'Resposta teste',body:'Fictício'});
+  assert.ok((await expect('agent','sac/catalog')).quick.some(x=>x.id===quick.id));
+  await expect('admin','sac/quick',{action:'delete',id:quick.id});
+  assert.ok(!(await expect('agent','sac/catalog')).quick.some(x=>x.id===quick.id));
+  await expect('agent','sac/conversations/a/profile',{priority:'urgente',summary:'Ficha fictícia',follow_up:'2026-12-30'});
+  await expect('agent','sac/conversations/a/tag',{label:'Fictício',remove:false});
+  await expect('agent','sac/conversations/a/tag',{label:'<script>',remove:false},400);
+  const profile=await expect('agent','sac/conversations/a');
+  assert.equal(profile.profile.priority,'urgente');assert.deepEqual(profile.tags,['Fictício']);
+  assert.ok(profile.activity.some(x=>x.action==='profile'));
+  assert.equal((await expect('agent','sac/search?q=Mensagem&tag=Fict%C3%ADcio')).items.length,1);
+  assert.equal((await expect('other','sac/search?q=Mensagem&tag=Fict%C3%ADcio')).items.length,0);
+  const preview=await expect('agent','sac/conversations/a/triage',{});
+  assert.equal(preview.sending,false);assert.equal(preview.mode,'preview');
+  await expect('agent','sac/conversations/a/tag',{label:'Fictício',remove:true});
+  assert.equal((await expect('agent','sac/search?tag=Fict%C3%ADcio')).items.length,0);
   await expect('agent','conversations/a/status',{status:'open'});
   await expect('agent','conversations/a/draft',{body:'Após reabertura'});
   sql.prepare("UPDATE wa_access SET active=0 WHERE uid='agent'").run();

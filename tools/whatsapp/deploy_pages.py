@@ -23,7 +23,7 @@ FIREBASE = "fb-sac---teste"
 REPO = "jowjow007/SISTEMA-FB"
 BRANCH = "refs/heads/feature/fb-whatsapp-ai"
 ASSETS = ("index.html", "app.js", "app.css", "model.js",
-          "homologacao.html", "homologacao.js", "homologacao.css")
+          "homologacao.html", "homologacao.js", "homologacao.css", "sac-ui.js")
 ROOT = Path(__file__).resolve().parent
 PUBLIC_FIELDS = {"apiKey", "authDomain", "projectId", "appId", "storageBucket",
                  "messagingSenderId", "measurementId"}
@@ -165,6 +165,10 @@ def main():
         directory.mkdir()
         for name in ASSETS:
             shutil.copyfile(ROOT / name, directory / name)
+        logo = ROOT.parent.parent / "assets" / "logo-dark-small.png"
+        if not logo.is_file() or not logo.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            fail("Official FB logo not found; no deployment.")
+        shutil.copyfile(logo, directory / "logo-fb.png")
         (directory / "config.js").write_bytes(raw_config)
         # Explicit project and its existing Pages branch. No Worker, DNS, or
         # other Pages project is targeted. The repo remains on the test branch.
@@ -177,7 +181,7 @@ def main():
         if result.returncode:
             fail(f"Pages upload failed (exit {result.returncode}); output suppressed to protect credentials.")
         print("Upload accepted. Checking existing homologation URL.", flush=True)
-        expected = {name: (directory / name).read_bytes() for name in (*ASSETS, "config.js")}
+        expected = {name: (directory / name).read_bytes() for name in (*ASSETS, "logo-fb.png", "config.js")}
         for attempt in range(12):
             try:
                 # Pages serves .html files at extensionless routes.
@@ -186,7 +190,7 @@ def main():
                     path = "/homologacao" if name == "homologacao.html" else "/" if name == "index.html" else "/" + name
                     observed[name] = read_url(ORIGIN + path + "?verify=" + os.getenv("GITHUB_SHA", "check"))
                 if observed == expected:
-                    print("Published eight static assets verified byte-for-byte, including unchanged public Firebase settings.", flush=True)
+                    print("Published static assets verified byte-for-byte, including unchanged public Firebase settings.", flush=True)
                     return
             except RuntimeError:
                 pass

@@ -1,9 +1,12 @@
+import {createSacUI} from './sac-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const setStatus=(msg,error=false)=>{$('status').textContent=msg;$('status').classList.toggle('error',error);};
 let settings,auth,firebase,me,selected=null,items=[],departments=[],busy=false,polling=false,epoch=0,selectionEpoch=0,departmentChoice=null;
+let sac;
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 function clear(){
+  sac?.clear();
   labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;if($('aiLab').open)$('aiLab').close();$('labResult').hidden=true;$('labOutput').textContent='';$('labSources').replaceChildren();
   epoch++;selectionEpoch++;selected=null;departmentChoice=null;items=[];departments=[];me=null;
   for(const id of ['inbox','timeline','details','approval'])$(id).replaceChildren();
@@ -23,9 +26,10 @@ function renderList(){
   const term=$('search').value.toLowerCase();
   const state=$('queueFilter').value,dept=$('departmentFilter').value;
   $('inboxSummary').replaceChildren(...[['Abertos','open'],['Fila','waiting'],['Finalizados','resolved']].map(([label,key])=>{const b=button(label+' '+items.filter(c=>c.status===key).length,()=>{$('queueFilter').value=key;renderList();});b.className='summary-count';return b;}));
-  $('inbox').replaceChildren(...items.filter(c=>c.name.toLowerCase().includes(term)&&(!dept||c.department_id===dept)&&(!state||(state==='mine'?c.assigned_uid===me?.uid:c.status===state))).map(c=>{
-    const b=button('',async()=>{selected=c.id;departmentChoice=null;selectionEpoch++;$('body').value='';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Carregando…';renderList();try{await refreshThread();}catch(e){setStatus(e.message,true);}});
-    b.className='contact'+(c.id===selected?' active':'');b.append(el('span','avatar',c.name.slice(0,2).toUpperCase()),el('span','',c.name+' · '+({open:'Aberto',waiting:'Fila',resolved:'Finalizado'}[c.status]||c.status)));return b;
+  $('inbox').replaceChildren(...items.filter(c=>(sac?.enabled()||c.name.toLowerCase().includes(term))&&(!dept||c.department_id===dept)&&(!state||(state==='mine'?c.assigned_uid===me?.uid:c.status===state))).map(c=>{
+    const b=button('',async()=>{selected=c.id;departmentChoice=null;selectionEpoch++;sac?.select(c.id);$('body').value='';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Carregando…';renderList();try{await refreshThread();}catch(e){setStatus(e.message,true);}});
+    b.className='contact'+(c.id===selected?' active':'');const label=el('span','contact-label',c.name);label.append(el('small','contact-status',({open:'Aberto',waiting:'Fila',resolved:'Finalizado'}[c.status]||c.status)));
+    b.append(el('span','avatar',c.name.slice(0,2).toUpperCase()),label);if(c.priority==='urgente'||c.priority==='alta')b.append(el('span','priority '+c.priority,c.priority==='urgente'?'Urgente':'Alta'));return b;
   }));
   if(!$('inbox').children.length)$('inbox').append(el('p','empty','Nenhum atendimento corresponde aos filtros.'));
 }
@@ -52,7 +56,7 @@ function renderThread(data){
   const transfer=button('Transferir',()=>mutate('transfer',{department:dep.value}),(!owner&&!manager)||!dep.value);
   dep.addEventListener('change',()=>{departmentChoice=dep.value;transfer.disabled=(!owner&&!manager)||!dep.value;});
   const d=detail('Departamento','');d.append(dep,transfer);$('details').append(d,button(c.status==='resolved'?'Reabrir':'Finalizar',()=>mutate('status',{status:c.status==='resolved'?'open':'resolved'}),!owner&&!manager));
-  $('compose').hidden=false;$('generate').disabled=!canOperate||!data.canGenerate;$('saveDraft').disabled=!canOperate;
+  $('compose').hidden=false;sac?.canOperate(canOperate);$('generate').disabled=!canOperate||!data.canGenerate;$('saveDraft').disabled=!canOperate;
   const ap=$('approval');ap.replaceChildren();
   for(const s of data.suggestions){const box=el('div','approval');box.append(el('p','',s.body),el('small','',(s.kind==='ai'?'Rascunho local':'Rascunho manual')+' · '+({draft:'Pendente',approved:'Aprovada',rejected:'Rejeitada',stale:'Contexto alterado'}[s.state]||s.state)));
     if(s.kind==='ai'){let sources=[];try{sources=JSON.parse(s.source_ids);}catch{}box.append(el('p','muted',sources.length?'Fontes recuperadas: '+sources.join(', '):'Sem fontes recuperadas — revisar com atenção.'));}
@@ -64,10 +68,10 @@ function renderThread(data){
   }
   if(!ap.children.length)ap.append(el('p','muted','Nenhuma sugestão.'));
 }
-async function refreshThread(){const id=selected,ver=selectionEpoch,e=epoch;if(!id)return;try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selectionEpoch&&id===selected)renderThread(data);}catch(err){if(e===epoch&&ver===selectionEpoch){if([403,404].includes(err.status))$('body').value='';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Atendimento indisponível';throw err;}}}
+async function refreshThread(){const id=selected,ver=selectionEpoch,e=epoch;if(!id)return;try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selectionEpoch&&id===selected)renderThread(data);}catch(err){if(e===epoch&&ver===selectionEpoch){if([403,404].includes(err.status)){$('body').value='';sac?.select(null);}$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;$('threadHead').textContent='Atendimento indisponível';throw err;}}}
 async function refresh(){
   if(!me||polling)return;polling=true;const e=epoch;
-  try{const result=await api('/api/inbox');if(e!==epoch)return;items=result.items;if(selected&&!items.some(i=>i.id===selected)){$('body').value='';selected=null;departmentChoice=null;selectionEpoch++;$('threadHead').textContent='Selecione uma conversa';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;}
+  try{const result=await api(sac?.enabled()?'/api/sac/search?'+new URLSearchParams({q:$('search').value.slice(0,100),tag:$('tagFilter').value.slice(0,40)}):'/api/inbox');if(e!==epoch)return;items=result.items;if(selected&&!items.some(i=>i.id===selected)&&!$('search').value&&!$('tagFilter').value){$('body').value='';selected=null;sac?.select(null);departmentChoice=null;selectionEpoch++;$('threadHead').textContent='Selecione uma conversa';$('timeline').replaceChildren();$('details').replaceChildren();$('approval').replaceChildren();$('compose').hidden=true;}
     renderList();await refreshThread();
   }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}finally{polling=false;}
 }
@@ -114,11 +118,12 @@ async function start(){
     firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
     auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
     await firebase.setPersistence(auth,firebase.browserSessionPersistence);
+    sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch})});
     firebase.onAuthStateChanged(auth,async user=>{
       clear();const e=epoch;if(!user)return;
       try{const u=await api('/api/me'),ds=await api('/api/departments');if(e!==epoch)return;
         if(u.stage!=='homologacao')throw new Error('Backend não está em homologação.');
-        me=u;departments=ds.items;for(const d of departments)$('departmentFilter').append(new Option(d.name,d.id));$('sendState').textContent=u.sending?'Envio de teste habilitado':'Envio WhatsApp desativado';$('openLab').hidden=u.role!=='admin';$('identity').textContent=user.email+' · '+me.role;$('workspace').hidden=false;$('session').hidden=false;$('login').hidden=true;setStatus('Ambiente de teste conectado.');await refresh();
+        me=u;departments=ds.items;for(const d of departments)$('departmentFilter').append(new Option(d.name,d.id));$('sendState').textContent=u.sending?'Envio de teste habilitado':'Envio WhatsApp desativado';$('openLab').hidden=u.role!=='admin';$('identity').textContent=user.email+' · '+me.role;$('workspace').hidden=false;$('session').hidden=false;$('login').hidden=true;setStatus('Ambiente de teste conectado.');await sac.load();await refresh();
       }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
     });
     $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
@@ -130,7 +135,7 @@ async function start(){
     $('labRun').addEventListener('click',runLab);
     $('logout').addEventListener('click',()=>firebase.signOut(auth));
     $('refresh').addEventListener('click',()=>refresh().catch(e=>setStatus(e.message,true)));
-    $('search').addEventListener('input',renderList);$('queueFilter').addEventListener('change',renderList);$('departmentFilter').addEventListener('change',renderList);
+    $('search').addEventListener('input',()=>{if(sac?.enabled())sac.search();else renderList();});$('queueFilter').addEventListener('change',renderList);$('departmentFilter').addEventListener('change',renderList);
     $('generate').addEventListener('click',()=>mutate('generate'));
     $('composer').addEventListener('submit',async ev=>{ev.preventDefault();const body=$('body').value.trim();if(!body)return;const action=ev.submitter?.value;if(!['notes','draft'].includes(action))return;const id=selected,ver=selectionEpoch,original=$('body').value;const ok=await mutate(action,{body});if(ok&&id===selected&&ver===selectionEpoch&&$('body').value===original)$('body').value='';});
     setInterval(()=>{if(!document.hidden&&!busy)refresh().catch(e=>setStatus(e.message,true));},5000);

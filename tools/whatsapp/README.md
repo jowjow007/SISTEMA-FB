@@ -35,3 +35,6 @@ A página [homologacao.html](homologacao.html) usa login Firebase e API do Worke
 
 ## Laboratório OpenAI (dados fictícios)
 O administrador de homologação pode acessar um laboratório separado na interface conectada. Três cenários fixos exemplificam recuperação de fontes e geração de texto pela Responses API quando configurada. Não há entrada livre, acesso ao histórico nem envio ao WhatsApp. Consulte [o roteiro de ativação](../../workers/whatsapp/AI-LAB.md). Testes locais simulam a API; não houve chamada real ou implantação.
+
+## Central Secretária FB — evolução do SAC
+A interface autenticada tem a marca oficial FB, busca de mensagens, etiquetas, prioridade, ficha e retorno, respostas rápidas, indicadores por departamento e triagem local sem IA externa. Os novos dados são armazenados nas tabelas aditivas wa_sac_* apenas no D1 de homologação, criadas idempotentemente na primeira chamada autenticada. A visibilidade usa o mesmo filtro por cliente da caixa de atendimento. O envio real e a IA de conversas continuam desativados. Não há conexão com outros números, download de anexos, gateway não oficial, campanhas ou agenda real. Os módulos jurídicos e financeiros existentes do Portal FB não são duplicados.
