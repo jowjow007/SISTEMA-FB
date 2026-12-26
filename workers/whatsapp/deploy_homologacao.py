@@ -163,7 +163,7 @@ def main():
     finally:
         if cfg_path is not None:
             cfg_path.unlink(missing_ok=True)
-    print("Wrangler deployment completed.")
+    print("Wrangler deployment completed; current environment secrets synchronized.")
     verify_deployment(supplied)
 
 
