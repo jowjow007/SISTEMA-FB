@@ -147,9 +147,7 @@ def main():
     finally:
         if cfg_path is not None:
             cfg_path.unlink(missing_ok=True)
-    with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
-        if not json.load(response).get("ok"):
-            fail("Worker health check failed.")
+    print("Wrangler deployment completed.")
     after = api("GET", f"/workers/scripts/{WORKER}/settings")
     current = {b.get("name"): b for b in after.get("bindings", [])}
     if any(current.get(name, {}).get("text") != value for name, value in FIXED.items()):
@@ -164,6 +162,19 @@ def main():
     if not q or not any(c.get("script_name") == WORKER and c.get("dead_letter_queue") == DLQ
                        and c.get("settings", {}).get("max_retries") == 5 for c in q.get("consumers", [])):
         fail("Post-deploy queue consumer not verified.")
+    print("Verified D1 binding, Gemini secret, disabled send/AI flags, queue producer and consumer with five retries and DLQ.")
+    route = api("GET", f"/workers/scripts/{WORKER}/subdomain")
+    if not route.get("enabled"):
+        fail("Worker workers.dev subdomain is not enabled.")
+    print("Verified workers.dev subdomain enabled.")
+    try:
+        with urllib.request.urlopen(BASE + "/health", timeout=30) as response:
+            if not json.load(response).get("ok"):
+                fail("Worker health check failed.")
+    except urllib.error.HTTPError as exc:
+        fail(f"Cloudflare configuration verified, but HTTP health check was refused ({exc.code}); no security settings changed.")
+    except (OSError, ValueError):
+        fail("Cloudflare configuration verified, but HTTP health check did not complete.")
     if all(supplied.values()):
         if any(current.get(name, {}).get("type") != "secret_text" for name in SECRET_NAMES):
             fail("Webhook secrets not verified.")
