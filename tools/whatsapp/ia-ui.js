@@ -11,7 +11,7 @@ export function createIaUI({$,api,setStatus}){
   $('iaTeste').checked=cfg.scope!=='todos';$('iaTodos').checked=cfg.scope==='todos';
   $('iaTodos').disabled=!cfg.allowAll;$('iaTodosNota').hidden=cfg.allowAll;
   $('iaTesteNota').textContent=cfg.testNumbers===1?'1 número de teste cadastrado no servidor, mais o simulador.':cfg.testNumbers+' números de teste cadastrados no servidor, mais o simulador.';
-  $('iaInfo').value=cfg.info||'';
+  $('iaInfo').value=cfg.info||'';count();
   $('iaUso').textContent='Respostas nas últimas 24 h: '+cfg.today+' de '+cfg.dailyMax+' (no máximo '+cfg.convMax+' por conversa).';
  }
  async function open(){
@@ -26,6 +26,7 @@ export function createIaUI({$,api,setStatus}){
   }catch(e){setStatus(e.message,true);}
   finally{saving=false;$('iaSalvar').disabled=false;}
  }
- function bind(){$('iaForm').addEventListener('submit',save);}
+ function count(){const n=$('iaInfo').value.length,max=Number($('iaInfo').maxLength)||20000;$('iaConta').textContent=n.toLocaleString('pt-BR')+' de '+max.toLocaleString('pt-BR')+' caracteres';}
+ function bind(){$('iaForm').addEventListener('submit',save);$('iaInfo').addEventListener('input',count);}
  return {open,bind};
 }

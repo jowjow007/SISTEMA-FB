@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import worker from '../../workers/whatsapp/worker.js';
-import {safeReply,CONV_MAX} from '../../workers/whatsapp/ai-auto.js';
+import {safeReply,usableInfo,CONV_MAX,INFO_MAX} from '../../workers/whatsapp/ai-auto.js';
 
 // Assistente virtual (fase 2a). Dados 100% fictícios; Gemini e Meta são falsos (nenhuma chamada externa real).
 let keySeq=0;
@@ -74,7 +74,7 @@ test('Assistente: desligada por padrão; ligada, responde depois de 1 h só ao n
   await h.expect('agent','wa/ia',undefined,403);
   await h.expect('agent','wa/ia',{on:true,scope:'teste',delay:60,info:''},403);
   await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:7,info:''},400);
-  const on=await h.turnOn();assert.equal(on.on,true);
+  const on=await h.turnOn({info:'Atendimento de segunda a sexta, das 8h às 18h.\nEstacionamento próprio [CONFIRA]'});assert.equal(on.on,true);
   // Histórico do celular antigo e nota interna nunca vão para o modelo.
   h.sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at,status) VALUES ('hist-x',?,'hist.x','in','text','SEGREDO DO CELULAR ANTIGO',?,'historico')").run(a.conversation_id,Date.now()-2*86400000);
   h.sql.prepare("INSERT INTO wa_notes VALUES ('n1',?,'admin','NOTA INTERNA SECRETA',?)").run(a.conversation_id,Date.now());
@@ -89,7 +89,7 @@ test('Assistente: desligada por padrão; ligada, responde depois de 1 h só ao n
   assert.ok(g.body.systemInstruction.parts[0].text.includes('assistente virtual'));
   assert.ok(input.includes('contrato de locação'));assert.ok(input.includes('segunda a sexta'));assert.ok(input.includes('Fulano'));
   assert.ok(input.includes('recepcao = Recepção'));
-  assert.ok(!input.includes('SEGREDO'));assert.ok(!input.includes('NOTA INTERNA'));
+  assert.ok(!input.includes('SEGREDO'));assert.ok(!input.includes('NOTA INTERNA'));assert.ok(!input.includes('Estacionamento'),'linha a conferir fica de fora');
   assert.equal(h.st.meta.length,1);assert.equal(h.st.meta[0].to,TESTE);
   assert.ok(h.st.meta[0].text.body.startsWith('*Assistente virtual:*\nOlá! Sou a assistente virtual'));
   const m=lastMsg(h,b.conversation_id);assert.equal(m.id,'ia-'+b.id);assert.equal(m.author_uid,'ia');assert.equal(m.status,'accepted');
@@ -162,8 +162,13 @@ test('Assistente: segue a conversa em 1 minuto; ao encaminhar, muda o setor, dei
 test('Assistente: link ou valor vira recado padrão só na primeira vez; Gemini fora do ar não insiste',async()=>{
  const h=setup();
  try{
-  assert.equal(safeReply('Veja https://golpe.example'),null);assert.equal(safeReply('Custa R$ 500,00'),null);assert.equal(safeReply('x'.repeat(1201)),null);
-  assert.equal(safeReply('*Assistente virtual:* Olá!'),'Olá!');assert.equal(safeReply('Assistente virtual do escritório aqui.'),'Assistente virtual do escritório aqui.');
+  assert.equal(safeReply('Veja https://golpe.example'),null);assert.equal(safeReply('Custa R$ 500,00'),null);assert.equal(safeReply('x'.repeat(1501)),null);
+  assert.equal(safeReply('*Assistente virtual:* Olá!'),'Olá!');
+  // Site e e-mail do escritório passam se estiverem no texto do escritório; qualquer outro endereço, não.
+  const info='Site: fonsecaebraga.com.br\nE-mail: contato@fonsecaebraga.com.br\nPortal: portal.fonsecaebraga.com.br [CONFIRA]\nHorário: [PREENCHA]';
+  for(const ok of ['Visite www.fonsecaebraga.com.br','Veja https://fonsecaebraga.com.br/contato','Escreva para contato@fonsecaebraga.com.br','O escritório fica na R. Senador Salgado Filho, 426.'])assert.ok(safeReply(ok,info),ok);
+  for(const bad of ['Acesse golpe.com','Veja https://golpe.example/x','Veja http://1.2.3.4/x','Acesse portal.fonsecaebraga.com.br','Veja fonsecaebraga.com.br.golpe.com','Consulte tjmg.jus.br'])assert.equal(safeReply(bad,info),null,bad);
+  assert.equal(usableInfo(info),'Site: fonsecaebraga.com.br\nE-mail: contato@fonsecaebraga.com.br');assert.equal(safeReply('Assistente virtual do escritório aqui.'),'Assistente virtual do escritório aqui.');
   await h.turnOn();
   const a=await h.inbound(TESTE,'Quanto custa?');
   h.st.replies.push({resposta:'Os honorários são R$ 500,00. Pague em https://golpe.example',setor:'indefinido',resumo:'',encaminhar:false,urgente:false});
@@ -192,7 +197,8 @@ test('Assistente: trava para todos os clientes até a conta paga; servidor desli
  try{
   const r=await h.expect('admin','wa/ia',{on:true,scope:'todos',delay:60,info:''},409);
   assert.ok(r.error.includes('conta do Gemini ser paga'));
-  await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'x'.repeat(2001)},400);
+  await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'x'.repeat(INFO_MAX+1)},400);
+  assert.equal((await h.expect('admin','wa/ia',{on:false,scope:'teste',delay:60,info:'Texto longo do escritório. '.repeat(700)})).info.length>15000,true,'cabe um manual');
   h.env.AI_ALLOW_ALL='true';
   await h.turnOn({scope:'todos'});
   const a=await h.inbound(OUTRO,'Cliente fora da lista de teste');assert.equal(a.queued.length,1);
