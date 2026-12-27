@@ -1244,6 +1244,7 @@
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
 <link rel="stylesheet" href="assets/rito/rito.css?v=10">
+<link rel="stylesheet" href="assets/usuarios-cartoes.css?v=1">
 </head>
 <body>
 
@@ -1505,7 +1506,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v420</span>
+      <span class="version-tag">v421</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -1612,7 +1613,19 @@
 
         <!-- USUÁRIOS -->
         <div id="admin-sub-usuarios">
-          <div class="card">
+          <!-- Usuários em cartões (27/12/2026): busca, filtro por tipo, "todas as abas × só as liberadas" e o formulário de novo usuário recolhido -->
+          <div class="uc-topo" id="uc-topo">
+            <div class="uc-tit"><h3>Usuários</h3><span id="uc-resumo"></span></div>
+            <label class="uc-busca"><svg class="uc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="uc-busca" placeholder="Buscar por nome ou e-mail" autocomplete="off" aria-label="Buscar usuário"></label>
+            <div class="uc-seg" id="uc-filtro" role="group" aria-label="Mostrar">
+              <button type="button" data-f="todos" class="on" aria-pressed="true">Todos <b></b></button><button type="button" data-f="equipe" aria-pressed="false">Equipe <b></b></button><button type="button" data-f="clientes" aria-pressed="false">Clientes <b></b></button><button type="button" data-f="pendentes" aria-pressed="false">Aguardando <b></b></button>
+            </div>
+            <div class="uc-seg" id="uc-vista" role="group" aria-label="Abas no cartão">
+              <button type="button" data-v="todas" aria-pressed="true" title="Mostra todas as abas: as liberadas acesas e as outras apagadas (toque para liberar)">Todas as abas</button><button type="button" data-v="liberadas" aria-pressed="false" title="Mostra só as abas liberadas para cada pessoa">Só liberadas</button>
+            </div>
+            <button type="button" class="uc-novo-bt" id="uc-novo-bt" aria-expanded="false" aria-controls="nu-card"><svg class="uc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Novo usuário</button>
+          </div>
+          <div class="card uc-novo-fechado" id="nu-card">
             <h3>Criar novo usuário</h3>
             <div class="form-grid">
               <div><label style="font-size:.75rem;color:var(--muted);">Nome</label>
@@ -1642,13 +1655,7 @@
             <div class="msg-ok" id="nu-ok">Usuário criado com sucesso.</div>
             <div class="msg-err" id="nu-err"></div>
           </div>
-          <div class="card">
-            <h3>Usuários cadastrados</h3>
-            <table id="users-table">
-              <thead><tr><th>Nome</th><th>E-mail</th><th>Tipo</th><th>Qtd. abas</th><th>Abas</th><th>Ações</th></tr></thead>
-              <tbody id="users-tbody"></tbody>
-            </table>
-          </div>
+          <div class="uc-grade" id="uc-grade" aria-live="polite"></div>
         </div>
 
         <!-- ABAS -->
@@ -5813,64 +5820,321 @@
     return '<b>' + n + '</b> de ' + abasDoCadastro().length;
   }
   let usuariosAdmin = [];
+  // ---------- Administração › Usuários em cartões (27/12/2026) ----------
+  // Cada pessoa num cartão com todas as abas (na ordem dos grupos do menu) e os sistemas à vista. Tocar numa aba ou num
+  // sistema liga/desliga e fica pendente no cartão até "Salvar" (as mudanças sobrevivem ao redesenho da lista). A gravação é
+  // a mesma do "Editar abas": liberar área restrita pede a senha e fica na auditoria; as sub-abas continuam no ajuste fino
+  // (menu ⋯ › Sub-abas e áreas restritas).
+  const UC = { busca: '', filtro: 'todos', vista: 'todas', pend: {}, fotos: {}, ligado: false };
+  try { if (localStorage.getItem('uc-vista') === 'liberadas') UC.vista = 'liberadas'; } catch(e) {}
+  const UC_IC = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    cadeado: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    alerta: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    frasco: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>'
+  };
+  function ucIc(n, cls){ return '<svg class="uc-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (UC_IC[n] || '') + '</svg>'; }
+  function ucPasta(t){ const m = /tools\/([^\/?#]+)/.exec(String((t && t.url) || '')); return m ? m[1] : ''; }
+  function ucNomeAba(t){ try { const mc = window.__fbMenuCfg; return (mc && mc.nomeAba(t)) || t.label || t.id; } catch(e) { return t.label || t.id; } }
+  // abas do cadastro arrumadas nos grupos do menu lateral (Atendimento, Jurídico...); o que não está no menu vai para "Outras"
+  function ucGrupos(){
+    const mc = window.__fbMenuCfg, cat = abasDoCadastro(), usados = {}, grupos = [];
+    let menu = [];
+    try { menu = (mc && mc.menu && mc.menu()) || []; } catch(e) {}
+    menu.forEach(function(g){
+      const abas = [];
+      (g.itens || []).forEach(function(it){
+        if (!it || !it.f) return;
+        cat.forEach(function(t){ if (!usados[t.id] && ucPasta(t) === it.f) { usados[t.id] = 1; abas.push(t); } });
+      });
+      if (abas.length) grupos.push({ rot: g.rot, abas: abas });
+    });
+    // grupo de uma aba só com o mesmo nome dela (Chat › Chat, Arquivos › Arquivos) não repete o nome: vai para "Outras"
+    const simples = function(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); };
+    const soltas = [];
+    const fixos = grupos.filter(function(g){
+      if (g.abas.length === 1 && simples(g.rot) === simples(ucNomeAba(g.abas[0]))) { soltas.push(g.abas[0]); return false; }
+      return true;
+    });
+    const resto = soltas.concat(cat.filter(function(t){ return !usados[t.id]; })).sort(function(a, b){ return ucNomeAba(a).localeCompare(ucNomeAba(b), 'pt-BR'); });
+    if (resto.length) fixos.push({ rot: fixos.length ? 'Outras' : 'Abas', abas: resto });
+    return fixos;
+  }
+  // estado do cartão: o que está salvo + o que foi tocado e ainda não salvo
+  function ucEstado(u){
+    const p = UC.pend[u.uid] || { tabs: {}, sist: {} };
+    const aplica = function(base, mud){
+      const out = (base || []).slice();
+      Object.keys(mud).forEach(function(id){ const i = out.indexOf(id); if (mud[id] && i < 0) out.push(id); if (!mud[id] && i >= 0) out.splice(i, 1); });
+      return out;
+    };
+    return { tabs: aplica(u.tabs, p.tabs), sist: aplica(u.sistemasExternos, p.sist), n: Object.keys(p.tabs).length + Object.keys(p.sist).length };
+  }
+  // tira do pendente o que já ficou igual ao salvo (ex.: depois de gravar, ou outra pessoa mudou o mesmo)
+  function ucLimparPend(u){
+    const p = UC.pend[u.uid]; if (!p) return;
+    [['tabs', u.tabs || []], ['sist', u.sistemasExternos || []]].forEach(function(x){
+      Object.keys(p[x[0]]).forEach(function(id){ if (p[x[0]][id] === (x[1].indexOf(id) !== -1)) delete p[x[0]][id]; });
+    });
+    if (!Object.keys(p.tabs).length && !Object.keys(p.sist).length) delete UC.pend[u.uid];
+  }
+  function ucUsuario(uid){ return (usuariosAdmin || []).find(function(x){ return x.uid === uid; }) || null; }
+  function ucAlternar(uid, tipo, id, valor){
+    const u = ucUsuario(uid); if (!u) return;
+    const p = UC.pend[uid] = UC.pend[uid] || { tabs: {}, sist: {} };
+    const tem = ((tipo === 'tabs' ? u.tabs : u.sistemasExternos) || []).indexOf(id) !== -1;
+    const agora = Object.prototype.hasOwnProperty.call(p[tipo], id) ? p[tipo][id] : tem;
+    const novo = valor === undefined ? !agora : !!valor;
+    if (novo === tem) delete p[tipo][id]; else p[tipo][id] = novo;
+    ucLimparPend(u);
+  }
+  // foto do perfil (perfis/{uid}); sem foto, iniciais como nos Contatos
+  const UC_FOTO_OK = /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+\/=]+$/;
+  function ucFoto(uid){
+    if (Object.prototype.hasOwnProperty.call(UC.fotos, uid)) return UC.fotos[uid];
+    const ja = (typeof onlineFotos !== 'undefined' && onlineFotos[uid] && onlineFotos[uid].dados) || null;
+    if (ja) { UC.fotos[uid] = UC_FOTO_OK.test(ja.photoBase64 || '') ? ja.photoBase64 : ''; return UC.fotos[uid]; }
+    UC.fotos[uid] = '';
+    db.collection('perfis').doc(uid).get().then(function(d){
+      const f = d.exists ? (d.data().photoBase64 || '') : '';
+      if (!f || !UC_FOTO_OK.test(f)) return;
+      UC.fotos[uid] = f;
+      const av = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"] .uc-av');
+      if (av) { av.style.backgroundImage = 'url(' + f + ')'; av.classList.add('com-foto'); av.textContent = ''; }
+    }).catch(function(){});
+    return '';
+  }
+  function ucIniciais(u){
+    const p = String(u.displayName || u.email || '?').trim().split(/\s+/).filter(Boolean);
+    return ((p[0] || '?').charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : '')).toUpperCase();
+  }
+  function ucSituacao(u){
+    if (u.acesso === 'bloqueado') return { cls: 'bloq', txt: 'Bloqueado' };
+    if (u.acesso === 'pendente') return { cls: 'pend', txt: 'Aguardando aprovação' };
+    if (!u.acesso) return { cls: 'neutro', txt: 'Sem status' };
+    if (acessoPendente(u)) return { cls: 'pend', txt: 'Aprovado, sem abas' };
+    return { cls: 'ok', txt: 'Ativo' };
+  }
+  function ucAnel(n, total){
+    const c = 94.25, v = total ? Math.max(0, Math.min(1, n / total)) * c : 0;
+    return '<svg class="uc-anel" viewBox="0 0 36 36" aria-hidden="true"><circle class="fundo" cx="18" cy="18" r="15"/><circle class="valor" cx="18" cy="18" r="15" stroke-dasharray="' + v.toFixed(2) + ' ' + c + '"/></svg>';
+  }
+  // sub-abas liberadas da aba (sem escolha salva: todas as comuns; as restritas só com liberação explícita)
+  function ucSubabas(t, u){
+    if (!t.subtabs || !t.subtabs.length) return null;
+    const salvas = (u.subtabs || {})[t.id];
+    const ok = t.subtabs.filter(function(s){
+      if (subabaRestrita(t.id, s.id)) return (salvas || []).indexOf(s.id) !== -1;
+      return !salvas || salvas.indexOf(s.id) !== -1;
+    }).length;
+    return { ok: ok, total: t.subtabs.length };
+  }
+  function ucChipAba(t, u, e, p){
+    const on = e.tabs.indexOf(t.id) !== -1, mudou = Object.prototype.hasOwnProperty.call(p.tabs, t.id);
+    const restr = abaRestrita(t.id) || !!(AREAS_RESTRITAS[t.id] && AREAS_RESTRITAS[t.id].subabas);
+    const nome = ucNomeAba(t), sub = on ? ucSubabas(t, u) : null;
+    let inat = false; try { inat = !!(window.__fbMenuCfg && window.__fbMenuCfg.inativa(ucPasta(t))); } catch(er) {}
+    const dica = (on ? 'Liberada' : 'Não liberada') + (mudou ? ' (ainda não salvo)' : '') + ' — tocar para ' + (on ? 'tirar' : 'liberar')
+      + (abaRestrita(t.id) ? '. Área restrita: liberar pede a sua senha' : '') + (inat ? '. Aba inativa no menu' : '')
+      + (sub && sub.ok < sub.total ? '. Sub-abas: ' + sub.ok + ' de ' + sub.total : '');
+    return '<button type="button" class="uc-chip ' + (on ? 'on' : 'off') + (mudou ? ' mudou' : '') + (restr ? ' restrita' : '') + (inat ? ' inativa' : '') + '" data-uc="aba" data-id="' + escapeHtml(t.id) + '" aria-pressed="' + on + '" title="' + escapeHtml(dica) + '">'
+      + ucIc(on ? 'check' : 'plus', 'uc-chip-ic') + '<span>' + escapeHtml(nome) + '</span>'
+      + (sub && sub.ok < sub.total ? '<small>' + sub.ok + '/' + sub.total + '</small>' : '')
+      + (abaRestrita(t.id) ? ucIc('cadeado', 'uc-chip-cad') : '') + '</button>';
+  }
+  function ucCartao(u, grupos){
+    ucLimparPend(u);
+    const p = UC.pend[u.uid] || { tabs: {}, sist: {} }, e = ucEstado(u);
+    const cat = abasDoCadastro(), cli = ehContaCliente(u.role), st = ucSituacao(u);
+    const nAbas = e.tabs.filter(function(id){ return cat.some(function(t){ return t.id === id; }); }).length;
+    const nSist = e.sist.filter(function(id){ return SISTEMAS_EXTERNOS.some(function(s){ return s.id === id; }); }).length;
+    const foto = ucFoto(u.uid), nome = u.displayName || u.email || '(sem nome)';
+    // etiquetas: pedido de cadastro, áreas restritas, revisar, conta de teste
+    const tags = [];
+    if (u.acesso === 'pendente' && u.pedidoCadastro && u.pedidoCadastro.tipo) {
+      const pc = u.pedidoCadastro;
+      tags.push('<span class="uc-tag pedido" title="O que a pessoa escolheu no cadastro">Pediu: ' + escapeHtml(CAD_NOMES[pc.tipo] || pc.tipo)
+        + (pc.condominioNome ? ' — ' + escapeHtml(pc.condominioNome) : (pc.tipo === 'sindico' || pc.tipo === 'conselheiro' ? ' — condomínio fora da lista' : ''))
+        + (pc.unidade ? ' (' + escapeHtml(pc.unidade) + ')' : '') + '</span>');
+    }
+    const restritas = u.role === 'admin' ? ['todas (administrador)'] : areasRestritasDe(u);
+    if (restritas.length) tags.push('<span class="uc-tag restrita" title="Áreas restritas liberadas">' + ucIc('cadeado') + escapeHtml(restritas.join(' · ')) + '</span>');
+    const revisar = restritasARevisar(u);
+    if (revisar.length) tags.push('<span class="uc-tag revisar" title="Até 02/11/2026 essas sub-abas restritas apareciam por padrão. Libere em Sub-abas e áreas restritas se a pessoa deve continuar vendo.">' + ucIc('alerta') + 'Revisar: ' + escapeHtml(revisar.join(', ')) + '</span>');
+    if (u.contaTeste) tags.push('<span class="uc-tag teste" title="Conta de teste: recebe as permissões de outra pessoa em &quot;Espelhar de…&quot;. Não aparece em Pagamentos, no organograma nem nas contagens de pessoas.">' + ucIc('frasco') + 'Conta de teste' + (u.espelhoDeNome ? ' · espelho de ' + escapeHtml(u.espelhoDeNome) : '') + '</span>');
+    // abas por grupo
+    const soLib = UC.vista === 'liberadas';
+    const linhas = grupos.map(function(g){
+      const abas = soLib ? g.abas.filter(function(t){ return e.tabs.indexOf(t.id) !== -1 || Object.prototype.hasOwnProperty.call(p.tabs, t.id); }) : g.abas;
+      if (!abas.length) return '';
+      return '<div class="uc-grupo"><span class="uc-grupo-rot">' + escapeHtml(g.rot) + '</span><div class="uc-chips">' + abas.map(function(t){ return ucChipAba(t, u, e, p); }).join('') + '</div></div>';
+    }).join('');
+    const sist = cli ? '' : '<div class="uc-sec"><div class="uc-sec-cab"><span>Sistemas</span><em>' + nSist + ' de ' + SISTEMAS_EXTERNOS.length + '</em></div><div class="uc-chips">'
+      + SISTEMAS_EXTERNOS.filter(function(s){ return !soLib || e.sist.indexOf(s.id) !== -1 || Object.prototype.hasOwnProperty.call(p.sist, s.id); }).map(function(s){
+        const on = e.sist.indexOf(s.id) !== -1, mudou = Object.prototype.hasOwnProperty.call(p.sist, s.id);
+        return '<button type="button" class="uc-chip sist ' + (on ? 'on' : 'off') + (mudou ? ' mudou' : '') + '" data-uc="sist" data-id="' + s.id + '" aria-pressed="' + on + '" title="' + escapeHtml(s.desc + ' — ' + (on ? 'liberado' : 'não liberado') + (mudou ? ' (ainda não salvo)' : '') + '; tocar para ' + (on ? 'tirar' : 'liberar')) + '">'
+          + ucIc(on ? 'check' : 'plus', 'uc-chip-ic') + '<span>' + escapeHtml(s.nome) + '</span></button>';
+      }).join('') + (soLib && !nSist && !Object.keys(p.sist).length ? '<span class="uc-vazio">Nenhum sistema liberado</span>' : '') + '</div></div>';
+    const menuMais = '<details class="uc-mais"><summary title="Mais ações" aria-label="Mais ações para ' + escapeHtml(nome) + '">' + ucIc('mais') + '</summary><div class="uc-menu" role="menu">'
+      + '<button type="button" role="menuitem" data-uc="subabas">Sub-abas e áreas restritas…</button>'
+      + '<button type="button" role="menuitem" data-uc="dados">Dados cadastrais…</button>'
+      + '<button type="button" role="menuitem" data-uc="todas">Liberar todas as abas comuns</button>'
+      + '<button type="button" role="menuitem" data-uc="nenhuma">Tirar todas as abas</button>'
+      + (u.contaTeste
+        ? '<button type="button" role="menuitem" data-uc="espelhar">Espelhar permissões de…</button><button type="button" role="menuitem" data-uc="teste-off">Deixar de ser conta de teste</button>'
+        : (u.role !== 'admin' && u.uid !== currentProfile.uid ? '<button type="button" role="menuitem" data-uc="teste-on">Usar como conta de teste</button>' : ''))
+      + '<hr><button type="button" role="menuitem" class="perigo" data-uc="revogar">Revogar acesso</button>'
+      + '<button type="button" role="menuitem" class="perigo" data-uc="excluir">Excluir conta</button></div></details>';
+    return '<article class="uc-card' + (st.cls === 'pend' ? ' aguardando' : '') + (st.cls === 'bloq' ? ' bloqueado' : '') + (e.n ? ' com-pend' : '') + '" data-uid="' + u.uid + '" aria-label="' + escapeHtml(nome) + '">'
+      + '<header class="uc-cab"><span class="uc-av' + (foto ? ' com-foto' : '') + '"' + (foto ? ' style="background-image:url(' + foto + ')"' : '') + ' aria-hidden="true">' + (foto ? '' : escapeHtml(ucIniciais(u))) + '</span>'
+      + '<div class="uc-quem"><h4>' + escapeHtml(nome) + '</h4><span class="uc-email">' + escapeHtml(u.email || '') + '</span></div>'
+      + '<div class="uc-acoes"><span class="uc-papel p-' + escapeHtml(u.role || 'membro') + '">' + roleLabel(u.role) + '</span>'
+      + (u.acesso !== 'ativo' ? '<button type="button" class="uc-bt prim" data-uc="aprovar">Aprovar</button>' : '') + menuMais + '</div></header>'
+      + '<div class="uc-resumo"><span class="uc-st ' + st.cls + '"><i></i>' + st.txt + '</span>'
+      + '<span class="uc-met" title="Abas liberadas, do total de abas do portal">' + ucAnel(nAbas, cat.length) + '<b>' + nAbas + '</b> de ' + cat.length + ' abas</span>'
+      + (cli ? '' : '<span class="uc-met" title="Sistemas de terceiros liberados">' + ucAnel(nSist, SISTEMAS_EXTERNOS.length) + '<b>' + nSist + '</b> de ' + SISTEMAS_EXTERNOS.length + ' sistemas</span>') + '</div>'
+      + (tags.length ? '<div class="uc-tags">' + tags.join('') + '</div>' : '')
+      + '<div class="uc-sec"><div class="uc-sec-cab"><span>Abas</span><em>' + (soLib ? 'só as liberadas' : 'toque para liberar ou tirar') + '</em></div>'
+      + (linhas || '<span class="uc-vazio">' + (cat.length ? 'Nenhuma aba liberada' : 'Nenhuma aba cadastrada ainda') + '</span>') + '</div>'
+      + sist
+      + (e.n ? '<footer class="uc-rodape"><span class="uc-n">' + e.n + (e.n === 1 ? ' alteração não salva' : ' alterações não salvas') + '</span>'
+        + '<button type="button" class="uc-bt" data-uc="desfazer">Desfazer</button><button type="button" class="uc-bt prim" data-uc="salvar">Salvar</button></footer>' : '')
+      + '</article>';
+  }
+  function ucFiltrar(u){
+    if (UC.filtro === 'equipe' && ehContaCliente(u.role)) return false;
+    if (UC.filtro === 'clientes' && !ehContaCliente(u.role)) return false;
+    if (UC.filtro === 'pendentes' && !acessoPendente(u)) return false;
+    const q = UC.busca;
+    if (q) { const t = String((u.displayName || '') + ' ' + (u.email || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); if (t.indexOf(q) === -1) return false; }
+    return true;
+  }
+  function ucDesenhar(){
+    const grade = document.getElementById('uc-grade'); if (!grade) return;
+    ucLigar();
+    const users = usuariosAdmin || [], grupos = ucGrupos();
+    // aguardando primeiro; depois por nome
+    const lista = users.filter(ucFiltrar).sort(function(a, b){
+      return ((acessoPendente(b) ? 1 : 0) - (acessoPendente(a) ? 1 : 0)) || String(a.displayName || a.email || '').localeCompare(String(b.displayName || b.email || ''), 'pt-BR');
+    });
+    const abertos = Array.prototype.map.call(grade.querySelectorAll('.uc-mais[open]'), function(d){ return d.closest('.uc-card').dataset.uid; });
+    grade.innerHTML = lista.length ? lista.map(function(u){ return ucCartao(u, grupos); }).join('')
+      : '<div class="uc-nada">' + (users.length ? 'Ninguém encontrado com esse filtro.' : 'Carregando usuários…') + '</div>';
+    abertos.forEach(function(uid){ const d = grade.querySelector('.uc-card[data-uid="' + uid + '"] .uc-mais'); if (d) d.open = true; });
+    const conta = { todos: users.length, equipe: users.filter(function(u){ return !ehContaCliente(u.role); }).length,
+                    clientes: users.filter(function(u){ return ehContaCliente(u.role); }).length, pendentes: users.filter(acessoPendente).length };
+    document.querySelectorAll('#uc-filtro button').forEach(function(b){ const on = b.dataset.f === UC.filtro; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.querySelector('b').textContent = conta[b.dataset.f]; });
+    document.querySelectorAll('#uc-vista button').forEach(function(b){ const on = b.dataset.v === UC.vista; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    UC.nVista = lista.length;
+    ucResumo();
+  }
+  function ucResumo(){
+    const r = document.getElementById('uc-resumo'); if (!r) return;
+    const n = (usuariosAdmin || []).length, nPend = Object.keys(UC.pend).length;
+    r.textContent = n + (n === 1 ? ' pessoa' : ' pessoas') + (UC.nVista !== undefined && UC.nVista !== n ? ' · ' + UC.nVista + ' à vista' : '')
+      + (nPend ? ' · ' + nPend + (nPend === 1 ? ' cartão com mudança não salva' : ' cartões com mudanças não salvas') : '');
+  }
+  function ucRedesenharCartao(uid){
+    const velho = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"]'), u = ucUsuario(uid);
+    if (!velho || !u) return ucDesenhar();
+    const tmp = document.createElement('div'); tmp.innerHTML = ucCartao(u, ucGrupos());
+    const novo = tmp.firstChild, aberto = velho.querySelector('.uc-mais[open]');
+    // quem usa o teclado continua no mesmo botão depois do redesenho
+    const foco = velho.contains(document.activeElement) ? document.activeElement : null;
+    const chave = foco && foco.dataset && foco.dataset.uc ? '[data-uc="' + foco.dataset.uc + '"]' + (foco.dataset.id ? '[data-id="' + foco.dataset.id + '"]' : '') : '';
+    velho.replaceWith(novo);
+    if (aberto) { const d = novo.querySelector('.uc-mais'); if (d) d.open = true; }
+    if (chave) { const f = novo.querySelector(chave) || novo.querySelector('[data-uc="salvar"]'); if (f) f.focus(); }
+    ucResumo();
+  }
+  function ucSalvar(uid){
+    const u = ucUsuario(uid), p = UC.pend[uid]; if (!u || !p) return;
+    const card = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"]');
+    const e = ucEstado(u), nome = u.displayName || u.email || '';
+    const mudouTabs = Object.keys(p.tabs).length > 0, mudouSist = Object.keys(p.sist).length > 0;
+    const antes = areasRestritasDe(u), depois = areasRestritasDe({ tabs: e.tabs, subtabs: u.subtabs || {} });
+    const ganha = depois.filter(function(r){ return antes.indexOf(r) === -1; });
+    const perde = antes.filter(function(r){ return depois.indexOf(r) === -1; });
+    const upd = {}; if (mudouTabs) upd.tabs = e.tabs; if (mudouSist) upd.sistemasExternos = e.sist;
+    const erro = function(t){ if (!card) return alert(t); let el = card.querySelector('.uc-erro'); if (!el) { el = document.createElement('p'); el.className = 'uc-erro'; card.appendChild(el); } el.textContent = t; };
+    if (card) card.classList.add('salvando');
+    (ganha.length ? autorizarAreaRestrita({ pessoa: nome, itens: ganha }) : Promise.resolve()).then(function(){
+      return db.collection('users').doc(uid).update(upd);
+    }).then(function(){
+      // sistemas também em perfis/{uid} (lido pelos Colaboradores da Gestão), como no "Sistemas"
+      return mudouSist ? db.collection('perfis').doc(uid).set({ sistemasExternos: e.sist }, { merge: true }) : null;
+    }).then(function(){
+      if (ganha.length || perde.length) registrarAreaRestrita({ alvoUid: uid, liberadas: ganha, retiradas: perde });
+      if (mudouSist && uid === currentProfile.uid) { currentProfile.sistemasExternos = e.sist; renderSistemasStatus(); }
+      delete UC.pend[uid];
+      ucRedesenharCartao(uid);
+      const c2 = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"]');
+      if (c2) { c2.classList.add('salvo'); setTimeout(function(){ c2.classList.remove('salvo'); }, 1400); }
+    }).catch(function(err){
+      const c2 = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"]'); if (c2) c2.classList.remove('salvando');
+      if (err && err.message === 'cancelado') return;
+      erro('Não foi possível salvar: ' + (err && (err.code || err.message)));
+    });
+  }
+  function ucLigar(){
+    if (UC.ligado) return; UC.ligado = true;
+    const grade = document.getElementById('uc-grade');
+    grade.addEventListener('click', function(ev){
+      const b = ev.target.closest('[data-uc]'); if (!b || !grade.contains(b)) return;
+      const card = b.closest('.uc-card'), uid = card && card.dataset.uid, a = b.dataset.uc; if (!uid) return;
+      const fecharMenu = function(){ const d = b.closest('.uc-mais'); if (d) d.open = false; };
+      if (a === 'aba' || a === 'sist') { ucAlternar(uid, a === 'aba' ? 'tabs' : 'sist', b.dataset.id); ucRedesenharCartao(uid); }
+      else if (a === 'salvar') ucSalvar(uid);
+      else if (a === 'desfazer') { delete UC.pend[uid]; ucRedesenharCartao(uid); }
+      else if (a === 'aprovar') window.__aprovarUser(uid);
+      else if (a === 'subabas') {
+        fecharMenu();
+        if (UC.pend[uid] && !confirm('Este cartão tem mudanças não salvas. Descartar e abrir o ajuste de sub-abas e áreas restritas?')) return;
+        delete UC.pend[uid]; ucRedesenharCartao(uid); window.__editUserTabs(uid);
+      }
+      else if (a === 'dados') { fecharMenu(); window.__editUserDados(uid); }
+      else if (a === 'todas' || a === 'nenhuma') {
+        fecharMenu();
+        abasDoCadastro().forEach(function(t){ if (a === 'nenhuma') ucAlternar(uid, 'tabs', t.id, false); else if (!abaRestrita(t.id)) ucAlternar(uid, 'tabs', t.id, true); });
+        ucRedesenharCartao(uid);
+      }
+      else if (a === 'teste-on') { fecharMenu(); window.__marcarContaTeste(uid, true); }
+      else if (a === 'teste-off') { fecharMenu(); window.__marcarContaTeste(uid, false); }
+      else if (a === 'espelhar') { fecharMenu(); window.__espelharPermissoes(uid); }
+      else if (a === 'revogar') { fecharMenu(); window.__revokeUser(uid); }
+      else if (a === 'excluir') { fecharMenu(); const u = ucUsuario(uid) || {}; window.__deleteUser(b, uid, u.displayName || u.email || ''); }
+    });
+    // um menu ⋯ aberto por vez; clique fora ou Esc fecha
+    grade.addEventListener('toggle', function(ev){
+      const d = ev.target; if (!d.classList || !d.classList.contains('uc-mais') || !d.open) return;
+      grade.querySelectorAll('.uc-mais[open]').forEach(function(x){ if (x !== d) x.open = false; });
+    }, true);
+    document.addEventListener('click', function(ev){ if (!ev.target.closest('.uc-mais')) grade.querySelectorAll('.uc-mais[open]').forEach(function(x){ x.open = false; }); });
+    document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') grade.querySelectorAll('.uc-mais[open]').forEach(function(x){ x.open = false; }); });
+    const busca = document.getElementById('uc-busca');
+    busca.addEventListener('input', function(){ UC.busca = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); ucDesenhar(); });
+    document.getElementById('uc-filtro').addEventListener('click', function(ev){ const b = ev.target.closest('button[data-f]'); if (!b) return; UC.filtro = b.dataset.f; ucDesenhar(); });
+    document.getElementById('uc-vista').addEventListener('click', function(ev){
+      const b = ev.target.closest('button[data-v]'); if (!b) return; UC.vista = b.dataset.v;
+      try { localStorage.setItem('uc-vista', UC.vista); } catch(e) {}
+      ucDesenhar();
+    });
+    const novoBt = document.getElementById('uc-novo-bt'), nuCard = document.getElementById('nu-card');
+    novoBt.addEventListener('click', function(){
+      const abrir = nuCard.classList.contains('uc-novo-fechado');
+      nuCard.classList.toggle('uc-novo-fechado', !abrir); novoBt.setAttribute('aria-expanded', abrir); novoBt.classList.toggle('on', abrir);
+      if (abrir) { const n = document.getElementById('nu-nome'); if (n) n.focus(); }
+    });
+  }
   function renderUsersTable(users){
     usuariosAdmin = users;
-    const tbody = document.getElementById('users-tbody');
     pendingCount = users.filter(acessoPendente).length;
     updatePendingBadge();
-
-    // Pendentes (aguardando liberação) aparecem primeiro na lista
-    const ordenados = users.slice().sort(function(a, b){
-      const pa = acessoPendente(a);
-      const pb = acessoPendente(b);
-      return (pb ? 1 : 0) - (pa ? 1 : 0);
-    });
-
-    tbody.innerHTML = ordenados.map(function(u){
-      const pendente = acessoPendente(u);
-      const situacao = u.acesso === 'bloqueado' ? '<span class="chip chip-pending">⛔ Bloqueado</span> '
-        : (u.acesso === 'pendente' ? '<span class="chip chip-pending">⏳ Aguardando aprovação</span> '
-          + (u.pedidoCadastro && u.pedidoCadastro.tipo ? '<span class="chip chip-pending" title="O que a pessoa escolheu no cadastro">📝 ' + escapeHtml(CAD_NOMES[u.pedidoCadastro.tipo] || u.pedidoCadastro.tipo)
-            + (u.pedidoCadastro.condominioNome ? ' — ' + escapeHtml(u.pedidoCadastro.condominioNome) : (u.pedidoCadastro.tipo === 'sindico' || u.pedidoCadastro.tipo === 'conselheiro' ? ' — condomínio fora da lista' : ''))
-            + (u.pedidoCadastro.unidade ? ' (' + escapeHtml(u.pedidoCadastro.unidade) + ')' : '') + '</span> ' : '')
-        : (!u.acesso ? '<span class="chip" title="Rode a migração de acesso (tools/admin-seguranca)">sem status</span> ' : ''));
-      // até 6 abas à vista; o resto abre no "+N" (a linha não fica gigante)
-      const VISIVEIS = 6, abasU = u.tabs || [];
-      const chips = (abasU.map(function(id, i){
-        const t = tabsCatalog.find(function(x){return x.id===id;});
-        return '<span class="chip' + (i >= VISIVEIS ? ' chip-extra' : '') + '">' + escapeHtml(t ? t.label : id) + '</span>';
-      }).join('') + (abasU.length > VISIVEIS ? '<button type="button" class="chip chip-mais" onclick="this.parentNode.classList.toggle(\'abas-todas\')" title="Mostrar/ocultar todas as abas">+' + (abasU.length - VISIVEIS) + '</button>' : '')) || (pendente
-        ? '<span class="chip chip-pending">⏳ Pendente — aguardando liberação</span>'
-        : '<span style="color:var(--muted);">nenhuma</span>');
-      const restritas = u.role === 'admin' ? ['todas (administrador)'] : areasRestritasDe(u);
-      const revisar = restritasARevisar(u);
-      const chipsRestritas = (restritas.length ? '<div style="margin-top:4px;"><span class="chip chip-restrita" title="Áreas restritas liberadas">🔒 ' + escapeHtml(restritas.join(' · ')) + '</span></div>' : '') +
-        (revisar.length ? '<div style="margin-top:4px;"><span class="chip chip-revisar" title="Até 02/11/2026 essas sub-abas restritas apareciam por padrão. Libere em Editar abas se a pessoa deve continuar vendo.">⚠ revisar: ' + escapeHtml(revisar.join(', ')) + ' (era liberado por padrão)</span></div>' : '');
-      const chipTeste = u.contaTeste ? '<div style="margin-top:4px;"><span class="chip chip-teste" title="Conta de teste: recebe as permissões de outra pessoa em &quot;Espelhar de…&quot;. Não aparece em Pagamentos, no organograma nem nas contagens de pessoas.">🧪 conta de teste' + (u.espelhoDeNome ? ' — espelho de ' + escapeHtml(u.espelhoDeNome) : '') + '</span></div>' : '';
-      return '<tr class="' + (pendente ? 'row-pending' : '') + (restritas.length ? ' row-restrita' : '') + '">' +
-        '<td>' + escapeHtml(u.displayName || '-') + '</td>' +
-        '<td>' + escapeHtml(u.email || '-') + '</td>' +
-        '<td>' + roleLabel(u.role) + '</td>' +
-        '<td style="white-space:nowrap;" title="Abas liberadas para a pessoa, do total de abas do portal">' + qtdAbas(u) + '</td>' +
-        '<td class="abas-cell">' + situacao + chips + chipsRestritas + chipTeste + '</td>' +
-        '<td class="actions-cell">' +
-          (u.acesso !== 'ativo' ? '<button class="btn small" onclick="window.__aprovarUser(\'' + u.uid + '\')">Aprovar acesso</button>' : '') +
-          '<button class="btn secondary small" onclick="window.__editUserTabs(\'' + u.uid + '\')">Editar abas</button>' +
-          // demais ações num menu "Mais", para a linha do usuário não ficar extensa
-          '<details class="acoes-mais"><summary class="btn secondary small">Mais ▾</summary><div class="acoes-menu">' +
-          '<button class="btn secondary small" onclick="window.__editUserSistemas(\'' + u.uid + '\')">Sistemas</button>' +
-          '<button class="btn secondary small" onclick="window.__editUserDados(\'' + u.uid + '\')">Dados</button>' +
-          (u.contaTeste
-            ? '<button class="btn small" onclick="window.__espelharPermissoes(\'' + u.uid + '\')">🧪 Espelhar de…</button>' +
-              '<button class="btn secondary small" onclick="window.__marcarContaTeste(\'' + u.uid + '\', false)">Deixar de ser teste</button>'
-            : (u.role !== 'admin' && u.uid !== currentProfile.uid ? '<button class="btn secondary small" onclick="window.__marcarContaTeste(\'' + u.uid + '\', true)">🧪 Usar como teste</button>' : '')) +
-          '<button class="btn danger small" onclick="window.__revokeUser(\'' + u.uid + '\')">Revogar</button>' +
-          '<button class="btn danger small" onclick="window.__deleteUser(this,\'' + u.uid + '\',\'' + escapeHtml(u.displayName || u.email || '') + '\')">Excluir</button>' +
-          '</div></details>' +
-        '</td>' +
-      '</tr>';
-    }).join('');
+    ucDesenhar();
   }
+  window.__usuariosCartoes = { estado: function(){ return JSON.parse(JSON.stringify(UC.pend)); }, desenhar: function(){ ucDesenhar(); } };
 
   function updatePendingBadge(){
     const badge = document.getElementById('pending-badge');
