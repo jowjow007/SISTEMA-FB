@@ -277,6 +277,11 @@ button.pz-led-row:hover,.pz-led-row.on{background:var(--ds-sel)}
 /* cada caixa com o seu fundo (22/11/2026): Meu e-mail azul, Condomínio dourado, Jurídico vinho — texto branco nos dois temas */
 .caixa{color:#fff!important;border:0!important;letter-spacing:.05em!important}
 .caixa.meu{background:#2c62a0!important} .caixa.condominio{background:#93650f!important} .caixa.juridico{background:#8e1f30!important}
+/* 27/12/2026: a linha do começo de cada e-mail e o degradê (dos atrasados) na mesma cor da etiqueta da caixa */
+.mail.cx-meu{--cx:#2c62a0} .mail.cx-condominio{--cx:#93650f} .mail.cx-juridico{--cx:#8e1f30}
+.mail[class*="cx-"]{border-left-color:var(--cx)!important}
+.mail.atrasado[class*="cx-"]{background:linear-gradient(90deg,color-mix(in srgb,var(--cx) 15%,transparent),transparent 45%),var(--gl-glass)!important}
+html:not([data-theme="light"]) .mail.atrasado[class*="cx-"]{background:linear-gradient(90deg,color-mix(in srgb,var(--cx) 32%,transparent),transparent 45%),var(--gl-glass)!important}
 .chip[data-cx="meu"],.chip[data-cx="condominio"],.chip[data-cx="juridico"]{display:inline-flex;align-items:center;gap:7px}
 .chip[data-cx="meu"]::before,.chip[data-cx="condominio"]::before,.chip[data-cx="juridico"]::before{content:'';width:9px;height:9px;border-radius:2px;flex:0 0 9px}
 .chip[data-cx="meu"]::before{background:#2c62a0} .chip[data-cx="condominio"]::before{background:#93650f} .chip[data-cx="juridico"]::before{background:#8e1f30}
@@ -803,7 +808,8 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
         ? ' · ↪ enviado por <b>' + escapeHtml(nomeDe(m.atribuidoPor)) + '</b>' + (m.atribuidoEm ? ' ' + quando(data(m.atribuidoEm)) : '') : '';
       const extra = (s === 'ignorado' && m.ignoradoMotivo ? '<div class="motivo"><b>Motivo para ignorar:</b> ' + escapeHtml(m.ignoradoMotivo) + '</div>' : '') +
         (rec && rec.recado && !fechado(s) ? '<div class="motivo"><b>Recado de ' + escapeHtml(rec.porNome || nomeDe(rec.porEmail)) + ':</b> ' + escapeHtml(rec.recado) + '</div>' : '');
-      return '<div class="mail ' + s + '">' +
+      const cx = filtroCaixa || m.caixa;   // 27/12/2026: a linha do começo e o degradê seguem a cor da etiqueta da caixa
+      return '<div class="mail ' + s + (CAIXAS[cx] ? ' cx-' + cx : '') + '">' +
         '<div><div class="linha1">' + (eu.dono && modoLote && !fechado(s) ? '<input type="checkbox" class="sel" data-sel="' + escapeHtml(m.id) + '"' + (selecao[m.id] ? ' checked' : '') + ' aria-label="Selecionar este e-mail">' : '') + '<span class="caixa ' + escapeHtml(filtroCaixa || m.caixa) + '">' + escapeHtml(CAIXAS[filtroCaixa || m.caixa] || m.caixa) + '</span>' + avisoCopia(m) +
           '<span class="assunto">' + escapeHtml(m.assunto) + '</span></div>' +
           '<div class="de">' + escapeHtml(m.deNome) + (m.deEmail && m.deEmail !== m.deNome ? ' &lt;' + escapeHtml(m.deEmail) + '&gt;' : '') +

@@ -75,7 +75,6 @@
     busca: { lado: 'topo', zona: 'esq', rot: 'Busca', sel: '#topbar > .search-box' },
     assistente: { lado: 'topo', zona: 'esq', rot: 'Assistente', sel: '#gl-assist-btn', texto: 1, podeEng: 1, ic: 'sparkles' },
     agenda: { lado: 'topo', zona: 'esq', rot: 'Agenda', sel: '#pt-agenda-btn', texto: 1, podeEng: 1, ic: 'calendar-days' },
-    online: { lado: 'topo', zona: 'esq', rot: 'Pessoas online', sel: '#rt-top-esq' },
     tema: { lado: 'topo', zona: 'esq', rot: 'Tema claro / escuro', sel: '#rt-top-meio' },
     globo: { lado: 'topo', zona: 'dir', rot: 'Dados do escritório', sel: '#user-menu-wrap > .company-badge-wrap', clique: '#company-badge-btn', podeEng: 1, ic: 'globe' },
     sistemas: { lado: 'topo', zona: 'dir', rot: 'Sistemas liberados', sel: '#sistemas-status-btn', podeEng: 1, ic: 'shield-check' },
@@ -92,13 +91,17 @@
     sair: { lado: 'eng', rot: 'Sair', fixo: 1 }
   };
   // onde cada botão pode ficar: 'esq' e 'dir' (as duas partes do topo) ou 'eng'
+  // Início e Todas as páginas não são abas (o portal os monta no alto da lateral). Na organização são itens { fixo } dos grupos;
+  // fora do lugar de sempre (alto do 1º grupo), o original fica escondido e um item igual, que aciona o original, aparece onde foi posto
+  var FIXOS = { inicio: { rot: 'Início', ic: 'house', sel: '.vg-home' }, paginas: { rot: 'Todas as páginas', ic: 'layout-grid', sel: '#pt-nav-mapa' } };
   function cabeEm(k, onde) {
     var b = BOTOES[k]; if (!b) return false;
     if (onde === 'eng') return b.lado === 'eng' || !!b.podeEng;
     return b.zona === onde || !!b.podeTopo;
   }
-  // padrão = como o topo já aparece na tela (esquerda: online, tema, busca, Assistente, Agenda; direita: ícones, engrenagem, perfil)
-  var TOPO_PADRAO = ['online', 'tema', 'busca', 'assistente', 'agenda'].map(function (k) { return { botao: k }; });
+  // padrão = como o topo já aparece na tela (esquerda: tema, busca, Assistente, Agenda; direita: ícones, engrenagem, perfil).
+  // 27/12/2026: as bolinhas de quem está online saíram do lado esquerdo e ficam embaixo do nome, no perfil (não são mais um botão do topo)
+  var TOPO_PADRAO = ['tema', 'busca', 'assistente', 'agenda'].map(function (k) { return { botao: k }; });
   var TOPO_DIR_PADRAO = ['sistemas', 'comunicados', 'mencoes', 'globo', 'engrenagem', 'perfil-foto'].map(function (k) { return { botao: k }; });
   var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'voltar-atual' }, { botao: 'sair' }];
   var CATEGORIA_SOBRAS = 'escritorio';
@@ -131,11 +134,19 @@
           if (!Array.isArray(x.itens)) return null;
           return { area: idUnico(x.area, 'area'), rot: txtCfg(x.rot) || 'Área', ic: typeof x.ic === 'string' && RX_IC.test(x.ic) ? x.ic : 'folder', itens: x.itens.slice(0, 80).map(aba).filter(Boolean) };
         }
+        if (x && typeof x === 'object' && typeof x.fixo === 'string') {   // Início / Todas as páginas: só direto num grupo, uma vez cada
+          if (!FIXOS.hasOwnProperty(x.fixo) || vistos['fixo:' + x.fixo]) return null;
+          vistos['fixo:' + x.fixo] = 1; return { fixo: x.fixo };
+        }
         return aba(x);
       }).filter(Boolean);
       return { id: idUnico(g.id || g.rot, 'grupo'), rot: txtCfg(g.rot) || 'Grupo', itens: itens };
     }).filter(Boolean);
     if (!menu.length) return null;
+    // Início e Todas as páginas sem lugar dito (organização de antes ou padrão): Início no alto do 1º grupo, como sempre;
+    // Todas as páginas no fim das opções (fim do último grupo), pedido de 27/12/2026
+    if (!vistos['fixo:inicio']) menu[0].itens.unshift({ fixo: 'inicio' });
+    if (!vistos['fixo:paginas']) menu[menu.length - 1].itens.push({ fixo: 'paginas' });
     function lado(lista, qual) {
       return (Array.isArray(lista) ? lista : []).slice(0, 40).map(function (x) {
         if (!x || typeof x !== 'object' || x.admin) return null;
@@ -185,9 +196,18 @@
   function padrao() { return limparCfg(JSON.parse(JSON.stringify({ versao: 3, menu: MENU_PADRAO, topo: TOPO_PADRAO, topoDir: TOPO_DIR_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
   // organização em uso: cópia do banco guardada neste navegador (o menu já abre certo) ou o padrão; o banco confirma em seguida
   var CFG = null, CFG_META = null, MENU = null, MENU_PLANO = null;
-  var ROT_CFG = {};
+  var ROT_CFG = {}, POS_FIXO = {};
   function usarCfg(c) {
-    CFG = c; MENU = c.menu; ROT_CFG = {};
+    CFG = c; ROT_CFG = {}; POS_FIXO = {};
+    // o menu de uso não tem os fixos (quem lê os itens só quer abas); POS_FIXO guarda onde cada um fica. noLugar: está onde o
+    // portal já o mostra (Início no alto do 1º grupo; Todas as páginas logo depois dele, ou no alto sem o Início ali)
+    MENU = c.menu.map(function (g) {
+      var it = [];
+      g.itens.forEach(function (x, r) { if (x.fixo) POS_FIXO[x.fixo] = { g: g.id, i: it.length, r: r }; else it.push(x); });
+      return { id: g.id, rot: g.rot, itens: it };
+    });
+    var r0 = c.menu[0] ? c.menu[0].itens : [], k0 = r0[0] && r0[0].fixo, k1 = r0[1] && r0[1].fixo;
+    Object.keys(POS_FIXO).forEach(function (k) { POS_FIXO[k].noLugar = k === 'inicio' ? k0 === 'inicio' : (k0 === 'paginas' || (k0 === 'inicio' && k1 === 'paginas')); });
     var nomear = function (x) { if (x && x.f && !x.d && x.rot) ROT_CFG[x.f] = x.rot; };
     c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(nomear); else nomear(x); }); });
     c.topo.concat(c.topoDir, c.engrenagem).forEach(nomear);
@@ -403,6 +423,7 @@
     });
     // categoria da página aberta fica aberta
     aplicarAberturas();
+    aplicarRecolhidos();
     onde();
   }
   function onde() {
@@ -703,13 +724,18 @@
       cx.appendChild(bp);
       if (SO_PROMOVIDOS[it.f]) usados[t.id] = 1;
     }
+    var linhaFim = null;
     MENU.forEach(function (c, ci) {
+      var fx = Object.keys(POS_FIXO).filter(function (k) { return POS_FIXO[k].g === c.id && !POS_FIXO[k].noLugar; }).sort(function (a, b) { return POS_FIXO[a].r - POS_FIXO[b].r; });
       var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat aberto' + (ci === 0 ? ' vg-cat-primeira' : ''); cat.dataset.cat = c.id;
-      if (c.itens.length === 1 && !c.itens[0].area && norm(nomeDoItem(c.itens[0], porPasta)) === norm(c.rot)) cat.classList.add('vg-cat-solo');
+      if (!fx.length && c.itens.length === 1 && !c.itens[0].area && norm(nomeDoItem(c.itens[0], porPasta)) === norm(c.rot)) cat.classList.add('vg-cat-solo');
       var idItens = 'vg-cat-' + c.id;
-      cat.innerHTML = '<div class="rt-grupo-rot" aria-hidden="true">' + esc(c.rot) + '</div><div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
+      cat.innerHTML = '<button type="button" class="rt-grupo-rot rt-grupo-tog" data-cat="' + esc(c.id) + '" aria-expanded="true" aria-controls="' + idItens + '" title="Recolher ou mostrar o grupo"><span>' + esc(c.rot) + '</span>' + lucide('chevron-down', 'rt-grupo-chev') + '</button>'
+        + '<div class="vg-grupo-itens" id="' + idItens + '" role="group" aria-label="' + esc(c.rot) + '"></div>';
       var cx = cat.querySelector('.vg-grupo-itens');
-      c.itens.forEach(function (it) {
+      var poeFixos = function (ate) { while (fx.length && POS_FIXO[fx[0]].i <= ate) cx.appendChild(itemFixo(fx.shift())); };
+      c.itens.forEach(function (it, idx) {
+        poeFixos(idx);
         if (!it.area) return porItem(it, cx);
         var ar = document.createElement('div'); ar.className = 'rt-area'; ar.dataset.area = it.area;
         var idSub = 'rt-sub-' + it.area;
@@ -719,22 +745,33 @@
         it.itens.forEach(function (y) { porItem(y, sx); });
         cx.appendChild(ar);
       });
+      var antesDoFim = cx.lastChild;
+      poeFixos(Infinity);
+      if (ci === MENU.length - 1 && cx.lastChild && cx.lastChild !== antesDoFim && cx.lastChild.querySelector('.vg-fixo-proxy') && cx.children.length > 1) linhaFim = cx.lastChild;
       raiz.appendChild(cat);
     });
+    // item fixo no fim do último grupo (padrão de Todas as páginas, 27/12/2026): fica num bloco próprio depois dos grupos, com
+    // linha de separação, para aparecer para todos (mesmo quem não vê o último grupo) e não sumir quando o grupo é recolhido
+    if (linhaFim) {
+      var fimB = document.createElement('div'); fimB.className = 'vg-grupo vg-fim-bloco aberto';
+      fimB.innerHTML = '<div class="vg-grupo-itens" role="group" aria-label="Fim do menu"></div>';
+      linhaFim.classList.add('vg-fixo-fim'); fimB.firstChild.appendChild(linhaFim); raiz.appendChild(fimB);
+    }
     // abas que não estão na configuração: entram no fim de Escritório (para não sumirem)
     var sobras = raiz.querySelector('.vg-cat[data-cat="' + CATEGORIA_SOBRAS + '"] .vg-grupo-itens') || [].slice.call(raiz.querySelectorAll('.vg-cat .vg-grupo-itens')).pop();
+    var poeNasSobras = function (b) { sobras.appendChild(b); };
     // abas levadas para o topo ou a engrenagem (atalhos montados por aplicarTopo e pela engrenagem): saem da lateral no
     // computador; no celular (sem topo de atalhos nem engrenagem) continuam no menu, no fim de Escritório
     CFG.topo.concat(CFG.topoDir, CFG.engrenagem).forEach(function (x) {
       if (!x.f || x.d) return; var t = porPasta[x.f]; if (!t || usados[t.id]) return;
-      usados[t.id] = 1; if (botoes[t.id]) { botoes[t.id].classList.add('vg-fora-lateral'); sobras.appendChild(botoes[t.id]); }
+      usados[t.id] = 1; if (botoes[t.id]) { botoes[t.id].classList.add('vg-fora-lateral'); poeNasSobras(botoes[t.id]); }
     });
     Object.keys(botoes).forEach(function (id) {
       var b = botoes[id];
       if (usados[id]) return;
       var t = abas.filter(function (x) { return x.id === id; })[0];
       if (t && SO_PROMOVIDOS[pasta(t.url)]) { b.classList.add('vg-oculto'); raiz.appendChild(b); return; }
-      sobras.appendChild(b);
+      poeNasSobras(b);
     });
     // os botões das ferramentas que só existem pelos itens promovidos ficam escondidos (o portal ainda os usa)
     Object.keys(botoes).forEach(function (id) {
@@ -753,6 +790,8 @@
     // o que sobrou do portal (títulos e divisórias) sai da lista
     Array.prototype.slice.call(lista.children).forEach(function (n) { if (n !== raiz) n.remove(); });
     lista.appendChild(raiz);
+    var tsF = $('tabstrip');   // originais fora do lugar ficam escondidos (o CSS esconde; continuam no portal e são eles que abrem)
+    if (tsF) { tsF.classList.toggle('vg-sem-inicio', !!POS_FIXO.inicio && !POS_FIXO.inicio.noLugar); tsF.classList.toggle('vg-sem-paginas', !!POS_FIXO.paginas && !POS_FIXO.paginas.noLugar); }
     // ferramentas com itens promovidos: carrega o quadro em segundo plano para confirmar o que a pessoa pode abrir
     Object.keys(SO_PROMOVIDOS).concat(['documentos']).forEach(function (f) { if (!(DESTINOS[f] || {}).nav) return; var t = porPasta[f]; if (t && p.permitida(t.id)) { p.quadro(t.id); vigiarQuadro(t.id); } });
     S.montando = false;
@@ -761,7 +800,21 @@
     estrelasAbas();
     aplicarAberturas();
     marcar();
+    aplicarRecolhidos();
     aplicarTopo();
+  }
+  // item igual ao Início / Todas as páginas, no lugar escolhido em Organizar menu: o clique aciona o original (mesmo comportamento,
+  // inclusive fechar o menu do celular); acende pelo CSS, com o mesmo estado do original
+  function itemFixo(k) {
+    var f = FIXOS[k], l = document.createElement('div'); l.className = 'vg-linha';
+    l.innerHTML = '<span class="vg-est-vaga" aria-hidden="true"></span><button type="button" class="pt-nav-item vg-fixo-proxy" data-vg-fixo="' + k + '" title="' + esc(f.rot) + '">' + lucide(f.ic) + '<span>' + esc(f.rot) + '</span></button>';
+    l.querySelector('button').addEventListener('click', function () { acionarFixo(k); });
+    return l;
+  }
+  function acionarFixo(k) {
+    var o = document.querySelector(FIXOS[k].sel); if (o) { o.click(); return; }
+    if (k === 'paginas') { if (window.__ptMapa) window.__ptMapa.abrir(); return; }
+    var h = $('mbn-home'); if (h) h.click();
   }
   // nome que o item mostra na lateral (para comparar com o nome do grupo)
   function nomeDoItem(it, porPasta) {
@@ -850,7 +903,8 @@
       var lista = itens[zona], icone = zona === 'dir';
       var html = lista.map(function (a) {
         var dados = a.bot ? ' data-vg-bot="' + esc(a.bot) + '"' : ' data-vg-tab="' + esc(a.tabId) + '" data-vg-dest="' + esc(a.d) + '" data-vg-pasta="' + esc(a.f) + '"';
-        return '<button type="button" class="' + (icone ? 'user-menu-btn vg-topo-atalho vg-topo-icone' : 'gl-secundario vg-topo-atalho') + '" data-vg-chave="' + esc(a.chave) + '"' + dados
+        var vidro = a.f === 'fb-sac' ? ' vg-topo-vidro' : '';   // 27/12/2026: FB SAC no topo com botão de vidro (estilo Apple)
+        return '<button type="button" class="' + (icone ? 'user-menu-btn vg-topo-atalho vg-topo-icone' : 'gl-secundario vg-topo-atalho') + vidro + '" data-vg-chave="' + esc(a.chave) + '"' + dados
           + ' title="' + esc(a.rot) + '"' + (icone ? ' aria-label="' + esc(a.rot) + '">' + lucide(a.ic) : '>' + lucide(a.ic) + '<span>' + esc(a.rot) + '</span>') + '</button>';
       }).join('');
       var atuais = [].slice.call(pai.querySelectorAll(':scope > .vg-topo-atalho'));
@@ -871,11 +925,11 @@
     var ord = function (el, n) { if (!el) return; usados.push(el); if (el.dataset.vgOrd !== String(n)) { el.style.setProperty('order', String(n), 'important'); el.dataset.vgOrd = String(n); } };
     var elDe = function (pai, x) { return x.botao && BOTOES[x.botao].lado === 'topo' ? elBotao(x.botao) : pai && pai.querySelector(':scope > .vg-topo-atalho[data-vg-chave="' + chaveItem(x).replace(/["\\]/g, '') + '"]'); };
     if (pc && !topoNaOrdemPadrao()) {
-      var n = 10, oTema = -1, oOnline = -1;
-      CFG.topo.forEach(function (x) { ord(elDe(tb, x), n); if (x.botao === 'tema') oTema = n; if (x.botao === 'online') oOnline = n; n += 4; });
-      // os dois espaços flexíveis do topo ficam em volta do tema (sem tema: depois de Pessoas online; sem os dois: no começo)
+      var n = 10, oTema = -1;
+      CFG.topo.forEach(function (x) { ord(elDe(tb, x), n); if (x.botao === 'tema') oTema = n; n += 4; });
+      // os dois espaços flexíveis do topo ficam em volta do tema (sem tema: no começo)
       var e1 = tb.querySelector(':scope > .rt-esp1'), e2 = tb.querySelector(':scope > .rt-esp2');
-      if (oTema >= 0) { ord(e1, oTema - 1); ord(e2, oTema + 1); } else if (oOnline >= 0) { ord(e1, oOnline + 1); ord(e2, oOnline + 2); } else { ord(e1, 1); ord(e2, 2); }
+      if (oTema >= 0) { ord(e1, oTema - 1); ord(e2, oTema + 1); } else { ord(e1, 1); ord(e2, 2); }
       ord(wrap, 1000); ord(tb.querySelector(':scope > .logout-wrap'), 1001);
       var m = 10; CFG.topoDir.forEach(function (x) { ord(elDe(wrap, x), m); m += 2; });
     }
@@ -1092,6 +1146,36 @@
       var cab = ar.querySelector('.rt-area-cab'); if (cab) cab.setAttribute('aria-expanded', String(aberta));
     });
   }
+  // 27/12/2026: grupo inteiro recolhido (ex.: Jurídico) — tocar no nome do grupo esconde ou mostra as abas dele. Fica lembrado
+  // neste navegador; com o menu recolhido (só ícones) tudo continua à vista. O 1º grupo tem o nome acima do Início (rito.js):
+  // recolhido, some também o Início e o Todas as páginas que estão no lugar de sempre.
+  var RECOLHIDOS = lerLS('vg-cat-recolhidos', {}) || {};
+  function aplicarRecolhidos() {
+    var ts = $('tabstrip'); if (!ts) return;
+    var g1 = null;
+    ts.querySelectorAll('#vg-menu .vg-cat').forEach(function (c) {
+      if (c.classList.contains('vg-cat-primeira')) g1 = c;
+      var r = !!RECOLHIDOS[c.dataset.cat] && !c.classList.contains('vg-cat-solo');
+      if (c.classList.contains('vg-recolhido') !== r) c.classList.toggle('vg-recolhido', r);
+      var at = r && !!c.querySelector('.tab-btn.active, .rt-area.ativa');
+      if (c.classList.contains('vg-recolhido-ativo') !== at) c.classList.toggle('vg-recolhido-ativo', at);
+      var b = c.querySelector(':scope > .rt-grupo-tog'); if (b && b.getAttribute('aria-expanded') !== String(!r)) b.setAttribute('aria-expanded', String(!r));
+    });
+    var prim = !!(g1 && g1.classList.contains('vg-recolhido'));
+    if (ts.classList.contains('vg-prim-recolhido') !== prim) ts.classList.toggle('vg-prim-recolhido', prim);
+    var ri = ts.querySelector('.rt-rot-inicio');
+    if (ri && g1) {
+      if (ri.dataset.cat !== g1.dataset.cat) ri.dataset.cat = g1.dataset.cat;
+      if (ri.getAttribute('aria-expanded') !== String(!prim)) ri.setAttribute('aria-expanded', String(!prim));
+    }
+  }
+  window.__fbMenuRecolhidos = aplicarRecolhidos;
+  function alternarGrupo(id) {
+    if (!id) return;
+    if (RECOLHIDOS[id]) delete RECOLHIDOS[id]; else RECOLHIDOS[id] = 1;
+    gravarLS('vg-cat-recolhidos', RECOLHIDOS);
+    aplicarRecolhidos();
+  }
   // mostra os itens promovidos já confirmados e esconde categorias vazias
   var tentativas = 0;
   function atualizarDisponiveis() {
@@ -1116,7 +1200,7 @@
       ar.style.display = tem ? '' : 'none';
     });
     lista.querySelectorAll('.vg-cat').forEach(function (c) {
-      var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn'), function (b) { return vis(b) && !(b.closest('.rt-area') && b.closest('.rt-area').style.display === 'none'); });
+      var tem = Array.prototype.some.call(c.querySelectorAll('.tab-btn, .vg-fixo-proxy'), function (b) { return vis(b) && !(b.closest('.rt-area') && b.closest('.rt-area').style.display === 'none'); });
       c.style.display = tem ? '' : 'none';
     });
   }
@@ -1157,7 +1241,7 @@
   }
   function abrirVoo(c, cab, pelaPassagem) {
     vigiarRecolher(); var jaAberta = c.classList.contains('voa'); fecharVoo(false); if (jaAberta && !pelaPassagem) return;
-    var bts = [].slice.call(c.querySelectorAll('.rt-subs .tab-btn, .vg-grupo-itens .tab-btn')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
+    var bts = [].slice.call(c.querySelectorAll('.rt-subs .tab-btn, .vg-grupo-itens .tab-btn, .vg-grupo-itens .vg-fixo-proxy')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
     if (!bts.length) return;
     var v = document.createElement('div'); v.id = 'vg-voo'; v.className = 'vg-voo'; v.setAttribute('role', 'menu');
     var tit = (cab.querySelector(':scope > span') || cab.querySelector('.gl-cat-tit span') || cab).textContent.trim();
@@ -1224,6 +1308,8 @@
       aplicarAberturas();
       return;
     }
+    var tog = t.closest && t.closest('#tabstrip .rt-grupo-tog');
+    if (tog && !(ts0 && ts0.classList.contains('collapsed'))) { ev.preventDefault(); alternarGrupo(tog.dataset.cat); return; }
     var cab = t.closest && t.closest('.vg-cat > .vg-grupo-cab');
     if (cab && ts0 && ts0.classList.contains('collapsed')) { ev.stopPropagation(); abrirVoo(cab.parentNode, cab); return; }
     if (cab) {

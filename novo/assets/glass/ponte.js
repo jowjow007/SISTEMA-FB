@@ -32,10 +32,22 @@
     return true;
   }
   var todos = function (doc, sel) { return sel ? Array.prototype.slice.call(doc.querySelectorAll(sel)) : []; };
+  function visivelSemDesativar(el) { var w = el.ownerDocument.defaultView; for (var n = el; n && n.nodeType === 1; n = n.parentElement) { if (n.hidden || w.getComputedStyle(n).display === 'none') return false; } return true; }
+  // ícone que a própria ferramenta usa no botão (svg com <use href="#..."> vira um svg completo aqui fora do quadro)
+  function icDoQuadro(el) {
+    var sv = el && el.querySelector && el.querySelector('svg'); if (!sv) return '';
+    var u = sv.querySelector('use'), ref = u && (u.getAttribute('href') || u.getAttribute('xlink:href'));
+    if (!ref) return sv.outerHTML.replace('<svg', '<svg class="gl-ic"');
+    var sym = el.ownerDocument.getElementById(ref.replace(/^#/, '')); if (!sym) return '';
+    return '<svg class="gl-ic" viewBox="' + esc(sym.getAttribute('viewBox') || '0 0 24 24') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + sym.innerHTML + '</svg>';
+  }
 
   // ---------------------------------------------------------------- configuração por ferramenta
   // abas: grupos de abas (o primeiro com 2+ opções liberadas vai ao cabeçalho; com 1 só, a faixa some)
   // busca / selecao: campos espelhados; acoes: botões; ocultar: o que era o "segundo título"
+  // 27/12/2026: naLinha = tudo fica logo à frente do título, na mesma linha (só desce se não couber); estilo 'pilula' = abas
+  // na pílula de vidro com o fundo que desliza, igual à chave do tema; estado = selo de situação lido da página (texto + data-st);
+  // comDesativado = botão desativado continua no cabeçalho (desativado), sem sumir e voltar
   var CFG = {
     'minhas-anotacoes': { abas: ['#viewBtnLista,#viewBtnKanban,#viewBtnEnviadas'], acoes: '#imprimirBtn', ocultar: '#topbar' },
     'chat': {
@@ -49,8 +61,16 @@
         if (arq && liberado(arq)) r.push({ el: arq, ativo: vendoArq, so: function () { if (!ativo(arq)) arq.click(); } });
         return r;
       },
-      ocultar: '.sidebar-head-top, #type-tabs, .sidebar-actions-row'
+      ocultar: '.sidebar-head-top, #type-tabs, .sidebar-actions-row', naLinha: true
     },
+    // FB SAC (27/12/2026): o menu da tela (WhatsApp, Respostas rápidas, Painel gerencial, Operações, Laboratório de IA) à frente do
+    // título, na pílula igual à chave do tema; cada botão é o da própria tela (abre a mesma janela, com as mesmas permissões)
+    'fb-sac': {
+      estilo: 'pilula', naLinha: true, ocultar: '#navSac',
+      abas: function (d) { return todos(d, '#navSac > button').filter(liberado).map(function (b) { return { el: b, ativo: ativo(b) }; }); }
+    },
+    // Assinaturas Digitais (27/12/2026): testar a conexão e a situação (ok ou não) à frente do título
+    'zapsign-teste': { acoes: '#bt-plano', estado: '#st-conexao', naLinha: true, comDesativado: true },
     'conferencia-emails': { abas: ['#abas > button'], ocultar: '#topo' },
     'agenda-teste': { abas: ['#subnav > button'] },
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
@@ -138,7 +158,7 @@
   var ADMIN = { abas: ['#admin-view .admin-subtabs > button'] };
 
   // ---------------------------------------------------------------- leitura da página aberta
-  var E = { doc: null, obs: null, sinal: '', itens: [], timer: null };
+  var E = { doc: null, obs: null, sinal: '', itens: [], timer: null, pol: null };
   function quadroAtivo() {
     var P = window.__fbPortal; if (!P || !P.ativa) return null;
     var id = P.ativa(); if (!id || id === '__home__') return null;
@@ -164,7 +184,7 @@
     return g.filter(function (x) { return x.length >= 2; })[0] || [];
   }
   function ler() {
-    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q };
+    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false };
     if (!q || !q.cfg) return it;
     var d = q.doc, c = q.cfg;
     if (c.ocultarSempre) todos(d, c.ocultarSempre).forEach(function (x) { x.classList.add('gl-sumir-casca'); });
@@ -180,8 +200,10 @@
     if (c.selecao) { var s = d.querySelector(c.selecao); if (s && liberado(s)) it.sel = s; }
     it.icones = todos(d, c.icones).filter(liberado);
     it.icones.forEach(function (a) { a.classList.add('gl-na-casca'); });
-    it.acoes = todos(d, c.acoes).filter(liberado);
+    it.acoes = todos(d, c.acoes).filter(c.comDesativado ? function (a) { return liberado(a) || (a.disabled && visivelSemDesativar(a)); } : liberado);
     it.acoes.forEach(function (a) { a.classList.add('gl-na-casca'); });
+    if (c.estado) { var st = d.querySelector(c.estado); if (st) { it.estado = { txt: (st.textContent || '').trim(), st: st.getAttribute('data-st') || '', tit: st.getAttribute('title') || '' }; st.classList.add('gl-na-casca'); } }
+    it.naLinha = !!c.naLinha; it.pilula = c.estilo === 'pilula';
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
     it.extras = c.extras || [];
     it.icoAcoes = c.icoAcoes || {};
@@ -191,7 +213,7 @@
   // ---------------------------------------------------------------- desenho no cabeçalho
   function caixa() { return $('gl-cab-ext'); }
   function sinal(it) {
-    return JSON.stringify([it.abas.map(function (a) { return [rotulo(a.el), a.ativo]; }), it.acoes.map(function (a) { return [rotulo(a), a.className]; }),
+    return JSON.stringify([it.pilula, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
@@ -210,8 +232,9 @@
     }).join('');
     if (it.sel) h += '<label class="gl-ext-sel"><span class="gl-sr">' + esc(((it.sel.labels && it.sel.labels[0]) || {}).textContent || 'Escolher') + '</span><select>' + it.sel.innerHTML + '</select></label>';
     if (it.abas.length || it.extras.length) {
-      h += '<div class="gl-ext-abas" role="tablist" aria-label="Seções desta página">' + it.abas.map(function (a, i) {
-        return '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '">' + icAba(a.el, rotulo(a.el)) + '<span>' + esc(rotulo(a.el)) + '</span></button>';
+      h += '<div class="gl-ext-abas' + (it.pilula ? ' gl-ext-pilula' : '') + '" role="tablist" aria-label="Seções desta página">' + (it.pilula ? '<span class="gl-pil-pol" aria-hidden="true"></span>' : '') + it.abas.map(function (a, i) {
+        var ic = it.pilula ? (icDoQuadro(a.el) || icAba(a.el, rotulo(a.el))) : icAba(a.el, rotulo(a.el));
+        return '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '">' + ic + '<span>' + esc(rotulo(a.el)) + '</span></button>';
       }).join('') + it.extras.map(function (x, i) {
         return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + icAba(null, x.rot) + '<span>' + esc(x.rot) + '</span>' + (x.icone ? IC(x.icone, 'gl-ext-seta') : '') + '</a>';
       }).join('') + '</div>';
@@ -219,8 +242,13 @@
     if (it.acoes.length) h += '<div class="gl-ext-acoes">' + it.acoes.map(function (a, i) {
       var arq = a.tagName === 'LABEL' && a.querySelector('input[type=file]'), ic = a.id && it.icoAcoes[a.id];
       if (ic) return '<button type="button" data-a="' + i + '" class="gl-ext-ic" title="' + esc(rotulo(a)) + '" aria-label="' + esc(rotulo(a)) + '">' + IC(ic) + '</button>';
-      return '<button type="button" data-a="' + i + '" class="' + (principal(a) ? 'gl-primario' : 'gl-secundario') + '"' + (arq ? ' data-arquivo="1"' : '') + ' title="' + esc(a.title || rotulo(a)) + '">' + esc(rotulo(a)) + '</button>';
+      return '<button type="button" data-a="' + i + '" class="' + (principal(a) ? 'gl-primario' : 'gl-secundario') + '"' + (arq ? ' data-arquivo="1"' : '') + (a.disabled ? ' disabled' : '') + ' title="' + esc(a.title || rotulo(a)) + '">' + esc(rotulo(a)) + '</button>';
     }).join('') + '</div>';
+    if (it.estado && it.estado.txt) {
+      var ics = { ok: 'circle-check', erro: 'circle-alert', espera: 'loader-circle' };
+      h += '<span class="gl-ext-estado" data-st="' + esc(it.estado.st) + '" role="status"' + (it.estado.tit ? ' title="' + esc(it.estado.tit) + '"' : '') + '>' + (ics[it.estado.st] ? IC(ics[it.estado.st]) : '') + '<span>' + esc(it.estado.txt) + '</span></span>';
+    }
+    var polAntes = E.pol;
     cx.innerHTML = h;
     cx.classList.toggle('on', !!h);
     var ab = cx.querySelector('.gl-ext-abas'); if (ab && !ab.querySelector('[tabindex="0"]')) { var p = ab.querySelector('[role=tab]'); if (p) p.tabIndex = 0; }
@@ -230,6 +258,21 @@
       try { l.href = new URL(it.extras[+l.dataset.x].href, it.ctx.doc.location.href).href; } catch (e) {}
     });
     modoAbas();
+    polegar(polAntes);
+  }
+  // pílula (27/12/2026): o fundo branco desliza até a opção ativa, com a mesma mola da chave do tema. Depois de redesenhar o
+  // cabeçalho, parte de onde estava e vai até a nova opção.
+  function polegar(de) {
+    var ab = document.querySelector('#gl-cab-ext .gl-ext-pilula'), pol = ab && ab.querySelector('.gl-pil-pol'); if (!pol) { E.pol = null; return; }
+    var at = ab.querySelector('[role=tab].active');
+    if (!at) { pol.style.opacity = '0'; E.pol = null; return; }
+    var alvo = { x: at.offsetLeft, w: at.offsetWidth };
+    var por = function (v) { pol.style.transform = 'translateX(' + v.x + 'px)'; pol.style.width = v.w + 'px'; };
+    pol.style.opacity = '1';
+    if (de && (de.x !== alvo.x || de.w !== alvo.w)) {
+      pol.style.transition = 'none'; por(de); void pol.offsetWidth; pol.style.transition = ''; por(alvo);
+    } else { pol.style.transition = 'none'; por(alvo); void pol.offsetWidth; pol.style.transition = ''; }
+    E.pol = alvo;
   }
   // modelo G: as abas de pasta ficam à direita do título; se não couberem numa linha, espremerem a descrição ou dividirem
   // o espaço com busca e botões,
@@ -238,9 +281,19 @@
   function modoAbas() {
     var cab = $('gl-cab'); if (!cab) return;
     var ab = cab.querySelector('.gl-ext-abas'), linha = false;
-    if (DESK_ABAS.matches && ab && ab.children.length) {
+    var junto = DESK_ABAS.matches && !!(E.itens && E.itens.naLinha);
+    if (cab.classList.contains('gl-ext-junto') !== junto) cab.classList.toggle('gl-ext-junto', junto);
+    if (junto) {
+      // logo à frente do título: só desce para a linha de baixo quando não cabe (os itens quebrariam a linha)
       cab.classList.remove('gl-abas-linha');
-      var t = ab.children, topo = function (x) { return x.getBoundingClientRect().top; };
+      var cx = $('gl-cab-ext'), filhos = cx ? [].slice.call(cx.children) : [];
+      if (ab) filhos = filhos.concat([].slice.call(ab.querySelectorAll('[role=tab],.gl-ext-link')));
+      var t0 = filhos.length ? filhos[0].getBoundingClientRect().top : 0;
+      linha = filhos.some(function (x) { return x.getBoundingClientRect().top > t0 + 4; }) || (!!cx && cx.scrollWidth > cx.clientWidth + 1);
+    } else if (DESK_ABAS.matches && ab && ab.children.length) {
+      cab.classList.remove('gl-abas-linha');
+      var t = ab.querySelectorAll('[role=tab],.gl-ext-link'), topo = function (x) { return x.getBoundingClientRect().top; };
+      if (!t.length) t = ab.children;
       var intro = $('gl-cab-intro'), alt = intro ? intro.getBoundingClientRect().height : 0;
       var lh = intro ? (parseFloat(getComputedStyle(intro).lineHeight) || 21) : 21;
       linha = ab.parentNode.children.length > 1 || topo(t[t.length - 1]) > topo(t[0]) + 4 || (!!intro && !!intro.textContent.trim() && alt > lh * 1.5);
@@ -248,7 +301,7 @@
     if (cab.classList.contains('gl-abas-linha') !== linha) cab.classList.toggle('gl-abas-linha', linha);
   }
   var modoPendente = 0;
-  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); }); }
+  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); polegar(null); }); }
   function agendar(ms) { clearTimeout(E.timer); E.timer = setTimeout(sincronizar, ms == null ? 120 : ms); }
   function sincronizar() {
     var it = ler(), q = it.ctx;

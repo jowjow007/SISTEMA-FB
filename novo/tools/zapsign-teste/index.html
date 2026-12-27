@@ -65,6 +65,11 @@
   .aviso.ok{background:rgba(76,175,110,.12);border-color:rgba(76,175,110,.45);}
   .res{margin-top:14px;font-size:.84rem;line-height:1.6;}
   .res:empty{display:none;}
+  /* 27/12/2026: situação da conexão (no portal novo ela aparece à frente do título, junto com o botão de testar) */
+  .st-conexao{display:inline-flex;align-items:center;gap:6px;margin-left:10px;padding:4px 11px;border-radius:999px;font-size:.78rem;font-weight:600;vertical-align:middle;background:rgba(127,127,127,.12);color:var(--muted);}
+  .st-conexao:empty{display:none;}
+  .st-conexao[data-st="ok"]{background:rgba(76,175,110,.14);color:#2f8a52;}
+  .st-conexao[data-st="erro"]{background:rgba(184,54,46,.12);color:var(--red-bright);}
   dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0;font-size:.85rem;}
   dl.kv dt{color:var(--muted);}
   dl.kv dd{margin:0;font-weight:600;}
@@ -106,7 +111,7 @@
     <div class="card">
       <h2>1. Conexão com o ZapSign</h2>
       <p class="desc">Consulta o plano da conta. Não cria documento e não gasta franquia.</p>
-      <button class="btn" id="bt-plano" type="button">Testar conexão</button>
+      <button class="btn" id="bt-plano" type="button">Testar conexão</button><span class="st-conexao" id="st-conexao" data-st="" role="status"></span>
       <div class="res" id="res-plano"></div>
     </div>
 
@@ -209,20 +214,24 @@
   function badge(mapa, v){ const x = mapa[v] || [v || '—', '']; return '<span class="badge ' + x[1] + '">' + esc(x[0]) + '</span>'; }
 
   // ---------- 1. plano ----------
+  // situação da conexão: espera (testando), ok ou erro; o título (dica) traz o plano ou o motivo do erro
+  function situacao(st, txt, dica){ const e = $('st-conexao'); e.setAttribute('data-st', st); e.textContent = txt; e.title = dica || ''; }
   $('bt-plano').addEventListener('click', async function(){
     const bt = this, out = $('res-plano');
     bt.disabled = true; out.innerHTML = '<span class="muted">Consultando…</span>';
+    situacao('espera', 'Testando a conexão…');
     try {
       const r = await api('GET', '/plano');
       const d = r.dados || {};
       const stTxt = { paid: 'Pago', pending_payment: 'Pagamento pendente', unpaid: 'Não pago', canceled: 'Cancelado' }[d.status] || d.status;
+      situacao('ok', 'ZapSign conectado', [d.name, stTxt].filter(Boolean).join(' · '));
       out.innerHTML = '<div class="aviso ok">Conexão funcionando.</div><dl class="kv">' +
         '<dt>Plano</dt><dd>' + esc(d.name) + '</dd>' +
         '<dt>Situação</dt><dd>' + esc(stTxt) + '</dd>' +
         '<dt>Período</dt><dd>' + esc(d.period === 'monthly' ? 'Mensal' : d.period === 'annual' ? 'Anual' : d.period) + '</dd>' +
         '<dt>Válido até</dt><dd>' + esc(dataBR(d.current_period_end)) + '</dd>' +
         '<dt>Créditos extras</dt><dd>' + esc(d.number_of_credits) + '</dd></dl>';
-    } catch (e) { aviso(out, 'erro', esc(e.message)); }
+    } catch (e) { aviso(out, 'erro', esc(e.message)); situacao('erro', 'Sem conexão com o ZapSign', e.message); }
     bt.disabled = false;
   });
 
@@ -415,6 +424,8 @@
       $('app').style.display = 'block';
       addSig({ nome: p.nome || p.name || u.displayName || '', email: u.email || '' });
       listar(1);
+      // 27/12/2026: testa a conexão ao abrir (só consulta o plano: não cria documento nem gasta franquia)
+      $('bt-plano').click();
     } catch (e) {
       gate.textContent = 'Não foi possível conferir seu acesso: ' + e.message;
     }

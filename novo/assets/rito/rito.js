@@ -2,7 +2,8 @@
    VERSÃO NOVA (/novo/) — peças do visual no padrão do Rito (23/12/2026). Estilos em rito.css.
    - Lateral: marca no topo, rótulo "Atendimento", alça de recolher na borda, cartão do usuário (foto, nome, cargo, sair),
      nome ao passar o mouse com o menu recolhido.
-   - Topo: equipe online (verde/amarelo) e chave sol/lua no centro. Perfil com foto e + Novo ficam onde estavam.
+   - Topo: chave sol/lua; perfil com foto, nome e versão e, embaixo deles, as bolinhas de quem está online (verde) e
+     ausente (amarelo) — 27/12/2026, antes ficavam no canto esquerdo. + Novo fica onde estava.
    - Véu: janelas por cima escurecem e desfocam o que fica atrás.
    Não move os botões que outras partes da casca reposicionam sozinhas (busca, Assistente, Agenda, + Novo, marca):
    usa a ordem do CSS e, para o + Novo e a marca, uma cópia que aciona o original.
@@ -51,13 +52,45 @@
     b.setAttribute('data-escuro', String(e)); b.setAttribute('aria-pressed', String(e));
     var t = e ? 'Alternar para modo claro' : 'Alternar para modo noturno'; b.title = t; b.setAttribute('aria-label', t);
   }
-  // equipe online: copia a faixa do portal (só admin e gestor veem, a mesma regra do portal antigo)
-  var ultimoOnline = '';
+  // equipe online: lê a faixa do portal (só admin e gestor veem, a mesma regra do portal antigo) e desenha bolinhas embaixo do
+  // nome e da versão, no botão do perfil (27/12/2026). Cada bolinha tem a foto (ou a inicial) e o anel verde (online) ou
+  // amarelo (ausente); o nome aparece ao parar o mouse. Tocar nas bolinhas não abre o perfil.
+  var ultimoOnline = null;
+  function montarEu() {
+    var av = $('gl-topo-perfil'), n = av && av.querySelector('.gl-topo-nome'); if (!n) return null;
+    var col = av.querySelector('.rt-eu-col');
+    if (!col) {
+      col = document.createElement('span'); col.className = 'rt-eu-col';
+      col.innerHTML = '<span class="rt-eu-l1"></span><span class="rt-eu-on" id="rt-eu-on"></span><span class="gl-sr" id="rt-eu-resumo"></span>';
+      av.insertBefore(col, n);
+      var l1 = col.firstChild; l1.appendChild(n);
+      var ver = document.createElement('span'); ver.className = 'rt-eu-ver'; l1.appendChild(ver);
+      col.querySelector('.rt-eu-on').addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); });
+      av.setAttribute('aria-describedby', 'rt-eu-resumo');
+      ultimoOnline = null;
+    }
+    // versão do portal (e do app, dentro do PortalFB.exe): a mesma etiqueta do canto, que fica escondida no computador
+    var vt = document.querySelector('#topbar .logout-wrap .version-tag'), vv = col.querySelector('.rt-eu-ver');
+    if (vt && vv.textContent !== vt.textContent) vv.textContent = vt.textContent;
+    if (vt && vv.title !== (vt.title || '')) vv.title = vt.title || '';
+    return col;
+  }
   function espelharOnline() {
-    var src = $('online-strip'), dst = $('rt-online'); if (!dst) return;
-    var h = src ? src.innerHTML : '';
-    if (h === ultimoOnline) return; ultimoOnline = h; dst.innerHTML = h;
-    dst.style.display = h ? '' : 'none';
+    var col = montarEu(); if (!col) return;
+    var src = $('online-strip'), h = src ? src.innerHTML : '';
+    if (h === ultimoOnline) return; ultimoOnline = h;
+    var dst = col.querySelector('.rt-eu-on'), out = '';
+    if (src) Array.prototype.forEach.call(src.querySelectorAll('.online-face'), function (f) {
+      var t = f.getAttribute('title') || '', esc = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+      if (f.classList.contains('mais')) { out += '<span class="rt-bol mais" title="' + esc(t) + '">' + esc(f.textContent) + '</span>'; return; }
+      var bg = f.style.backgroundImage || '';
+      out += '<span class="rt-bol' + (f.classList.contains('ausente') ? ' ausente' : '') + (bg ? ' com-foto' : '') + '" title="' + esc(t) + '"'
+        + (bg ? ' style="background-image:' + esc(bg) + '"' : '') + '>' + (bg ? '' : esc(f.textContent)) + '</span>';
+    });
+    dst.innerHTML = out;
+    var rot = src ? ((src.querySelector('.online-label') || {}).textContent || '').trim() : '';
+    dst.title = rot; $('rt-eu-resumo').textContent = rot ? 'Equipe: ' + rot : '';
+    var av = $('gl-topo-perfil'); if (av) av.classList.toggle('rt-eu-com-on', !!out);
   }
 
   // ---------------------------------------------------------------- lateral
@@ -74,7 +107,10 @@
     }
     var home = ts.querySelector('.vg-home');
     if (home && !ts.querySelector('.rt-rot-inicio')) {
-      var r = document.createElement('div'); r.className = 'rt-grupo-rot rt-rot-inicio'; r.textContent = 'Atendimento'; r.setAttribute('aria-hidden', 'true');
+      // 27/12/2026: o nome do 1º grupo também recolhe o grupo inteiro (o clique é tratado em layout-menu.js)
+      var r = document.createElement('button'); r.type = 'button'; r.className = 'rt-grupo-rot rt-grupo-tog rt-rot-inicio'; r.title = 'Recolher ou mostrar o grupo';
+      r.setAttribute('aria-expanded', 'true');
+      r.innerHTML = '<span>Atendimento</span>' + IC('chevron-down', 'rt-grupo-chev');
       ts.insertBefore(r, home);
     } else if (home) {
       var rot = ts.querySelector('.rt-rot-inicio'); if (rot.nextElementSibling !== home) ts.insertBefore(rot, home);
@@ -82,9 +118,12 @@
     // o rótulo acima do Início é o nome do 1º grupo do menu (Administração › Organizar menu pode renomear ou trocar a ordem)
     var ri = ts.querySelector('.rt-rot-inicio'), g1 = ts.querySelector('#vg-menu .vg-cat-primeira');
     if (ri && g1) {
-      var n1 = g1.classList.contains('vg-cat-solo') ? '' : ((g1.querySelector(':scope > .rt-grupo-rot') || {}).textContent || '');
-      if (ri.textContent !== n1) ri.textContent = n1;
+      var n1 = g1.classList.contains('vg-cat-solo') ? '' : ((g1.querySelector(':scope > .rt-grupo-rot') || {}).textContent || '').trim();
+      var sp = ri.querySelector('span') || ri;
+      if (sp.textContent !== n1) sp.textContent = n1;
       if (ri.hidden !== !n1) ri.hidden = !n1;
+      var ctl = (g1.querySelector(':scope > .vg-grupo-itens') || {}).id || ''; if (ctl && ri.getAttribute('aria-controls') !== ctl) ri.setAttribute('aria-controls', ctl);
+      if (window.__fbMenuRecolhidos) window.__fbMenuRecolhidos();
     }
     if (!ts.querySelector('.rt-alca')) {
       var a = document.createElement('button'); a.type = 'button'; a.className = 'rt-alca';
@@ -115,7 +154,7 @@
   }
   document.addEventListener('mouseover', function (ev) {
     var ts = $('tabstrip'); if (!ts || !ts.classList.contains('collapsed') || !DESK.matches) { esconderDica(); return; }
-    var t = ev.target.closest && ev.target.closest('#tabstrip .vg-grupo-itens > .vg-linha > .tab-btn, #tabstrip .vg-home, #tabstrip #pt-nav-mapa, #rt-marca, #tabstrip .vg-fav-item');
+    var t = ev.target.closest && ev.target.closest('#tabstrip .vg-grupo-itens > .vg-linha > .tab-btn, #tabstrip .vg-grupo-itens > .vg-linha > .vg-fixo-proxy, #tabstrip .vg-home, #tabstrip #pt-nav-mapa, #rt-marca, #tabstrip .vg-fav-item');
     if (!t || t.closest('.rt-area')) { esconderDica(); return; }
     if (t.id === 'rt-marca') return mostrarDica(t, 'Fonseca e Braga', 'Portal do escritório');
     var sp = t.querySelector(':scope > span'); mostrarDica(t, (sp && sp.textContent.trim()) || t.title || t.getAttribute('aria-label') || '');
@@ -212,7 +251,7 @@
       ['admin-sub-usuarios', 'admin-sub-abas'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
       var pd = $('rt-adm-pend'); if (pd) pd.hidden = true;
       q.hidden = false;
-      if (!q.querySelector('iframe')) { var f = document.createElement('iframe'); f.className = 'rt-org-quadro'; f.title = 'Organizar o menu do portal'; f.src = 'organizar-menu.html?v=3'; q.appendChild(f); }
+      if (!q.querySelector('iframe')) { var f = document.createElement('iframe'); f.className = 'rt-org-quadro'; f.title = 'Organizar o menu do portal'; f.src = 'organizar-menu.html?v=5'; q.appendChild(f); }
       alturaOrg();
     }
     window.addEventListener('resize', alturaOrg);
