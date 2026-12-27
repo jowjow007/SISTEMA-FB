@@ -86,6 +86,8 @@ export async function importLote(db,env,u,chats){
 }
 
 // Guarda o arquivo de uma mensagem do histórico no R2 (hist/{conversa}/{mensagem}).
+// O arquivo vai direto do pedido para o R2 (sem ler tudo na memória do Worker): arquivos de 30 MB
+// estouravam o limite de processamento quando eram lidos inteiros antes de guardar.
 export async function importArquivo(db,env,u,messageId,input){
  await ensureHistory(db);
  if(!env.MEDIA)return error('O depósito de anexos ainda não está configurado no servidor.',503);
@@ -93,13 +95,25 @@ export async function importArquivo(db,env,u,messageId,input){
   FROM wa_messages m WHERE m.id=? AND m.status='historico'`,messageId).first();
  if(!m||!FILE_KINDS.has(m.kind))return error('Mensagem do histórico não encontrada',404);
  if(m.stored)return response({ok:true,ja:true});
- const size=input.bytes.byteLength;
+ const size=input.size;
+ if(!Number.isSafeInteger(size))return error('Tamanho do arquivo não informado.',411);
  if(!size)return error('Arquivo vazio');
  if(size>ARQUIVO_MAX)return error('Arquivo grande demais (máximo 64 MB).',413);
+ if(!input.body)return error('Arquivo vazio');
  const raw=baseMime(input.mime),mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(raw)?raw:'application/octet-stream';
  const key='hist/'+m.conversation_id+'/'+m.id;
- await env.MEDIA.put(key,input.bytes,{httpMetadata:{contentType:mime}});
- await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,mime,size,safeName(input.name)||null,null,'historico',now()).run();
+ let stored;
+ try{
+  if(typeof FixedLengthStream==='function'&&typeof input.body.pipeTo==='function'){
+   const s=new FixedLengthStream(size),piping=input.body.pipeTo(s.writable);
+   [stored]=await Promise.all([env.MEDIA.put(key,s.readable,{httpMetadata:{contentType:mime}}),piping]);
+  }else{
+   const bytes=await new Response(input.body).arrayBuffer();
+   if(bytes.byteLength!==size)return error('O arquivo chegou incompleto; tente de novo.');
+   stored=await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
+  }
+ }catch{return error('O arquivo chegou incompleto; tente de novo.',502);}
+ await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,mime,Number(stored?.size)||size,safeName(input.name)||null,null,'historico',now()).run();
  return response({ok:true});
 }
 
@@ -129,9 +143,8 @@ export async function historyApi(req,env,u,p){
  const f=p.match(/^\/api\/historico\/arquivo\/(hist-[\w.-]{1,130})$/);
  if(f&&req.method==='POST'){
   let info={};try{info=JSON.parse(decodeURIComponent(req.headers.get('X-Anexo')||'{}'));}catch{return error('Dados do anexo inválidos');}
-  if(Number(req.headers.get('Content-Length'))>ARQUIVO_MAX)return error('Arquivo grande demais (máximo 64 MB).',413);
-  const bytes=await req.arrayBuffer();
-  return await importArquivo(db,env,u,f[1],{bytes,mime:req.headers.get('Content-Type'),name:info?.name});
+  const len=req.headers.get('Content-Length');
+  return await importArquivo(db,env,u,f[1],{body:req.body,size:len===null||!/^\d{1,12}$/.test(len)?NaN:Number(len),mime:req.headers.get('Content-Type'),name:info?.name});
  }
  return error('Rota não encontrada',404);
 }

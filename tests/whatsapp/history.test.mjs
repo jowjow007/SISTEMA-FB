@@ -36,7 +36,7 @@ function setup(){
   state.unexpected++;throw Error('External call forbidden');
  };
  const req=(uid,path,{body,raw,type,headers={}}={})=>worker.fetch(new Request('https://worker.example/api/'+path,{method:body===undefined&&raw===undefined?'GET':'POST',
-  headers:{Origin:origin,Authorization:'Bearer '+jwt(uid),...(body!==undefined?{'Content-Type':'application/json'}:type?{'Content-Type':type}:{}),...headers},body:body!==undefined?JSON.stringify(body):raw}),env);
+  headers:{Origin:origin,Authorization:'Bearer '+jwt(uid),...(body!==undefined?{'Content-Type':'application/json'}:type?{'Content-Type':type}:{}),...(raw!==undefined?{'Content-Length':String(raw.byteLength)}:{}),...headers},body:body!==undefined?JSON.stringify(body):raw}),env);
  const expect=async(uid,path,opts,status=200)=>{const res=await req(uid,path,opts);const data=res.headers.get('Content-Type')==='application/json'?await res.json():res;assert.equal(res.status,status,path+' '+JSON.stringify(data));return data;};
  return {sql,env,store,state,req,expect,now,restore(){globalThis.fetch=oldFetch;sql.close();}};
 }
@@ -170,4 +170,23 @@ test('Conversa longa: 100 mensagens por vez e "Ver mensagens anteriores" até 10
   assert.equal(more.messages.length,250);assert.equal(more.more,false);assert.equal(more.messages[0].body,'Mensagem fictícia 0');
   const capped=await h.expect('admin','conversations/'+id+'?limite=99999');assert.equal(capped.limit,1000);
  }finally{h.restore();}
+});
+
+test('Arquivo grande: vai direto do pedido para o R2 (caminho da Cloudflare) e arquivo incompleto é recusado',async()=>{
+ // Imitação do FixedLengthStream da Cloudflare: erro se chegar mais ou menos bytes que o informado.
+ globalThis.FixedLengthStream=class extends TransformStream{constructor(n){let c=0;super({transform(ch,ctl){c+=ch.byteLength;if(c>n)ctl.error(Error('excesso'));else ctl.enqueue(ch);},flush(ctl){if(c!==n)ctl.error(Error('incompleto'));}});}};
+ const h=setup();
+ try{
+  await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  const id=histId('5534900000001','K2'),big=new Uint8Array(3*1048576).fill(37);
+  const info={'X-Anexo':encodeURIComponent(JSON.stringify({name:'grande.pdf'}))};
+  await h.expect('admin','historico/arquivo/'+id,{raw:big,type:'application/pdf',headers:info});
+  assert.equal(h.store.get('hist/a/'+id).buf.byteLength,big.byteLength);
+  assert.equal(h.sql.prepare('SELECT size FROM wa_media WHERE message_id=?').get(id).size,big.byteLength);
+  // Tamanho informado maior que o arquivo: nada é registrado e a tela recebe o motivo.
+  const id2=histId('5534900000002','K3');
+  const r=await h.expect('admin','historico/arquivo/'+id2,{raw:new Uint8Array(10),type:'audio/ogg',headers:{...info,'Content-Length':'20'}},502);
+  assert.match(r.error,/incompleto/);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media WHERE message_id=?').get(id2).n,0);
+ }finally{h.restore();delete globalThis.FixedLengthStream;}
 });

@@ -37,8 +37,8 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
  async function sendFile(id,info){
   const r=await fetch(apiOrigin()+'/api/historico/arquivo/'+encodeURIComponent(id),{method:'POST',
    headers:{Authorization:'Bearer '+await token(),'Content-Type':info.mime||info.f.type||'application/octet-stream','X-Anexo':encodeURIComponent(JSON.stringify({name:info.name||info.f.name}))},
-   body:info.f,signal:AbortSignal.timeout(300000)});
-  if(!r.ok){let m='Falha ao guardar o arquivo.';try{m=(await r.json()).error||m;}catch{}throw new Error(m);}
+   body:info.f,signal:AbortSignal.timeout(600000)});
+  if(!r.ok){let m='o servidor recusou (código '+r.status+')';try{m=(await r.json()).error||m;}catch{}throw new Error(m);}
  }
  async function run(fileList){
   const files=[...fileList];
@@ -61,7 +61,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
   }
   const queue=faltam.filter(id=>fileOf.get(id)?.f),semArquivo=faltam.length-queue.length;
   const totalBytes=queue.reduce((n,id)=>n+(fileOf.get(id).f.size||0),0);
-  let done=0,doneBytes=0,falhas=0;
+  let done=0,doneBytes=0,falhas=0;const motivos=[];
   const tick=()=>{$('histBarra').value=0.15+(totalBytes?doneBytes/totalBytes:1)*0.85;
    show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+' · Arquivos: '+fmt(done)+' de '+fmt(queue.length)+' ('+mb(doneBytes)+' de '+mb(totalBytes)+')'+(falhas?' · '+fmt(falhas)+' com falha':''));};
   tick();
@@ -69,12 +69,12 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
    while(queue.length&&!stopping){
     const id=queue.shift(),info=fileOf.get(id);
     try{try{await sendFile(id,info);}catch(e){if(stopping)throw e;await sendFile(id,info);}}
-    catch{falhas++;}
+    catch(e){falhas++;motivos.push(mb(info.f.size)+': '+(e.name==='TimeoutError'?'demorou demais para subir':e.message));}
     done++;doneBytes+=info.f.size||0;tick();
    }
   };
   await Promise.all(Array.from({length:PARALELO},worker));
-  return {parado:stopping,novas,totalMsgs,arquivos:done-falhas,falhas,semArquivo};
+  return {parado:stopping,novas,totalMsgs,arquivos:done-falhas,falhas,semArquivo,motivos};
  }
  async function start(fileList){
   if(running||!fileList?.length)return;
@@ -84,7 +84,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
    const r=await run(fileList);
    if(r.parado)show('Parado. Rode de novo quando quiser: o que já entrou não se repete.');
    else show('Pronto. '+fmt(r.novas)+' mensagens novas no sistema (de '+fmt(r.totalMsgs)+' no backup) e '+fmt(r.arquivos)+' arquivos guardados.'
-    +(r.falhas?' '+fmt(r.falhas)+' arquivos falharam: rode de novo para tentar outra vez.':'')
+    +(r.falhas?' '+fmt(r.falhas)+(r.falhas===1?' arquivo falhou':' arquivos falharam')+' ('+r.motivos.slice(0,3).join('; ')+'). Rode de novo para tentar outra vez.':'')
     +(r.semArquivo?' '+fmt(r.semArquivo)+' arquivos não estavam na pasta escolhida.':''));
    if(!r.parado)$('histBarra').value=1;
    setStatus(r.parado?'Importação parada.':'Histórico do celular antigo importado.');
