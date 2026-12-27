@@ -239,6 +239,13 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
 .card.rec.preso{cursor:pointer}
 .card.gemeo{opacity:.55;border-left-style:dashed}
 .card.gemeo .nome i{color:#b45309}
+.card-fixo{position:relative;width:250px;display:flex;align-items:center;gap:9px;padding:10px 10px 10px 12px;border-radius:14px;cursor:default;user-select:none;
+  background:repeating-linear-gradient(135deg,var(--cartao) 0 10px,color-mix(in srgb,var(--cor) 5%,var(--cartao)) 10px 20px);border:1px dashed color-mix(in srgb,var(--cor) 45%,var(--linha));border-left:4px solid color-mix(in srgb,var(--cor) 55%,#94a3b8)}
+.card-fixo .bola{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--cor) 55%,#94a3b8);flex:0 0 9px}
+.card-fixo .nome{flex:1;min-width:0;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-fixo .nome i{font-style:normal;font-weight:400;color:var(--suave);font-size:11px;display:block}
+.card-fixo .tag-fixo{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--suave);border:1px solid var(--linha);border-radius:6px;padding:1px 6px;background:var(--cartao)}
+.pv-i.pv-fixo{opacity:.75}
 .mais-area.por-aba{border-style:solid;background:#fff;font-weight:700}
 .mais-area.por-aba:hover{background:color-mix(in srgb,var(--cor) 12%,#fff)}
 #pop.pop-por{width:300px}
@@ -306,6 +313,8 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     return { rec: x.botao, rot: x.rot || b.rot || x.botao, desc: r.desc || '', f: r.f, d: r.d, fixo: !!b.fixo, lado: b.lado || '', zona: b.zona || '', podeEng: !!b.podeEng, podeTopo: !!b.podeTopo };
   }
   // topo em duas partes (como na tela) e engrenagem; onde cada botão pode ficar (mesma regra de layout-menu.js)
+  // Início e Todas as páginas não são abas: o portal sempre os põe no alto do menu lateral, debaixo do nome do 1º grupo
+  var FIXOS_TOPO = [{ rot: 'Início', desc: 'sempre no alto do menu' }, { rot: 'Todas as páginas', desc: 'sempre no alto do menu' }];
   var ONDE = { __topo__: 'esq', __topodir__: 'dir', __engrenagem__: 'eng' };
   var NOME_ONDE = { esq: 'Topo · lado esquerdo', dir: 'Topo · ícones da direita', eng: 'Engrenagem' };
   function cabe(no, onde) { return onde === 'eng' ? (no.lado === 'eng' || no.podeEng) : (no.zona === onde || no.podeTopo); }
@@ -521,6 +530,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
             + '<span class="acoes"><button class="mini" data-acao="renomear" data-alvo="' + g.id + '" title="Renomear grupo">' + IC.lapis + '</button>'
             + '<button class="mini" data-acao="apagar-grupo" data-alvo="' + g.id + '" title="' + (g.itens.length ? 'Para apagar, tire as abas deste grupo antes' : 'Apagar grupo vazio') + '"' + (g.itens.length ? ' disabled' : '') + '>' + IC.x + '</button></span></div>')
         + '<div class="filhos" data-lista="g:' + g.id + '" style="--cor:' + g.cor + '">';
+      if (!esp && E.grupos[0] === g) h += FIXOS_TOPO.map(function (x) {   // fixos do portal: sempre no alto do menu, debaixo do nome do 1º grupo
+        return '<div class="card-fixo" style="--cor:' + g.cor + '" title="Fixo do portal: fica sempre no alto do menu lateral, debaixo do nome do primeiro grupo">'
+          + '<span class="bola"></span><span class="nome">' + esc(x.rot) + '<i>' + esc(x.desc) + '</i></span><span class="tag-fixo">fixo</span></div>';
+      }).join('');
       if (!g.itens.length) h += '<div class="vazio">' + (esp ? 'Solte abas aqui (viram atalhos)' : 'Solte abas ou áreas aqui') + '</div>';
       g.itens.forEach(function (x, i) {
         if (x.tipo === 'area') {
@@ -591,8 +604,9 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   // ------------------------------------------------------------ prévia do menu lateral
   function previa() {
     var h = '';
-    E.grupos.forEach(function (g) {
+    E.grupos.forEach(function (g, gi) {
       h += '<div class="pv-g"><div class="pv-rot">' + esc(g.rot) + '</div>';
+      if (!gi) FIXOS_TOPO.forEach(function (x) { h += '<div class="pv-i pv-fixo"><span class="b" style="background:' + g.cor + '"></span>' + esc(x.rot) + '</div>'; });
       g.itens.forEach(function (x) {
         if (x.tipo === 'area') {
           h += '<div class="pv-i"><span class="b" style="background:' + g.cor + '"></span>' + esc(x.rot) + '<span class="s">›</span></div><div class="pv-subs">';

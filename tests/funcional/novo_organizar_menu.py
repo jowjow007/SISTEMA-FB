@@ -83,6 +83,9 @@ def main():
         chip = fr.evaluate("document.getElementById('conferencia').textContent")
         caso('organizador conta todas as abas', chip.startswith('✓'), chip)
         caso('organizador: meta diz que está no padrão', 'padrão' in fr.evaluate("document.getElementById('meta-salvo').textContent"))
+        fx = fr.evaluate("""() => Array.from(document.querySelectorAll('.lanes > .lane')).map(l => Array.from(l.querySelectorAll('.card-fixo .nome')).map(n => n.childNodes[0].textContent))""")
+        caso('Início e Todas as páginas aparecem fixos no alto do 1º grupo (e só nele)', fx[:1] == [['Início', 'Todas as páginas']] and not any(fx[1:]), fx[:3])
+        caso('fixos não se arrastam nem entram na conta das abas', fr.evaluate("Array.from(document.querySelectorAll('.card-fixo')).every(c => !c.draggable && !c.dataset.id && !c.closest('.linha'))"))
 
         # ---------- 3. regras de movimento
         E = lambda js: fr.evaluate("(() => { const E = window.__organizar.estado(); const acha = (pred) => { for (const g of E.especiais.concat(E.grupos)) for (const x of g.itens) { if (pred(x, g)) return [x, g]; if (x.tipo === 'area') for (const y of x.itens) if (pred(y, g)) return [y, g]; } return [null, null]; }; " + js + " })()")
