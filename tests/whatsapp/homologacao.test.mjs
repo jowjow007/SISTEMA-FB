@@ -88,12 +88,12 @@ test('Webhook rejeita assinatura falsa, filtra contatos e processa fila somente 
 
 test('Webhook minimiza campos, tolera formatos inválidos e revalida lista na fila',async()=>{
  const a=fixture(),events=[],e={...env,DB:a.db,META_APP_SECRET:'test-secret',INBOUND_QUEUE:{send:x=>events.push(x)}};
- const payload={object:'whatsapp_business_account',entry:[null,{changes:[null,{field:'messages',value:{metadata:{phone_number_id:number,display_phone_number:'PRIVATE'},contacts:[null,{wa_id:phone,profile:{name:'Fictício',private:'PRIVATE'}}],messages:[null,{id:'media',from:phone,type:'document',timestamp:'1900000000',document:{id:'media-ref',caption:'Fictício',filename:'PRIVATE',sha256:'PRIVATE'},context:{from:'PRIVATE'}},{id:'location',from:phone,type:'location',location:{latitude:123,longitude:456,name:'PRIVATE'}}],statuses:[null,{id:'status1',recipient_id:phone,status:'failed',timestamp:'1900000000',errors:[{code:141006,title:'PRIVATE'}]}]}}]}]};
+ const payload={object:'whatsapp_business_account',entry:[null,{changes:[null,{field:'messages',value:{metadata:{phone_number_id:number,display_phone_number:'PRIVATE'},contacts:[null,{wa_id:phone,profile:{name:'Fictício',private:'PRIVATE'}}],messages:[null,{id:'media',from:phone,type:'document',timestamp:'1900000000',document:{id:'media-ref',caption:'Fictício',filename:'contrato.pdf',sha256:'PRIVATE'},context:{from:'PRIVATE'}},{id:'location',from:phone,type:'location',location:{latitude:123,longitude:456,name:'PRIVATE'}}],statuses:[null,{id:'status1',recipient_id:phone,status:'failed',timestamp:'1900000000',errors:[{code:141006,title:'PRIVATE'}]}]}}]}]};
  const raw=JSON.stringify(payload),signature='sha256='+createHmac('sha256','test-secret').update(raw).digest('hex');
  const req=()=>new Request('https://example.test/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':signature}});
  assert.equal((await worker.fetch(req(),e)).status,200);
  const stored=a.sql.prepare('SELECT payload FROM wa_events').get().payload;
- assert.ok(!stored.includes('PRIVATE'));assert.ok(!stored.includes('latitude'));assert.ok(stored.includes('media-ref'));
+ assert.ok(!stored.includes('PRIVATE'));assert.ok(!stored.includes('latitude'));assert.ok(stored.includes('media-ref'));assert.ok(stored.includes('contrato.pdf'),'nome do documento fica (é preciso para baixar)');
  let ack=0;await worker.queue({messages:[{body:events[0],ack(){ack++;},retry(){throw Error('retry');}}]},{...e,TEST_RECIPIENTS:'5500000000002'});
  assert.equal(ack,1);
  assert.equal(a.sql.prepare("SELECT count(*) n FROM wa_messages WHERE provider_id IN ('media','location')").get().n,0);

@@ -26,7 +26,7 @@ export function sanitizedMeta(payload,expectedNumber,allowed){
       if(type==='text')safe.text={body:bounded(m.text?.body,16000)};
       if(type==='interactive')safe.interactive={button_reply:{title:bounded(m.interactive?.button_reply?.title,16000)},list_reply:{title:bounded(m.interactive?.list_reply?.title,16000)}};
       if(type==='button')safe.button={text:bounded(m.button?.text,16000)};
-      if(['image','video','audio','document','sticker'].includes(type))safe[type]={id:validId(m[type]?.id)?m[type].id:null,caption:bounded(m[type]?.caption,16000)};
+      if(['image','video','audio','document','sticker'].includes(type))safe[type]={id:validId(m[type]?.id)?m[type].id:null,caption:bounded(m[type]?.caption,16000),mime_type:bounded(m[type]?.mime_type,100),...(type==='document'?{filename:bounded(m[type]?.filename,200)}:{})};
       messages.push(safe);
     }
     const phones=new Set(messages.map(m=>m.from));
@@ -47,7 +47,7 @@ export function readMeta(payload, expectedNumber) {
       if (!/^\d{10,15}$/.test(m?.from||'') || !validId(m?.id)) continue;
       const type=types.has(m.type)?m.type:'unknown', media=['image','video','audio','document','sticker'].includes(type)?m[type]:null;
       const body=type==='text'?m.text?.body:type==='interactive'?m.interactive?.button_reply?.title||m.interactive?.list_reply?.title:type==='button'?m.button?.text:media?.caption;
-      result.push({id:m.id,phone:m.from,name:String(names.get(m.from)||m.from).slice(0,200),kind:type,body:String(body||'').slice(0,16000),mediaId:media?.id||null,at:Math.min(Number.isFinite(Number(m.timestamp))&&Number(m.timestamp)>0?Number(m.timestamp)*1000:Date.now(),Date.now())});
+      result.push({id:m.id,phone:m.from,name:String(names.get(m.from)||m.from).slice(0,200),kind:type,body:String(body||'').slice(0,16000),mediaId:media?.id||null,filename:type==='document'&&typeof media?.filename==='string'?media.filename.slice(0,200):null,at:Math.min(Number.isFinite(Number(m.timestamp))&&Number(m.timestamp)>0?Number(m.timestamp)*1000:Date.now(),Date.now())});
     }
   }
   return result;

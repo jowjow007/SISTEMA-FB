@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import worker from '../../workers/whatsapp/worker.js';
+import {readLote,histId} from '../../workers/whatsapp/history.js';
+
+// Importação do histórico do celular antigo. Dados 100% fictícios; nenhuma chamada externa real.
+let keySeq=0;
+const DAY=86400000,number='1234567890';
+function setup(){
+ const kid='hist-fixture-'+(++keySeq);
+ const sql=new DatabaseSync(':memory:');
+ for(const file of ['0001.sql','0002_homologacao.sql','0003_ai_lab.sql'])sql.exec(readFileSync(new URL('../../workers/whatsapp/migrations/'+file,import.meta.url),'utf8'));
+ const db={prepare(q){return {bind(...args){return {run(){return {meta:{changes:Number(sql.prepare(q).run(...args).changes)}};},first(){return sql.prepare(q).get(...args)||null;},all(){return {results:sql.prepare(q).all(...args)};}};}}},async batch(stmts){sql.exec('BEGIN');try{const r=stmts.map(s=>s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ for(const [uid,role] of [['admin','admin'],['agent','agent']])sql.prepare('INSERT INTO wa_access VALUES (?,?,1)').run(uid,role);
+ const now=Date.now();
+ // Contato que já escreveu hoje pelo número novo (conversa aberta, com janela de 24 h).
+ sql.prepare('INSERT INTO wa_contacts VALUES (?,?,?,?)').run('ct-a','5534900000001','Perfil Fictício',null);
+ sql.prepare("INSERT INTO wa_conversations(id,contact_id,phone_number_id,status,last_inbound,updated_at) VALUES ('a','ct-a',?,'open',?,?)").run(number,now-60000,now-60000);
+ sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at) VALUES ('m-a','a','wamid.a','in','text','Oi de hoje',?)").run(now-60000);
+ const store=new Map();
+ const MEDIA={async put(k,v,o){const buf=v instanceof ArrayBuffer?v:await new Response(v).arrayBuffer();store.set(k,{buf,type:o?.httpMetadata?.contentType});},async get(k){const x=store.get(k);return x?{body:new Uint8Array(x.buf),size:x.buf.byteLength}:null;}};
+ const project='fb-synthetic-test',origin='https://portal-test.example';
+ const env={DB:db,STAGE:'homologacao',PORTAL_ORIGIN:origin,FIREBASE_PROJECT_ID:project,OPEN_INBOX:'true',META_SEND_ENABLED:'true',META_ACCESS_TOKEN:'fake',META_API_VERSION:'v27.0',AI_DRAFT_ENABLED:'false',META_PHONE_NUMBER_ID:number,TEST_RECIPIENTS:'',MEDIA};
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+ const jwt=uid=>{const n=Math.floor(Date.now()/1000),data=enc({alg:'RS256',kid})+'.'+enc({sub:uid,aud:project,iss:'https://securetoken.google.com/'+project,iat:n,exp:n+600});return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');};
+ const oldFetch=globalThis.fetch;const state={unexpected:0};
+ globalThis.fetch=async url=>{
+  if(url==='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')return Response.json({keys:[{...publicKey.export({format:'jwk'}),kid}]});
+  if(String(url).startsWith('https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents/users/')){
+   const uid=url.split('/').at(-1);return Response.json({fields:{role:{stringValue:uid==='admin'?'admin':'membro'},acesso:{stringValue:'ativo'},nome:{stringValue:uid==='admin'?'Ana Teste':'Carla Teste'},tabs:{arrayValue:{values:[{stringValue:'fb-whatsapp'}]}}}});
+  }
+  state.unexpected++;throw Error('External call forbidden');
+ };
+ const req=(uid,path,{body,raw,type,headers={}}={})=>worker.fetch(new Request('https://worker.example/api/'+path,{method:body===undefined&&raw===undefined?'GET':'POST',
+  headers:{Origin:origin,Authorization:'Bearer '+jwt(uid),...(body!==undefined?{'Content-Type':'application/json'}:type?{'Content-Type':type}:{}),...headers},body:body!==undefined?JSON.stringify(body):raw}),env);
+ const expect=async(uid,path,opts,status=200)=>{const res=await req(uid,path,opts);const data=res.headers.get('Content-Type')==='application/json'?await res.json():res;assert.equal(res.status,status,path+' '+JSON.stringify(data));return data;};
+ return {sql,env,store,state,req,expect,now,restore(){globalThis.fetch=oldFetch;sql.close();}};
+}
+// Pacote no formato de scratchpad/wa-import/preparar.py (campos k, d, t, kind, body, file).
+function pacote(now){
+ return [
+  {phone:'5534900000001',name:'Fulano Fictício (agenda)',messages:[
+   {k:'K1',d:'in',t:now-90*DAY,kind:'text',body:'Mensagem antiga do cliente'},
+   {k:'K2',d:'out',t:now-89*DAY,kind:'document',body:'Segue o boleto',file:{path:'x/boleto.pdf',name:'boleto.pdf',mime:'application/pdf',size:9}}]},
+  {phone:'5534900000002',name:null,messages:[
+   {k:'K3',d:'in',t:now-80*DAY,kind:'audio',body:'',file:{path:'x/a.opus',name:'PTT-ficticio.opus',mime:'audio/ogg',size:4}},
+   {k:'K4',d:'in',t:now-80*DAY+1000,kind:'image',body:'foto sem arquivo no backup'},
+   {k:'K5',d:'in',t:now-79*DAY,kind:'text',body:'   '}]}
+ ];
+}
+
+test('Histórico: entra como celular antigo, sem fila, sem não lidas e sem liberar resposta; repetir não duplica',async()=>{
+ const h=setup();
+ try{
+  const r=await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  assert.equal(r.mensagens,4);assert.equal(r.novas,4);assert.equal(r.jaExistiam,0);
+  assert.deepEqual(r.faltam.sort(),[histId('5534900000001','K2'),histId('5534900000002','K3')].sort());
+  // Contato que já existia: ganha o nome da agenda; a conversa aberta de hoje continua igual.
+  assert.equal(h.sql.prepare("SELECT name FROM wa_contacts WHERE phone='5534900000001'").get().name,'Fulano Fictício (agenda)');
+  const a=h.sql.prepare("SELECT status,last_inbound FROM wa_conversations WHERE id='a'").get();
+  assert.equal(a.status,'open');assert.ok(a.last_inbound>h.now-120000);
+  // Contato novo: nome = número, conversa nasce resolvida e sem janela de 24 h.
+  const b=h.sql.prepare("SELECT c.id,c.status,c.last_inbound,ct.name FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone='5534900000002'").get();
+  assert.equal(b.status,'resolved');assert.equal(b.last_inbound,null);assert.equal(b.name,'5534900000002');
+  assert.equal(h.sql.prepare("SELECT count(*) n FROM wa_messages WHERE status='historico' AND author_uid IS NULL").get().n,4);
+  // Repetir o mesmo lote: nada novo, os arquivos continuam faltando.
+  const again=await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  assert.equal(again.novas,0);assert.equal(again.jaExistiam,4);assert.equal(again.faltam.length,2);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_messages').get().n,5);
+  // Lista: a conversa de hoje mostra só 1 não lida (a de hoje); a antiga resolvida (80 dias) só aparece na busca.
+  const list=(await h.expect('agent','wa/list')).items;
+  assert.equal(list.length,1);assert.equal(list[0].id,'a');assert.equal(list[0].unread,1);
+  const found=(await h.expect('agent','wa/list?q=5534900000002')).items;
+  assert.equal(found.length,1);assert.equal(found[0].unread,0);assert.equal(found[0].status,'resolved');
+  // Conversa só de histórico, reaberta: continua sem liberar resposta (falta mensagem real).
+  h.sql.prepare("UPDATE wa_conversations SET status='open' WHERE id=?").run(b.id);
+  const d=await h.expect('admin','conversations/'+b.id);
+  assert.equal(d.reply.canReply,false);assert.match(d.reply.reason,/mensagem real/);
+  assert.equal(d.messages.length,2);assert.ok(d.messages.every(m=>m.status==='historico'));
+  // Na conversa de hoje, o histórico vem antes e a resposta continua liberada pela mensagem real.
+  const da=await h.expect('admin','conversations/a');
+  assert.deepEqual(da.messages.map(m=>m.id),[histId('5534900000001','K1'),histId('5534900000001','K2'),'m-a']);
+  assert.equal(da.reply.canReply,true);
+  assert.equal(h.state.unexpected,0);
+ }finally{h.restore();}
+});
+
+test('Histórico: arquivo guardado no R2 do FB SAC, uma vez só, entregue só a quem vê a conversa',async()=>{
+ const h=setup();
+ try{
+  await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  const id=histId('5534900000001','K2'),pdf=new TextEncoder().encode('%PDF-1.4 ficticio');
+  const info={'X-Anexo':encodeURIComponent(JSON.stringify({name:'boleto.pdf'}))};
+  await h.expect('admin','historico/arquivo/'+id,{raw:pdf,type:'application/pdf',headers:info});
+  assert.ok(h.store.has('hist/a/'+id));
+  const w=h.sql.prepare('SELECT mime,size,filename,origin FROM wa_media WHERE message_id=?').get(id);
+  assert.deepEqual({...w},{mime:'application/pdf',size:pdf.byteLength,filename:'boleto.pdf',origin:'historico'});
+  const again=await h.expect('admin','historico/arquivo/'+id,{raw:pdf,type:'application/pdf',headers:info});
+  assert.equal(again.ja,true);
+  // Depois de guardado, deixa de faltar no lote.
+  const r=await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  assert.deepEqual(r.faltam,[histId('5534900000002','K3')]);
+  // A equipe abre pelo caminho normal do anexo (mesmo escopo da conversa).
+  const res=await h.req('agent','conversations/a/anexo/'+id);
+  assert.equal(res.status,200);assert.equal(res.headers.get('Content-Type'),'application/pdf');
+  assert.equal(new TextDecoder().decode(await res.arrayBuffer()),'%PDF-1.4 ficticio');
+  const d=await h.expect('agent','conversations/a');
+  const m=d.messages.find(x=>x.id===id);assert.equal(m.media_stored,1);assert.equal(m.media_name,'boleto.pdf');
+  // Tipo perigoso vira download; mensagem que não é do histórico não aceita arquivo.
+  await h.expect('admin','historico/arquivo/'+histId('5534900000002','K3'),{raw:new TextEncoder().encode('<script>'),type:'text/html',headers:info});
+  const conv=h.sql.prepare("SELECT conversation_id FROM wa_messages WHERE id=?").get(histId('5534900000002','K3')).conversation_id;
+  const html=await h.req('admin','conversations/'+conv+'/anexo/'+histId('5534900000002','K3'));
+  assert.equal(html.headers.get('Content-Type'),'application/octet-stream');assert.match(html.headers.get('Content-Disposition'),/^attachment/);
+  await h.expect('admin','historico/arquivo/hist-m-a',{raw:pdf,type:'application/pdf',headers:info},404);
+  await h.expect('admin','historico/arquivo/'+histId('5534900000001','K1'),{raw:pdf,type:'application/pdf',headers:info},404);
+  await h.expect('admin','historico/arquivo/'+histId('5534900000002','K4'),{raw:new Uint8Array(0),type:'image/jpeg',headers:info},400);
+  const s=await h.expect('admin','historico');
+  assert.deepEqual({...s},{conversas:2,mensagens:4,arquivos:2,bytes:pdf.byteLength+8});
+ }finally{h.restore();}
+});
+
+test('Histórico: só a administração importa; lote malformado é recusado inteiro',async()=>{
+ const h=setup();
+ try{
+  await h.expect('agent','historico/lote',{body:{chats:pacote(h.now)}},403);
+  await h.expect('agent','historico',undefined,403);
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'abc',messages:[{k:'K',d:'in',t:h.now,kind:'text',body:'x'}]}]}},400);
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000009',messages:[{k:'a/b',d:'in',t:h.now,kind:'text',body:'x'}]}]}},400);
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000009',messages:[{k:'K',d:'x',t:h.now,kind:'text',body:'x'}]}]}},400);
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000009',messages:[{k:'K',d:'in',t:h.now+3*DAY,kind:'text',body:'x'}]}]}},400);
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000009',messages:[{k:'K',d:'in',t:h.now,kind:'location',body:'x'}]}]}},400);
+  assert.equal(h.sql.prepare("SELECT count(*) n FROM wa_contacts WHERE phone='5534900000009'").get().n,0);
+  const nome=readLote({chats:[{phone:'5534900000009',name:'<b>Nome</b>\u0007 com  espaço',messages:[{k:'K',d:'in',t:h.now,kind:'text',body:'x'}]}]});
+  assert.equal(nome.chats[0].name,'b Nome /b com espaço');
+  // Produção (fora de homologação) não importa.
+  h.env.STAGE='producao';
+  const res=await h.req('admin','historico/lote',{body:{chats:pacote(h.now)}});assert.notEqual(res.status,200);
+ }finally{h.restore();}
+});
+
+test('Histórico: mensagem real depois da importação reabre a conversa e conta só ela como não lida',async()=>{
+ const h=setup();
+ try{
+  await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  const {persistInbound}=await import('../../workers/whatsapp/worker.js');
+  await persistInbound(h.env.DB,{id:'wamid.novo',phone:'5534900000002',name:'Perfil',kind:'text',body:'Voltei a escrever',mediaId:null,at:Date.now()},number);
+  const list=(await h.expect('agent','wa/list')).items;
+  const b=list.find(x=>x.phone==='5534900000002');
+  assert.ok(b);assert.equal(b.status,'open');assert.equal(b.unread,1);assert.equal(b.last_body,'Voltei a escrever');
+  assert.equal(h.sql.prepare("SELECT name FROM wa_contacts WHERE phone='5534900000002'").get().name,'5534900000002');
+  const d=await h.expect('admin','conversations/'+b.id);
+  assert.equal(d.reply.canReply,true);assert.equal(d.messages.length,3);
+ }finally{h.restore();}
+});
+
+test('Conversa longa: 100 mensagens por vez e "Ver mensagens anteriores" até 1000',async()=>{
+ const h=setup();
+ try{
+  const messages=Array.from({length:250},(_,i)=>({k:'L'+String(i).padStart(3,'0'),d:i%2?'out':'in',t:h.now-200*DAY+i*60000,kind:'text',body:'Mensagem fictícia '+i}));
+  const r=await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000003',name:'Longa',messages}]}});
+  assert.equal(r.novas,250);
+  const id=h.sql.prepare("SELECT c.id FROM wa_conversations c JOIN wa_contacts t ON t.id=c.contact_id WHERE t.phone='5534900000003'").get().id;
+  const first=await h.expect('admin','conversations/'+id);
+  assert.equal(first.messages.length,100);assert.equal(first.more,true);assert.equal(first.messages.at(-1).body,'Mensagem fictícia 249');
+  const more=await h.expect('admin','conversations/'+id+'?limite=300');
+  assert.equal(more.messages.length,250);assert.equal(more.more,false);assert.equal(more.messages[0].body,'Mensagem fictícia 0');
+  const capped=await h.expect('admin','conversations/'+id+'?limite=99999');assert.equal(capped.limit,1000);
+ }finally{h.restore();}
+});

@@ -2,6 +2,8 @@
 // Resposta direta pelo atendente, sem aprovação por segunda pessoa (26/12/2026).
 // Todo conteúdo dinâmico entra por textContent/nós de texto; nada vira HTML.
 import {createSacUI} from './sac-ui.js';
+import {createMediaUI,createRecorder,ACCEPT,fileType,fmtSize} from './midia-ui.js';
+import {createHistoryUI} from './historico-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const SVGNS='http://www.w3.org/2000/svg';
@@ -9,7 +11,7 @@ const icon=(name,cls='')=>{const s=document.createElementNS(SVGNS,'svg');s.setAt
 const ESCRITORIO='Fonseca e Braga';
 const ROLE={admin:'Administração',supervisor:'Gestão',agent:'Atendimento',reviewer:'Atendimento'};
 const TABS=[['aguardando','Fila'],['minhas','Meus'],['abertas','Abertas'],['resolvidas','Fim']];
-const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem não suportada',unsupported:'Mensagem não suportada'};
+const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',call:'Ligação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem não suportada',unsupported:'Mensagem não suportada'};
 // Motivos mais comuns de recusa da Meta, em português simples.
 const META_ERRO={
  130497:'A Meta não deixa este número mandar mensagem para clientes deste país. Acontece com o número de teste da Meta; com o número do escritório registrado, isso não deve ocorrer.',
@@ -31,6 +33,10 @@ let me=null,meta=null,items=[],selected=null,detail=null;
 let view='abertas',sector='todos',mode='mensagem',busy=false,polling=false,epoch=0,selEpoch=0,newColor=null,searchTimer=null;
 let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[];
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
+let media=null,recorder=null,anexo=null,recording=false;
+// Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
+let limite=100,keepScroll=null,hist=null;
+const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
  if($('app').hidden){$('loginStatus').textContent=msg||'';$('loginStatus').hidden=!msg;return;}
@@ -133,11 +139,11 @@ function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderLis
 
 // ---------- conversa ----------
 function deselect(){
- selected=null;selEpoch++;detail=null;closePicker();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
+ selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
 }
 async function select(id){
  if(id===selected){$('inbox').classList.add('com-conversa');return;}
- selected=id;selEpoch++;detail=null;closePicker();$('body').value='';autoGrow();setMode('mensagem',false);
+ selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();$('body').value='';autoGrow();setMode('mensagem',false);
  const c=items.find(x=>x.id===id);if(c)c.unread=0;
  $('inbox').classList.add('com-conversa');$('vazio').hidden=true;$('conv').hidden=false;
  avatar($('convAvatar'),c?.name||'');$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
@@ -170,18 +176,23 @@ function renderTimeline(data){
   const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
   const m=it.m;
   if(it.n){const w=el('div','nota'),b=el('div','nota-caixa'),top=el('div','nota-topo'),l=el('span');l.append(icon('nota'),'Nota interna · '+(data.people[m.author_uid]||'Equipe')+' (não enviada ao cliente)');top.append(l,el('span','',clock(m.created_at)));b.append(top,el('p','',m.body));w.append(b);nodes.push(w);continue;}
-  const inn=m.direction==='in',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')),b=el('div','bolha');
-  if(!inn){const a=el('div','bolha-autor');a.append(icon('pessoa'),data.people[m.author_uid]||'Equipe');b.append(a);}
-  if(m.kind&&m.kind!=='text'){const at=el('div','anexo');at.append(icon('clipe'),(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado'));b.append(at);}
+  const inn=m.direction==='in',old=m.status==='historico',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')),b=el('div','bolha');
+  if(!inn){const a=el('div','bolha-autor');a.append(icon('pessoa'),old?'Celular antigo':data.people[m.author_uid]||'Equipe');b.append(a);}
+  if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
-  if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
+  if(old)foot.append(el('span','','· celular antigo'));
+  else if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
   if(!inn&&m.status==='failed'&&m.error_code)b.append(el('div','bolha-erro',metaErro(m.error_code)));
   b.append(foot);w.append(b);nodes.push(w);
  }
  if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));
+ if(data.more)nodes.unshift(limite>=1000?el('div','dia','Mostrando as 1.000 mensagens mais recentes'):button('Ver mensagens anteriores',()=>{
+  keepScroll={h:box.scrollHeight,t:box.scrollTop,id:data.conversation.id};limite=Math.min(1000,limite+200);refreshThread().catch(e=>setStatus(e.message,true));}));
+ if(data.more&&limite<1000)nodes[0].className='mais-antigas';
  box.replaceChildren(...nodes);
- if(atBottom||box.dataset.conv!==data.conversation.id){box.scrollTop=box.scrollHeight;box.dataset.conv=data.conversation.id;}
+ if(keepScroll&&keepScroll.id===data.conversation.id&&data.limit===limite){box.scrollTop=box.scrollHeight-keepScroll.h+keepScroll.t;keepScroll=null;}
+ else if(atBottom||box.dataset.conv!==data.conversation.id){box.scrollTop=box.scrollHeight;box.dataset.conv=data.conversation.id;}
 }
 function renderComposer(){
  const rep=detail?.reply||{canReply:false,reason:''};
@@ -193,7 +204,12 @@ function renderComposer(){
  $('body').placeholder=mode==='nota'?'Escreva uma nota interna para os colegas do escritório (não vai para o cliente)...':'Escreva sua resposta... (Enter envia, Shift+Enter quebra linha, / ou Ctrl+/ para respostas rápidas)';
  $('sendLabel').textContent=mode==='nota'?'Salvar nota':'Enviar';
  const blocked=mode==='mensagem'&&!rep.canReply;
- $('sendNow').disabled=busy||blocked||!$('body').value.trim();
+ $('btnAnexo').hidden=$('btnVoz').hidden=mode!=='mensagem';
+ $('btnAnexo').disabled=$('btnVoz').disabled=busy||blocked||recording;
+ $('anexoBarra').hidden=!anexo||mode!=='mensagem';
+ if(anexo){$('anexoNome').textContent=anexo.file.name;$('anexoInfo').textContent=fmtSize(anexo.file.size)+(anexo.kind==='audio'?' · áudio não leva legenda':' · o texto abaixo vai como legenda');}
+ if(anexo&&mode==='mensagem'){$('body').placeholder=anexo.kind==='audio'?'Áudio não leva legenda no WhatsApp':'Legenda do anexo (opcional)';$('sendLabel').textContent='Enviar anexo';}
+ $('sendNow').disabled=busy||blocked||recording||!($('body').value.trim()||(anexo&&mode==='mensagem'));
  $('sendHint').hidden=!blocked||!detail;$('sendHintText').textContent=rep.reason||'';$('sendHintPull').hidden=!rep.pull;
 }
 function setMode(m,focus=true){mode=m;closePicker();renderBar();if(detail)renderComposer();if(focus)$('body').focus();}
@@ -219,8 +235,55 @@ async function mutate(action,body={},okMsg){
  catch(e){if(old===epoch)setStatus(e.message,true);return false;}
  finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
 }
+function resetMedia(){
+ media?.clear();anexo=null;if($('arquivo'))$('arquivo').value='';
+ if(recorder?.active)recorder.cancel();recording=false;if($('vozBarra')){$('vozBarra').hidden=true;$('composer').hidden=false;}
+}
+async function upload(blob,mime,name,caption,voice){
+ if(busy||!selected)return false;
+ const id=selected,old=epoch;busy=true;if(detail)renderComposer();
+ try{
+  const info=encodeURIComponent(JSON.stringify({requestId:crypto.randomUUID(),name,caption,voice}));
+  const r=await fetch(settings.apiOrigin+'/api/conversations/'+id+'/anexo',{method:'POST',headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken(),'Content-Type':mime,'X-Anexo':info},body:blob,signal:AbortSignal.timeout(180000)});
+  let data={};try{data=await r.json();}catch{}
+  if(!r.ok)throw new Error(data.error||(data.code?metaErro(data.code):data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha ao enviar o anexo.'));
+  if(old===epoch)setStatus(data.state==='simulated'?'Anexo registrado no simulador (não sai do sistema).':voice?'Mensagem de voz enviada.':'Anexo enviado ao WhatsApp.');
+  return true;
+ }catch(e){if(old===epoch)setStatus(e.name==='TimeoutError'?'O envio demorou demais. Confira a conversa antes de tentar de novo.':e.message,true);return false;}
+ finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
+}
+function chooseFile(file){
+ if(!file)return;const t=fileType(file);
+ if(!t){setStatus('Tipo de arquivo não aceito pelo WhatsApp. Use PDF, Word, Excel, PowerPoint, TXT, JPG, PNG, MP4 ou áudio.',true);return;}
+ if(file.size>t.max*1048576){setStatus('Arquivo grande demais para o WhatsApp (máximo '+t.max+' MB para este tipo).',true);return;}
+ if(!file.size){setStatus('Arquivo vazio.',true);return;}
+ anexo={file,...t};setMode('mensagem');
+}
+async function startVoice(){
+ if(busy||recording||!selected)return;
+ recorder??=createRecorder({onTick:s=>{$('vozTempo').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}});
+ try{await recorder.start();recording=true;$('vozBarra').hidden=false;$('composer').hidden=true;renderComposer();}
+ catch(e){recording=false;setStatus(e.message,true);}
+}
+async function finishVoice(send){
+ if(!recording)return;
+ const id=selected,ver=selEpoch;recording=false;$('vozBarra').hidden=true;$('composer').hidden=false;
+ try{
+  const blob=send?await recorder.stop():await recorder.cancel();
+  if(blob&&id===selected&&ver===selEpoch)await upload(blob,'audio/ogg','mensagem-de-voz.ogg','',true);
+ }catch(e){setStatus(e.message,true);}
+ if(detail)renderComposer();
+}
 async function submit(){
- const body=$('body').value.trim();if(!body||busy||!selected)return;
+ const body=$('body').value.trim();
+ if(mode==='mensagem'&&anexo&&!busy&&selected){
+  if(!detail?.reply?.canReply){setStatus(detail?.reply?.reason||'Não é possível responder agora.',true);return;}
+  const a=anexo,ver=selEpoch,original=$('body').value;
+  const ok=await upload(a.file,a.mime,a.file.name,a.kind==='audio'?'':body,false);
+  if(ok&&ver===selEpoch){anexo=null;$('arquivo').value='';if($('body').value===original){$('body').value='';autoGrow();}renderBar();if(detail)renderComposer();}
+  return;
+ }
+ if(!body||busy||!selected)return;
  if(mode==='mensagem'&&!detail?.reply?.canReply){setStatus(detail?.reply?.reason||'Não é possível responder agora.',true);return;}
  const id=selected,ver=selEpoch,original=$('body').value,nota=mode==='nota';
  const ok=nota?await mutate('notes',{body},'Nota interna salva.'):await mutate('messages',{body,requestId:crypto.randomUUID()});
@@ -314,6 +377,8 @@ function openNumbers(){
  const box=$('numLista');box.replaceChildren();
  for(const n of meta.numbers){const r=el('div','num-linha'),t=el('div');t.append(el('b','',n.name),el('small','',n.provider));r.append(t,selo(n.connected&&n.sending?'verde':'alta',!n.connected?'Desconectado':n.sending?'Envio habilitado':'Só recebimento'));box.append(r);}
  if(meta.simulator){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Simulador'),el('small','','Para testar o atendimento sem sair do sistema'));r.append(t,selo('teste','Só administração'));box.append(r);}
+ if(me.role==='admin'&&meta.numbers[0]?.connected){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Conversas do celular antigo'),el('small','','Traz o backup do WhatsApp antigo para o histórico de cada contato'));
+  r.append(t,button('Importar',()=>{$('numeros').close();hist.open();}));box.append(r);}
  box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o do financeiro), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
  $('numeros').showModal();
 }
@@ -373,14 +438,14 @@ function clear(){
  sac?.clear();
  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
  for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
- epoch++;selEpoch++;selected=null;detail=null;items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
+ epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
  for(const id of ['conversas','mensagens','details','approval','setores','abas'])$(id).replaceChildren();
  $('conv').hidden=true;$('vazio').hidden=false;$('gaveta').hidden=true;$('novoSetor').hidden=true;$('body').value='';$('busca').value='';
  $('app').hidden=true;$('login').hidden=false;
 }
 async function refreshThread(){
  const id=selected,ver=selEpoch,e=epoch;if(!id)return;
- try{const data=await api('/api/conversations/'+id);if(e===epoch&&ver===selEpoch&&id===selected)renderThread(data);}
+ try{const data=await api('/api/conversations/'+id+(limite>100?'?limite='+limite:''));if(e===epoch&&ver===selEpoch&&id===selected)renderThread(data);}
  catch(err){if(e===epoch&&ver===selEpoch&&id===selected){if([403,404].includes(err.status))deselect();throw err;}}
 }
 async function refresh(){
@@ -422,6 +487,13 @@ function bind(){
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit();}
  });
  $('btnRapidas').addEventListener('click',togglePicker);
+ $('arquivo').accept=ACCEPT;
+ $('btnAnexo').addEventListener('click',()=>$('arquivo').click());
+ $('arquivo').addEventListener('change',e=>{chooseFile(e.target.files[0]);e.target.value='';});
+ $('anexoTirar').addEventListener('click',()=>{anexo=null;if(detail)renderComposer();$('body').focus();});
+ $('btnVoz').addEventListener('click',startVoice);
+ $('vozEnviar').addEventListener('click',()=>finishVoice(true));
+ $('vozCancelar').addEventListener('click',()=>finishVoice(false));
  $('seletorFechar').addEventListener('click',closePicker);
  $('seletorBusca').addEventListener('input',renderPicker);
  $('seletorBusca').addEventListener('keydown',e=>{if(e.key==='Escape'){closePicker();$('body').focus();}if(e.key==='Enter'){e.preventDefault();const l=filterQuick(quick,$('seletorBusca').value);if(l[0])chooseQuick(l[0]);}});
@@ -453,7 +525,9 @@ async function start(){
   auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
   await firebase.setPersistence(auth,firebase.browserSessionPersistence);
   sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch:selEpoch})});
-  bind();
+  media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
+  hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
+  bind();hist.bind();
   firebase.onAuthStateChanged(auth,async user=>{
    clear();const e=epoch;if(!user)return;
    try{
@@ -464,7 +538,7 @@ async function start(){
     await sac.load();renderAll();await refresh();
    }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
   });
-  setInterval(()=>{if(!document.hidden&&!busy&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
+  setInterval(()=>{if(!document.hidden&&!busy&&!recording&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
  }catch{setStatus('Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
 }
 start();

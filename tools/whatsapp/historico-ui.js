@@ -1,0 +1,100 @@
+// Importar as conversas do celular antigo (administração). Lê, no próprio navegador, a pasta
+// "WHATSAPP FINANCEIRO - CONVERSAS" (pacote _importacao/historico.json, gerado no computador do
+// escritório) e manda ao servidor do FB SAC em lotes; depois sobe só os arquivos que ainda faltam.
+// Pode parar e rodar de novo: o servidor não repete o que já entrou. Nada vai para os clientes.
+const LOTE_BYTES=350000,LOTE_MSGS=300,PARALELO=3;
+const fmt=n=>Number(n||0).toLocaleString('pt-BR');
+const mb=n=>(Number(n||0)/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';
+const enc=new TextEncoder();
+
+export function lotes(chats){
+ const out=[];let cur=[],bytes=0,msgs=0;
+ const flush=()=>{if(cur.length)out.push(cur);cur=[];bytes=0;msgs=0;};
+ for(const c of chats){
+  for(let i=0;i<c.messages.length;i+=LOTE_MSGS){
+   const part={phone:c.phone,name:c.name||null,messages:c.messages.slice(i,i+LOTE_MSGS).map(({file,...m})=>file?{...m,file:{name:file.name}}:m)};
+   const size=enc.encode(JSON.stringify(part)).length;
+   if(cur.length&&(bytes+size>LOTE_BYTES||msgs+part.messages.length>LOTE_MSGS||cur.length>=150))flush();
+   cur.push(part);bytes+=size;msgs+=part.messages.length;
+  }
+ }
+ flush();return out;
+}
+
+export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
+ let running=false,stopping=false;
+ const show=t=>{$('histTexto').textContent=t;};
+ async function resumo(){
+  try{const r=await api('/api/historico');
+   $('histJa').textContent=r.mensagens?'Já no sistema: '+fmt(r.conversas)+' conversas, '+fmt(r.mensagens)+' mensagens e '+fmt(r.arquivos)+' arquivos ('+mb(r.bytes)+').':'Nada importado ainda.';
+  }catch(e){$('histJa').textContent=e.message;}
+ }
+ function open(){
+  $('histEscolher').disabled=running;$('histParar').hidden=!running;
+  if(!running){$('histProgresso').hidden=true;resumo();}
+  $('historico').showModal();
+ }
+ async function sendFile(id,info){
+  const r=await fetch(apiOrigin()+'/api/historico/arquivo/'+encodeURIComponent(id),{method:'POST',
+   headers:{Authorization:'Bearer '+await token(),'Content-Type':info.mime||info.f.type||'application/octet-stream','X-Anexo':encodeURIComponent(JSON.stringify({name:info.name||info.f.name}))},
+   body:info.f,signal:AbortSignal.timeout(300000)});
+  if(!r.ok){let m='Falha ao guardar o arquivo.';try{m=(await r.json()).error||m;}catch{}throw new Error(m);}
+ }
+ async function run(fileList){
+  const files=[...fileList];
+  const pkg=files.find(f=>/(^|\/)_importacao\/historico\.json$/.test(f.webkitRelativePath||''));
+  if(!pkg)throw new Error('Não achei o pacote (_importacao/historico.json) nessa pasta. Escolha a pasta "WHATSAPP FINANCEIRO - CONVERSAS".');
+  const base=pkg.webkitRelativePath.replace(/_importacao\/historico\.json$/,'');
+  const byPath=new Map(files.map(f=>[f.webkitRelativePath,f]));
+  let data;try{data=JSON.parse(await pkg.text());}catch{throw new Error('O pacote do histórico está corrompido.');}
+  if(data?.versao!==1||!Array.isArray(data.chats))throw new Error('Pacote do histórico em formato desconhecido.');
+  const fileOf=new Map();let totalMsgs=0;
+  for(const c of data.chats)for(const m of c.messages||[]){totalMsgs++;if(m.file)fileOf.set('hist-'+c.phone+'-'+m.k,{...m.file,f:byPath.get(base+m.file.path)});}
+  const batches=lotes(data.chats);
+  let sent=0,novas=0,faltam=[];
+  for(const b of batches){
+   if(stopping)return {parado:true};
+   const r=await api('/api/historico/lote',{origem:String(data.origem||'').slice(0,200),chats:b});
+   sent+=b.reduce((n,c)=>n+c.messages.length,0);novas+=r.novas;faltam.push(...r.faltam);
+   $('histBarra').value=sent/totalMsgs*0.15;
+   show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+'…');
+  }
+  const queue=faltam.filter(id=>fileOf.get(id)?.f),semArquivo=faltam.length-queue.length;
+  const totalBytes=queue.reduce((n,id)=>n+(fileOf.get(id).f.size||0),0);
+  let done=0,doneBytes=0,falhas=0;
+  const tick=()=>{$('histBarra').value=0.15+(totalBytes?doneBytes/totalBytes:1)*0.85;
+   show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+' · Arquivos: '+fmt(done)+' de '+fmt(queue.length)+' ('+mb(doneBytes)+' de '+mb(totalBytes)+')'+(falhas?' · '+fmt(falhas)+' com falha':''));};
+  tick();
+  const worker=async()=>{
+   while(queue.length&&!stopping){
+    const id=queue.shift(),info=fileOf.get(id);
+    try{try{await sendFile(id,info);}catch(e){if(stopping)throw e;await sendFile(id,info);}}
+    catch{falhas++;}
+    done++;doneBytes+=info.f.size||0;tick();
+   }
+  };
+  await Promise.all(Array.from({length:PARALELO},worker));
+  return {parado:stopping,novas,totalMsgs,arquivos:done-falhas,falhas,semArquivo};
+ }
+ async function start(fileList){
+  if(running||!fileList?.length)return;
+  running=true;stopping=false;$('histEscolher').disabled=true;$('histParar').hidden=false;$('histParar').disabled=false;
+  $('histProgresso').hidden=false;$('histBarra').value=0;show('Lendo a pasta…');
+  try{
+   const r=await run(fileList);
+   if(r.parado)show('Parado. Rode de novo quando quiser: o que já entrou não se repete.');
+   else show('Pronto. '+fmt(r.novas)+' mensagens novas no sistema (de '+fmt(r.totalMsgs)+' no backup) e '+fmt(r.arquivos)+' arquivos guardados.'
+    +(r.falhas?' '+fmt(r.falhas)+' arquivos falharam: rode de novo para tentar outra vez.':'')
+    +(r.semArquivo?' '+fmt(r.semArquivo)+' arquivos não estavam na pasta escolhida.':''));
+   if(!r.parado)$('histBarra').value=1;
+   setStatus(r.parado?'Importação parada.':'Histórico do celular antigo importado.');
+  }catch(e){show(e.message);setStatus(e.message,true);}
+  finally{running=false;stopping=false;$('histEscolher').disabled=false;$('histParar').hidden=true;resumo();onDone?.();}
+ }
+ function bind(){
+  $('histEscolher').addEventListener('click',()=>$('histPasta').click());
+  $('histPasta').addEventListener('change',e=>{const f=e.target.files;start(f).finally(()=>{e.target.value='';});});
+  $('histParar').addEventListener('click',()=>{stopping=true;$('histParar').disabled=true;show('Parando depois dos arquivos que já estão subindo…');});
+ }
+ return {open,bind,get running(){return running;}};
+}

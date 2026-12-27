@@ -1,4 +1,5 @@
 import {textPayload,withinWindow} from './meta.js';
+import {SEND_TYPES,baseMime,safeName,uploadToMeta,ensureMedia} from './media.js';
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 // Atendimento aberto (decisão de 26/12/2026, número do financeiro na API oficial): recebe de qualquer
 // pessoa e a equipe responde dentro da janela de 24 h da Meta. Sem OPEN_INBOX, vale a lista de teste.
@@ -29,13 +30,7 @@ export async function recordStatus(db,s){
 // Direct reply by the operator: no second-person approval (decision of 26/12/2026).
 // Kept safeguards: homologation allowlist, real inbound (wamid) inside the 24 h window,
 // assignment (or admin), open conversation, and one outbox per request id (never resent automatically).
-export async function sendDirect(db,env,u,c,input,fetcher=fetch){
-  // prefix: team signature ("*Ana:*\n"), computed by the Worker; it is part of what the client receives.
-  const prefix=typeof input?.prefix==='string'&&input.prefix.length<=100?input.prefix:'';
-  const typed=typeof input?.body==='string'?input.body.trim():'';
-  const body=typed?prefix+typed:'';
-  const requestId=typeof input?.requestId==='string'?input.requestId:'';
-  if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
+async function reserve(db,env,u,c,requestId,kind,body){
   if(!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
   if(!allowedTest(env,c))return {error:'Envio não habilitado para este contato',status:403};
   if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
@@ -53,11 +48,11 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   // Atomic reservation: conversation still open, assigned to this user (or admin), latest inbound real and inside the window.
   await db.batch([
     stmt(db,`INSERT OR IGNORE INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status,author_uid)
-      SELECT ?,c.id,'out','text',?,?,'pending',? FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+      SELECT ?,c.id,'out',?,?,?,'pending',? FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
       WHERE c.id=? AND c.phone_number_id=? AND ct.phone=?
       AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?
       AND (SELECT provider_id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1) LIKE 'wamid.%'`,
-      mid,body,at,u.uid,c.id,c.phone_number_id,c.phone,u.role==='admin'?1:0,u.uid,at,at-86400000),
+      mid,kind,body,at,u.uid,c.id,c.phone_number_id,c.phone,u.role==='admin'?1:0,u.uid,at,at-86400000),
     stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at)
       SELECT ?,conversation_id,id,'pending',? FROM wa_messages WHERE id=? AND conversation_id=? AND author_uid=? AND status='pending'`,mid,at,mid,c.id,u.uid)
   ]);
@@ -65,23 +60,72 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
     AND EXISTS(SELECT 1 FROM wa_conversations c WHERE c.id=wa_outbox.conversation_id AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?) AND c.last_inbound<=? AND c.last_inbound>?)`,
     mid,c.id,u.role==='admin'?1:0,u.uid,Date.now(),Date.now()-86400000).run();
   if(!claimed.meta.changes)return {error:'Envio já registrado ou atendimento alterado; confira a linha do tempo',status:409};
-  const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',mid).first();
+  return {mid,c};
+}
+// One POST to /messages. A timeout or unknown answer is "uncertain": never resent automatically.
+async function post(env,payload,fetcher){
   let state='uncertain',providerId=null,code=null;
   try{
     const r=await fetcher('https://graph.facebook.com/'+env.META_API_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
       method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN,'Content-Type':'application/json'},
-      body:JSON.stringify(textPayload(c.phone,sent.body)),signal:AbortSignal.timeout(15000),redirect:'error'
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(15000),redirect:'error'
     });
     const data=await r.json();
     if(r.ok&&typeof data.messages?.[0]?.id==='string'&&data.messages[0].id){providerId=data.messages[0].id;state='sent';}
     else if(r.status>=400&&r.status<500&&Number.isInteger(data.error?.code)){state='failed';code=data.error.code;}
   }catch{/* timeout or unknown response: never automatically resend */}
+  return {state,providerId,code};
+}
+async function finish(db,u,mid,{state,providerId,code},action){
   await db.batch([
     stmt(db,`UPDATE wa_messages SET provider_id=?,status=COALESCE((SELECT status FROM wa_delivery_status WHERE provider_id=?),?),
       error_code=COALESCE((SELECT error_code FROM wa_delivery_status WHERE provider_id=?),?) WHERE id=?`,
       providerId,providerId,state==='sent'?'accepted':state,providerId,code,mid),
     stmt(db,'UPDATE wa_outbox SET state=? WHERE id=?',state,mid),
-    stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',crypto.randomUUID(),u.uid,'test_send_'+state,mid,Date.now())
+    stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',crypto.randomUUID(),u.uid,action+'_'+state,mid,Date.now())
   ]);
   return {ok:state==='sent',state,code,messageId:mid,status:state==='sent'?200:state==='failed'?422:503};
+}
+export async function sendDirect(db,env,u,c,input,fetcher=fetch){
+  // prefix: team signature ("*Ana:*\n"), computed by the Worker; it is part of what the client receives.
+  const prefix=typeof input?.prefix==='string'&&input.prefix.length<=100?input.prefix:'';
+  const typed=typeof input?.body==='string'?input.body.trim():'';
+  const body=typed?prefix+typed:'';
+  const requestId=typeof input?.requestId==='string'?input.requestId:'';
+  if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
+  const r=await reserve(db,env,u,c,requestId,'text',body);if(r.error)return r;
+  const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',r.mid).first();
+  return finish(db,u,r.mid,await post(env,textPayload(r.c.phone,sent.body),fetcher),'test_send');
+}
+// Attachment or voice note (26/12/2026). Same safeguards as text; the office copy goes to R2 first.
+// input: {requestId, mime, name, caption, voice, prefix, bytes:ArrayBuffer}
+export async function sendMedia(db,env,u,c,input,fetcher=fetch){
+  const mime=baseMime(input?.mime),type=SEND_TYPES[mime],bytes=input?.bytes;
+  if(!type)return {error:'Tipo de arquivo não aceito pelo WhatsApp. Use PDF, Word, Excel, PowerPoint, TXT, JPG, PNG, MP4 ou áudio.',status:415};
+  const [kind,maxMb]=type;
+  if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength)return {error:'Arquivo vazio',status:400};
+  if(bytes.byteLength>maxMb*1048576)return {error:'Arquivo grande demais para o WhatsApp (máximo '+maxMb+' MB para este tipo).',status:413};
+  if(!env.MEDIA)return {error:'O depósito de anexos ainda não está configurado no servidor.',status:503};
+  const prefix=typeof input?.prefix==='string'&&input.prefix.length<=100?input.prefix:'';
+  const typed=typeof input?.caption==='string'?input.caption.trim():'';
+  if(typed.length>1000)return {error:'Legenda longa demais (máximo 1000 caracteres).',status:400};
+  // Audio has no caption on WhatsApp; the signature goes in the caption of images, videos and documents.
+  const caption=kind==='audio'?'':(prefix+typed).trim();
+  const voice=kind==='audio'&&mime==='audio/ogg'&&input?.voice===true;
+  const name=safeName(input?.name)||(voice?'mensagem-de-voz.ogg':'anexo');
+  await ensureMedia(db);
+  const r=await reserve(db,env,u,c,typeof input?.requestId==='string'?input.requestId:'',kind,caption);if(r.error)return r;
+  const key='out/'+r.c.id+'/'+r.mid;
+  try{
+    await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
+    await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',r.mid,key,mime,bytes.byteLength,name,null,voice?'voz':'equipe',Date.now()).run();
+  }catch{return finish(db,u,r.mid,{state:'failed',providerId:null,code:null},'media_send');}
+  // Upload failure means nothing reached the client: "failed", not "uncertain".
+  let up;try{up=await uploadToMeta(env,bytes,mime,name,fetcher);}catch{up={error:null};}
+  if(!up.id)return finish(db,u,r.mid,{state:'failed',providerId:null,code:up.error},'media_send');
+  const media={id:up.id};
+  if(caption)media.caption=caption.slice(0,1024);
+  if(kind==='document')media.filename=name;
+  if(voice)media.voice=true;
+  return finish(db,u,r.mid,await post(env,{messaging_product:'whatsapp',recipient_type:'individual',to:r.c.phone,type:kind,[kind]:media},fetcher),'media_send');
 }

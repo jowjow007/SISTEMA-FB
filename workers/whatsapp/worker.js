@@ -1,5 +1,6 @@
 import {validSignature,readMeta,sanitizedMeta} from './meta.js';
-import {allowedTest,recordStatus,sendDirect,inboundAllowed} from './send.js';
+import {allowedTest,recordStatus,sendDirect,sendMedia,inboundAllowed} from './send.js';
+import {ensureMedia,queueInbound,storeInbound,serveMedia,SEND_TYPES,baseMime,safeName} from './media.js';
 import {aiEnabled,generateDraft} from './knowledge.js';
 import {handleSyntheticLab} from './ai-lab.js';
 import {authorize,scope,scopeArgs} from './auth.js';
@@ -7,9 +8,10 @@ import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
+import {historyApi} from './history.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
-const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
+const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const text=(v,max=4096)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():null;
 async function audit(db,uid,action,id){await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',uuid(),uid,action,id,now()).run();}
@@ -56,14 +58,34 @@ async function processEvent(env,eventId){
   const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao')throw Error('Wrong stage');
   const payload=sanitizedMeta(JSON.parse(e.payload),env.META_PHONE_NUMBER_ID,allowed);
-  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone))await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);
+  const media=[];
+  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);}
   for(const entry of payload.entry||[])for(const change of entry.changes||[]){
     const v=change.value;if(v?.metadata?.phone_number_id!==env.META_PHONE_NUMBER_ID)continue;
     for(const s of v.statuses||[])if(['sent','delivered','read','failed'].includes(s.status)){
       await recordStatus(env.DB,s);
     }
   }
+  // Attachments: the webhook media ID expires in 7 days, so the download is queued right away (own retries).
+  for(const m of media)await queueInbound(env,m.id,m.filename);
   await stmt(env.DB,'UPDATE wa_events SET processed_at=? WHERE id=?',now(),eventId).run();
+}
+// "Testar atendimento": the attachment stays in the system (R2) and never goes to Meta.
+async function simulatedMedia(db,env,u,c,input){
+  const mime=baseMime(input.mime),type=SEND_TYPES[mime];
+  if(env.STAGE!=='homologacao'||u.role!=='admin')return {error:'Simulador restrito à administração em homologação',status:403};
+  if(!type)return {error:'Tipo de arquivo não aceito pelo WhatsApp.',status:415};
+  if(!input.bytes.byteLength||input.bytes.byteLength>type[1]*1048576)return {error:'Arquivo vazio ou grande demais.',status:413};
+  if(!env.MEDIA)return {error:'O depósito de anexos ainda não está configurado no servidor.',status:503};
+  if(!/^[A-Za-z0-9-]{8,64}$/.test(input.requestId||''))return {error:'Identificador de envio inválido',status:400};
+  if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
+  const mid='out-'+input.requestId,key='out/'+c.id+'/'+mid,caption=type[0]==='audio'?'':(input.prefix+(input.caption||'').trim()).trim();
+  const r=await stmt(db,"INSERT OR IGNORE INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status,author_uid) VALUES (?,?,'out',?,?,?,'simulated',?)",mid,c.id,type[0],caption.slice(0,1024),now(),u.uid).run();
+  if(!r.meta.changes)return {error:'Envio já registrado; confira a linha do tempo',status:409};
+  await env.MEDIA.put(key,input.bytes,{httpMetadata:{contentType:mime}});
+  await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',mid,key,mime,input.bytes.byteLength,safeName(input.name)||'anexo',null,'simulador',now()).run();
+  await audit(db,u.uid,'simulated_media',mid);
+  return {ok:true,state:'simulated',messageId:mid,status:200};
 }
 export default {
  async fetch(req,env){
@@ -93,22 +115,43 @@ export default {
       const conv=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone=? AND c.phone_number_id=?','sim:'+digits,SIMULATOR).first();
       await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id});
     }
+    if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
     if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
+    const file=p.match(/^\/api\/conversations\/([\w-]+)\/anexo(?:\/([\w.-]+))?$/);
+    if(file){
+      const c=await conversation(db,u,file[1]);if(!c)return respond({error:'Conversa não encontrada'},404);
+      if(req.method==='GET'&&file[2])return await serveMedia(env,c,file[2],origin);
+      if(req.method!=='POST'||file[2])return respond({error:'Método não permitido'},405);
+      // File bytes in the body; small metadata (name, caption, request id) in the X-Anexo header, never in the URL.
+      let info;try{info=JSON.parse(decodeURIComponent(req.headers.get('X-Anexo')||''));}catch{return respond({error:'Dados do anexo inválidos'},400);}
+      if(!info||typeof info!=='object'||Array.isArray(info))return respond({error:'Dados do anexo inválidos'},400);
+      if(Number(req.headers.get('Content-Length'))>26*1048576)return respond({error:'Arquivo grande demais (máximo 25 MB).'},413);
+      const bytes=await req.arrayBuffer();if(bytes.byteLength>26*1048576)return respond({error:'Arquivo grande demais (máximo 25 MB).'},413);
+      await ensureMedia(db);
+      const input={requestId:String(info.requestId||''),name:info.name,caption:info.caption,voice:info.voice===true,mime:req.headers.get('Content-Type'),bytes,prefix:await signaturePrefix(db,u)};
+      const result=c.phone_number_id===SIMULATOR?await simulatedMedia(db,env,u,c,input):await sendMedia(db,env,u,c,input);
+      const {status,...value}=result;return respond(value,status);
+    }
     const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate|sector|handover))?$/);
     if(!m)return respond({error:'Rota não encontrada'},404);
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
     if(req.method==='GET'&&!action){
-      const messages=(await stmt(db,'SELECT * FROM wa_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results.reverse();
+      await ensureMedia(db);
+      // 100 most recent; "Ver mensagens anteriores" asks for more (up to 1000), e.g. the old phone's history.
+      const limit=Math.min(1000,Math.max(100,parseInt(url.searchParams.get('limite'),10)||100));
+      const rows=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored
+        FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id WHERE m.conversation_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,limit+1).all()).results;
+      const more=rows.length>limit,messages=rows.slice(0,limit).reverse();
       const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
       await markRead(db,u,id);
       const simulated=c.phone_number_id===SIMULATOR;
       return respond({conversation:{...c,phone:simulated?String(c.phone).replace(/^sim:/,''):c.phone,simulated,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
         suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
         people:await people(db,[...messages.map(x=>x.author_uid),...notes.map(x=>x.author_uid),c.assigned_uid]),
-        reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c)});
+        reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
     }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
@@ -152,5 +195,5 @@ export default {
     return respond({error:'Rota não encontrada'},404);
   }catch{return respond({error:'Falha ao processar solicitação'},500);}
  },
- async queue(batch,env){for(const msg of batch.messages){try{await processEvent(env,msg.body.eventId);msg.ack();}catch{msg.retry();}}}
+ async queue(batch,env){for(const msg of batch.messages){try{if(msg.body?.media)await storeInbound(env,String(msg.body.media));else await processEvent(env,msg.body.eventId);msg.ack();}catch{msg.retry();}}}
 };

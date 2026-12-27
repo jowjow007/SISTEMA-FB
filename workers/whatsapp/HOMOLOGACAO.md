@@ -48,3 +48,11 @@ Responder ao hello_world usando somente o celular autorizado, texto fictício. O
 ## Número do financeiro na API oficial (26/12/2026)
 
 O número do financeiro foi registrado na API oficial em uma conta nova do WhatsApp Business. As travas do número de teste foram trocadas pelos identificadores desse número (`meta-check.js` e `deploy_homologacao.py`). Com `OPEN_INBOX=true` (fixado no deploy), o Worker recebe mensagens de qualquer pessoa nesse número, e a equipe responde só dentro da janela de 24 h da Meta, sem campanhas nem modelos. A IA continua restrita à lista de teste e desligada. Para o deploy passar: segredo `META_PHONE_NUMBER_ID` com o ID do número novo, token com acesso à conta nova e "Assinar webhooks" ligado na conta nova. A partir daqui o ambiente guarda conversas reais: testes automatizados continuam só com dados fictícios.
+
+## Anexos, voz e histórico do celular antigo (26/12/2026)
+
+- **Depósito R2 `fb-sac-midias-dev`** (binding `MEDIA`), criado pelo deploy na primeira vez. O token da Cloudflare precisa da permissão "Workers R2 Storage: Edit"; sem ela o deploy avisa (WARNING) e segue sem anexos. Os arquivos ficam guardados sem prazo de exclusão e só são entregues a quem já pode ver a conversa (nunca por link público).
+- **Recebidos:** a Meta só guarda o arquivo por 7 dias, então a fila baixa na chegada (`in/{conversa}/{mensagem}`). **Enviados:** cópia no R2 antes de subir para a Meta (`out/...`). Voz gravada na tela sai como OGG/Opus mono, com `voice: true`.
+- **Histórico do celular antigo:** Números › Conversas do celular antigo › Importar (só administração). A tela lê a pasta `WHATSAPP FINANCEIRO - CONVERSAS` (pacote `_importacao/historico.json`, gerado fora do Git) e manda em lotes; os anexos vão para `hist/...`. As mensagens ficam com status `historico`: não abrem a janela de 24 h, não contam como não lidas e não liberam resposta; conversa nova criada pelo histórico nasce resolvida. Repetir a importação não duplica nada.
+- A lista deixa de carregar conversas resolvidas com mais de 45 dias (aparecem pela busca), e a conversa abre com as 100 mensagens mais recentes ("Ver mensagens anteriores" até 1.000).
+- Sem cálculo de SHA-256 no Worker (custo de processamento); o R2 mantém a verificação de cada arquivo.

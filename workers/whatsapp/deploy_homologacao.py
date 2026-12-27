@@ -13,6 +13,8 @@ from pathlib import Path
 WORKER = "portal-fb-whatsapp-dev"
 DB_ID = "5fc782c4-a605-4e80-b7cf-d9e3b30e59af"
 INBOUND, DLQ = "fb-wa-in-dev", "fb-wa-in-dlq-dev"
+# Anexos guardados para sempre (autorizado pelo escritório em 26/12/2026): bucket só do FB SAC.
+BUCKET = "fb-sac-midias-dev"
 BASE = "https://portal-fb-whatsapp-dev.jowjow07.workers.dev"
 ROOT = Path(__file__).resolve().parent
 BRANCH = "refs/heads/feature/fb-whatsapp-ai"
@@ -92,13 +94,36 @@ def verify_queue(q, name):
         fail("Incomplete queue metadata; no deployment.")
 
 
-def config():
-    return {"name": WORKER, "main": "worker.js", "compatibility_date": "2026-12-24",
-            "keep_vars": True, "workers_dev": True, "vars": FIXED,
-            "d1_databases": [{"binding": "DB", "database_name": "fb-whatsapp-dev", "database_id": DB_ID,
-                              "migrations_dir": "migrations"}],
-            "queues": {"producers": [{"binding": "INBOUND_QUEUE", "queue": INBOUND}],
-                       "consumers": [{"queue": INBOUND, "max_retries": 5, "dead_letter_queue": DLQ}]}}
+def config(media=False):
+    cfg = {"name": WORKER, "main": "worker.js", "compatibility_date": "2026-12-24",
+           "keep_vars": True, "workers_dev": True, "vars": FIXED,
+           "d1_databases": [{"binding": "DB", "database_name": "fb-whatsapp-dev", "database_id": DB_ID,
+                             "migrations_dir": "migrations"}],
+           "queues": {"producers": [{"binding": "INBOUND_QUEUE", "queue": INBOUND}],
+                      "consumers": [{"queue": INBOUND, "max_retries": 5, "dead_letter_queue": DLQ}]}}
+    if media:
+        cfg["r2_buckets"] = [{"binding": "MEDIA", "bucket_name": BUCKET}]
+    return cfg
+
+
+def ensure_bucket(already_bound):
+    """Creates the attachments bucket once. Without R2 permission on the token, deploy goes on without it."""
+    try:
+        result = api("GET", "/r2/buckets?" + urllib.parse.urlencode({"name_contains": BUCKET}))
+        buckets = result.get("buckets", []) if isinstance(result, dict) else (result or [])
+        if any(b.get("name") == BUCKET for b in buckets):
+            print("R2 attachments bucket already exists.")
+            return True
+        api("POST", "/r2/buckets", {"name": BUCKET})
+        print("Created R2 attachments bucket.")
+        return True
+    except SystemExit as exc:
+        if already_bound:
+            print("R2 listing unavailable, keeping the existing attachments binding:", str(exc))
+            return True
+        print("WARNING: R2 unavailable for this Cloudflare token (" + str(exc) + "). Attachments stay off. "
+              "Add the permission 'Workers R2 Storage: Edit' to the token and run again.")
+        return False
 
 
 def main():
@@ -135,8 +160,10 @@ def main():
     if bindings.get("GEMINI_API_KEY", {}).get("type") != "secret_text":
         fail("Existing Gemini secret missing; no deployment.")
     for name, b in bindings.items():
-        if b.get("type") not in ("plain_text", "secret_text") and name not in ("DB", "INBOUND_QUEUE"):
+        if b.get("type") not in ("plain_text", "secret_text") and name not in ("DB", "INBOUND_QUEUE", "MEDIA"):
             fail("Unexpected resource binding; review before deploying.")
+    if "MEDIA" in bindings and bindings["MEDIA"].get("bucket_name") != BUCKET:
+        fail("Existing attachments binding does not match the FB SAC bucket.")
     if any(name in FIXED and b.get("type") == "secret_text" for name, b in bindings.items()):
         fail("Existing secret conflicts with config; no deployment.")
     if all(supplied.values()) and any(name in bindings and bindings[name].get("type") != "secret_text" for name in SECRET_NAMES):
@@ -165,6 +192,7 @@ def main():
         # Only a real deploy (not audit/synthetic modes) transfers the credential and enables manual test sending.
         supplied["META_ACCESS_TOKEN"] = access
         FIXED["META_SEND_ENABLED"] = "true"
+    media = ensure_bucket("MEDIA" in bindings)
     for name in (DLQ, INBOUND):
         if find_queue(name) is None:
             api("POST", "/queues", {"queue_name": name, "settings": {"message_retention_period": 86400}})
@@ -176,7 +204,7 @@ def main():
     try:
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", dir=ROOT, delete=False) as cfg:
             cfg_path = Path(cfg.name)
-            json.dump(config(), cfg)
+            json.dump(config(media), cfg)
         with tempfile.TemporaryDirectory() as temp:
             command = ["npx", "--yes", "wrangler@4", "deploy", "--config", str(cfg_path)]
             if all(supplied.values()):
@@ -192,7 +220,7 @@ def main():
         if cfg_path is not None:
             cfg_path.unlink(missing_ok=True)
     print("Wrangler deployment completed; current environment secrets synchronized.")
-    verify_deployment(supplied)
+    verify_deployment(supplied, media)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -390,9 +418,13 @@ def synthetic_e2e(supplied):
     fail("Synthetic event accepted but persistence was not confirmed within the check window.")
 
 
-def verify_deployment(supplied):
+def verify_deployment(supplied, media=None):
     after = api("GET", f"/workers/scripts/{WORKER}/settings")
     current = {b.get("name"): b for b in after.get("bindings", [])}
+    if media and current.get("MEDIA", {}).get("bucket_name") != BUCKET:
+        fail("Post-deploy attachments binding not verified.")
+    if media:
+        print("Verified R2 attachments binding.")
     if any(current.get(name, {}).get("text") != value for name, value in FIXED.items()):
         fail("Post-deploy safety flags not verified.")
     if current.get("GEMINI_API_KEY", {}).get("type") != "secret_text":
