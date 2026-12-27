@@ -26,6 +26,8 @@ const META_ERRO={
  131000:'Erro interno da Meta. Tente de novo mais tarde.'
 };
 const metaErro=code=>META_ERRO[code]||'A Meta recusou a mensagem (código '+code+').';
+// Aba do portal (27/12/2026): quem não tem a aba liberada vê o motivo; a tela nunca desconecta o portal.
+const SEM_ACESSO='Seu usuário ainda não tem acesso ao FB SAC. Peça ao administrador para liberar a aba FB SAC no seu cadastro.';
 const STATUS={pending:'Enviando…',accepted:'Aceita pela API',sent:'Enviada',delivered:'Entregue',read:'Lida',simulated:'Simulada · não sai do sistema'};
 const EXEMPLOS=['Oi, como está o andamento do meu processo?','Recebi uma notificação do condomínio e preciso falar com um advogado','Quanto custa uma consulta para revisar um contrato?','Pode me mandar o boleto dos honorários deste mês?','Quero falar com uma pessoa da equipe'];
 
@@ -49,7 +51,7 @@ async function api(path,body){
  const token=await user.getIdToken();
  const r=await fetch(settings.apiOrigin+path,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
  let data;try{data=await r.json();}catch{throw new Error('O servidor não respondeu corretamente.');}
- if(!r.ok){const msg=data.error||(data.code?metaErro(data.code):data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
+ if(!r.ok){const msg=settings.portal&&r.status===403&&data.error==='Acesso não autorizado'?SEM_ACESSO:data.error||(data.code?metaErro(data.code):data.state==='uncertain'?'Envio incerto: não reenvie antes de conferir.':'Falha na operação.');const err=new Error(msg);err.status=r.status;throw err;}
  return data;
 }
 function button(label,fn,disabled=false){const b=el('button','',label);b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;}
@@ -461,6 +463,8 @@ async function refresh(){
  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}
  finally{polling=false;}
 }
+// No portal a aba continua aberta, escondida, quando a pessoa vai para outra página: só atualiza quando está na tela.
+function naTela(){if(document.hidden)return false;try{const f=window.frameElement;return !f||getComputedStyle(f).visibility!=='hidden'&&f.getClientRects().length>0;}catch{return true;}}
 async function loadMeta(){meta=await api('/api/wa/meta');me={...me,name:meta.me.name,manager:meta.me.manager};renderMe();renderConnection();}
 function bind(){
  $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
@@ -521,19 +525,27 @@ function bind(){
 async function start(){
  const d=new Date();$('hoje').textContent=String(d.getDate()).padStart(2,'0')+' '+d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');
  try{
-  ({settings}=await import('./config.js'));
-  if(!settings.firebase?.projectId||!settings.firebase?.apiKey||!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
-  const app=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
-  firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
-  auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
-  await firebase.setPersistence(auth,firebase.browserSessionPersistence);
+  // Dentro do portal (tools/fb-sac/), portal-boot.js entrega o login do próprio portal: sem segunda senha.
+  const portal=typeof window.FBSAC_PORTAL==='function'?window.FBSAC_PORTAL():null;
+  if(portal){
+   ({settings,auth,firebase}=portal);
+   if(!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
+   $('loginForm').hidden=true;$('logout').hidden=true;
+  }else{
+   ({settings}=await import('./config.js'));
+   if(!settings.firebase?.projectId||!settings.firebase?.apiKey||!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
+   const app=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+   firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+   auth=firebase.getAuth(app.initializeApp(settings.firebase,'wa-homologacao'));
+   await firebase.setPersistence(auth,firebase.browserSessionPersistence);
+  }
   sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch:selEpoch})});
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
   bind();hist.bind();ia.bind();
   firebase.onAuthStateChanged(auth,async user=>{
-   clear();const e=epoch;if(!user)return;
+   clear();const e=epoch;if(!user){if(settings.portal)setStatus('Entre no portal para usar o FB SAC.',true);return;}
    try{
     const u=await api('/api/me');if(e!==epoch)return;
     if(u.stage!=='homologacao')throw new Error('O servidor não está em homologação.');
@@ -542,7 +554,7 @@ async function start(){
     await sac.load();renderAll();await refresh();
    }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
   });
-  setInterval(()=>{if(!document.hidden&&!busy&&!recording&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
- }catch{setStatus('Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
+  setInterval(()=>{if(naTela()&&!busy&&!recording&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
+ }catch{setStatus(window.FBSAC_PORTAL?'Não foi possível carregar o login do portal. Recarregue a página.':'Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
 }
 start();

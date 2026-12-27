@@ -21,6 +21,11 @@ BRANCH = "refs/heads/feature/fb-whatsapp-ai"
 FIXED = {
     "PORTAL_ORIGIN": "https://portal-fb-sac-dev.pages.dev",
     "FIREBASE_PROJECT_ID": "fb-sac---teste",
+    # Aba "FB SAC" do portal (27/12/2026): o login do portal também entra, só pela tela do portal e só para
+    # quem tem a aba liberada. O Worker lê apenas o próprio cadastro (users/{uid}) e o catálogo de abas, com o
+    # login da própria pessoa, como o portal já faz.
+    "PORTAL_APP_ORIGIN": "https://portal.fonsecaebraga.com.br",
+    "PORTAL_FIREBASE_PROJECT_ID": "sistema-fb-4cce5",
     "STAGE": "homologacao",
     "META_API_VERSION": "v27.0",
     "META_SEND_ENABLED": "false",

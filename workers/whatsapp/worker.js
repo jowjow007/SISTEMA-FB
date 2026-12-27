@@ -3,7 +3,7 @@ import {allowedTest,recordStatus,sendDirect,sendMedia,inboundAllowed} from './se
 import {ensureMedia,queueInbound,storeInbound,serveMedia,SEND_TYPES,baseMime,safeName} from './media.js';
 import {aiEnabled,generateDraft} from './knowledge.js';
 import {handleSyntheticLab} from './ai-lab.js';
-import {authorize,scope,scopeArgs} from './auth.js';
+import {authorize,allowedOrigin,scope,scopeArgs} from './auth.js';
 import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
@@ -97,7 +97,7 @@ export default {
   const url=new URL(req.url),p=url.pathname,origin=req.headers.get('Origin')||'';
   if(p==='/webhook/meta')try{return await webhook(req,env,url);}catch{return new Response('Retry',{status:503});}
   if(p==='/health')return json({ok:true,stage:env.STAGE||'development'});
-  if(!env.PORTAL_ORIGIN||origin!==env.PORTAL_ORIGIN)return json({error:'Origem não autorizada'},403);
+  if(!allowedOrigin(env,origin))return json({error:'Origem não autorizada'},403);
   if(req.method==='OPTIONS')return json({},200,origin);
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
