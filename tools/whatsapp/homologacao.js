@@ -522,6 +522,21 @@ function bind(){
  $('aiLab').addEventListener('close',()=>{labGeneration++;labBusy=false;$('labCase').disabled=false;$('labProvider').disabled=false;showCase();labStatus('');});
  $('labCase').addEventListener('change',showCase);$('labProvider').addEventListener('change',showCase);$('labRun').addEventListener('click',runLab);
 }
+// Seções no alto (27/12/2026): o menu lateral virou uma pílula à frente do título. Cada botão abre a sua janela;
+// o botão aceso acompanha a janela aberta (fechou: volta para WhatsApp). No portal novo a pílula aparece no título da página.
+const NAV_DLG={openQuickMgr:'gerenciarRespostas',openReport:'sacReport',openOps:'opsDialog',openLab:'aiLab'};
+function navPolegar(){const n=$('navSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo:not([hidden])');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
+function navMarcar(){let at='navWhats';for(const[b,d]of Object.entries(NAV_DLG)){const dl=$(d);if(dl&&dl.open)at=b;}
+ for(const b of $('navSac').querySelectorAll(':scope>button')){const on=b.id===at;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');}navPolegar();}
+function navBind(){
+ // trocar de seção fecha a janela da seção anterior (uma por vez)
+ $('navSac').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;for(const[bt,d]of Object.entries(NAV_DLG)){const dl=$(d);if(bt!==b.id&&dl&&dl.open)dl.close();}},true);
+ $('navWhats').addEventListener('click',navMarcar);
+ const mo=new MutationObserver(navMarcar);for(const d of Object.values(NAV_DLG)){const dl=$(d);if(dl)mo.observe(dl,{attributes:true,attributeFilter:['open']});}
+ new MutationObserver(navPolegar).observe($('navSac'),{attributes:true,subtree:true,attributeFilter:['hidden']});
+ if(window.ResizeObserver)new ResizeObserver(navPolegar).observe($('navSac'));
+ navMarcar();
+}
 async function start(){
  const d=new Date();$('hoje').textContent=String(d.getDate()).padStart(2,'0')+' '+d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');
  try{
@@ -530,7 +545,7 @@ async function start(){
   if(portal){
    ({settings,auth,firebase}=portal);
    if(!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
-   $('loginForm').hidden=true;$('logout').hidden=true;
+   $('loginForm').hidden=true;$('logout').hidden=true;document.documentElement.classList.add('em-portal');
   }else{
    ({settings}=await import('./config.js'));
    if(!settings.firebase?.projectId||!settings.firebase?.apiKey||!/^https:\/\/[a-z0-9.-]+$/i.test(settings.apiOrigin))throw new Error();
@@ -543,7 +558,7 @@ async function start(){
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
-  bind();hist.bind();ia.bind();
+  bind();hist.bind();ia.bind();navBind();
   firebase.onAuthStateChanged(auth,async user=>{
    clear();const e=epoch;if(!user){if(settings.portal)setStatus('Entre no portal para usar o FB SAC.',true);return;}
    try{
