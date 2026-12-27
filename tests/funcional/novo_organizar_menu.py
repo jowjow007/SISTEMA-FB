@@ -64,13 +64,12 @@ def main():
         caso('padrão: Jurídico começa por Tarefas', jur['itens'][:1] == ['Tarefas'], jur['itens'])
         eng0 = pa.evaluate("Array.from(document.querySelectorAll('#user-menu-dropdown > button')).map(b => b.textContent.trim())")
         caso('padrão: engrenagem sem Tema e sem Perfil (já estão no topo), Sair no fim', len(eng0) >= 3 and not any('Tema' in x or x == 'Perfil' for x in eng0) and eng0[-1] == 'Sair', eng0)
-        # 27/12/2026: Todas as páginas vai para o fim das opções (bloco próprio depois do último grupo, com linha de separação)
+        # 27/12/2026 (v420): Todas as páginas fica dentro de Escritório › Aprender ("é uma espécie de aprendizado")
         fim0 = pa.evaluate("""(() => { const v = e => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; const ts = document.getElementById('tabstrip');
-          const px = Array.from(document.querySelectorAll('.vg-fixo-proxy')); const bl = document.querySelector('#vg-menu > .vg-fim-bloco');
-          const vis = Array.from(document.querySelectorAll('#vg-menu > *')).filter(v);
-          return { home: v(ts.querySelector('.vg-home')), mapa: v(document.getElementById('pt-nav-mapa')), proxies: px.map(p => p.dataset.vgFixo), noBloco: !!bl && !!px[0] && bl.contains(px[0]) && v(px[0]),
-            ultimo: vis[vis.length - 1] === bl, linha: bl ? getComputedStyle(bl).borderTopStyle : '', semInicio: ts.classList.contains('vg-sem-inicio') }; })()""")
-        caso('padrão: Início no alto; Todas as páginas no fim das opções, com linha de separação', fim0 == {'home': True, 'mapa': False, 'proxies': ['paginas'], 'noBloco': True, 'ultimo': True, 'linha': 'solid', 'semInicio': False}, fim0)
+          const px = Array.from(document.querySelectorAll('.vg-fixo-proxy')); const ar = px[0] && px[0].closest('.rt-area');
+          return { home: v(ts.querySelector('.vg-home')), mapa: v(document.getElementById('pt-nav-mapa')), proxies: px.map(p => p.dataset.vgFixo),
+            area: ar ? ar.dataset.area : '', grupo: ar ? ar.closest('.vg-cat').dataset.cat : '', areaVis: v(ar), semFim: !document.querySelector('#vg-menu > .vg-fim-bloco'), semInicio: ts.classList.contains('vg-sem-inicio') }; })()""")
+        caso('padrão: Início no alto; Todas as páginas dentro de Escritório › Aprender', fim0 == {'home': True, 'mapa': False, 'proxies': ['paginas'], 'area': 'aprender', 'grupo': 'escritorio', 'areaVis': True, 'semFim': True, 'semInicio': False}, fim0)
         caso('padrão: topo como sempre (nenhuma ordem aplicada)', pa.evaluate("!document.querySelector('#topbar [data-vg-ord]') && !document.querySelector('#topbar .vg-topo-atalho')"))
 
         # ---------- 2. organizador na Administração
@@ -91,10 +90,14 @@ def main():
         caso('organizador conta todas as abas', chip.startswith('✓'), chip)
         caso('organizador: meta diz que está no padrão', 'padrão' in fr.evaluate("document.getElementById('meta-salvo').textContent"))
         fx = fr.evaluate("""() => Array.from(document.querySelectorAll('.lanes > .lane')).map(l => Array.from(l.querySelectorAll('.card[data-tipo="fixo"] .nome')).map(n => n.childNodes[0].textContent))""")
-        caso('organizador: Início no alto do 1º grupo e Todas as páginas no fim do último', fx[:1] == [['Início']] and fx[-1:] == [['Todas as páginas']] and not any(fx[1:-1]), [fx[0], fx[-1]])
-        prim = fr.evaluate("""() => { const t = l => { const c = l && l.querySelector('.card'); return c ? c.dataset.tipo : (l || {}).className; }; const ls = document.querySelectorAll('.lanes > .lane');
-          const ult = Array.from(ls[ls.length - 1].querySelectorAll(':scope > .filhos > .linha')).pop(); return [t(ls[0].querySelector('.filhos > .linha')), t(ult)]; }""")
-        caso('os dois se arrastam como as abas (e não entram na conta das abas)', prim == ['fixo', 'fixo'] and fr.evaluate("Array.from(document.querySelectorAll('.card[data-tipo=fixo]')).every(c => c.draggable)"), prim)
+        apr = fr.evaluate("""() => { const c = Array.from(document.querySelectorAll('.card[data-tipo="fixo"]')).find(x => x.querySelector('.nome').childNodes[0].textContent === 'Todas as páginas');
+          const sub = c && c.closest('.subs'); const ar = sub && document.querySelector('.card[data-id="' + sub.dataset.lista.slice(2) + '"]');
+          return ar ? ar.querySelector('.nome').childNodes[0].textContent.trim() : ''; }""")
+        caso('organizador: Início no alto do 1º grupo e Todas as páginas dentro de Aprender', fx[:1] == [['Início']] and sum(len(x) for x in fx) == 2 and apr == 'Aprender', [fx, apr])
+        prim = fr.evaluate("""() => { const ls = document.querySelectorAll('.lanes > .lane'); const c = ls[0].querySelector('.filhos > .linha .card'); return c ? c.dataset.tipo : ''; }""")
+        qt = fr.evaluate("""() => { const c = Array.from(document.querySelectorAll('.card[data-tipo="area"]')).find(x => x.querySelector('.nome').childNodes[0].textContent.trim() === 'Aprender');
+          const sub = document.querySelector('.subs[data-lista="a:' + c.dataset.id + '"]'); return [+c.querySelector('.qt').textContent, sub.querySelectorAll('.card[data-tipo="aba"]').length]; }""")
+        caso('os dois se arrastam como as abas (e não entram na conta das abas, nem na da área)', prim == 'fixo' and qt[0] == qt[1] and fr.evaluate("Array.from(document.querySelectorAll('.card[data-tipo=fixo]')).every(c => c.draggable)"), [prim, qt])
 
         # ---------- 3. regras de movimento
         E = lambda js: fr.evaluate("(() => { const E = window.__organizar.estado(); const acha = (pred) => { for (const g of E.especiais.concat(E.grupos)) for (const x of g.itens) { if (pred(x, g)) return [x, g]; if (x.tipo === 'area') for (const y of x.itens) if (pred(y, g)) return [y, g]; } return [null, null]; }; " + js + " })()")
@@ -117,8 +120,8 @@ def main():
         caso('Administração não vai para o topo', r is False)
         r = E("const [f] = acha(x => x.tipo === 'fixo' && x.fixo === 'inicio'), top = E.especiais[0]; return window.__organizar.mover(f.id, 'g:' + top.id, 0);")
         caso('Início não vai para o topo', r is False)
-        r = E("const [f] = acha(x => x.tipo === 'fixo' && x.fixo === 'paginas'); let ar = null; for (const g of E.grupos) for (const x of g.itens) if (x.tipo === 'area' && !ar) ar = x; return window.__organizar.mover(f.id, 'a:' + ar.id, 0);")
-        caso('Todas as páginas não entra em área (submenu)', r is False)
+        r = E("const [f] = acha(x => x.tipo === 'fixo' && x.fixo === 'inicio'), eng = E.especiais[2]; return window.__organizar.mover(f.id, 'g:' + eng.id, 0);")
+        caso('Início não vai para a engrenagem', r is False)
         caso('nada mudou ainda (Salvar sem pendência)', fr.evaluate("!window.__organizar.mudou()"))
 
         # ---------- 4. mudanças: Arquivos para dentro de Jurídico (1º), Calculadoras e Financeiro viram atalho no topo,
@@ -163,7 +166,8 @@ def main():
         fr.wait_for_timeout(250)
         dests = fr.evaluate("Array.from(document.querySelectorAll('#pop [data-dest]')).map(b => b.dataset.dest)")
         esp_ids = fr.evaluate("window.__organizar.estado().especiais.map(g => 'g:' + g.id)")
-        caso('Mover do Início oferece só os grupos do menu lateral', len(dests) >= 5 and all(d.startswith('g:') and d not in esp_ids for d in dests), dests)
+        caso('Mover do Início oferece os grupos e as áreas do menu lateral (nunca o topo nem a engrenagem; v420)', sum(d.startswith('g:') for d in dests) >= 5 and any(d.startswith('a:') for d in dests)
+             and all((d.startswith('g:') or d.startswith('a:')) and d not in esp_ids for d in dests), dests)
         fr.evaluate("(() => { const jur = window.__organizar.estado().grupos.find(g => g.chave === 'juridico'); document.querySelector('#pop [data-dest=\"g:' + jur.id + '\"]').click(); })()")
         fr.wait_for_timeout(250)
         caso('Início foi para o fim de Jurídico', fr.evaluate("(() => { const jur = window.__organizar.estado().grupos.find(g => g.chave === 'juridico'); const u = jur.itens[jur.itens.length - 1]; return u.tipo === 'fixo' && u.fixo === 'inicio'; })()"))
@@ -216,7 +220,7 @@ def main():
           const px = document.querySelector('#vg-menu .vg-cat[data-cat="juridico"] .vg-fixo-proxy[data-vg-fixo="inicio"]');
           const itens = Array.from(document.querySelectorAll('#vg-menu .vg-cat[data-cat="juridico"] .vg-grupo-itens > *')).filter(v);
           return { home: v(document.querySelector('#tabstrip .vg-home')), mapa: v(document.getElementById('pt-nav-mapa')), proxy: v(px), ultimo: !!px && itens[itens.length - 1] === px.closest('.vg-linha'), qtos: document.querySelectorAll('.vg-fixo-proxy').length }; })()""")
-        caso('lateral: Início sai do alto e fica no fim de Jurídico; Todas as páginas continua no fim das opções', fx_tela == {'home': False, 'mapa': False, 'proxy': True, 'ultimo': True, 'qtos': 2}, fx_tela)
+        caso('lateral: Início sai do alto e fica no fim de Jurídico; Todas as páginas continua em Aprender', fx_tela == {'home': False, 'mapa': False, 'proxy': True, 'ultimo': True, 'qtos': 2}, fx_tela)
         pa.evaluate("window.__fbPortal.selectTab(window.__fbPortal.abas().find(a => (a.url || '').includes('tools/chat/')).id)"); pa.wait_for_timeout(800)
         pa.evaluate("document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]').click()"); pa.wait_for_timeout(1200)
         est_ini = pa.evaluate("(() => { const h = document.querySelector('#tabstrip .vg-home'), p = document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]'); const outro = document.querySelector('#vg-menu .vg-cat[data-cat=\"juridico\"] .tab-btn'); return { fora: h.classList.contains('fora'), fundo: getComputedStyle(p).backgroundColor, fundoOriginal: getComputedStyle(h).backgroundColor, fundoInativo: outro ? getComputedStyle(outro).backgroundColor : '', ativa: window.__fbPortal.ativa() }; })()")

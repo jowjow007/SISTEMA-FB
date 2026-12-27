@@ -127,26 +127,35 @@
       var r = txtCfg(x.rot); if (r) o.rot = r;
       return o;
     }
+    function fixo(x) {   // Início / Todas as páginas: num grupo ou dentro de uma área (desde 27/12/2026), uma vez cada
+      if (!FIXOS.hasOwnProperty(x.fixo) || vistos['fixo:' + x.fixo]) return null;
+      vistos['fixo:' + x.fixo] = 1; return { fixo: x.fixo };
+    }
+    var ehFixo = function (x) { return !!x && typeof x === 'object' && typeof x.fixo === 'string'; };
     var menu = c.menu.slice(0, 40).map(function (g) {
       if (!g || typeof g !== 'object' || !Array.isArray(g.itens)) return null;
       var itens = g.itens.slice(0, 80).map(function (x) {
         if (x && typeof x === 'object' && x.area != null) {
           if (!Array.isArray(x.itens)) return null;
-          return { area: idUnico(x.area, 'area'), rot: txtCfg(x.rot) || 'Área', ic: typeof x.ic === 'string' && RX_IC.test(x.ic) ? x.ic : 'folder', itens: x.itens.slice(0, 80).map(aba).filter(Boolean) };
+          return { area: idUnico(x.area, 'area'), rot: txtCfg(x.rot) || 'Área', ic: typeof x.ic === 'string' && RX_IC.test(x.ic) ? x.ic : 'folder',
+            itens: x.itens.slice(0, 80).map(function (y) { return ehFixo(y) ? fixo(y) : aba(y); }).filter(Boolean) };
         }
-        if (x && typeof x === 'object' && typeof x.fixo === 'string') {   // Início / Todas as páginas: só direto num grupo, uma vez cada
-          if (!FIXOS.hasOwnProperty(x.fixo) || vistos['fixo:' + x.fixo]) return null;
-          vistos['fixo:' + x.fixo] = 1; return { fixo: x.fixo };
-        }
+        if (ehFixo(x)) return fixo(x);
         return aba(x);
       }).filter(Boolean);
       return { id: idUnico(g.id || g.rot, 'grupo'), rot: txtCfg(g.rot) || 'Grupo', itens: itens };
     }).filter(Boolean);
     if (!menu.length) return null;
-    // Início e Todas as páginas sem lugar dito (organização de antes ou padrão): Início no alto do 1º grupo, como sempre;
-    // Todas as páginas no fim das opções (fim do último grupo), pedido de 27/12/2026
-    if (!vistos['fixo:inicio']) menu[0].itens.unshift({ fixo: 'inicio' });
-    if (!vistos['fixo:paginas']) menu[menu.length - 1].itens.push({ fixo: 'paginas' });
+    // Todas as páginas fica dentro de Aprender (pedido de 27/12/2026: "é uma espécie de aprendizado"). Organização salva antes
+    // disso (sem o campo fixos: 2) com Todas as páginas no fim do último grupo: era só o lugar padrão de antes, então vai para
+    // Aprender; o que o administrador puser em outro lugar depois fica onde ele pôs.
+    if (c.fixos !== 2 && vistos['fixo:paginas']) {
+      var ult = menu[menu.length - 1].itens, u = ult[ult.length - 1];
+      if (u && u.fixo === 'paginas') { ult.pop(); delete vistos['fixo:paginas']; }
+    }
+    // sem lugar dito: Início no alto do 1º grupo, como sempre; Todas as páginas no fim de Aprender (sem Aprender, no fim do último grupo)
+    if (!vistos['fixo:inicio']) { menu[0].itens.unshift({ fixo: 'inicio' }); vistos['fixo:inicio'] = 1; }
+    if (!vistos['fixo:paginas']) { (lugarAprender(menu) || menu[menu.length - 1]).itens.push({ fixo: 'paginas' }); vistos['fixo:paginas'] = 1; }
     function lado(lista, qual) {
       return (Array.isArray(lista) ? lista : []).slice(0, 40).map(function (x) {
         if (!x || typeof x !== 'object' || x.admin) return null;
@@ -176,6 +185,11 @@
       var k = x && typeof x.botao === 'string' && BOTOES.hasOwnProperty(x.botao) ? x.botao : '';
       if (!k || BOTOES[k].fixo || vistos['b:' + k]) return null; vistos['b:' + k] = 1; return { botao: k };
     }).filter(Boolean);
+    // abas inativas (Organizar menu › Apagar, 27/12/2026): continuam no sistema, mas não aparecem para ninguém. Só abas (nunca a
+    // Administração nem Início/Todas as páginas); a que também está em algum lugar do menu, do topo ou da engrenagem fica lá.
+    var inativos = (Array.isArray(c.inativos) ? c.inativos : []).slice(0, 80).map(function (x) {
+      return x && typeof x === 'object' && !x.admin && !ehFixo(x) ? aba(x) : null;
+    }).filter(Boolean);
     // botão que não está em lugar nenhum (ex.: botão novo do portal) fica no lugar de sempre: na engrenagem, antes de Sair,
     // ou na sua parte do topo, na posição do padrão
     Object.keys(BOTOES).forEach(function (k) {
@@ -191,23 +205,47 @@
       for (i = 0; i < l.length; i++) { if (l[i].botao && pd.indexOf(l[i].botao) > minha) { pos = i; break; } }
       l.splice(pos, 0, { botao: k });
     });
-    return { versao: 3, menu: menu, topo: topo, topoDir: topoDir, engrenagem: eng, tirados: tirados };
+    return { versao: 3, fixos: 2, menu: menu, topo: topo, topoDir: topoDir, engrenagem: eng, tirados: tirados, inativos: inativos };
+  }
+  // área (ou grupo) "Aprender", onde Todas as páginas fica quando não tem lugar dito
+  function lugarAprender(menu) {
+    var area = null, grupo = null;
+    menu.forEach(function (g) {
+      if (!grupo && (g.id === 'aprender' || norm(g.rot) === 'aprender')) grupo = g;
+      g.itens.forEach(function (x) { if (!area && x.area && (x.area === 'aprender' || norm(x.rot) === 'aprender')) area = x; });
+    });
+    return area || grupo;
   }
   function padrao() { return limparCfg(JSON.parse(JSON.stringify({ versao: 3, menu: MENU_PADRAO, topo: TOPO_PADRAO, topoDir: TOPO_DIR_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
   // organização em uso: cópia do banco guardada neste navegador (o menu já abre certo) ou o padrão; o banco confirma em seguida
   var CFG = null, CFG_META = null, MENU = null, MENU_PLANO = null;
-  var ROT_CFG = {}, POS_FIXO = {};
+  var ROT_CFG = {}, POS_FIXO = {}, INATIVAS = {};
   function usarCfg(c) {
-    CFG = c; ROT_CFG = {}; POS_FIXO = {};
-    // o menu de uso não tem os fixos (quem lê os itens só quer abas); POS_FIXO guarda onde cada um fica. noLugar: está onde o
-    // portal já o mostra (Início no alto do 1º grupo; Todas as páginas logo depois dele, ou no alto sem o Início ali)
+    CFG = c; ROT_CFG = {}; POS_FIXO = {}; INATIVAS = {};
+    // o menu de uso não tem os fixos (quem lê os itens só quer abas); POS_FIXO guarda onde cada um fica (a = área, quando está
+    // dentro de uma). noLugar: está onde o portal já o mostra (Início no alto do 1º grupo; Todas as páginas logo depois dele,
+    // ou no alto sem o Início ali)
     MENU = c.menu.map(function (g) {
       var it = [];
-      g.itens.forEach(function (x, r) { if (x.fixo) POS_FIXO[x.fixo] = { g: g.id, i: it.length, r: r }; else it.push(x); });
+      g.itens.forEach(function (x, r) {
+        if (x.fixo) { POS_FIXO[x.fixo] = { g: g.id, i: it.length, r: r }; return; }
+        if (x.area) {
+          var sub = [];
+          x.itens.forEach(function (y, r2) { if (y.fixo) POS_FIXO[y.fixo] = { g: g.id, a: x.area, i: sub.length, r: r2 }; else sub.push(y); });
+          it.push({ area: x.area, rot: x.rot, ic: x.ic, itens: sub }); return;
+        }
+        it.push(x);
+      });
       return { id: g.id, rot: g.rot, itens: it };
     });
     var r0 = c.menu[0] ? c.menu[0].itens : [], k0 = r0[0] && r0[0].fixo, k1 = r0[1] && r0[1].fixo;
-    Object.keys(POS_FIXO).forEach(function (k) { POS_FIXO[k].noLugar = k === 'inicio' ? k0 === 'inicio' : (k0 === 'paginas' || (k0 === 'inicio' && k1 === 'paginas')); });
+    Object.keys(POS_FIXO).forEach(function (k) { POS_FIXO[k].noLugar = !POS_FIXO[k].a && (k === 'inicio' ? k0 === 'inicio' : (k0 === 'paginas' || (k0 === 'inicio' && k1 === 'paginas'))); });
+    // abas inativas: a ferramenta some para todos (menu, celular, busca, Todas as páginas, favoritos, atalhos do Novo) quando
+    // não está em nenhum outro lugar do menu, do topo ou da engrenagem
+    var ativa = {}, marcaF = function (x) { if (x && x.f) ativa[x.f] = 1; };
+    c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(marcaF); else marcaF(x); }); });
+    c.topo.concat(c.topoDir, c.engrenagem).forEach(marcaF);
+    (c.inativos || []).forEach(function (x) { if (x.f && !ativa[x.f]) INATIVAS[x.f] = 1; });
     var nomear = function (x) { if (x && x.f && !x.d && x.rot) ROT_CFG[x.f] = x.rot; };
     c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(nomear); else nomear(x); }); });
     c.topo.concat(c.topoDir, c.engrenagem).forEach(nomear);
@@ -266,7 +304,8 @@
     config: function () { return JSON.parse(JSON.stringify(CFG)); }, padrao: function () { return padrao(); }, meta: function () { return CFG_META ? JSON.parse(JSON.stringify(CFG_META)) : null; },
     botoes: function () { return JSON.parse(JSON.stringify(BOTOES)); }, soPromovidos: function () { return Object.keys(SO_PROMOVIDOS); }, sobras: function () { return CATEGORIA_SOBRAS; },
     abas: function () { var p = P(); return p ? p.abas().map(function (t) { return { id: t.id, f: pasta(t.url), rot: nomeAba(t), label: t.label || '' }; }).filter(function (x) { return x.f; }) : []; },
-    rotDestino: function (f, d) { return rotuloDestino(f, d); }, salvar: function (c) { return salvarCfg(c); }, previa: function (lista, i) { abrirPrevia(lista, i); }, limpar: function (c) { return limparCfg(c); } };
+    rotDestino: function (f, d) { return rotuloDestino(f, d); }, salvar: function (c) { return salvarCfg(c); }, previa: function (lista, i) { abrirPrevia(lista, i); }, limpar: function (c) { return limparCfg(c); },
+    inativa: function (f) { return !!INATIVAS[f]; } };
 
   // ---------------------------------------------------------------- estado
   var S = { uid: null, favs: [], estado: {}, disp: {}, montando: false, abertas: lerLS('vg-cat-abertas', null) };
@@ -528,6 +567,7 @@
   // um favorito só aparece se a pessoa ainda tem acesso (aba liberada e, no destino, liberação confirmada)
   function resolverFavorito(k) {
     var p = k.split('|'), f = p[0], d = p[1] || '';
+    if (INATIVAS[f]) return null;   // aba inativa (Organizar menu): some também dos favoritos
     var t = abaDaPasta(f); if (!t) return null;
     if (d && destinoLiberado(t.id, f, d) !== true) return null;
     var promo = d ? MENU.reduce(function (a, c) { return a || c.itens.filter(function (i) { return i.f === f && i.d === d; })[0]; }, null) : null;
@@ -632,7 +672,7 @@
 
   // estrela: favoritar a página aberta (ferramenta inteira e/ou o destino interno)
   function opcoesEstrela() {
-    var i = infoAtual(); if (!i || i.home || !i.f) return [];
+    var i = infoAtual(); if (!i || i.home || !i.f || INATIVAS[i.f]) return [];
     var r = [], promo = promovidoDe(i.f, i.d) || (SO_PROMOVIDOS[i.f] ? promovidos(i.f)[0] : null);
     if (temItemPrincipal(i.f) && !promo) r.push({ k: chave(i.f, ''), rot: i.rotAba, tipo: 'Ferramenta inteira' });
     if (promo) r.push({ k: chave(i.f, promo.d), rot: promo.rot, tipo: 'Página' });
@@ -726,7 +766,7 @@
     }
     var linhaFim = null;
     MENU.forEach(function (c, ci) {
-      var fx = Object.keys(POS_FIXO).filter(function (k) { return POS_FIXO[k].g === c.id && !POS_FIXO[k].noLugar; }).sort(function (a, b) { return POS_FIXO[a].r - POS_FIXO[b].r; });
+      var fx = Object.keys(POS_FIXO).filter(function (k) { return POS_FIXO[k].g === c.id && !POS_FIXO[k].noLugar && !POS_FIXO[k].a; }).sort(function (a, b) { return POS_FIXO[a].r - POS_FIXO[b].r; });
       var cat = document.createElement('div'); cat.className = 'vg-grupo vg-cat aberto' + (ci === 0 ? ' vg-cat-primeira' : ''); cat.dataset.cat = c.id;
       if (!fx.length && c.itens.length === 1 && !c.itens[0].area && norm(nomeDoItem(c.itens[0], porPasta)) === norm(c.rot)) cat.classList.add('vg-cat-solo');
       var idItens = 'vg-cat-' + c.id;
@@ -742,7 +782,10 @@
         ar.innerHTML = '<button type="button" class="rt-area-cab" aria-expanded="false" aria-controls="' + idSub + '" title="' + esc(it.rot) + '">' + lucide(it.ic || 'folder') + '<span>' + esc(it.rot) + '</span>'
           + lucide('chevron-right', 'rt-chev') + '</button><div class="rt-subs-g"><div class="rt-subs" id="' + idSub + '" role="group" aria-label="' + esc(it.rot) + '"></div></div>';
         var sx = ar.querySelector('.rt-subs');
-        it.itens.forEach(function (y) { porItem(y, sx); });
+        // Início / Todas as páginas dentro da área (ex.: Todas as páginas em Escritório › Aprender)
+        var fxa = Object.keys(POS_FIXO).filter(function (k) { return POS_FIXO[k].g === c.id && POS_FIXO[k].a === it.area; }).sort(function (a, b) { return POS_FIXO[a].r - POS_FIXO[b].r; });
+        it.itens.forEach(function (y, j) { while (fxa.length && POS_FIXO[fxa[0]].i <= j) sx.appendChild(itemFixo(fxa.shift())); porItem(y, sx); });
+        while (fxa.length) sx.appendChild(itemFixo(fxa.shift()));
         cx.appendChild(ar);
       });
       var antesDoFim = cx.lastChild;
@@ -771,6 +814,8 @@
       if (usados[id]) return;
       var t = abas.filter(function (x) { return x.id === id; })[0];
       if (t && SO_PROMOVIDOS[pasta(t.url)]) { b.classList.add('vg-oculto'); raiz.appendChild(b); return; }
+      // aba inativa (Organizar menu › Apagar): continua no portal, escondida para todos (computador e celular)
+      if (t && INATIVAS[pasta(t.url)]) { b.classList.add('vg-oculto'); b.classList.add('vg-inativa'); raiz.appendChild(b); return; }
       poeNasSobras(b);
     });
     // os botões das ferramentas que só existem pelos itens promovidos ficam escondidos (o portal ainda os usa)
@@ -829,7 +874,7 @@
     S.montando = true;
     [].slice.call(raiz.querySelectorAll('.tab-btn[data-tab-id]')).forEach(function (b) {
       if (b.dataset.vgCriado) return;   // criados para abas da engrenagem: a montagem cria de novo se precisar
-      b.classList.remove('vg-oculto'); b.classList.remove('vg-fora-lateral'); lista.appendChild(b);
+      b.classList.remove('vg-oculto'); b.classList.remove('vg-fora-lateral'); b.classList.remove('vg-inativa'); lista.appendChild(b);
     });
     raiz.remove();
     S.montando = false;
@@ -1062,7 +1107,7 @@
     if (!limpo) return Promise.reject(new Error('A organização veio vazia ou com formato desconhecido.'));
     var u = firebase.auth().currentUser;
     return firebase.firestore().collection('configPortal').doc('menuNovo').set({
-      versao: 3, menu: limpo.menu, topo: limpo.topo, topoDir: limpo.topoDir, engrenagem: limpo.engrenagem, tirados: limpo.tirados,
+      versao: 3, fixos: 2, menu: limpo.menu, topo: limpo.topo, topoDir: limpo.topoDir, engrenagem: limpo.engrenagem, tirados: limpo.tirados, inativos: limpo.inativos,
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), por: { uid: u ? u.uid : '', nome: String(perf.displayName || perf.email || '').slice(0, 80) }
     }).then(function () { aplicarNova(limpo); return JSON.parse(JSON.stringify(limpo)); });
   }
@@ -1196,7 +1241,7 @@
   function esconderVazios(lista) {
     var vis = function (b) { return b.style.display !== 'none' && !b.classList.contains('search-hidden') && !b.classList.contains('vg-oculto') && !(NO_COMPUTADOR.matches && b.classList.contains('vg-fora-lateral')); };
     lista.querySelectorAll('.rt-area').forEach(function (ar) {
-      var tem = Array.prototype.some.call(ar.querySelectorAll('.rt-subs .tab-btn'), vis);
+      var tem = Array.prototype.some.call(ar.querySelectorAll('.rt-subs .tab-btn, .rt-subs .vg-fixo-proxy'), vis);
       ar.style.display = tem ? '' : 'none';
     });
     lista.querySelectorAll('.vg-cat').forEach(function (c) {
@@ -1216,6 +1261,7 @@
     ariaCategorias();
     var achou = [];
     Object.keys(DESTINOS).forEach(function (f) {
+      if (INATIVAS[f]) return;
       var t = abaDaPasta(f); if (!t) return;
       destinosDe(f).forEach(function (de) {
         if (norm(de.rot).indexOf(q) < 0) return;
@@ -1241,7 +1287,7 @@
   }
   function abrirVoo(c, cab, pelaPassagem) {
     vigiarRecolher(); var jaAberta = c.classList.contains('voa'); fecharVoo(false); if (jaAberta && !pelaPassagem) return;
-    var bts = [].slice.call(c.querySelectorAll('.rt-subs .tab-btn, .vg-grupo-itens .tab-btn, .vg-grupo-itens .vg-fixo-proxy')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
+    var bts = [].slice.call(c.querySelectorAll('.rt-subs .tab-btn, .rt-subs .vg-fixo-proxy, .vg-grupo-itens .tab-btn, .vg-grupo-itens .vg-fixo-proxy')).filter(function (b) { return !b.hidden && b.style.display !== 'none' && !(b.closest('.vg-linha') && b.closest('.vg-linha').style.display === 'none'); });
     if (!bts.length) return;
     var v = document.createElement('div'); v.id = 'vg-voo'; v.className = 'vg-voo'; v.setAttribute('role', 'menu');
     var tit = (cab.querySelector(':scope > span') || cab.querySelector('.gl-cat-tit span') || cab).textContent.trim();

@@ -115,12 +115,13 @@ def main():
             caso('organizador: bolinhas não são mais um botão do topo', pa.evaluate("!window.__fbMenuCfg.botoes().online && !window.__fbMenuCfg.config().topo.some(x => x.botao === 'online')"))
             foto(pa, '01-topo', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 86})
 
-            # ---------- 2. fim do menu: Todas as páginas por último; botões escondidos não aparecem
+            # ---------- 2. Todas as páginas em Aprender (v420); botões escondidos não aparecem
             fim = pa.evaluate("""(() => { const v = e => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
               const vis = Array.from(document.querySelectorAll('#vg-menu > *')).filter(v); const u = vis[vis.length - 1];
               const ocultos = Array.from(document.querySelectorAll('#vg-menu .tab-btn.vg-oculto'));
               return { ultimo: u ? u.className + ' | ' + u.innerText.trim() : '', ocultos: ocultos.length, ocultosVis: ocultos.filter(v).map(b => b.innerText.trim()) }; })()""")
-            caso('menu: Todas as páginas é a última opção', 'vg-fim-bloco' in fim['ultimo'] and 'Todas as páginas' in fim['ultimo'], fim)
+            apr = pa.evaluate("(() => { const p = document.querySelector('#vg-menu .vg-fixo-proxy[data-vg-fixo=\"paginas\"]'); const a = p && p.closest('.rt-area'); return a ? a.dataset.area : ''; })()")
+            caso('menu: Todas as páginas dentro de Aprender (v420)', apr == 'aprender' and not pa.evaluate("!!document.querySelector('#vg-menu > .vg-fim-bloco')"), [apr, fim['ultimo']])
             caso('menu: Condomínios, Gestão e Agenda (só por itens) não aparecem soltos no fim', fim['ocultos'] >= 2 and not fim['ocultosVis'], fim)
 
             # ---------- 3. recolher grupo inteiro

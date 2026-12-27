@@ -274,6 +274,22 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
 #pop .pop-busca:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.18)}
 #pop .pop-nada{padding:8px 10px;color:var(--suave);font-size:12.5px}
 #pop [hidden]{display:none!important}
+/* Apagar e Abas inativas (27/12/2026) */
+.card .mini.apagar{background:#fee2e2;color:#b91c1c}
+.card .mini.apagar:hover{background:#fecaca}
+.card .mini.reativar{background:#dcfce7;color:#15803d}
+.card .mini.reativar:hover{background:#bbf7d0}
+.raiz.raiz-inat{background:linear-gradient(160deg,#334155,#94a3b8)}
+.raiz.raiz-inat::after{border-color:rgba(148,163,184,.45);animation:none}
+.lane.inat{display:block;width:min(720px,100%);padding:14px 16px 16px;border-style:dashed;background:repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 12px,rgba(148,163,184,.08) 12px 24px)}
+.inat-cab{display:flex;flex-direction:column;gap:2px;margin:0 0 10px}
+.inat-cab b{font-size:14px}
+.inat-cab small{color:var(--suave);font-size:12px}
+.filhos.inat-lista{flex-direction:row;flex-wrap:wrap;min-width:0}
+.filhos.inat-lista > .linha{gap:0}
+.filhos.inat-lista > .marcador{width:5px;height:36px;margin:0 -1px;align-self:center}
+.card.inativa{width:240px;opacity:.85;background:repeating-linear-gradient(135deg,#fff 0 10px,#f8fafc 10px 20px)}
+.card.inativa .nome{color:#475569}
 @media (prefers-reduced-motion:reduce){.fio,.raiz::after,.r-raiz::after,.titulo .logo,.marcador{animation:none}}
 </style>
 </head>
@@ -297,7 +313,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     <div class="tela-tit"><span class="etq" style="background:linear-gradient(135deg,#ff6b5a,#ec4899)">Seu portal</span><b>Fonseca e Braga</b><small>Este é o seu: arraste para reorganizar</small></div>
     <div id="palco"><div id="tela"><svg id="fios"></svg><div class="mapa" id="mapa"></div></div></div>
     <div id="zona-grupo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><path d="M7 14h14M7 18h10"/><path d="M3 14v4"/></svg><div>Solte aqui para virar um grupo<small>fica igual a Jurídico e Atendimento</small></div></div>
-    <div class="dica" id="dica"><b>Como usar:</b> arraste uma aba para outro grupo ou área (aparece uma linha brilhante onde ela vai entrar). O botão <b>Mover</b> em cada cartão também move. O <b>topo</b> aparece como a barra de cima do portal: arraste os botões para os lados (na <b>engrenagem</b>, para cima e para baixo); <b>+ Pôr uma aba</b> e as setas também mudam; os botões do topo podem ir para a engrenagem e os da engrenagem para o topo. Para uma aba ou área ficar no nível de Jurídico e Atendimento, passe o mouse nela e clique em <b>Virar grupo</b>. <b>Clique</b> numa aba para abrir a tela dela. <b>Início</b> e <b>Todas as páginas</b> também mudam de lugar, entre os grupos do menu lateral. Nenhuma aba é apagada, só muda de lugar. O que você mexe fica guardado neste computador até clicar em <b>Salvar no portal</b>: aí o menu muda na hora para todos, e cada pessoa continua vendo só o que tem liberado. <button class="mini" id="fecha-dica" style="display:inline-grid;vertical-align:middle;background:#f3f2f8;color:#1d1b26">✕</button></div>
+    <div class="dica" id="dica"><b>Como usar:</b> arraste uma aba para outro grupo ou área (aparece uma linha brilhante onde ela vai entrar). O botão <b>Mover</b> em cada cartão também move. O <b>topo</b> aparece como a barra de cima do portal: arraste os botões para os lados (na <b>engrenagem</b>, para cima e para baixo); <b>+ Pôr uma aba</b> e as setas também mudam; os botões do topo podem ir para a engrenagem e os da engrenagem para o topo. Para uma aba ou área ficar no nível de Jurídico e Atendimento, passe o mouse nela e clique em <b>Virar grupo</b>. <b>Clique</b> numa aba para abrir a tela dela. <b>Início</b> e <b>Todas as páginas</b> também mudam de lugar, entre os grupos e dentro das áreas (Todas as páginas fica em Aprender). <b>Apagar</b> tira a aba do menu: se ela não estiver em outro lugar, vai para <b>Abas inativas</b>, no fim (continua no sistema, invisível para todos; <b>Reativar</b> traz de volta). O que você mexe fica guardado neste computador até clicar em <b>Salvar no portal</b>: aí o menu muda na hora para todos, e cada pessoa continua vendo só o que tem liberado. <button class="mini" id="fecha-dica" style="display:inline-grid;vertical-align:middle;background:#f3f2f8;color:#1d1b26">✕</button></div>
   </section>
   <aside id="previa" class="fechada"><h2>Prévia do menu lateral</h2><div class="pv" id="pv"></div></aside>
 </main>
@@ -326,7 +342,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   var NOMES = {}, SO_PROMO = {};
   MC.abas().forEach(function (a) { if (!NOMES[a.f]) NOMES[a.f] = a.rot; });
   MC.soPromovidos().forEach(function (f) { SO_PROMO[f] = 1; });
-  var ATUAL, ESPECIAIS, TIRADOS, BASE, BASE_EXPORT;
+  var ATUAL, ESPECIAIS, TIRADOS, INATIVOS, BASE, BASE_EXPORT;
   function assinatura(o) { var t = JSON.stringify(o), h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0) + ':' + t.length; }
   function espItem(x) {
     if (!x.botao) return x;
@@ -352,7 +368,8 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var c = MC.config();
     BASE = assinatura(c);
     ATUAL = c.menu;
-    var temFixo = {}; ATUAL.forEach(function (g) { g.itens.forEach(function (x) { if (typeof x.fixo === 'string') temFixo[x.fixo] = 1; }); });
+    var temFixo = {}, marcaFixo = function (x) { if (typeof x.fixo === 'string') temFixo[x.fixo] = 1; };
+    ATUAL.forEach(function (g) { g.itens.forEach(function (x) { marcaFixo(x); if (x.area) x.itens.forEach(marcaFixo); }); });
     if (ATUAL[0]) {
       var i0 = ATUAL[0].itens;
       if (!temFixo.inicio) i0.unshift({ fixo: 'inicio' });
@@ -361,7 +378,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     // aba do portal que ainda não está na organização: entra no fim de Escritório (ou do último grupo), como no menu
     var tem = {}; var marca = function (x) { if (x.f) tem[x.f] = 1; };
     c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(marca); else marca(x); }); });
-    c.topo.concat(c.topoDir || [], c.engrenagem).forEach(marca);
+    c.topo.concat(c.topoDir || [], c.engrenagem, c.inativos || []).forEach(marca);   // as inativas continuam no sistema: não voltam sozinhas
     var gs = ATUAL.filter(function (g) { return g.id === MC.sobras(); })[0] || ATUAL[ATUAL.length - 1];
     MC.abas().forEach(function (a) { if (!tem[a.f] && !SO_PROMO[a.f]) { tem[a.f] = 1; gs.itens.push({ f: a.f }); } });
     ESPECIAIS = [
@@ -370,6 +387,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       { id: '__engrenagem__', rot: 'Engrenagem', sub: 'menu do canto', cor: '#78716c', itens: c.engrenagem.map(espItem) }
     ];
     TIRADOS = c.tirados.map(espItem);
+    INATIVOS = (c.inativos || []).slice();
   }
   var CORES = ['#ff6b5a', '#8b5cf6', '#14b8a6', '#f59e0b', '#3b82f6', '#ec4899', '#22c55e', '#0ea5e9', '#a855f7', '#ef4444'];
   var CHAVE_LS = 'fb-organizar-menu-portal-v2';   // v2 (27/12/2026): topo em duas partes
@@ -385,8 +403,13 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     baixo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
     mais: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     esq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>',
-    dir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>'
+    dir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+    lixo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    volta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>'
   };
+  // Abas inativas (27/12/2026): Apagar tira a aba do menu; se ela não está em outro lugar, fica aqui (continua no sistema,
+  // invisível para todos) até ser reativada
+  var COR_INAT = '#94a3b8';
   // as duas partes do topo aparecem como a barra de cima do portal
   function ehBarra(g) { return !!g && (g.chave === '__topo__' || g.chave === '__topodir__'); }
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -408,20 +431,24 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     return ESPECIAIS.map(function (g) { return { id: novoId(), chave: g.id, rot: g.rot, sub: g.sub, cor: g.cor, especial: true, itens: g.itens.map(conv) }; });
   }
   function converter(menu) {
-    return { versao: 2, especiais: converterEspeciais(), removidos: TIRADOS.map(conv), grupos: menu.map(function (g, i) {
+    return { versao: 2, especiais: converterEspeciais(), removidos: TIRADOS.map(conv), inativos: INATIVOS.map(conv), grupos: menu.map(function (g, i) {
       return { id: novoId(), chave: g.id, rot: g.rot, cor: CORES[i % CORES.length], itens: g.itens.map(conv) };
     }) };
   }
   // onde cada aba (e cada item do topo/engrenagem) está no que foi salvo (para contar o que mudou)
   var LUGAR_ORIGINAL = {}, POS_ORIGINAL = {}, TOTAL_ABAS = 0;
+  // conta as abas do sistema (cada ferramenta uma vez, esteja no menu, no topo, na engrenagem ou em Abas inativas)
+  function chaveDaFerramenta(x) { return x.rec || x.tipo === 'recurso' || typeof x.fixo === 'string' || x.tipo === 'fixo' ? '' : x.admin ? '__admin__' : (x.f || ''); }
   function calcularOriginais() {
     LUGAR_ORIGINAL = {}; POS_ORIGINAL = {}; TOTAL_ABAS = 0;
+    var vistas = {}, conta = function (x) { var k = chaveDaFerramenta(x); if (k && !vistas[k]) { vistas[k] = 1; TOTAL_ABAS++; } };
     ESPECIAIS.forEach(function (g) { g.itens.forEach(function (x, i) { POS_ORIGINAL[chaveAba(x)] = i; }); });   // ordem no topo e na engrenagem
     ATUAL.concat(ESPECIAIS).forEach(function (g) { g.itens.forEach(function (x) {
-      if (x.area) x.itens.forEach(function (y) { LUGAR_ORIGINAL[chaveAba(y)] = g.id + '/' + x.area; TOTAL_ABAS++; });
-      else { LUGAR_ORIGINAL[chaveAba(x)] = g.id; if (!x.rec && typeof x.fixo !== 'string') TOTAL_ABAS++; }
+      if (x.area) x.itens.forEach(function (y) { LUGAR_ORIGINAL[chaveAba(y)] = g.id + '/' + x.area; conta(y); });
+      else { LUGAR_ORIGINAL[chaveAba(x)] = g.id; conta(x); }
     }); });
     TIRADOS.forEach(function (x) { LUGAR_ORIGINAL[chaveAba(x)] = 'tirados'; });
+    INATIVOS.forEach(function (x) { LUGAR_ORIGINAL[chaveAba(x)] = 'inativas'; conta(x); });
   }
 
   var E, historico = [];
@@ -433,7 +460,9 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     try { var r = JSON.parse(localStorage.getItem(CHAVE_LS) || 'null'); if (r && r.base === BASE && r.E && r.E.grupos && r.E.especiais) E = r.E; } catch (e) {}
     if (!E) E = converter(ATUAL);
     if (!E.removidos) E.removidos = [];
+    if (!E.inativos) E.inativos = [];
     todosGrupos().forEach(function (g) { g.itens.forEach(function (x) { if (x.tipo === 'area') x.itens.forEach(function () { seq++; }); seq++; }); });
+    seq += E.inativos.length;
   }
   function mudou() { return JSON.stringify(MC.limpar(exportar())) !== BASE_EXPORT; }
 
@@ -450,6 +479,8 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       L['g:' + g.id] = { arr: g.itens, cor: g.cor, tipo: 'grupo', grupo: g, dono: g, especial: !!g.especial };
       g.itens.forEach(function (x) { if (x.tipo === 'area') L['a:' + x.id] = { arr: x.itens, cor: g.cor, tipo: 'area', grupo: g, dono: x }; });
     });
+    var gi = { id: '__inativas__', chave: '__inativas__', rot: 'Abas inativas', cor: COR_INAT, itens: E.inativos };
+    L['i:'] = { arr: E.inativos, cor: COR_INAT, tipo: 'inativas', grupo: gi, dono: gi, especial: false, inativas: true };
     return L;
   }
   function achar(id) {
@@ -457,8 +488,9 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     for (var k in L) { var i = L[k].arr.findIndex(function (x) { return x.id === id; }); if (i >= 0) return { lista: k, idx: i, no: L[k].arr[i], L: L[k] }; }
     return null;
   }
-  var motivo = '';
+  var motivo = '', motivoOk = '';
   function mover(id, destino, idx) {
+    motivoOk = '';
     motivo = 'Uma área não pode ficar dentro de outra área';
     var a = achar(id); if (!a) return false;
     var L = listas(), d = L[destino]; if (!d) return false;
@@ -471,10 +503,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       if (!cabe(a.no, onde)) { motivo = motivoNao(a.no, onde); return false; }
     }
     if (a.no.admin && d.especial) { motivo = 'A Administração fica no menu lateral'; return false; }
-    if (a.no.tipo === 'fixo' && d.especial) { motivo = '"' + a.no.rot + '" fica no menu lateral (dá para pôr em qualquer grupo)'; return false; }
-    if (a.no.tipo === 'fixo' && d.tipo === 'area') { motivo = '"' + a.no.rot + '" fica direto num grupo, não dentro de área'; return false; }
+    if (a.no.tipo === 'fixo' && d.especial) { motivo = '"' + a.no.rot + '" fica no menu lateral (dá para pôr em qualquer grupo ou área)'; return false; }
+    if (d.inativas && a.L.tipo !== 'inativas') {   // soltar em Abas inativas = Apagar
+      var pa = podeApagar(a.no); if (pa) { motivo = pa; return false; }
+      var msg = apagarAgora(a, idx); motivoOk = msg; return true;
+    }
     antesDeMudar();
     a.L.arr.splice(a.idx, 1);
+    if (a.L.inativas) delete a.no._de;   // saiu de Abas inativas: está ativa de novo
     if (idx == null && d.especial && d.grupo.chave === '__engrenagem__') {   // na engrenagem, entra antes de "Sair"
       var iSair = d.arr.findIndex(function (x) { return x.rec === 'sair'; }); if (iSair >= 0) idx = iSair;
     }
@@ -530,9 +566,20 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       + '<span class="acoes">' + (sub ? '<button class="mini txt virar" data-acao="virar-menu" data-alvo="' + x.id + '" title="Sai da área e fica direto no grupo, logo abaixo da área">' + IC.subir + 'Tirar da área</button>' : '')
       + '<button class="mini txt grupo" data-acao="virar-grupo" data-alvo="' + x.id + '" title="Vira um grupo próprio, como Jurídico e Atendimento">' + IC.grupo + 'Virar grupo</button>'
       + setas(x, g, i) + mover
-      + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear">' + IC.lapis + '</button></span></div>';
+      + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear">' + IC.lapis + '</button>'
+      + (x.admin ? '' : '<button class="mini txt apagar" data-acao="apagar" data-alvo="' + x.id + '" title="Apagar do menu (se não estiver em outro lugar, vai para Abas inativas: continua no sistema, invisível para todos)">' + IC.lixo + 'Apagar</button>')
+      + '</span></div>';
+  }
+  // cartão em Abas inativas: Reativar devolve para onde estava; Mover leva para qualquer lugar (arrastar também)
+  function cartaoInativa(x) {
+    var info = x.d ? (NOMES[x.f] || x.f) + ' › ' + x.d : 'inativa: invisível para todos';
+    return '<div class="linha" data-linha="' + x.id + '"><div class="card inativa" draggable="true" data-id="' + x.id + '" data-tipo="aba" style="--cor:' + COR_INAT + '" title="' + esc(x.rot) + ' — inativa: continua no sistema, mas não aparece para ninguém">'
+      + '<span class="bola"></span><span class="nome">' + esc(x.rot) + '<i>' + esc(info) + '</i></span>'
+      + '<span class="acoes"><button class="mini txt reativar" data-acao="reativar" data-alvo="' + x.id + '" title="Volta para onde estava no menu">' + IC.volta + 'Reativar</button>'
+      + '<button class="mini txt" data-acao="mover" data-alvo="' + x.id + '" title="Reativar em outro lugar">' + IC.mover + 'Mover</button></span></div></div>';
   }
   function lugarAtual(id) {
+    if (E.inativos.some(function (x) { return x.id === id; })) return 'inativas';
     var G = todosGrupos();
     for (var i = 0; i < G.length; i++) { var g = G[i];
       for (var j = 0; j < g.itens.length; j++) { var x = g.itens[j];
@@ -563,6 +610,13 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     h += '</div></div><div class="bloco"><div class="raiz" id="raiz">Menu lateral<small>Fonseca e Braga</small></div><div class="lanes" data-lista="lanes">';
     E.grupos.forEach(function (g) { h += desenharGrupo(g); });
     h += '</div></div>';
+    // Abas inativas: no fim de tudo (continuam no sistema, mas não aparecem para ninguém)
+    h += '<div class="bloco bloco-inat"><div class="raiz raiz-inat" id="raiz-inat">Abas inativas<small>no sistema, invisíveis para todos</small></div>'
+      + '<div class="lane inat" data-id="__inativas__" style="--cor:' + COR_INAT + '"><div class="inat-cab"><b>' + E.inativos.length + ' aba' + (E.inativos.length === 1 ? '' : 's') + ' inativa' + (E.inativos.length === 1 ? '' : 's') + '</b>'
+      + '<small>Não aparecem no menu, no topo, na busca nem em Todas as páginas, para ninguém. <b>Reativar</b> devolve; arrastar daqui para um grupo também.</small></div>'
+      + '<div class="filhos inat-lista" data-lista="i:" style="--cor:' + COR_INAT + '">'
+      + (E.inativos.length ? E.inativos.map(cartaoInativa).join('') : '<div class="vazio">Nenhuma aba inativa. Use <b>Apagar</b> numa aba: se ela não estiver em outro lugar do menu, vem para cá.</div>')
+      + '</div></div></div>';
     mapa.innerHTML = h;
     larguraBarra();
     pintarEntrada(antes);
@@ -570,9 +624,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     previa(); contar();
     $('#bt-desfazer').disabled = !historico.length;
   }
+  function abasDaArea(x) { return x.itens.filter(function (y) { return y.tipo !== 'fixo'; }).length; }   // Início/Todas as páginas não contam como aba
   function desenharGrupo(g) {
       var h = '', esp = !!g.especial, barra = ehBarra(g);
-      var nAbas = 0; g.itens.forEach(function (x) { nAbas += x.tipo === 'area' ? x.itens.length : x.tipo === 'fixo' ? 0 : 1; });
+      var nAbas = 0; g.itens.forEach(function (x) { nAbas += x.tipo === 'area' ? abasDaArea(x) : x.tipo === 'fixo' ? 0 : 1; });
       var cont = esp ? nAbas + ' ' + (nAbas === 1 ? 'item' : 'itens') + ' · ' + g.sub : nAbas + ' aba' + (nAbas === 1 ? '' : 's');
       h += '<div class="lane' + (esp ? ' esp' : '') + (barra ? ' zona-barra' + (g.chave === '__topodir__' ? ' dir' : '') : '') + '" data-id="' + g.id + '" data-grupo="' + g.id + '" style="--cor:' + g.cor + '">'
         + (barra
@@ -587,7 +642,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       g.itens.forEach(function (x, i) {
         if (x.tipo === 'area') {
           h += '<div class="linha" data-linha="' + x.id + '"><div class="card area" draggable="true" data-id="' + x.id + '" data-tipo="area" style="--cor:' + g.cor + '">'
-            + '<span class="pasta">' + IC.pasta + '</span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + '<i>área com submenu</i></span><span class="qt">' + x.itens.length + '</span>'
+            + '<span class="pasta">' + IC.pasta + '</span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + '<i>área com submenu</i></span><span class="qt">' + abasDaArea(x) + '</span>'
             + '<span class="acoes"><button class="mini txt grupo" data-acao="virar-grupo" data-alvo="' + x.id + '" title="A área vira um grupo próprio, como Jurídico e Atendimento; as abas dela vão junto">' + IC.grupo + 'Virar grupo</button>'
             + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear área">' + IC.lapis + '</button>'
             + '<button class="mini" data-acao="mover" data-alvo="' + x.id + '" title="Mover área para outro grupo">' + IC.mover + '</button>'
@@ -682,10 +737,11 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     $('#pv').innerHTML = h;
   }
   function contar() {
-    var abas = 0, areas = 0;
+    var abas = 0, areas = 0, vistas = {}, conta = function (x) { var k = chaveDaFerramenta(x); if (k && !vistas[k]) { vistas[k] = 1; abas++; } };
     todosGrupos().forEach(function (g) { g.itens.forEach(function (x) {
-      if (x.tipo === 'area') { areas++; x.itens.forEach(function (y) { if (y.tipo !== 'recurso') abas++; }); } else if (x.tipo !== 'recurso' && x.tipo !== 'fixo') abas++;
+      if (x.tipo === 'area') { areas++; x.itens.forEach(conta); } else conta(x);
     }); });
+    E.inativos.forEach(conta);
     var c = $('#conferencia'), resto = ' · ' + E.grupos.length + ' grupos · ' + areas + ' áreas';
     if (abas === TOTAL_ABAS) { c.className = 'chip ok'; c.textContent = '✓ Todas as ' + TOTAL_ABAS + ' abas' + resto; }
     else { c.className = 'chip erro'; c.textContent = 'Atenção: ' + abas + ' de ' + TOTAL_ABAS + ' abas' + resto; }
@@ -745,12 +801,12 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   });
   mapa.addEventListener('drop', function (ev) {
     var l = listaAlvo(ev); if (!l || !arr) return; ev.preventDefault();
-    var i = indice(l, ev.clientX, ev.clientY), ok;
+    var i = indice(l, ev.clientX, ev.clientY), ok; motivoOk = '';
     if (arr.tipo === 'grupo') { moverGrupo(arr.id, i); ok = true; }
     else if (l.dataset.lista === 'lanes') { var idg = arr.id; limparArrasto(); virarGrupo(idg, i); return; }
     else ok = mover(arr.id, l.dataset.lista, i);
     limparArrasto();
-    if (ok) { desenhar(); guardar(); } else aviso(motivo);
+    if (ok) { desenhar(); guardar(); if (motivoOk) aviso(motivoOk); } else aviso(motivo);
   });
   mapa.addEventListener('dragend', limparArrasto);
   function limparArrasto() {
@@ -772,7 +828,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   function virarGrupo(id, pos) {
     var r = achar(id); if (!r) return false;
     if (r.no.tipo === 'recurso') { aviso('Botões do topo e da engrenagem não viram grupo; dá para movê-los para um grupo'); return false; }
-    var gi = E.grupos.indexOf(r.L.grupo);
+    var gi = E.grupos.indexOf(r.L.grupo); if (gi < 0) gi = E.grupos.length - 1;   // de Abas inativas: grupo novo no fim
     antesDeMudar();
     r.L.arr.splice(r.idx, 1);
     var usadas = E.grupos.map(function (g) { return g.cor; });
@@ -795,12 +851,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       var c = ev.target.closest('.card');
       if (!c || c.dataset.tipo === 'fixo') return;
       var alvo = c.dataset.id;
-      if (c && c.dataset.tipo === 'area') { var ra = achar(c.dataset.id); alvo = ra && ra.no.itens.length ? ra.no.itens[0].id : ''; if (!alvo) return aviso('Área vazia: não há tela para mostrar'); }
+      if (c && c.dataset.tipo === 'area') { var ra = achar(c.dataset.id), pa0 = ra ? ra.no.itens.filter(function (y) { return y.tipo !== 'fixo'; })[0] : null; alvo = pa0 ? pa0.id : ''; if (!alvo) return aviso('Área vazia: não há tela para mostrar'); }
       clearTimeout(tVisao); tVisao = setTimeout(function () { abrirVisao(alvo); }, 260);
       return;
     }
     ev.stopPropagation();
     var id = b.dataset.alvo, a = b.dataset.acao;
+    if (a === 'apagar') return pedirApagar(id);
+    if (a === 'reativar') return reativar(id);
     if (a === 'tirar') {
       var rt = achar(id); if (!rt || rt.no.tipo !== 'recurso' || rt.no.fixo) return;
       antesDeMudar(); rt.L.arr.splice(rt.idx, 1); E.removidos.push(rt.no); desenhar(); guardar();
@@ -851,10 +909,11 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var L = [];
     todosGrupos().forEach(function (g) {
       g.itens.forEach(function (x) {
-        if (x.tipo === 'area') x.itens.forEach(function (y) { L.push(itemVisao(y, g, x)); });
+        if (x.tipo === 'area') x.itens.forEach(function (y) { if (y.tipo !== 'fixo') L.push(itemVisao(y, g, x)); });
         else if (x.tipo !== 'fixo') L.push(itemVisao(x, g, null));
       });
     });
+    E.inativos.forEach(function (x) { L.push(itemVisao(x, { rot: 'Abas inativas' }, null)); });
     return L;
   }
   function itemVisao(x, g, area) {
@@ -885,6 +944,77 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     inp.addEventListener('mousedown', function (e) { e.stopPropagation(); });
   }
 
+
+  // ------------------------------------------------------------ Apagar e Abas inativas (27/12/2026)
+  // só abas: a Administração, Início/Todas as páginas e as áreas não se apagam; os botões do topo/engrenagem saem por "Tirar"
+  function podeApagar(no) {
+    if (!no) return 'Item não encontrado';
+    if (no.admin) return 'A Administração não pode ser apagada (é por ela que se organiza o menu)';
+    if (no.tipo === 'area') return 'Para apagar uma área, apague as abas dela (ou desfaça a área)';
+    if (no.tipo === 'fixo') return '"' + no.rot + '" não é uma aba: dá para mudar de lugar, mas não apagar';
+    if (no.tipo === 'recurso') return 'Botões do topo e da engrenagem saem pelo botão Tirar';
+    return '';
+  }
+  // outro lugar (grupo, área, topo ou engrenagem) com a mesma ferramenta
+  function outroLugar(no) {
+    var achou = '';
+    todosGrupos().forEach(function (g) { g.itens.forEach(function (x) {
+      (x.tipo === 'area' ? x.itens : [x]).forEach(function (y) {
+        if (!achou && y !== no && y.tipo === 'aba' && !y.admin && y.f && y.f === no.f) achou = g.rot + (x.tipo === 'area' ? ' › ' + x.rot : '') + ' ("' + y.rot + '")';
+      });
+    }); });
+    return achou;
+  }
+  // tira daqui; sem outro lugar, vai para Abas inativas (lembra de onde saiu, para o Reativar). Devolve o texto do aviso.
+  function apagarAgora(r, idx) {
+    var no = r.no, outro = outroLugar(no);
+    antesDeMudar();
+    r.L.arr.splice(r.idx, 1);
+    if (outro) return '"' + no.rot + '" apagado daqui. A ferramenta continua em ' + outro + '.';
+    no._de = { lista: r.lista, idx: r.idx };
+    if (idx == null || idx > E.inativos.length) idx = E.inativos.length;
+    E.inativos.splice(idx, 0, no);
+    return '"' + no.rot + '" foi para Abas inativas (no fim): continua no sistema, invisível para todos.';
+  }
+  function pedirApagar(id) {
+    var r = achar(id); if (!r) return;
+    var pa = podeApagar(r.no); if (pa) return aviso(pa);
+    var outro = outroLugar(r.no);
+    confirmar(outro ? 'Apagar "' + r.no.rot + '" daqui?' : 'Apagar "' + r.no.rot + '" do menu?',
+      outro ? 'A ferramenta continua no menu em ' + outro + ': só este lugar sai. (Dá para desfazer.)'
+        : 'Ela vai para Abas inativas, no fim desta tela: continua no sistema, mas some para todos (menu, topo, busca e Todas as páginas). Dá para reativar quando quiser. Vale para todos depois de Salvar no portal.',
+      'Apagar', function () {
+        var r2 = achar(id); if (!r2) return;
+        var msg = apagarAgora(r2, null); desenhar(); guardar(); aviso(msg);
+        if (!outro) { var c = mapa.querySelector('.card[data-id="' + id + '"]'); if (c) setTimeout(function () { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 80); }
+      });
+  }
+  // Reativar: volta para onde estava (o lugar de quando foi apagada ou, se já estava inativa, o lugar de antes); sem esse
+  // lugar, fim de Escritório
+  function reativar(id) {
+    var i = E.inativos.findIndex(function (x) { return x.id === id; }); if (i < 0) return false;
+    var no = E.inativos[i], L = listas(), destino = null, pos = null;
+    if (no._de && L[no._de.lista] && !L[no._de.lista].inativas) { destino = no._de.lista; pos = no._de.idx; }
+    if (!destino) {
+      var lo = LUGAR_ORIGINAL[chaveAba(no)] || '', partes = lo.split('/');
+      if (lo && lo !== 'inativas' && lo !== 'tirados') todosGrupos().forEach(function (g) {
+        if (destino || g.chave !== partes[0]) return;
+        if (partes[1]) { var ar = g.itens.find(function (x) { return x.tipo === 'area' && x.chave === partes[1]; }); if (ar) destino = 'a:' + ar.id; }
+        else destino = 'g:' + g.id;
+      });
+    }
+    if (!destino) { var gs = E.grupos.find(function (g) { return g.chave === MC.sobras(); }) || E.grupos[E.grupos.length - 1]; if (!gs) return false; destino = 'g:' + gs.id; }
+    var d = L[destino];
+    antesDeMudar();
+    E.inativos.splice(i, 1); delete no._de;
+    if (pos == null || pos > d.arr.length) pos = d.arr.length;
+    d.arr.splice(pos, 0, no);
+    desenhar(); guardar();
+    aviso('"' + no.rot + '" voltou para ' + (d.tipo === 'area' ? d.grupo.rot + ' › ' + d.dono.rot : d.grupo.rot));
+    var c = mapa.querySelector('.card[data-id="' + id + '"]'); if (c) setTimeout(function () { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 80);
+    return true;
+  }
+
   // submenu vira item do menu: sai da área e fica logo abaixo dela, no mesmo grupo
   function virarMenu(id) {
     var r = achar(id); if (!r || r.L.tipo !== 'area' || r.no.tipo === 'area') return false;
@@ -906,7 +1036,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var ehArea = r.no.tipo === 'area', ehSub = !ehArea && r.L.tipo === 'area', ehRec = r.no.tipo === 'recurso', ehFixo = r.no.tipo === 'fixo';
     pop = document.createElement('div'); pop.id = 'pop'; pop._t = Date.now();
     var h = '<div class="t">Mover "' + esc(r.no.rot) + '" para…</div>';
-    if (!ehRec) h += '<button class="destaque" data-virar-grupo>' + IC.grupo.replace('<svg ', '<svg width="14" height="14" ') + 'Virar grupo (como Jurídico e Atendimento)</button>';
+    if (!ehRec && !r.L.inativas) h += '<button class="destaque" data-virar-grupo>' + IC.grupo.replace('<svg ', '<svg width="14" height="14" ') + 'Virar grupo (como Jurídico e Atendimento)</button>';
     if (!ehArea && !r.no.admin && !ehFixo) {
       h += '<div class="sec">' + (ehRec ? 'Pode ficar em' : 'Topo e engrenagem (fora do menu): vira atalho') + '</div>';
       E.especiais.forEach(function (g) {
@@ -917,12 +1047,12 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     }
     if (ehRec) { pop.innerHTML = h; document.body.appendChild(pop); posicionarPop(botao); ligarPop(id); return; }
     if (ehSub) h += '<button class="destaque" data-virar>' + IC.subir.replace('<svg ', '<svg width="13" height="13" ') + 'Tirar da área: fica direto em ' + esc(r.L.grupo.rot) + '</button>';
-    h += '<div class="sec">' + (ehArea ? 'Levar a área para o grupo' : ehFixo ? 'Grupo do menu lateral (entra no fim; depois é só arrastar)' : 'Como menu (item direto)') + '</div>';
+    h += '<div class="sec">' + (ehArea ? 'Levar a área para o grupo' : ehFixo ? 'Grupo do menu lateral (entra no fim; depois é só arrastar)' : r.L.inativas ? 'Reativar como menu (item direto)' : 'Como menu (item direto)') + '</div>';
     E.grupos.forEach(function (g) {
       h += '<button data-dest="g:' + g.id + '" data-nome="' + esc(g.rot) + (ehArea ? '' : ' (menu)') + '"><span class="b" style="background:' + g.cor + '"></span><b>' + esc(g.rot) + '</b></button>';
     });
-    if (!ehArea && !ehFixo) {
-      h += '<div class="sec">Como submenu dentro de</div>';
+    if (!ehArea) {
+      h += '<div class="sec">' + (ehFixo ? 'Dentro de uma área (ex.: Aprender)' : 'Como submenu dentro de') + '</div>';
       E.grupos.forEach(function (g) {
         g.itens.forEach(function (x) {
           if (x.tipo === 'area' && x !== r.L.dono) h += '<button class="area-op" data-dest="a:' + x.id + '" data-nome="' + esc(x.rot) + ' (submenu)"><span class="b" style="background:' + g.cor + '"></span>' + esc(x.rot) + '<small>' + esc(g.rot) + '</small></button>';
@@ -942,7 +1072,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       if (e.target.closest('[data-virar]')) { fecharPop(); virarMenu(id); return; }
       if (e.target.closest('[data-virar-grupo]')) { fecharPop(); virarGrupo(id); return; }
       var b = e.target.closest('[data-dest]'); if (!b) return;
-      if (mover(id, b.dataset.dest, null)) { desenhar(); guardar(); aviso('Movido para ' + b.dataset.nome); } else aviso(motivo);
+      if (mover(id, b.dataset.dest, null)) { desenhar(); guardar(); aviso(motivoOk || 'Movido para ' + b.dataset.nome); } else aviso(motivo);
       fecharPop();
     });
   }
@@ -971,6 +1101,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
         else if (x.tipo === 'aba' && !x.admin) abas += op(x, o.rot, o.cor);
       });
     });
+    E.inativos.forEach(function (x) { abas += op(x, 'inativa', COR_INAT); });
     h += '<div class="sec">Abas (viram atalho' + (onde === 'eng' ? ' na engrenagem' : ' no topo') + ')</div>' + (abas || '<div class="pop-nada">Nenhuma aba para pôr aqui</div>');
     h += '<div class="pop-nada" hidden data-sem>Nada encontrado</div>';
     pop.innerHTML = h; document.body.appendChild(pop);
@@ -1037,14 +1168,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var EE = estado || E, usados = {};
     function idUnico(base) { var b = slug(base), s = b, i = 2; while (usados[s]) s = b + '-' + (i++); usados[s] = 1; return s; }
     function esp(ch) { var g = EE.especiais.filter(function (x) { return x.chave === ch; })[0]; return g ? g.itens.map(item) : []; }
-    return { origem: 'Organizar menu do portal', versao: 3, gerado: new Date().toISOString(), totalAbas: TOTAL_ABAS,
+    return { origem: 'Organizar menu do portal', versao: 3, fixos: 2, gerado: new Date().toISOString(), totalAbas: TOTAL_ABAS,
       menu: EE.grupos.map(function (g) {
         return { id: idUnico(g.chave || g.rot), rot: g.rot, itens: g.itens.map(function (x) {
           if (x.tipo === 'area') return { area: idUnico(x.chave || x.rot), rot: x.rot, ic: x.ic || 'folder', itens: x.itens.map(item) };
           return item(x);
         }) };
       }),
-      topo: esp('__topo__'), topoDir: esp('__topodir__'), engrenagem: esp('__engrenagem__'), tirados: EE.removidos.map(item) };
+      topo: esp('__topo__'), topoDir: esp('__topodir__'), engrenagem: esp('__engrenagem__'), tirados: EE.removidos.map(item), inativos: (EE.inativos || []).map(item) };
     function item(x) { return x.tipo === 'recurso' ? botao(x) : x.tipo === 'fixo' ? { fixo: x.fixo } : aba(x); }
     function botao(x) {   // botão, janela ou atalho do topo/engrenagem (não é aba)
       var o = { botao: x.rec, rot: x.rot }; if (x.f) { o.f = x.f; if (x.d) o.d = x.d; }
@@ -1074,7 +1205,12 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       var antes = mesmos.slice().sort(function (a, b) { return POS_ORIGINAL[chaveAba(a)] - POS_ORIGINAL[chaveAba(b)]; });
       mesmos.forEach(function (y, i) { if (antes[i] !== y) movidas++; });
     });
-    return { movidas: movidas, renomeadas: renomeadas, novas: areasNovas + gruposNovos, tirados: E.removidos.length };
+    // abas que foram para Abas inativas e atalhos apagados (a ferramenta continua em outro lugar)
+    var inativadas = E.inativos.filter(function (y) { return LUGAR_ORIGINAL[chaveAba(y)] !== 'inativas'; }).length;
+    var agora = {}; todosGrupos().forEach(function (g) { g.itens.forEach(function (x) { (x.tipo === 'area' ? x.itens : [x]).forEach(function (y) { agora[chaveAba(y)] = 1; }); }); });
+    E.inativos.forEach(function (y) { agora[chaveAba(y)] = 1; }); E.removidos.forEach(function (y) { agora[chaveAba(y)] = 1; });
+    var apagadas = Object.keys(LUGAR_ORIGINAL).filter(function (k) { return !agora[k] && k.indexOf('rec:') !== 0 && k.indexOf('fixo:') !== 0; }).length;
+    return { movidas: movidas, renomeadas: renomeadas, novas: areasNovas + gruposNovos, tirados: E.removidos.length, inativadas: inativadas, apagadas: apagadas };
   }
   function quando(ms) { var d = new Date(ms), z = function (n) { return (n < 10 ? '0' : '') + n; }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
   function mostrarMeta() {
@@ -1089,7 +1225,9 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     v.innerHTML = '<div class="janela" role="dialog" aria-modal="true" aria-labelledby="sv-tit"><h3 id="sv-tit">Salvar no portal?</h3>'
       + '<p>O menu muda na hora para todos. Cada pessoa continua vendo só as abas que tem liberadas.</p>'
       + '<div class="resumo"><div><b>' + r.movidas + '</b><span>mudaram de lugar</span></div><div><b>' + r.renomeadas + '</b><span>nomes alterados</span></div><div><b>' + r.novas + '</b><span>grupos/áreas novos</span></div>'
-      + (r.tirados ? '<div><b>' + r.tirados + '</b><span>tirados do topo/engrenagem</span></div>' : '') + '</div>'
+      + (r.tirados ? '<div><b>' + r.tirados + '</b><span>tirados do topo/engrenagem</span></div>' : '')
+      + (r.inativadas ? '<div><b>' + r.inativadas + '</b><span>foram para Abas inativas</span></div>' : '')
+      + (r.apagadas ? '<div><b>' + r.apagadas + '</b><span>atalhos apagados</span></div>' : '') + '</div>'
       + '<p class="erro-salvar" hidden></p>'
       + '<div class="botoes"><button class="bt" data-n>Continuar mexendo</button><button class="bt escuro" data-s>Salvar no portal</button></div></div>';
     document.body.appendChild(v);
@@ -1182,7 +1320,9 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   $('#bt-rito').addEventListener('click', function () { mostrarRito($('#rito').classList.contains('fechada')); });
   window.addEventListener('resize', function () { fiosRito(); });
 
-  window.__organizar = { estado: function () { return E; }, mover: function (id, dest, i) { var ok = mover(id, dest, i); desenhar(); if (ok) guardar(); return ok; }, exportar: exportar, resumo: resumo, rito: RITO, virarGrupo: virarGrupo, abrirVisao: abrirVisao, listaVisao: listaVisao, mudou: mudou, motivo: function () { return motivo; } };
+  window.__organizar = { estado: function () { return E; }, mover: function (id, dest, i) { var ok = mover(id, dest, i); desenhar(); if (ok) guardar(); return ok; },
+    apagar: function (id) { var r = achar(id); if (!r) return false; var pa = podeApagar(r.no); if (pa) { motivo = pa; return false; } motivoOk = apagarAgora(r, null); desenhar(); guardar(); return motivoOk; },
+    reativar: function (id) { return reativar(id); }, exportar: exportar, resumo: resumo, rito: RITO, virarGrupo: virarGrupo, abrirVisao: abrirVisao, listaVisao: listaVisao, mudou: mudou, motivo: function () { return motivo; } };
   desenharRito();
   var ritoSalvo = null; try { ritoSalvo = localStorage.getItem(CHAVE_LS + '-rito'); } catch (e) {}
   document.body.classList.toggle('comparando', ritoSalvo === '1'); $('#rito').classList.toggle('fechada', ritoSalvo !== '1'); $('#bt-rito').classList.toggle('ligado', ritoSalvo === '1');

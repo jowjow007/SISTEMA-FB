@@ -154,8 +154,19 @@
     var n = ICONE_ABA[chaveAba(rot)] || (el && el.hasAttribute && el.hasAttribute('data-condo') ? 'building-2' : '');
     return n && window.FB_ICONES && window.FB_ICONES[n] ? IC(n) : '';
   }
-  // Administração (mesma página da casca)
-  var ADMIN = { abas: ['#admin-view .admin-subtabs > button'] };
+  // Administração (mesma página da casca). 27/12/2026: as seções (Minha conta, Usuários, Abas, Organizar menu...) ficam à
+  // frente do título, na pílula igual à chave do tema. São muitas: a pílula é compacta (só o ícone; a seção aberta mostra
+  // também o nome; o nome de cada uma aparece ao parar o mouse). Os traços entre os blocos de seções continuam.
+  var ADMIN = {
+    estilo: 'pilula', naLinha: true, compacta: true, ocultar: '#admin-view .rt-config-barra',
+    abas: function (d) {
+      return todos(d, '#admin-view .admin-subtabs > button').filter(liberado).map(function (b) {
+        var ant = b.previousElementSibling;
+        while (ant && ant.tagName === 'BUTTON' && !liberado(ant)) ant = ant.previousElementSibling;
+        return { el: b, ativo: ativo(b), sep: !!(ant && ant.classList.contains('rt-config-sep')), pend: b.classList.contains('rt-pend') };
+      });
+    }
+  };
 
   // ---------------------------------------------------------------- leitura da página aberta
   var E = { doc: null, obs: null, sinal: '', itens: [], timer: null, pol: null };
@@ -184,7 +195,7 @@
     return g.filter(function (x) { return x.length >= 2; })[0] || [];
   }
   function ler() {
-    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false };
+    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false, compacta: false };
     if (!q || !q.cfg) return it;
     var d = q.doc, c = q.cfg;
     if (c.ocultarSempre) todos(d, c.ocultarSempre).forEach(function (x) { x.classList.add('gl-sumir-casca'); });
@@ -203,7 +214,7 @@
     it.acoes = todos(d, c.acoes).filter(c.comDesativado ? function (a) { return liberado(a) || (a.disabled && visivelSemDesativar(a)); } : liberado);
     it.acoes.forEach(function (a) { a.classList.add('gl-na-casca'); });
     if (c.estado) { var st = d.querySelector(c.estado); if (st) { it.estado = { txt: (st.textContent || '').trim(), st: st.getAttribute('data-st') || '', tit: st.getAttribute('title') || '' }; st.classList.add('gl-na-casca'); } }
-    it.naLinha = !!c.naLinha; it.pilula = c.estilo === 'pilula';
+    it.naLinha = !!c.naLinha; it.pilula = c.estilo === 'pilula'; it.compacta = !!c.compacta;
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
     it.extras = c.extras || [];
     it.icoAcoes = c.icoAcoes || {};
@@ -213,7 +224,7 @@
   // ---------------------------------------------------------------- desenho no cabeçalho
   function caixa() { return $('gl-cab-ext'); }
   function sinal(it) {
-    return JSON.stringify([it.pilula, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
+    return JSON.stringify([it.pilula, it.compacta, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo, !!a.sep]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
@@ -232,9 +243,11 @@
     }).join('');
     if (it.sel) h += '<label class="gl-ext-sel"><span class="gl-sr">' + esc(((it.sel.labels && it.sel.labels[0]) || {}).textContent || 'Escolher') + '</span><select>' + it.sel.innerHTML + '</select></label>';
     if (it.abas.length || it.extras.length) {
-      h += '<div class="gl-ext-abas' + (it.pilula ? ' gl-ext-pilula' : '') + '" role="tablist" aria-label="Seções desta página">' + (it.pilula ? '<span class="gl-pil-pol" aria-hidden="true"></span>' : '') + it.abas.map(function (a, i) {
-        var ic = it.pilula ? (icDoQuadro(a.el) || icAba(a.el, rotulo(a.el))) : icAba(a.el, rotulo(a.el));
-        return '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '">' + ic + '<span>' + esc(rotulo(a.el)) + '</span></button>';
+      h += '<div class="gl-ext-abas' + (it.pilula ? ' gl-ext-pilula' : '') + (it.compacta ? ' gl-pil-compacta' : '') + '" role="tablist" aria-label="Seções desta página">' + (it.pilula ? '<span class="gl-pil-pol" aria-hidden="true"></span>' : '') + it.abas.map(function (a, i) {
+        var ic = it.pilula ? (icDoQuadro(a.el) || icAba(a.el, rotulo(a.el))) : icAba(a.el, rotulo(a.el)), r = rotulo(a.el);
+        // compacta: o nome fica no title e no aria-label (só a seção aberta mostra o nome na pílula)
+        var nome = it.compacta ? ' title="' + esc(r) + '" aria-label="' + esc(r) + '"' : '';
+        return (a.sep && i ? '<span class="gl-pil-sep" aria-hidden="true"></span>' : '') + '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + (a.pend ? ' gl-pil-pend' : '') + '"' + nome + '>' + ic + '<span>' + esc(r) + '</span></button>';
       }).join('') + it.extras.map(function (x, i) {
         return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + icAba(null, x.rot) + '<span>' + esc(x.rot) + '</span>' + (x.icone ? IC(x.icone, 'gl-ext-seta') : '') + '</a>';
       }).join('') + '</div>';
@@ -317,8 +330,10 @@
     }
     if (!q) E.doc = null;
     desenhar(it);
-    var c = $('content'), tela = !!(q && q.pasta === 'sistemas');
+    var c = $('content'), tela = !!(q && q.pasta === 'sistemas'), largo = !!(q && q.pasta === 'fb-sac');
     if (c && c.classList.contains('gl-tela-cheia') !== tela) c.classList.toggle('gl-tela-cheia', tela);
+    // FB SAC (27/12/2026): painel mais largo, com a borda mais perto do menu lateral
+    if (c && c.classList.contains('gl-largo') !== largo) c.classList.toggle('gl-largo', largo);
   }
   window.__fbPonte = { sincronizar: function () { agendar(30); } };
 

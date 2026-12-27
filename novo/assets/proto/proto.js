@@ -18,6 +18,7 @@
   // ---------------------------------------------------------------- ferramenta liberada pela pasta
   function abaDaPasta(f) {
     var p = P(), c = CFG(); if (!p || !c) return null;
+    if (c.inativa && c.inativa(f)) return null;   // aba inativa (Organizar menu › Apagar): os atalhos do Novo também somem
     return p.abas().filter(function (t) { return c.pasta(t.url) === f && p.permitida(t.id); })[0] || null;
   }
   // botão do menu que abre o item (mesmas permissões e mesma lógica do portal)

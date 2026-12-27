@@ -135,9 +135,23 @@ function renderList(){
 }
 function renderConnection(){
  const n=meta.numbers[0],p=$('conexao');
+ if(numero==='atendimento'){p.className='pill-conexao alerta';p.textContent='Atendimento · ainda no Digisac';return;}
  p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');
  p.textContent=!n?.connected?'WhatsApp desconectado':n.sending?'Conectado · API oficial da Meta':'Conectado · envio desativado';
 }
+// Número (27/12/2026): Cobrança = o número ligado hoje (o primeiro do servidor); Atendimento = o que hoje está no Digisac e
+// ainda não foi ligado: mostra o aviso no lugar da caixa. Quando o servidor mandar o número de atendimento ligado, ele abre aqui.
+let numero=(()=>{try{return localStorage.getItem('fbsac-numero')==='atendimento'?'atendimento':'cobranca';}catch{return 'cobranca';}})();
+const numeroLigado=id=>id==='cobranca'||!!meta?.numbers.find(n=>n.id===id&&n.connected);
+function numPolegar(){const n=$('numeroSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
+function renderNumero(){
+ for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');}
+ const fora=!numeroLigado(numero);
+ $('numeroFora').hidden=!fora;$('inbox').hidden=fora;$('setores').hidden=fora;
+ if(fora&&selected)deselect();
+ numPolegar();if(meta)renderConnection();
+}
+function trocarNumero(id){if(id!=='cobranca'&&id!=='atendimento')return;numero=id;try{localStorage.setItem('fbsac-numero',id);}catch{}renderNumero();}
 function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderList();}
 
 // ---------- conversa ----------
@@ -378,7 +392,10 @@ function toggleNewSector(){
 }
 function openNumbers(){
  const box=$('numLista');box.replaceChildren();
- for(const n of meta.numbers){const r=el('div','num-linha'),t=el('div');t.append(el('b','',n.name),el('small','',n.provider));r.append(t,selo(n.connected&&n.sending?'verde':'alta',!n.connected?'Desconectado':n.sending?'Envio habilitado':'Só recebimento'));box.append(r);}
+ // o primeiro número do servidor é o de cobrança; o de atendimento (Digisac) aparece como "ainda não ligado"
+ const nums=meta.numbers.map((n,i)=>i===0&&n.id==='principal'?{...n,name:'Cobrança'}:n);
+ if(!nums.some(n=>n.id==='atendimento'))nums.push({id:'atendimento',name:'Atendimento',provider:'Hoje no Digisac; será ligado à API oficial depois',connected:false,sending:false,futuro:true});
+ for(const n of nums){const r=el('div','num-linha'),t=el('div');t.append(el('b','',n.name),el('small','',n.provider));r.append(t,n.futuro?selo('teste','Ainda não ligado'):selo(n.connected&&n.sending?'verde':'alta',!n.connected?'Desconectado':n.sending?'Envio habilitado':'Só recebimento'));box.append(r);}
  if(meta.simulator){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Simulador'),el('small','','Para testar o atendimento sem sair do sistema'));r.append(t,selo('teste','Só administração'));box.append(r);}
  if(me.role==='admin'&&meta.numbers[0]?.connected){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Conversas do celular antigo'),el('small','','Traz o backup do WhatsApp antigo para o histórico de cada contato'));
   r.append(t,button('Importar',()=>{$('numeros').close();hist.open();}));box.append(r);}
@@ -528,6 +545,12 @@ const NAV_DLG={openQuickMgr:'gerenciarRespostas',openReport:'sacReport',openOps:
 function navPolegar(){const n=$('navSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo:not([hidden])');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
 function navMarcar(){let at='navWhats';for(const[b,d]of Object.entries(NAV_DLG)){const dl=$(d);if(dl&&dl.open)at=b;}
  for(const b of $('navSac').querySelectorAll(':scope>button')){const on=b.id===at;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');}navPolegar();}
+function numBind(){
+ $('numeroSac').addEventListener('click',ev=>{const b=ev.target.closest('button[data-num]');if(b)trocarNumero(b.dataset.num);});
+ $('voltarCobranca').addEventListener('click',()=>trocarNumero('cobranca'));
+ if(window.ResizeObserver)new ResizeObserver(numPolegar).observe($('numeroSac'));
+ renderNumero();
+}
 function navBind(){
  // trocar de seção fecha a janela da seção anterior (uma por vez)
  $('navSac').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;for(const[bt,d]of Object.entries(NAV_DLG)){const dl=$(d);if(bt!==b.id&&dl&&dl.open)dl.close();}},true);
@@ -558,7 +581,7 @@ async function start(){
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
-  bind();hist.bind();ia.bind();navBind();
+  bind();hist.bind();ia.bind();navBind();numBind();
   firebase.onAuthStateChanged(auth,async user=>{
    clear();const e=epoch;if(!user){if(settings.portal)setStatus('Entre no portal para usar o FB SAC.',true);return;}
    try{
