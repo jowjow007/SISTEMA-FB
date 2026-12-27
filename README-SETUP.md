@@ -1430,3 +1430,20 @@ Central de atendimento do WhatsApp (API oficial da Meta), aberta como aba do por
 - **Servidor:** Worker `portal-fb-whatsapp-dev` (implantado pelo próprio ramo). Ele confere o login do portal e decide quem entra; a tela não guarda nenhuma credencial.
 - **Aba:** Administração › Abas › nova aba "FB SAC", url `tools/fb-sac/index.html`. Liberar em Editar abas para quem atende. O admin entra sempre; membro e gestor só com a aba (gestor entra como Gestão no FB SAC). Tirar a aba corta o acesso na hora.
 - Sem regra nova no Firestore: o servidor lê só o cadastro da própria pessoa e o catálogo de abas, com o login dela.
+
+## 19. Códigos de acesso — Google Authenticator no portal (`novo/tools/codigos/`)
+
+Mostra os códigos de 6 dígitos dos sistemas sem o celular do escritório. As chaves ficam criptografadas num banco D1 do Cloudflare, e só o Worker `portal-fb-codigos` consegue abri-las; o navegador recebe apenas o código do momento.
+
+1. **Banco:** dash.cloudflare.com › Storage & Databases › D1 › Create database, nome `portal-fb-codigos`. Não precisa criar tabelas.
+2. **Worker:** Workers & Pages › Create › Worker, nome **`portal-fb-codigos`** › Deploy › **Edit code**, apague tudo, cole `novo/tools/codigos/worker.js` › Deploy.
+3. **Ligar o banco:** no Worker, Settings › Bindings › Add › D1 database, nome da variável `DB`, banco `portal-fb-codigos`.
+4. **Chave de criptografia:** no PowerShell, rode a linha abaixo. Ela cria a chave e a deixa copiada, sem mostrar na tela. Depois, em Settings › Variables and Secrets › Add › tipo **Secret**, nome `CODIGOS_CHAVE`, cole e salve. Não guarde a chave em outro lugar. Se ela se perder, basta ler os QR Codes do celular de novo.
+   `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard`
+5. **Aba:** Administração › Abas › nova aba "Códigos de acesso", url `tools/codigos/index.html`. Libere a aba para quem vai usar e, dentro dela, marque os sistemas de cada pessoa em "Quem tem acesso".
+6. **Cadastrar:** Adicionar sistema › Ler QR Code (Google Authenticator › Transferir contas › Exportar contas). Deixe de fora o e-mail Google principal, o Firebase e os bancos. Mantenha as contas no celular, que é a reserva.
+
+- A senha do portal abre a página por 4 horas, só naquele login. Cliente, síndico, conselheiro e conta bloqueada são recusados pelo Worker.
+- O registro guarda quem pegou cada código e as mudanças do administrador, nunca o código. Se o registro falhar, o código não é entregue.
+- Nenhuma regra nova no Firestore. Leitor de QR: jsQR 1.4.0 (Apache-2.0), em `vendor/`.
+- Testes: `node tests/worker-codigos/worker.test.mjs` e `tests/funcional/novo_codigos.py`.

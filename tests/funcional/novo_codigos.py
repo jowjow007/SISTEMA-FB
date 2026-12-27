@@ -1,90 +1,92 @@
 # -*- coding: utf-8 -*-
-"""Códigos de acesso (teste, /novo/tools/codigos) — só dados fictícios.
+"""Códigos de acesso (/novo/tools/codigos): tela e worker.js de verdade, contra os emuladores, com contas e chaves fictícias.
+A câmera do navegador é falsa e mostra tests/worker-codigos/qr-ficticio.mjpeg (exportação inventada do Google Authenticator).
 
-Sozinha:       python funcional/novo_codigos.py
-Com o portal:  firebase emulators:exec --only auth,firestore,storage --project demo-portal-func "python funcional/novo_codigos.py portal"
+Rodar de tests/:  firebase emulators:exec --only auth,firestore,storage --project demo-portal-func "python funcional/novo_codigos.py"
 Fotos em FOTOS=<pasta> (opcional).
 """
-import functools, http.server, importlib.util, os, sys, threading
+import importlib.util, os, subprocess, sys, time, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright
 
-T = os.path.dirname(os.path.abspath(__file__)); RAIZ = os.path.dirname(os.path.dirname(T))
-FOTOS = os.environ.get('FOTOS', '')
-R = []
-def caso(nome, ok, det=''):
-    R.append(bool(ok)); print(('OK   ' if ok else 'FALHA') + ' ' + nome + ('' if ok else ' — ' + str(det)[:300])); sys.stdout.flush()
-def foto(pg, nome):
-    if FOTOS: os.makedirs(FOTOS, exist_ok=True); pg.screenshot(path=os.path.join(FOTOS, nome + '.png'))
+T = os.path.dirname(os.path.abspath(__file__)); W = os.path.join(os.path.dirname(T), 'worker-codigos')
+s = importlib.util.spec_from_file_location('v420', os.path.join(T, 'novo_v420.py')); V = importlib.util.module_from_spec(s); s.loader.exec_module(V)
+F, caso, foto = V.F, V.caso, V.foto
+API, PORTA = 'https://portal-fb-codigos.jowjow07.workers.dev', os.environ.get('CODIGOS_PORTA', '8783')
+PAG = '/novo/tools/codigos/index.html'
+fora_do_ar = [False]
 
-class H(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a): pass
+def ligar(ctx):
+    def rota(r):
+        q = r.request; cors = {'access-control-allow-origin': F.BASE, 'access-control-allow-headers': 'authorization,content-type'}
+        if fora_do_ar[0]: return r.abort()
+        if q.method == 'OPTIONS': return r.fulfill(status=204, headers=cors)
+        p = urllib.request.Request(q.url.replace(API, 'http://127.0.0.1:' + PORTA), method=q.method, data=q.post_data_buffer, headers={'authorization': q.headers.get('authorization', '')})
+        try: x = urllib.request.urlopen(p); st = x.status
+        except urllib.error.HTTPError as e: x = e; st = e.code
+        r.fulfill(status=st, headers=dict(cors, **{'content-type': 'application/json'}), body=x.read())
+    ctx.route(API + '/**', rota)
 
-def pagina():
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=RAIZ))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f'http://127.0.0.1:{srv.server_port}/novo/tools/codigos/index.html'
-    with sync_playwright() as p:
-        b = p.chromium.launch()
-        ctx = b.new_context(viewport={'width': 1280, 'height': 800}, permissions=['clipboard-read', 'clipboard-write'])
-        ctx.add_init_script("if (!localStorage.getItem('fb-portal-theme')) localStorage.setItem('fb-portal-theme', 'light')")
-        pg = ctx.new_page(); erros = []; pg.on('pageerror', lambda e: erros.append(str(e)))
-        pg.clock.install(); pg.goto(url); pg.wait_for_timeout(300)
-        fora = []; pg.on('request', lambda r: fora.append(r.url) if '127.0.0.1' not in r.url else None)
+def liberar(q, senha=None):
+    q.fill('#senha', senha or F.SENHA); q.click('#liberar')
 
-        # valores oficiais da RFC 6238 (apêndice B, SHA-1; os 6 últimos dígitos)
-        v = pg.evaluate("Promise.all([59,1111111109,1111111111,1234567890,2000000000,20000000000].map(t => __codigosTeste._totp(new TextEncoder().encode('12345678901234567890'), Math.floor(t/30))))")
-        caso('cálculo igual ao da norma do Google Authenticator', v == ['287082', '081804', '050471', '005924', '279037', '353130'], v)
-
-        caso('começa trancado', pg.is_visible('#tranca') and not pg.is_visible('#aberto')); foto(pg, '1-senha')
-        pg.fill('#senha', 'errada'); pg.click('#f-senha button'); caso('senha errada não libera', 'incorreta' in pg.inner_text('#senha-erro') and not pg.is_visible('#aberto'))
-        def liberar(): pg.fill('#senha', '1234'); pg.click('#f-senha button')
-        liberar(); caso('senha libera; admin vê todos, escondidos', pg.locator('.card').count() == 5 and pg.locator('.cod.oculto').count() == 5)
-        c = pg.locator('.card').first
-        c.locator('.btn').click(); pg.wait_for_timeout(300); cod = c.locator('.cod').inner_text().replace(' ', '')
-        caso('ver código mostra 6 dígitos só naquele cartão', cod.isdigit() and len(cod) == 6 and pg.locator('.cod.oculto').count() == 4, cod)
-        c.locator('.btn').click(); pg.wait_for_timeout(200)
-        caso('copiar', pg.evaluate('navigator.clipboard.readText()') == cod and 'Copiado' in c.locator('.nota').inner_text()); foto(pg, '2-codigos')
-        pg.clock.run_for(31000); pg.wait_for_timeout(300); c2 = c.locator('.cod').inner_text().replace(' ', '')
-        caso('troca sozinho em 30 s', c2.isdigit() and c2 != cod, c2)
-        pg.clock.run_for(31000); pg.wait_for_timeout(200); caso('some depois de 1 minuto', pg.locator('.cod.oculto').count() == 5)
-        pg.click('#aba-registro'); caso('registro tem 1 linha (a troca não repete)', pg.locator('#t-registro tbody tr').count() == 1); foto(pg, '3-registro')
-        caso('registro não guarda o código', cod not in pg.inner_text('#t-registro').replace(' ', ''))
-
-        pg.click('#aba-acesso'); foto(pg, '4-acesso'); pg.locator('#t-acesso input[data-s=s4][data-p=ana]').check()
-        pg.click('#aba-codigos'); pg.click('#novo'); pg.fill('#n-nome', '<b>Novo</b>'); pg.fill('#n-tit', 'Fulano'); pg.click('#f-novo .primary')
-        caso('adicionar sistema (texto não vira HTML)', pg.locator('.card').count() == 6 and pg.locator('.card h2 b').count() == 0)
-        pg.fill('#busca', 'eproc'); caso('busca', pg.locator('.card').count() == 1)
-
-        pg.select_option('#quem', 'ana'); caso('cada pessoa confirma a própria senha', pg.is_visible('#tranca'))
-        liberar(); caso('membro vê só o liberado (com o recém-marcado) e sem as abas do admin', pg.locator('.card').count() == 4 and not pg.is_visible('#abas') and not pg.is_visible('#novo'), pg.locator('.card').count())
-        n = pg.evaluate("__codigosTeste.codigo('ana','s5',true).then(() => 'abriu', e => e.message)"); caso('membro não pega código não liberado', 'não tem acesso' in n, n)
-        n = pg.evaluate("(() => { try { __codigosTeste.registro('ana'); return 'abriu' } catch (e) { return e.message } })()"); caso('membro não lê o registro', 'administrador' in n, n)
-        pg.select_option('#quem', 'carla'); liberar(); caso('sem liberação: aviso', 'Nenhum código liberado' in pg.inner_text('#grade'))
-        pg.select_option('#quem', 'cli'); caso('cliente bloqueado', pg.is_visible('#bloqueado') and not pg.is_visible('#app')); foto(pg, '5-cliente')
-        pg.select_option('#quem', 'adm'); pg.clock.fast_forward(4 * 3600 * 1000 + 1000); pg.wait_for_timeout(200)
-        caso('tranca sozinho depois de 4 horas', pg.is_visible('#tranca'))
-        liberar(); pg.click('#trancar'); caso('bloquear agora', pg.is_visible('#tranca'))
-
-        pg.set_viewport_size({'width': 390, 'height': 800}); liberar(); pg.locator('.card .btn').first.click(); pg.wait_for_timeout(300)
-        caso('celular sem rolagem lateral', pg.evaluate('document.documentElement.scrollWidth <= innerWidth')); foto(pg, '6-celular')
-        pg.evaluate("document.documentElement.removeAttribute('data-theme')"); pg.set_viewport_size({'width': 1280, 'height': 800}); pg.wait_for_timeout(300); foto(pg, '7-escuro')
-        caso('sem erros e sem pedidos para fora', not erros and not fora, [erros, fora]); b.close()
-
-def portal():
-    def mod(n):
-        s = importlib.util.spec_from_file_location(n, os.path.join(T, n + '.py')); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-    V = mod('novo_v420'); F = V.F
+def main():
     F.subir_site()
-    with sync_playwright() as p:
-        U = V.NF.preparar()
-        F.gravar('tabs/codigos-teste', {'label': 'Códigos de acesso', 'url': 'tools/codigos/index.html', 'order': 99})
-        d = F.ler('users/' + U['admin']); d['tabs'] = (d.get('tabs') or []) + ['codigos-teste']; F.gravar('users/' + U['admin'], d)
-        b = p.chromium.launch(args=F.ARGS_NAVEGADOR); pg = V.abrir_novo(F.novo_contexto(b), 'admin@exemplo.test')
-        V.abrir_pasta(pg, 'codigos'); fr = V.quadro(pg, 'codigos'); caso('abre dentro do portal novo', fr is not None)
-        if fr:
-            fr.fill('#senha', '1234'); fr.click('#f-senha button'); fr.locator('.card .btn').first.click(); pg.wait_for_timeout(600)
-            caso('código aparece dentro do portal', fr.locator('.cod:not(.oculto)').count() == 1); foto(pg, '8-portal')
-        b.close()
+    srv = subprocess.Popen(['node', os.path.join(W, 'servidor-local.mjs'), PORTA, F.FS_PORTA], stdout=subprocess.PIPE, text=True); srv.stdout.readline()
+    try:
+        with sync_playwright() as p:
+            U = V.NF.preparar()
+            F.gravar('tabs/codigos-teste', {'label': 'Códigos de acesso', 'url': 'tools/codigos/index.html', 'order': 99})
+            for k in ('admin', 'membro'):
+                d = F.ler('users/' + U[k]); d['tabs'] = (d.get('tabs') or []) + ['codigos-teste']; F.gravar('users/' + U[k], d)
+            b = p.chromium.launch(args=F.ARGS_NAVEGADOR + ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + os.path.join(W, 'qr-ficticio.mjpeg')])
+            ctx = F.novo_contexto(b); ligar(ctx); ctx.grant_permissions(['clipboard-read', 'clipboard-write', 'camera'], origin=F.BASE)
+            pg = V.abrir_novo(ctx, 'admin@exemplo.test'); V.abrir_pasta(pg, 'codigos'); q = V.quadro(pg, 'codigos')
+            q.wait_for_selector('#tranca:visible'); caso('abre trancada dentro do portal novo', not q.is_visible('#aberto')); foto(pg, 's1-senha')
+            liberar(q, 'errada-123'); q.wait_for_function("document.getElementById('senha-erro').textContent"); caso('senha errada não libera', 'incorreta' in q.inner_text('#senha-erro') and not q.is_visible('#aberto'), q.inner_text('#senha-erro'))
+            liberar(q); q.wait_for_selector('#aberto:visible'); caso('senha do portal libera; ainda sem sistemas', 'Nenhum sistema cadastrado' in q.inner_text('#grade'))
 
-(portal if 'portal' in sys.argv else pagina)()
-print(f'{sum(R)}/{len(R)}'); sys.exit(0 if all(R) else 1)
+            q.click('#novo'); q.click('#i-camera'); q.wait_for_selector('#i-lista li', timeout=20000); foto(pg, 's2-qr')
+            v = q.evaluate("[...document.querySelectorAll('#i-lista li')].map(l => [...l.querySelectorAll('input')].map(i => i.type === 'checkbox' ? i.checked : i.value))")
+            caso('QR lido pela câmera: nomes certos e contador recusado', v == [[True, 'PJe Fictício', 'titular1@exemplo.test'], [True, 'Outro', 'titular2@exemplo.test'], [False, 'HOTP Fictício (tipo não aceito)', 'contador']], v)
+            caso('câmera desligada depois de ler', q.evaluate("document.getElementById('i-video').srcObject === null"))
+            q.click('#n-salvar'); q.wait_for_selector('.card'); caso('2 sistemas cadastrados', q.locator('.card').count() == 2)
+            q.click('#novo'); q.click('#i-digitar'); q.fill('#i-chave', 'abc'); q.click('#i-manual button'); caso('chave digitada inválida é recusada', 'inválida' in q.inner_text('#i-aviso'))
+            q.fill('#i-chave', 'gezd gnbv gy3t qojq gezd gnbv gy3t qojq'); q.click('#i-manual button'); q.click('#n-salvar'); caso('exige nome e titular', 'Preencha' in q.inner_text('#i-erro'))
+            q.locator('#i-lista input').nth(1).fill('<b>Digitado</b>'); q.locator('#i-lista input').nth(2).fill('Fulano'); q.click('#n-salvar')
+            q.wait_for_function("document.querySelectorAll('.card').length === 3"); caso('chave digitada cadastrada (texto não vira HTML)', q.locator('.card h2 b').count() == 0)
+
+            q.click('#aba-acesso'); q.wait_for_selector('#t-acesso input'); cab = q.inner_text('#t-acesso thead')
+            caso('lista a equipe, sem cliente nem admin', 'liente' not in cab and 'Admin' not in cab, cab); foto(pg, 's4-acesso')
+            q.locator('#t-acesso tr', has_text='PJe Fictício').locator('input[data-p="%s"]' % U['membro']).check(); pg.wait_for_timeout(600)
+            q.locator('#t-acesso tr', has_text='Digitado').locator('[data-editar]').click(); q.fill('#e-nome', 'Renomeado'); q.click('#f-editar .primary'); q.wait_for_function("document.getElementById('t-acesso').innerText.includes('Renomeado')"); caso('renomear', True)
+            q.locator('#t-acesso tr', has_text='Renomeado').locator('[data-editar]').click(); q.click('#e-excluir'); q.wait_for_function("!document.getElementById('t-acesso').innerText.includes('Renomeado') && document.querySelector('#t-acesso input')"); caso('excluir', True)
+            q.click('#aba-codigos')
+            c = q.locator('.card', has_text='PJe Fictício'); c.locator('.btn').click(); q.wait_for_selector('.cod:not(.oculto)')
+            cod = c.locator('.cod').inner_text().replace(' ', '')
+            certo = q.evaluate("""async () => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('12345678901234567890'), {name:'HMAC',hash:'SHA-1'}, false, ['sign']);
+              const f = async n => { const m = new DataView(new ArrayBuffer(8)); m.setUint32(4, n); const h = new DataView(await crypto.subtle.sign('HMAC', k, m.buffer)); return String((h.getUint32(h.getUint8(19) & 15) & 0x7fffffff) % 1e6).padStart(6, '0'); };
+              const n = Math.floor(Date.now() / 30000); return [await f(n), await f(n - 1)]; }""")
+            caso('código certo na tela', cod in certo, [cod, certo]); c.locator('.btn').click(); pg.wait_for_timeout(400)
+            caso('copiar', q.evaluate('navigator.clipboard.readText()').isdigit() and 'Copiado' in c.locator('.nota').inner_text(), c.locator('.nota').inner_text()); foto(pg, 's3-codigos')
+            visto = time.time()   # as esperas abaixo correm enquanto as outras contas são testadas
+            def sem_trava(r):   # até a troca de 28/12 o /novo/ devolve quem não é admin ao portal atual
+                x = r.fetch(); r.fulfill(response=x, body=x.text().replace("d.data().role !== 'admin'", 'false'))
+            def conta(email):
+                x = b.new_context(viewport={'width': 390, 'height': 800}, service_workers='block'); ligar(x); x.route('**/novo/assets/ds-teste.js*', sem_trava)
+                m = F.entrar(x, email); m.goto(F.BASE + PAG); return m
+            cl = conta('cliente@exemplo.test'); cl.wait_for_timeout(3000); caso('cliente recusado pelo servidor', not cl.is_visible('#app') and 'só para a equipe' in cl.inner_text('#fora'), cl.inner_text('#fora')); foto(cl, 's7-cliente')
+            pg.wait_for_timeout(max(0, 31000 - (time.time() - visto) * 1000)); n = c.locator('.cod').inner_text().replace(' ', ''); caso('troca sozinho em 30 s', n.isdigit() and n != cod, [cod, n])
+            m = conta('membro@exemplo.test'); m.wait_for_selector('#tranca:visible'); liberar(m); m.wait_for_selector('.card')
+            caso('membro vê só o liberado, sem as partes do admin', m.locator('.card').count() == 1 and not m.is_visible('#abas') and not m.is_visible('#novo'))
+            m.locator('.card .btn').click(); m.wait_for_selector('.cod:not(.oculto)'); caso('membro pega o código no celular, sem rolagem lateral', m.evaluate('document.documentElement.scrollWidth <= innerWidth')); foto(m, 's6-celular')
+            m.click('#trancar'); caso('bloquear agora', m.is_visible('#tranca') and not m.is_visible('#aberto')); m.wait_for_timeout(600); m.reload(); m.wait_for_selector('#tranca:visible'); caso('continua trancado ao recarregar', not m.is_visible('#aberto'))
+            pg.wait_for_timeout(max(0, 62000 - (time.time() - visto) * 1000)); caso('some depois de 1 minuto', q.locator('.cod:not(.oculto)').count() == 0)
+            q.click('#aba-registro'); q.wait_for_selector('#t-registro tbody tr:nth-child(5)'); t = q.inner_text('#t-registro'); foto(pg, 's5-registro')
+            caso('registro: pegou (1 vez cada pessoa), cadastrou, liberou, renomeou, excluiu', t.count('Pegou') == 2 and all(x in t for x in ('Cadastrou', 'Liberou para', 'Renomeou', 'Excluiu')) and cod not in t.replace(' ', ''), t)
+            fora_do_ar[0] = True; m.reload(); m.wait_for_function("document.getElementById('fora-txt').textContent.includes('celular do escritório')"); caso('servidor fora do ar: manda usar o celular', True)
+            sobra = [u for u in F.pedidos_producao if '.workers.dev/' not in u]   # workers.dev: interceptado aqui ou bloqueado no navegador de teste
+            caso('nada foi para a produção', not sobra, sobra)
+            b.close()
+    finally: srv.kill()
+
+main(); ok = sum(1 for r in V.R if r[1]); print(f'{ok}/{len(V.R)}'); sys.exit(0 if ok == len(V.R) else 1)
