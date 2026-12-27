@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Administração › Organizar menu (versão nova, 24/12/2026) — teste no emulador com contas e dados fictícios.
 
-Confere: menu padrão (grupos de uma aba só sem título repetido), organizador dentro da Administração, regras de movimento
-(botão do topo não muda de lugar, Administração não vai para topo/engrenagem), Salvar no portal (lateral, topo e engrenagem mudam
-na hora, sem recarregar), persistência ao recarregar, outra pessoa recebe a organização nova filtrada pelas próprias permissões,
+Confere: menu padrão (grupos de uma aba só sem título repetido; a engrenagem não repete Tema e Perfil, que já estão no topo),
+organizador dentro da Administração, regras de movimento (27/12/2026: botões do topo mudam de ordem dentro da sua parte e alguns
+vão para a engrenagem; itens da engrenagem sobem para o topo; Administração não vai para topo/engrenagem), "+ Pôr uma aba aqui",
+setas de ordem, Salvar no portal (lateral, topo e engrenagem mudam na hora, na ordem salva, sem recarregar), persistência ao recarregar, outra pessoa recebe a organização nova filtrada pelas próprias permissões,
 só o admin grava configPortal/menuNovo (regra já existente), limpeza de dados estranhos (sem HTML injetado), prévia da tela.
 
 Rodar de tests/:  firebase emulators:exec --only auth,firestore,storage --project demo-portal-func "python funcional/novo_organizar_menu.py"
@@ -62,7 +63,8 @@ def main():
         jur = next(x for x in g if x['id'] == 'juridico')
         caso('padrão: Jurídico começa por Tarefas', jur['itens'][:1] == ['Tarefas'], jur['itens'])
         eng0 = pa.evaluate("Array.from(document.querySelectorAll('#user-menu-dropdown > button')).map(b => b.textContent.trim())")
-        caso('padrão: engrenagem como antes (tema primeiro, Sair no fim)', len(eng0) >= 4 and 'Tema' in eng0[0] and eng0[-1] == 'Sair', eng0)
+        caso('padrão: engrenagem sem Tema e sem Perfil (já estão no topo), Sair no fim', len(eng0) >= 3 and not any('Tema' in x or x == 'Perfil' for x in eng0) and eng0[-1] == 'Sair', eng0)
+        caso('padrão: topo como sempre (nenhuma ordem aplicada)', pa.evaluate("!document.querySelector('#topbar [data-vg-ord]') && !document.querySelector('#topbar .vg-topo-atalho')"))
 
         # ---------- 2. organizador na Administração
         pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)
@@ -84,8 +86,19 @@ def main():
 
         # ---------- 3. regras de movimento
         E = lambda js: fr.evaluate("(() => { const E = window.__organizar.estado(); const acha = (pred) => { for (const g of E.especiais.concat(E.grupos)) for (const x of g.itens) { if (pred(x, g)) return [x, g]; if (x.tipo === 'area') for (const y of x.itens) if (pred(y, g)) return [y, g]; } return [null, null]; }; " + js + " })()")
+        caso('organizador: topo em duas partes e engrenagem', fr.evaluate("window.__organizar.estado().especiais.map(g => g.chave).join(',')") == '__topo__,__topodir__,__engrenagem__')
         r = E("const [b] = acha(x => x.rec === 'comunicados'), top = E.especiais[0]; return window.__organizar.mover(b.id, 'g:' + top.id, 0);")
-        caso('botão do topo não muda de lugar', r is False)
+        caso('ícone da direita não vai para o lado esquerdo do topo', r is False)
+        r = E("const [b] = acha(x => x.rec === 'busca'), eng = E.especiais[2]; return window.__organizar.mover(b.id, 'g:' + eng.id, 0);")
+        caso('Busca não vai para a engrenagem', r is False)
+        r = E("const [b] = acha(x => x.rec === 'sair'), top = E.especiais[1]; return window.__organizar.mover(b.id, 'g:' + top.id, 0);")
+        caso('Sair não sai da engrenagem', r is False)
+        r = E("const [b] = acha(x => x.rec === 'engrenagem'), eng = E.especiais[2]; return window.__organizar.mover(b.id, 'g:' + eng.id, 0);")
+        caso('botão da engrenagem fica no topo', r is False)
+        cards = fr.evaluate("Array.from(document.querySelectorAll('.lane.esp .card')).filter(c => c.getAttribute('draggable') !== 'true').length")
+        caso('nenhum cartão do topo travado', cards == 0, cards)
+        gem = fr.evaluate("Array.from(document.querySelectorAll('.lane.esp .card.gemeo .nome')).map(n => n.textContent)")
+        caso('organizador avisa que Tema e Perfil não aparecem na engrenagem', len(gem) == 2 and all('não aparece' in x for x in gem), gem)
         r = E("const [b] = acha(x => x.rec === 'logomarcas'), g = E.grupos[0]; return window.__organizar.mover(b.id, 'g:' + g.id, 0);")
         caso('botão da engrenagem não vai para o menu lateral', r is False)
         r = E("const [a] = acha(x => x.admin), top = E.especiais[0]; return window.__organizar.mover(a.id, 'g:' + top.id, null);")
@@ -95,12 +108,40 @@ def main():
         # ---------- 4. mudanças: Arquivos para dentro de Jurídico (1º), Calculadoras e Financeiro viram atalho no topo,
         #             Logomarcas sobe na engrenagem, tira Comunicados do topo, renomeia o 1º grupo e o botão Agenda
         E("const [a] = acha((x, g) => x.f === 'arquivos'), jur = E.grupos.find(g => g.chave === 'juridico'); return window.__organizar.mover(a.id, 'g:' + jur.id, 0);")
-        E("const [c] = acha(x => x.f === 'calculadoras' && !x.d), top = E.especiais[0]; return window.__organizar.mover(c.id, 'g:' + top.id, null);")
-        E("const [c] = acha(x => x.f === 'financeiro' && !x.d), top = E.especiais[0]; return window.__organizar.mover(c.id, 'g:' + top.id, null);")
-        E("const [l] = acha(x => x.rec === 'logomarcas'), eng = E.especiais[1]; return window.__organizar.mover(l.id, 'g:' + eng.id, 0);")
-        fr.evaluate("(() => { const E = window.__organizar.estado(); const b = E.especiais[0].itens.find(x => x.rec === 'comunicados'); document.querySelector('[data-acao=\"tirar\"][data-alvo=\"' + b.id + '\"]').click(); })()")
+        # Calculadoras pelo botão "+ Pôr uma aba aqui" do topo (lado esquerdo), como a pessoa faz
+        fr.evaluate("document.querySelector('.lane.esp[data-grupo=\"' + window.__organizar.estado().especiais[0].id + '\"] [data-acao=\"por-aba\"]').click()")
         fr.wait_for_timeout(300)
-        caso('Comunicados foi para "Tirados do portal"', fr.evaluate("window.__organizar.estado().removidos.some(x => x.rec === 'comunicados')"))
+        caso('"+ Pôr uma aba aqui" abre a lista com busca', fr.evaluate("!!document.querySelector('#pop .pop-busca') && document.querySelectorAll('#pop [data-pegar]').length > 20"))
+        fr.fill('#pop .pop-busca', 'calcul'); fr.wait_for_timeout(200)
+        vis_pop = fr.evaluate("Array.from(document.querySelectorAll('#pop [data-pegar]')).filter(b => !b.hidden).map(b => b.dataset.rot)")
+        caso('busca da lista filtra as abas', vis_pop == ['Calculadoras'], vis_pop)
+        fr.evaluate("Array.from(document.querySelectorAll('#pop [data-pegar]')).find(b => !b.hidden).click()"); fr.wait_for_timeout(300)
+        caso('Calculadoras entrou no topo', fr.evaluate("window.__organizar.estado().especiais[0].itens.some(x => x.f === 'calculadoras')"))
+        E("const [c] = acha(x => x.f === 'financeiro' && !x.d), top = E.especiais[0]; return window.__organizar.mover(c.id, 'g:' + top.id, null);")
+        # setas: Calculadoras sobe 3 vezes (fica antes da Busca); Financeiro fica depois da Agenda
+        for _ in range(3):
+            fr.evaluate("(() => { const c = window.__organizar.estado().especiais[0].itens.find(x => x.f === 'calculadoras'); document.querySelector('[data-acao=\"subir\"][data-alvo=\"' + c.id + '\"]').click(); })()")
+            fr.wait_for_timeout(150)
+        ordem_esq = fr.evaluate("window.__organizar.estado().especiais[0].itens.map(x => x.rec || x.f)")
+        caso('setas mudam a ordem do topo', ordem_esq == ['online', 'tema', 'calculadoras', 'busca', 'assistente', 'agenda', 'financeiro'], ordem_esq)
+        E("const [l] = acha(x => x.rec === 'logomarcas'), eng = E.especiais[2]; return window.__organizar.mover(l.id, 'g:' + eng.id, 0);")
+        # Comunicados (ícone do topo) vai para a engrenagem pelo botão Mover; "Baixar o sistema" (engrenagem) sobe para o topo
+        fr.evaluate("(() => { const b = window.__organizar.estado().especiais[1].itens.find(x => x.rec === 'comunicados'); document.querySelector('[data-acao=\"mover\"][data-alvo=\"' + b.id + '\"]').click(); })()")
+        fr.wait_for_timeout(250)
+        ops = fr.evaluate("Array.from(document.querySelectorAll('#pop [data-dest]')).map(b => b.dataset.nome)")
+        caso('Mover de Comunicados oferece só a engrenagem', ops == ['Engrenagem'], ops)
+        fr.evaluate("document.querySelector('#pop [data-dest]').click()"); fr.wait_for_timeout(250)
+        eng_ord = fr.evaluate("window.__organizar.estado().especiais[2].itens.map(x => x.rec || x.f)")
+        caso('Comunicados entrou na engrenagem antes de Sair', eng_ord[-2:] == ['comunicados', 'sair'], eng_ord)
+        E("const [b] = acha(x => x.rec === 'baixar-sistema'), dir = E.especiais[1]; return window.__organizar.mover(b.id, 'g:' + dir.id, null);")
+        # Menções sobe uma posição (antes de Sistemas); tira o globo (Dados do escritório)
+        fr.evaluate("(() => { const b = window.__organizar.estado().especiais[1].itens.find(x => x.rec === 'mencoes'); document.querySelector('[data-acao=\"subir\"][data-alvo=\"' + b.id + '\"]').click(); })()")
+        fr.wait_for_timeout(150)
+        fr.evaluate("(() => { const b = window.__organizar.estado().especiais[1].itens.find(x => x.rec === 'globo'); document.querySelector('[data-acao=\"tirar\"][data-alvo=\"' + b.id + '\"]').click(); })()")
+        fr.wait_for_timeout(300)
+        ordem_dir = fr.evaluate("window.__organizar.estado().especiais[1].itens.map(x => x.rec || x.f)")
+        caso('ícones da direita na ordem nova', ordem_dir == ['mencoes', 'sistemas', 'engrenagem', 'perfil-foto', 'baixar-sistema'], ordem_dir)
+        caso('Dados do escritório foi para "Tirados do portal"', fr.evaluate("window.__organizar.estado().removidos.some(x => x.rec === 'globo')"))
         # renomear: dois cliques no nome do 1º grupo e no botão Agenda (como a pessoa faz)
         def renomear(pred_js, novo):
             idn = fr.evaluate("(() => { const E = window.__organizar.estado(); " + pred_js + " })()")
@@ -108,6 +149,8 @@ def main():
             fr.fill('input.renomear', novo); fr.press('input.renomear', 'Enter'); fr.wait_for_timeout(300)
         renomear("return E.grupos[0].id;", 'Atendimento ao cliente')
         renomear("return E.especiais[0].itens.find(x => x.rec === 'agenda').id;", 'Calendário')
+        res = fr.evaluate("window.__organizar.resumo()")
+        caso('resumo conta as mudanças de ordem do topo', res.get('movidas', 0) >= 6, res)
         caso('organizador marca que há mudanças', fr.evaluate("window.__organizar.mudou()") and fr.evaluate("document.getElementById('bt-concluir').classList.contains('pendente')"))
         caso('menu do portal ainda não mudou antes de salvar', pa.evaluate("document.querySelector('#vg-menu .vg-cat-primeira > .rt-grupo-rot').textContent") == 'Atendimento')
 
@@ -124,23 +167,45 @@ def main():
         salvo = F.esperar(pa, "(document.querySelector('#tabstrip .rt-rot-inicio') || {}).textContent === 'Atendimento ao cliente'", 10000)
         caso('salvou e o rótulo do 1º grupo mudou na hora', salvo)
         doc = F.ler('configPortal/menuNovo') or {}
-        caso('gravado em configPortal/menuNovo com autor', doc.get('versao') == 2 and (doc.get('por') or {}).get('nome') and isinstance(doc.get('menu'), list), {k: doc.get(k) for k in ('versao', 'por')})
+        caso('gravado em configPortal/menuNovo com autor', doc.get('versao') == 3 and isinstance(doc.get('topoDir'), list) and (doc.get('por') or {}).get('nome') and isinstance(doc.get('menu'), list), {k: doc.get(k) for k in ('versao', 'por')})
         g = pa.evaluate(GRUPOS_JS)
         jur = next((x for x in g if x['id'] == 'juridico'), {})
         caso('Arquivos agora é o 1º item de Jurídico', (jur.get('itens') or [''])[0] == 'Arquivos', jur.get('itens'))
         caso('grupo Arquivos (vazio) não aparece na lateral', not any(x['id'] == 'arquivos' and x['vis'] for x in g), [(x['id'], x['vis']) for x in g])
         caso('Calculadoras saiu da lateral', not any('Calculadoras' in x['itens'] for x in g))
-        top = pa.evaluate("Array.from(document.querySelectorAll('#vg-topo-atalhos .vg-topo-atalho')).filter(b => !b.hidden).map(b => b.textContent.trim())")
+        top = pa.evaluate("Array.from(document.querySelectorAll('#topbar > .vg-topo-atalho')).filter(b => !b.hidden).map(b => b.textContent.trim())")
         caso('topo ganhou os atalhos Calculadoras e Financeiro', top == ['Calculadoras', 'Financeiro'], top)
-        caso('atalho fica ao lado da Agenda', pa.evaluate("document.getElementById('pt-agenda-btn').nextElementSibling === document.getElementById('vg-topo-atalhos')"))
-        caso('Comunicados escondido no topo', pa.evaluate("getComputedStyle(document.getElementById('comunicados-btn')).display === 'none'"))
+        X = """(() => { const x = el => { const r = el && el.getBoundingClientRect(); return r && r.width ? Math.round(r.left) : null; };
+          const at = t => Array.from(document.querySelectorAll('#topbar .vg-topo-atalho')).find(b => b.textContent.trim() === t || b.title === t);
+          return { calc: x(at('Calculadoras')), busca: x(document.querySelector('#topbar > .search-box')), assist: x(document.getElementById('gl-assist-btn')),
+            agenda: x(document.getElementById('pt-agenda-btn')), fin: x(at('Financeiro')), men: x(document.getElementById('mencoes-btn')), sis: x(document.getElementById('sistemas-status-btn')),
+            eng: x(document.getElementById('user-menu-btn')), perfil: x(document.getElementById('gl-topo-perfil')), baixar: x(at('Baixar o sistema do escritório')) }; })()"""
+        pos = pa.evaluate(X)
+        ok_esq = None not in (pos['calc'], pos['busca'], pos['assist'], pos['agenda'], pos['fin']) and pos['calc'] < pos['busca'] < pos['assist'] < pos['agenda'] < pos['fin']
+        caso('topo na tela segue a ordem salva (Calculadoras antes da Busca, Financeiro depois da Agenda)', ok_esq, pos)
+        ok_dir = None not in (pos['men'], pos['sis'], pos['eng'], pos['perfil'], pos['baixar']) and pos['fin'] < pos['men'] < pos['sis'] < pos['eng'] < pos['perfil'] < pos['baixar']
+        caso('ícones da direita na ordem salva (Menções, Sistemas, engrenagem, perfil, Baixar)', ok_dir, pos)
+        caso('Comunicados escondido no topo (foi para a engrenagem)', pa.evaluate("getComputedStyle(document.getElementById('comunicados-btn')).display === 'none'"))
+        caso('Dados do escritório escondido no topo', pa.evaluate("getComputedStyle(document.querySelector('#user-menu-wrap > .company-badge-wrap')).display === 'none'"))
         caso('botão Agenda renomeado para Calendário', pa.evaluate("document.querySelector('#pt-agenda-btn > span:last-of-type').textContent") == 'Calendário')
         pa.click('#user-menu-btn'); pa.wait_for_timeout(300)
         eng = pa.evaluate("Array.from(document.querySelectorAll('#user-menu-dropdown > button')).map(b => b.textContent.trim())")
-        caso('engrenagem: Logomarcas primeiro, Sair no fim', eng[:1] == ['Logomarcas e papéis de parede'] and eng[-1] == 'Sair', eng)
-        pa.keyboard.press('Escape'); pa.mouse.click(700, 500); pa.wait_for_timeout(200)
+        eng_vis = pa.evaluate("Array.from(document.querySelectorAll('#user-menu-dropdown > button')).filter(b => !b.hidden && getComputedStyle(b).display !== 'none').map(b => b.textContent.trim())")
+        caso('engrenagem: Logomarcas primeiro, Comunicados antes de Sair, sem Baixar o sistema', eng_vis[:1] == ['Logomarcas e papéis de parede'] and eng_vis[-2:] == ['Comunicados', 'Sair']
+             and not any(x.startswith('Baixar o sistema') for x in eng_vis), eng_vis)
+        pa.evaluate("Array.from(document.querySelectorAll('#user-menu-dropdown > button')).find(b => b.textContent.trim() === 'Comunicados').click()")
+        caso('Comunicados pela engrenagem abre a janela de comunicados', F.esperar(pa, "(() => { const b = document.getElementById('com-backdrop'); return !!b && b.classList.contains('show') && getComputedStyle(b).display !== 'none'; })()", 5000))
+        caso('engrenagem fechou ao abrir Comunicados', pa.evaluate("!document.getElementById('user-menu-dropdown').classList.contains('open')"))
+        pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
+        pa.evaluate("(() => { const b = document.getElementById('com-backdrop'); if (b && b.classList.contains('show') && b.dataset.fechavel === '1') b.click(); })()")
+        pa.wait_for_timeout(300)
+        pa.evaluate("Array.from(document.querySelectorAll('#user-menu-wrap .vg-topo-atalho')).find(b => b.title.startsWith('Baixar o sistema')).click()")
+        caso('Baixar o sistema (ícone no topo) abre a janela do instalador', F.esperar(pa, "!!document.getElementById('instalador-fb-bd')", 5000))
+        pa.evaluate("(() => { const b = document.getElementById('instalador-fb-bd'); if (b) b.remove(); })()")
+        pa.keyboard.press('Escape'); pa.evaluate("window.__fbPortal.fecharEngrenagem && window.__fbPortal.fecharEngrenagem()"); pa.wait_for_timeout(200)
+        caso('nenhuma prévia aberta por engano', not pa.evaluate("!!document.getElementById('vg-previa')"))
         # atalho abre a ferramenta
-        pa.evaluate("document.querySelector('#vg-topo-atalhos .vg-topo-atalho').click()"); pa.wait_for_timeout(1500)
+        pa.evaluate("document.querySelector('#topbar > .vg-topo-atalho').click()"); pa.wait_for_timeout(1500)
         aberta = pa.evaluate("(() => { const id = window.__fbPortal.ativa(); const t = window.__fbPortal.abas().find(a => a.id === id); return t ? t.url : id; })()")
         caso('atalho do topo abre Calculadoras', 'tools/calculadoras/' in (aberta or ''), aberta)
         caso('organizador volta sem pendência depois de salvar', fr.evaluate("!window.__organizar.mudou()"))
@@ -148,13 +213,15 @@ def main():
         pa.set_viewport_size({'width': 390, 'height': 844}); pa.wait_for_timeout(800)
         cel = pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').includes('tools/calculadoras/')); const b = t && document.querySelector('#vg-menu .tab-btn[data-tab-id=\"' + t.id + '\"]'); return b ? getComputedStyle(b).display + '|' + getComputedStyle(b.closest('.vg-linha') || b).display : 'sem botão'; })()")
         caso('celular: Calculadoras (atalho do topo) continua no menu', 'none' not in cel and cel != 'sem botão', cel)
+        caso('celular: sem atalhos no topo e sem ordem aplicada', pa.evaluate("!Array.from(document.querySelectorAll('#topbar .vg-topo-atalho')).some(b => b.offsetParent !== null) && !document.querySelector('#topbar [data-vg-ord]')"))
+        caso('celular: megafone continua no topo (a engrenagem não aparece no celular)', pa.evaluate("getComputedStyle(document.getElementById('comunicados-btn')).display !== 'none'"))
         pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(800)
         caso('computador: Calculadoras volta a ficar só no topo', pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').includes('tools/calculadoras/')); const b = document.querySelector('#vg-menu .tab-btn[data-tab-id=\"' + t.id + '\"]'); return getComputedStyle(b.closest('.vg-linha') || b).display === 'none'; })()"))
 
         # ---------- 6. prévia: clicar num cartão abre a ferramenta de verdade; destino interno abre a seção
         pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(800)
         idv = fr.evaluate("(() => { const E = window.__organizar.estado(); for (const g of E.grupos) for (const x of g.itens) { if (x.f === 'validacoes') return x.id; if (x.tipo === 'area') for (const y of x.itens) if (y.f === 'validacoes') return y.id; } })()")
-        fr.click('.card[data-id="' + idv + '"] .nome');
+        fr.click('.card[data-id="' + idv + '"] .nome')
         caso('prévia abre a tela de Validações', F.esperar(pa, "!!document.querySelector('#vg-previa iframe') && document.querySelector('#vg-previa iframe').src.includes('tools/validacoes/')", 6000))
         pa.keyboard.press('ArrowRight'); pa.wait_for_timeout(500)
         caso('seta passa para o próximo item', pa.evaluate("!!document.querySelector('#vg-previa') && !document.querySelector('#vg-previa iframe[src*=\"tools/validacoes/\"]')"))
@@ -191,7 +258,7 @@ def main():
         g2 = pc.evaluate(GRUPOS_JS)
         vis = [i for x in g2 if x['vis'] for i in x['itens']]
         caso('colega: vê só as abas liberadas (Chat, Arquivos, Validações)', sorted(vis) == sorted(['Chat', 'Arquivos', 'Validações Processuais']), vis)
-        top2 = pc.evaluate("Array.from(document.querySelectorAll('#vg-topo-atalhos .vg-topo-atalho')).filter(b => !b.hidden).map(b => b.textContent.trim())")
+        top2 = pc.evaluate("Array.from(document.querySelectorAll('#topbar > .vg-topo-atalho')).filter(b => !b.hidden).map(b => b.textContent.trim())")
         caso('colega: no topo só o atalho que ela tem (Calculadoras, sem Financeiro)', top2 == ['Calculadoras'], top2)
         caso('colega: Comunicados também fora do topo', pc.evaluate("!document.getElementById('comunicados-btn') || getComputedStyle(document.getElementById('comunicados-btn')).display === 'none'"))
         w = F.sdk(pc, "await firebase.firestore().collection('configPortal').doc('menuNovo').set({ versao: 2, menu: [] });")
@@ -210,6 +277,18 @@ def main():
         caso('limpeza: Sair não vai para o topo nem sai do portal; botões faltando voltam ao lugar',
              not any(x.get('botao') == 'sair' for x in lim['topo']) and any(x.get('botao') == 'sair' for x in lim['engrenagem'])
              and lim['tirados'] == [{'botao': 'busca'}] and any(x.get('f') == 'pop' for x in lim['topo']), lim)
+        lim3 = pa.evaluate("""() => window.__fbMenuCfg.limpar({ versao: 3, menu: [{ id: 'x', rot: 'G', itens: [{ f: 'chat' }] }],
+          topo: [{ botao: 'comunicados' }, { botao: 'agenda' }, { f: 'pop' }], topoDir: [{ botao: 'logomarcas' }, { botao: 'sistemas' }],
+          engrenagem: [{ botao: 'busca' }, { botao: 'assistente' }], tirados: [{ botao: 'engrenagem' }, { botao: 'online' }] })""")
+        k = lambda l: [x.get('botao') or x.get('f') for x in l]
+        caso('limpeza v3: cada botão só onde funciona; botões faltando voltam para a sua parte',
+             k(lim3['topo']) == ['tema', 'busca', 'agenda', 'pop'] and k(lim3['topoDir'])[:2] == ['logomarcas', 'sistemas'] and 'comunicados' in k(lim3['topoDir'])
+             and 'engrenagem' in k(lim3['topoDir']) and k(lim3['engrenagem'])[:1] == ['assistente'] and lim3['tirados'] == [{'botao': 'online'}], lim3)
+        lim2 = pa.evaluate("""() => window.__fbMenuCfg.limpar({ versao: 2, menu: [{ id: 'x', rot: 'G', itens: [{ f: 'chat' }] }],
+          topo: [{ botao: 'agenda', rot: 'Calendário' }, { botao: 'busca' }, { f: 'pop' }, { botao: 'online' }], engrenagem: [{ botao: 'sair' }], tirados: [{ botao: 'comunicados' }] })""")
+        caso('organização salva antes (v2): topo na ordem da tela, aba logo depois da Agenda, nomes mantidos',
+             k(lim2['topo']) == ['online', 'tema', 'busca', 'assistente', 'agenda', 'pop'] and lim2['topo'][4].get('rot') == 'Calendário'
+             and 'comunicados' not in k(lim2['topoDir']) and lim2['tirados'] == [{'botao': 'comunicados'}], lim2)
         F.sdk(pa, """const c = window.__fbMenuCfg.config(); c.menu[0].rot = '<img src=x onerror="window.__xss=1">'; await window.__fbMenuCfg.salvar(c);""")
         pa.wait_for_timeout(1200)
         caso('nome com HTML aparece como texto, sem executar', pa.evaluate("window.__xss === undefined && !document.querySelector('#tabstrip img[src=\"x\"]') && (document.querySelector('#tabstrip .rt-rot-inicio') || {}).textContent.startsWith('<img')"))

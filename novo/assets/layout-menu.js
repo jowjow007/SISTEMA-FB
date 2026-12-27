@@ -65,27 +65,41 @@
       { area: 'gerais', rot: 'Gerais', ic: 'folder', itens: [{ f: 'numeros-escritorio' }, { f: 'agenda-teste', d: 'relatorios', rot: 'Relatórios da agenda' }] }
     ] }
   ];
-  // botões do topo e da engrenagem (não são abas): lado = onde ficam; fixo = não pode sair do portal
+  // botões do topo e da engrenagem (não são abas): lado = de onde vêm; fixo = não pode sair do portal.
+  // Topo em duas partes, como na tela: zona 'esq' (filhos de #topbar) e 'dir' (ícones dentro de #user-menu-wrap). A ordem é
+  // aplicada só com CSS (order), sem mover os botões do portal: um botão do topo muda de ordem dentro da sua parte.
+  // podeEng = o botão do topo também pode ficar na engrenagem (entrada que aciona o botão, escondido no topo);
+  // podeTopo = o item da engrenagem também pode ficar no topo (em qualquer parte; botão criado aqui que aciona o item).
+  // 27/12/2026: antes os botões do topo eram travados (só renomear ou tirar).
   var BOTOES = {
-    busca: { lado: 'topo', rot: 'Busca', sel: '#topbar > .search-box' },
-    assistente: { lado: 'topo', rot: 'Assistente', sel: '#gl-assist-btn', texto: 1 },
-    agenda: { lado: 'topo', rot: 'Agenda', sel: '#pt-agenda-btn', texto: 1 },
-    online: { lado: 'topo', rot: 'Pessoas online', sel: '#rt-top-esq' },
-    tema: { lado: 'topo', rot: 'Tema claro / escuro', sel: '#rt-top-meio' },
-    globo: { lado: 'topo', rot: 'Dados do escritório', sel: '#user-menu-wrap > .company-badge-wrap' },
-    sistemas: { lado: 'topo', rot: 'Sistemas liberados', sel: '#sistemas-status-btn' },
-    comunicados: { lado: 'topo', rot: 'Comunicados', sel: '#comunicados-btn' },
-    mencoes: { lado: 'topo', rot: 'Menções', sel: '#mencoes-btn' },
-    'perfil-foto': { lado: 'topo', rot: 'Perfil (foto)', sel: '#gl-topo-perfil' },
+    busca: { lado: 'topo', zona: 'esq', rot: 'Busca', sel: '#topbar > .search-box' },
+    assistente: { lado: 'topo', zona: 'esq', rot: 'Assistente', sel: '#gl-assist-btn', texto: 1, podeEng: 1, ic: 'sparkles' },
+    agenda: { lado: 'topo', zona: 'esq', rot: 'Agenda', sel: '#pt-agenda-btn', texto: 1, podeEng: 1, ic: 'calendar-days' },
+    online: { lado: 'topo', zona: 'esq', rot: 'Pessoas online', sel: '#rt-top-esq' },
+    tema: { lado: 'topo', zona: 'esq', rot: 'Tema claro / escuro', sel: '#rt-top-meio' },
+    globo: { lado: 'topo', zona: 'dir', rot: 'Dados do escritório', sel: '#user-menu-wrap > .company-badge-wrap', clique: '#company-badge-btn', podeEng: 1, ic: 'globe' },
+    sistemas: { lado: 'topo', zona: 'dir', rot: 'Sistemas liberados', sel: '#sistemas-status-btn', podeEng: 1, ic: 'shield-check' },
+    comunicados: { lado: 'topo', zona: 'dir', rot: 'Comunicados', sel: '#comunicados-btn', podeEng: 1, ic: 'megaphone' },
+    mencoes: { lado: 'topo', zona: 'dir', rot: 'Menções', sel: '#mencoes-btn', podeEng: 1, ic: 'bell' },
+    engrenagem: { lado: 'topo', zona: 'dir', rot: 'Engrenagem', sel: '#user-menu-btn', fixo: 1 },
+    'perfil-foto': { lado: 'topo', zona: 'dir', rot: 'Perfil (foto)', sel: '#gl-topo-perfil' },
     'tema-eng': { lado: 'eng', rot: 'Tema' },
-    'sugestoes-eng': { lado: 'eng', rot: 'Sugestões' },
-    'holerites-meus': { lado: 'eng', rot: 'Meus holerites' },
-    logomarcas: { lado: 'eng', rot: 'Logomarcas e papéis de parede' },
-    'baixar-sistema': { lado: 'eng', rot: 'Baixar o sistema do escritório' },
-    'voltar-atual': { lado: 'eng', rot: 'Voltar ao portal atual' },
+    'sugestoes-eng': { lado: 'eng', rot: 'Sugestões', podeTopo: 1, ic: 'lightbulb' },
+    'holerites-meus': { lado: 'eng', rot: 'Meus holerites', podeTopo: 1, ic: 'receipt-text' },
+    logomarcas: { lado: 'eng', rot: 'Logomarcas e papéis de parede', podeTopo: 1, ic: 'layers' },
+    'baixar-sistema': { lado: 'eng', rot: 'Baixar o sistema do escritório', podeTopo: 1, ic: 'monitor' },
+    'voltar-atual': { lado: 'eng', rot: 'Voltar ao portal atual', podeTopo: 1, ic: 'arrow-left' },
     sair: { lado: 'eng', rot: 'Sair', fixo: 1 }
   };
-  var TOPO_PADRAO = ['busca', 'assistente', 'agenda', 'online', 'tema', 'globo', 'sistemas', 'comunicados', 'mencoes', 'perfil-foto'].map(function (k) { return { botao: k }; });
+  // onde cada botão pode ficar: 'esq' e 'dir' (as duas partes do topo) ou 'eng'
+  function cabeEm(k, onde) {
+    var b = BOTOES[k]; if (!b) return false;
+    if (onde === 'eng') return b.lado === 'eng' || !!b.podeEng;
+    return b.zona === onde || !!b.podeTopo;
+  }
+  // padrão = como o topo já aparece na tela (esquerda: online, tema, busca, Assistente, Agenda; direita: ícones, engrenagem, perfil)
+  var TOPO_PADRAO = ['online', 'tema', 'busca', 'assistente', 'agenda'].map(function (k) { return { botao: k }; });
+  var TOPO_DIR_PADRAO = ['sistemas', 'comunicados', 'mencoes', 'globo', 'engrenagem', 'perfil-foto'].map(function (k) { return { botao: k }; });
   var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'voltar-atual' }, { botao: 'sair' }];
   var CATEGORIA_SOBRAS = 'escritorio';
   // confere e limpa uma organização (vinda do banco, do cache ou do organizador): só formatos conhecidos, nomes curtos, sem repetir aba
@@ -127,27 +141,48 @@
         if (!x || typeof x !== 'object' || x.admin) return null;
         if (typeof x.botao === 'string') {
           var b = BOTOES.hasOwnProperty(x.botao) ? BOTOES[x.botao] : null;
-          if (!b || b.lado !== qual || vistos['b:' + x.botao]) return null;
+          if (!b || !cabeEm(x.botao, qual) || vistos['b:' + x.botao]) return null;
           vistos['b:' + x.botao] = 1; var o = { botao: x.botao }, r = txtCfg(x.rot); if (r && r !== b.rot) o.rot = r; return o;
         }
         return aba(x);
       }).filter(Boolean);
     }
-    var topo = lado(c.topo, 'topo'), eng = lado(c.engrenagem, 'eng');
+    var topo, topoDir, eng;
+    if (c.versao === 3 && Array.isArray(c.topoDir)) { topo = lado(c.topo, 'esq'); topoDir = lado(c.topoDir, 'dir'); eng = lado(c.engrenagem, 'eng'); }
+    else {
+      // organização salva antes de 27/12/2026 (a ordem do topo ainda não valia): o topo fica como já aparece na tela, com os
+      // nomes de antes; as abas levadas ao topo ficam logo depois da Agenda (onde deviam aparecer)
+      var nomesAnt = {}, abasAnt = [], fora = {};
+      (Array.isArray(c.topo) ? c.topo : []).forEach(function (x) { if (x && typeof x.botao === 'string') nomesAnt[x.botao] = x.rot; else if (x) abasAnt.push(x); });
+      (Array.isArray(c.tirados) ? c.tirados : []).forEach(function (x) { if (x && typeof x.botao === 'string') fora[x.botao] = 1; });
+      var comNome = function (x) { return { botao: x.botao, rot: nomesAnt[x.botao] }; }, dentro = function (x) { return !fora[x.botao]; };
+      var esq = TOPO_PADRAO.filter(dentro).map(comNome), iAg = -1;
+      esq.forEach(function (x, i) { if (x.botao === 'agenda') iAg = i; });
+      esq.splice.apply(esq, [iAg >= 0 ? iAg + 1 : esq.length, 0].concat(abasAnt));
+      topo = lado(esq, 'esq'); topoDir = lado(TOPO_DIR_PADRAO.filter(dentro).map(comNome), 'dir'); eng = lado(c.engrenagem, 'eng');
+    }
     var tirados = (Array.isArray(c.tirados) ? c.tirados : []).map(function (x) {
       var k = x && typeof x.botao === 'string' && BOTOES.hasOwnProperty(x.botao) ? x.botao : '';
       if (!k || BOTOES[k].fixo || vistos['b:' + k]) return null; vistos['b:' + k] = 1; return { botao: k };
     }).filter(Boolean);
-    // botão que não está em lugar nenhum (ex.: botão novo do portal) fica no lugar de sempre (na engrenagem, antes de Sair)
+    // botão que não está em lugar nenhum (ex.: botão novo do portal) fica no lugar de sempre: na engrenagem, antes de Sair,
+    // ou na sua parte do topo, na posição do padrão
     Object.keys(BOTOES).forEach(function (k) {
       if (vistos['b:' + k]) return;
-      var l = BOTOES[k].lado === 'topo' ? topo : eng, iSair = -1;
-      l.forEach(function (x, i) { if (x.botao === 'sair') iSair = i; });
-      if (l === eng && iSair >= 0) l.splice(iSair, 0, { botao: k }); else l.push({ botao: k });
+      var b = BOTOES[k], i;
+      if (b.lado === 'eng') {
+        var iSair = -1; eng.forEach(function (x, j) { if (x.botao === 'sair') iSair = j; });
+        if (iSair >= 0) eng.splice(iSair, 0, { botao: k }); else eng.push({ botao: k });
+        return;
+      }
+      var l = b.zona === 'esq' ? topo : topoDir, pd = (b.zona === 'esq' ? TOPO_PADRAO : TOPO_DIR_PADRAO).map(function (x) { return x.botao; });
+      var minha = pd.indexOf(k), pos = l.length;
+      for (i = 0; i < l.length; i++) { if (l[i].botao && pd.indexOf(l[i].botao) > minha) { pos = i; break; } }
+      l.splice(pos, 0, { botao: k });
     });
-    return { menu: menu, topo: topo, engrenagem: eng, tirados: tirados };
+    return { versao: 3, menu: menu, topo: topo, topoDir: topoDir, engrenagem: eng, tirados: tirados };
   }
-  function padrao() { return limparCfg(JSON.parse(JSON.stringify({ menu: MENU_PADRAO, topo: TOPO_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
+  function padrao() { return limparCfg(JSON.parse(JSON.stringify({ versao: 3, menu: MENU_PADRAO, topo: TOPO_PADRAO, topoDir: TOPO_DIR_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
   // organização em uso: cópia do banco guardada neste navegador (o menu já abre certo) ou o padrão; o banco confirma em seguida
   var CFG = null, CFG_META = null, MENU = null, MENU_PLANO = null;
   var ROT_CFG = {};
@@ -155,7 +190,7 @@
     CFG = c; MENU = c.menu; ROT_CFG = {};
     var nomear = function (x) { if (x && x.f && !x.d && x.rot) ROT_CFG[x.f] = x.rot; };
     c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(nomear); else nomear(x); }); });
-    c.topo.concat(c.engrenagem).forEach(nomear);
+    c.topo.concat(c.topoDir, c.engrenagem).forEach(nomear);
     // visão "plana" (grupo > itens), usada por quem só precisa dos itens (Todas as páginas, Novo, cabeçalho)
     MENU_PLANO = MENU.map(function (g) {
       var it = []; g.itens.forEach(function (x) { if (x.area) x.itens.forEach(function (y) { it.push(y); }); else it.push(x); });
@@ -690,7 +725,7 @@
     var sobras = raiz.querySelector('.vg-cat[data-cat="' + CATEGORIA_SOBRAS + '"] .vg-grupo-itens') || [].slice.call(raiz.querySelectorAll('.vg-cat .vg-grupo-itens')).pop();
     // abas levadas para o topo ou a engrenagem (atalhos montados por aplicarTopo e pela engrenagem): saem da lateral no
     // computador; no celular (sem topo de atalhos nem engrenagem) continuam no menu, no fim de Escritório
-    CFG.topo.concat(CFG.engrenagem).forEach(function (x) {
+    CFG.topo.concat(CFG.topoDir, CFG.engrenagem).forEach(function (x) {
       if (!x.f || x.d) return; var t = porPasta[x.f]; if (!t || usados[t.id]) return;
       usados[t.id] = 1; if (botoes[t.id]) { botoes[t.id].classList.add('vg-fora-lateral'); sobras.appendChild(botoes[t.id]); }
     });
@@ -749,8 +784,11 @@
   }
 
   // ---------------------------------------------------------------- topo e engrenagem (Organizar menu)
-  // Os botões continuam sendo os do portal: aqui só se esconde o que foi tirado, troca o nome mostrado e põe atalhos de abas.
-  // Esconder um botão não muda permissão nenhuma (a janela e os dados continuam com as regras de sempre).
+  // Os botões continuam sendo os do portal: aqui só se esconde o que foi tirado ou levado para a engrenagem, troca o nome
+  // mostrado, aplica a ordem (CSS order, sem mover os botões do portal) e cria os atalhos de abas e de itens da engrenagem.
+  // Esconder ou mudar de lugar não muda permissão nenhuma (a janela e os dados continuam com as regras de sempre).
+  // A ordem e os atalhos valem só no computador; no celular o topo continua como sempre.
+  var NO_TOPO_PC = window.matchMedia('(min-width: 861px)');
   function lerOrig(el, k, v) { if (el.dataset[k] === undefined) el.dataset[k] = v == null ? '' : v; return el.dataset[k]; }
   function renomearBotao(el, b, rot) {
     var tit = lerOrig(el, 'vgTitOrig', el.getAttribute('title')), ar = lerOrig(el, 'vgAriaOrig', el.getAttribute('aria-label'));
@@ -761,53 +799,131 @@
     if (sp) { var tx = rot || sTx; if (sp.textContent !== tx) sp.textContent = tx; }
   }
   function nomeDaAbaCfg(x, t) { return x.rot || (x.d ? rotuloDestino(x.f, x.d) || x.d : nomeAba(t)); }
+  function chaveItem(x) { return x.botao ? 'b:' + x.botao : 'f:' + x.f + '|' + (x.d || ''); }
+  function elBotao(k) { var b = BOTOES[k]; return b && b.sel ? document.querySelector(b.sel) : null; }
+  // itens da engrenagem que o portal montou (os que foram levados para o topo são acionados por aqui)
+  var ENG_ELS = {};
+  function botaoDisponivel(k) {   // o botão existe para esta pessoa (ex.: holerites só para CLT, Agenda só com a aba)
+    var b = BOTOES[k]; if (!b) return false;
+    if (b.lado === 'eng') return !!ENG_ELS[k];
+    var el = elBotao(k); return !!el && el.style.display !== 'none' && !el.hidden;
+  }
+  function acionarBotao(k) {
+    var b = BOTOES[k], el = b && b.lado === 'eng' ? ENG_ELS[k] : (b && b.clique ? document.querySelector(b.clique) : elBotao(k));
+    if (el) setTimeout(function () { el.click(); }, 0);   // depois do clique atual (que fecharia o menu recém-aberto)
+  }
+  function topoNaOrdemPadrao() {
+    var pd = padrao(), k = function (l) { return l.map(chaveItem).join(','); };
+    return k(CFG.topo) === k(pd.topo) && k(CFG.topoDir) === k(pd.topoDir);
+  }
   var topoObs = null, tTopo = 0;
   function aplicarTopo() {
-    var p = P(), tb = $('topbar'); if (!p || !p.perfil() || !tb || !CFG) return;
-    var fora = {}; CFG.tirados.forEach(function (x) { fora[x.botao] = 1; });
-    var nomes = {}; CFG.topo.forEach(function (x) { if (x.botao) nomes[x.botao] = x.rot || ''; });
+    var p = P(), tb = $('topbar'), wrap = $('user-menu-wrap'); if (!p || !p.perfil() || !tb || !CFG) return;
+    var pc = NO_TOPO_PC.matches;
+    var fora = {}, naEng = {}, nomes = {};
+    CFG.tirados.forEach(function (x) { fora[x.botao] = 1; });
+    CFG.engrenagem.forEach(function (x) { if (x.botao && BOTOES[x.botao].lado === 'topo') naEng[x.botao] = 1; });
+    CFG.topo.concat(CFG.topoDir).forEach(function (x) { if (x.botao) nomes[x.botao] = x.rot || ''; });
     Object.keys(BOTOES).forEach(function (k) {
       var b = BOTOES[k]; if (b.lado !== 'topo' || !b.sel) return;
       var el = document.querySelector(b.sel); if (!el) return;
       if (el.classList.contains('vg-cfg-oculto') !== !!fora[k]) el.classList.toggle('vg-cfg-oculto', !!fora[k]);
+      if (el.classList.contains('vg-cfg-na-eng') !== !!naEng[k]) el.classList.toggle('vg-cfg-na-eng', !!naEng[k]);
       if (nomes[k] || el.dataset.vgTitOrig !== undefined) renomearBotao(el, b, nomes[k]);
     });
-    // atalhos de abas no topo (ao lado da Agenda), só para quem tem a aba (e, no destino interno, a liberação confirmada)
-    var abas = p.abas(), lista = [];
-    CFG.topo.forEach(function (x) {
-      if (!x.f) return;
-      var t = abas.filter(function (a) { return pasta(a.url) === x.f; })[0]; if (!t || !p.permitida(t.id)) return;
-      lista.push({ tabId: t.id, f: x.f, d: x.d || '', rot: nomeDaAbaCfg(x, t), ic: G().icone(x.d ? x.f + '|' + x.d : x.f) || 'folder' });
+    // atalhos no topo: abas (só para quem tem a aba e, no destino interno, a liberação confirmada) e itens da engrenagem
+    var abas = p.abas(), itens = { esq: [], dir: [] };
+    [['esq', CFG.topo], ['dir', CFG.topoDir]].forEach(function (par) {
+      par[1].forEach(function (x) {
+        if (x.botao) {
+          var b = BOTOES[x.botao]; if (b.lado === 'topo') return;   // botão do próprio topo: já existe
+          itens[par[0]].push({ chave: chaveItem(x), bot: x.botao, rot: x.rot || b.rot, ic: b.ic || 'folder' });
+          return;
+        }
+        var t = abas.filter(function (a) { return pasta(a.url) === x.f; })[0]; if (!t || !p.permitida(t.id)) return;
+        itens[par[0]].push({ chave: chaveItem(x), tabId: t.id, f: x.f, d: x.d || '', rot: nomeDaAbaCfg(x, t), ic: G().icone(x.d ? x.f + '|' + x.d : x.f) || 'folder' });
+      });
     });
-    var cx = $('vg-topo-atalhos');
-    if (!lista.length) { if (cx) cx.remove(); return; }
-    if (!cx) { cx = document.createElement('div'); cx.id = 'vg-topo-atalhos'; cx.className = 'vg-topo-atalhos'; cx.setAttribute('role', 'group'); cx.setAttribute('aria-label', 'Atalhos'); }
-    var ref = $('pt-agenda-btn') || $('gl-assist-btn') || tb.querySelector('.search-box');
-    if (ref && ref.parentNode === tb) { if (ref.nextElementSibling !== cx) tb.insertBefore(cx, ref.nextSibling); }
-    else if (cx.parentNode !== tb) tb.appendChild(cx);
-    var html = lista.map(function (a) {
-      return '<button type="button" class="gl-secundario vg-topo-atalho" data-vg-tab="' + esc(a.tabId) + '" data-vg-dest="' + esc(a.d) + '" data-vg-pasta="' + esc(a.f) + '" title="' + esc(a.rot) + '">' + lucide(a.ic) + '<span>' + esc(a.rot) + '</span></button>';
-    }).join('');
-    if (cx._vgHtml !== html) { cx._vgHtml = html; cx.innerHTML = html; }
-    cx.querySelectorAll('.vg-topo-atalho').forEach(function (b) {
-      var ok = !b.dataset.vgDest || destinoLiberado(b.dataset.vgTab, b.dataset.vgPasta, b.dataset.vgDest) === true;
-      if (b.hidden !== !ok) b.hidden = !ok;
+    var velho = $('vg-topo-atalhos'); if (velho) velho.remove();   // caixa única de antes (v415)
+    function montarZona(zona, pai) {
+      if (!pai) return;
+      var lista = itens[zona], icone = zona === 'dir';
+      var html = lista.map(function (a) {
+        var dados = a.bot ? ' data-vg-bot="' + esc(a.bot) + '"' : ' data-vg-tab="' + esc(a.tabId) + '" data-vg-dest="' + esc(a.d) + '" data-vg-pasta="' + esc(a.f) + '"';
+        return '<button type="button" class="' + (icone ? 'user-menu-btn vg-topo-atalho vg-topo-icone' : 'gl-secundario vg-topo-atalho') + '" data-vg-chave="' + esc(a.chave) + '"' + dados
+          + ' title="' + esc(a.rot) + '"' + (icone ? ' aria-label="' + esc(a.rot) + '">' + lucide(a.ic) : '>' + lucide(a.ic) + '<span>' + esc(a.rot) + '</span>') + '</button>';
+      }).join('');
+      var atuais = [].slice.call(pai.querySelectorAll(':scope > .vg-topo-atalho'));
+      if (pai._vgHtml !== html || atuais.length !== lista.length) {
+        atuais.forEach(function (b) { b.remove(); });
+        pai._vgHtml = html;
+        var tmp = document.createElement('div'); tmp.innerHTML = html;
+        while (tmp.firstChild) pai.appendChild(tmp.firstChild);   // no fim (a posição na tela vem da ordem)
+      }
+      pai.querySelectorAll(':scope > .vg-topo-atalho').forEach(function (b) {
+        var ok = b.dataset.vgBot ? botaoDisponivel(b.dataset.vgBot) : (!b.dataset.vgDest || destinoLiberado(b.dataset.vgTab, b.dataset.vgPasta, b.dataset.vgDest) === true);
+        if (b.hidden !== !ok) b.hidden = !ok;
+      });
+    }
+    montarZona('esq', tb); montarZona('dir', wrap);
+    // ordem: só quando difere do padrão (o padrão é a ordem em que o topo já aparece) e só no computador
+    var usados = [];
+    var ord = function (el, n) { if (!el) return; usados.push(el); if (el.dataset.vgOrd !== String(n)) { el.style.setProperty('order', String(n), 'important'); el.dataset.vgOrd = String(n); } };
+    var elDe = function (pai, x) { return x.botao && BOTOES[x.botao].lado === 'topo' ? elBotao(x.botao) : pai && pai.querySelector(':scope > .vg-topo-atalho[data-vg-chave="' + chaveItem(x).replace(/["\\]/g, '') + '"]'); };
+    if (pc && !topoNaOrdemPadrao()) {
+      var n = 10, oTema = -1, oOnline = -1;
+      CFG.topo.forEach(function (x) { ord(elDe(tb, x), n); if (x.botao === 'tema') oTema = n; if (x.botao === 'online') oOnline = n; n += 4; });
+      // os dois espaços flexíveis do topo ficam em volta do tema (sem tema: depois de Pessoas online; sem os dois: no começo)
+      var e1 = tb.querySelector(':scope > .rt-esp1'), e2 = tb.querySelector(':scope > .rt-esp2');
+      if (oTema >= 0) { ord(e1, oTema - 1); ord(e2, oTema + 1); } else if (oOnline >= 0) { ord(e1, oOnline + 1); ord(e2, oOnline + 2); } else { ord(e1, 1); ord(e2, 2); }
+      ord(wrap, 1000); ord(tb.querySelector(':scope > .logout-wrap'), 1001);
+      var m = 10; CFG.topoDir.forEach(function (x) { ord(elDe(wrap, x), m); m += 2; });
+    }
+    [].slice.call(tb.querySelectorAll('[data-vg-ord]')).forEach(function (el) {
+      if (usados.indexOf(el) >= 0) return; el.style.removeProperty('order'); delete el.dataset.vgOrd;
     });
+    medirAperto();
     if (!topoObs) {   // o portal refaz partes do topo (sino, megafone, Agenda): reaplica, no máximo uma vez por quadro
       topoObs = new MutationObserver(function () { if (!tTopo) tTopo = requestAnimationFrame(function () { tTopo = 0; aplicarTopo(); }); });
       topoObs.observe(tb, { childList: true, subtree: true });
+      var troca = function () { aplicarTopo(); };
+      if (NO_TOPO_PC.addEventListener) NO_TOPO_PC.addEventListener('change', troca); else if (NO_TOPO_PC.addListener) NO_TOPO_PC.addListener(troca);
+      if (window.ResizeObserver) new ResizeObserver(function () { medirAperto(); }).observe(tb);
+      else window.addEventListener('resize', medirAperto);
     }
+  }
+  // tela estreita com atalhos a mais: os atalhos da esquerda ficam só com o ícone (o nome aparece ao parar o mouse),
+  // para o topo não passar da largura da tela; o bloco de quem está online não encolhe por baixo da chave do tema
+  function medirAperto() {
+    var tb = $('topbar'); if (!tb) return;
+    var tem = NO_TOPO_PC.matches && !!tb.querySelector(':scope > .vg-topo-atalho:not([hidden])');
+    if (tb.classList.contains('vg-tem-atalho') !== tem) tb.classList.toggle('vg-tem-atalho', tem);
+    var apertado = false;
+    if (tem) {
+      tb.classList.remove('vg-topo-aperto');
+      apertado = tb.scrollWidth > tb.clientWidth + 1;
+    }
+    if (tb.classList.contains('vg-topo-aperto') !== apertado) tb.classList.toggle('vg-topo-aperto', apertado);
   }
   document.addEventListener('click', function (ev) {
     var a = ev.target.closest && ev.target.closest('.vg-topo-atalho'); if (!a) return;
-    ev.preventDefault(); P().selectTab(a.dataset.vgTab, a.dataset.vgDest ? { destino: a.dataset.vgDest } : {});
+    ev.preventDefault();
+    if (a.dataset.vgBot) { var p0 = P(); if (p0 && p0.fecharEngrenagem) p0.fecharEngrenagem(); acionarBotao(a.dataset.vgBot); return; }
+    P().selectTab(a.dataset.vgTab, a.dataset.vgDest ? { destino: a.dataset.vgDest } : {});
   });
-  // engrenagem: o portal monta os botões de sempre; com uma organização diferente da padrão, ficam na ordem e com os nomes dela
+  // engrenagem: o portal monta os botões de sempre; aqui ficam na ordem e com os nomes da organização. A engrenagem não repete
+  // o que já está no topo (Tema, se a chave do tema está no topo; Perfil, se a foto do perfil está no topo).
   function iguais(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function repeteOTopo(x) {
+    var tem = function (k) { return CFG.topo.concat(CFG.topoDir).some(function (y) { return y.botao === k; }); };
+    if (x.botao === 'tema-eng') return tem('tema');
+    if (!x.botao && x.f === 'perfil' && !x.d) return tem('perfil-foto');
+    return false;
+  }
+  // divisórias da engrenagem como as do portal: tema | abas | holerites, logomarcas, instalador | voltar | sair
+  var GRUPO_ENG = { 'tema-eng': 1, 'holerites-meus': 3, logomarcas: 3, 'baixar-sistema': 3, 'voltar-atual': 4, sair: 5 };
   window.__fbMenuEngrenagem = function (dd) {
     var p = P(); if (!dd || !p || !p.perfil() || !CFG) return;
-    var pd = padrao(), tirEng = CFG.tirados.filter(function (x) { return BOTOES[x.botao].lado === 'eng'; });
-    if (iguais(CFG.engrenagem, pd.engrenagem) && !tirEng.length) return;
     var abas = p.abas(), achados = {}, porAba = {};
     [].slice.call(dd.children).forEach(function (el) {
       var k = '', tx = (el.textContent || '').trim();
@@ -823,14 +939,24 @@
       else if (/^Voltar ao portal atual/.test(tx)) k = 'voltar-atual';
       if (k) achados[k] = el;
     });
+    ENG_ELS = achados;
     while (dd.firstChild) dd.removeChild(dd.firstChild);
     var divisoria = function () { var d = document.createElement('div'); d.className = 'user-menu-divider'; dd.appendChild(d); };
     var postos = [];
     CFG.engrenagem.forEach(function (x) {
+      if (repeteOTopo(x)) return;
       if (x.botao) {
+        var bt = BOTOES[x.botao];
+        if (bt.lado === 'topo') {   // botão do topo levado para a engrenagem: entrada que aciona o botão (escondido no topo)
+          var be = document.createElement('button'); be.type = 'button'; be.dataset.vgBot = x.botao;
+          be.innerHTML = lucide(bt.ic || 'folder') + '<span>' + esc(x.rot || bt.rot) + '</span>';
+          be.hidden = !botaoDisponivel(x.botao);
+          be.addEventListener('click', function (ev) { ev.stopPropagation(); if (p.fecharEngrenagem) p.fecharEngrenagem(); acionarBotao(x.botao); });
+          postos.push({ g: 2, el: be }); return;
+        }
         var el = achados[x.botao]; if (!el) return;   // botão que essa pessoa não tem (ex.: holerites só para CLT)
         if (x.rot) { var sp = el.querySelector('span:last-of-type') || el.querySelector('span'); if (el.id === 'theme-toggle') sp = el.querySelector('#theme-label'); if (sp) sp.textContent = x.rot; }
-        postos.push({ k: x.botao, el: el }); return;
+        postos.push({ g: GRUPO_ENG[x.botao] || 2, el: el }); return;
       }
       var t = abas.filter(function (a) { return pasta(a.url) === x.f && p.permitida(a.id); })[0]; if (!t) return;
       var b = !x.d && porAba[x.f];
@@ -840,14 +966,18 @@
         b.addEventListener('click', function () { p.selectTab(t.id, x.d ? { destino: x.d } : {}); if (p.fecharEngrenagem) p.fecharEngrenagem(); });
       }
       var s2 = b.querySelector('span:last-of-type'); if (s2) s2.textContent = nomeDaAbaCfg(x, t);
-      postos.push({ k: '', el: b });
+      postos.push({ g: 2, el: b });
     });
-    postos.forEach(function (x, i) {
-      if (x.k === 'sair' && i > 0) divisoria();
-      dd.appendChild(x.el);
-      if (x.k === 'tema-eng' && i < postos.length - 1) divisoria();
-    });
+    var ult = null;
+    postos.forEach(function (x) { if (ult !== null && x.g !== ult) divisoria(); dd.appendChild(x.el); ult = x.g; });
+    aplicarTopo();
   };
+  // ao abrir a engrenagem, confere de novo quais entradas de botões do topo existem para esta pessoa (os botões aparecem depois)
+  document.addEventListener('click', function (ev) {
+    var g = ev.target.closest && ev.target.closest('#user-menu-btn'); if (!g) return;
+    var dd = $('user-menu-dropdown'); if (!dd) return;
+    dd.querySelectorAll(':scope > button[data-vg-bot]').forEach(function (b) { var ok = botaoDisponivel(b.dataset.vgBot); if (b.hidden !== !ok) b.hidden = !ok; });
+  }, true);
 
   // ---------------------------------------------------------------- organização salva no banco (configPortal/menuNovo)
   var cfgUnsub = null;
@@ -878,7 +1008,7 @@
     if (!limpo) return Promise.reject(new Error('A organização veio vazia ou com formato desconhecido.'));
     var u = firebase.auth().currentUser;
     return firebase.firestore().collection('configPortal').doc('menuNovo').set({
-      versao: 2, menu: limpo.menu, topo: limpo.topo, engrenagem: limpo.engrenagem, tirados: limpo.tirados,
+      versao: 3, menu: limpo.menu, topo: limpo.topo, topoDir: limpo.topoDir, engrenagem: limpo.engrenagem, tirados: limpo.tirados,
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), por: { uid: u ? u.uid : '', nome: String(perf.displayName || perf.email || '').slice(0, 80) }
     }).then(function () { aplicarNova(limpo); return JSON.parse(JSON.stringify(limpo)); });
   }

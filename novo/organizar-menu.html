@@ -85,7 +85,7 @@ body.comparando #tela{padding:26px 30px 160px 28px}
 /* bloco de cima: topo e engrenagem (itens fixos do portal, fora do menu lateral) */
 .raiz.raiz-topo{background:linear-gradient(160deg,#1d1b26,#475569)}
 .raiz.raiz-topo::after{border-color:rgba(100,116,139,.4)}
-.lanes-esp{display:flex;gap:18px;align-items:flex-start}
+.lanes-esp{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;max-width:960px}
 .lane.esp{display:block;width:300px;padding:14px 14px 16px;border-style:solid;background:repeating-linear-gradient(135deg,rgba(255,255,255,.62) 0 12px,color-mix(in srgb,var(--cor) 6%,rgba(255,255,255,.62)) 12px 24px)}
 .lane.esp .no-grupo{display:inline-block;min-width:190px}
 .lane.esp .filhos{margin:10px 0 0 26px;min-width:0;gap:7px}
@@ -237,6 +237,15 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
 .bt.escuro.pendente::after{content:'';width:8px;height:8px;border-radius:50%;background:#fde047;box-shadow:0 0 0 3px rgba(253,224,71,.35)}
 .erro-salvar{color:#b91c1c!important;font-weight:600}
 .card.rec.preso{cursor:pointer}
+.card.gemeo{opacity:.55;border-left-style:dashed}
+.card.gemeo .nome i{color:#b45309}
+.mais-area.por-aba{border-style:solid;background:#fff;font-weight:700}
+.mais-area.por-aba:hover{background:color-mix(in srgb,var(--cor) 12%,#fff)}
+#pop.pop-por{width:300px}
+#pop .pop-busca{width:calc(100% - 12px);margin:2px 6px 6px;height:32px;border:1px solid var(--linha);border-radius:10px;padding:0 10px;font:inherit;font-size:13px;outline:none}
+#pop .pop-busca:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.18)}
+#pop .pop-nada{padding:8px 10px;color:var(--suave);font-size:12.5px}
+#pop [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.fio,.raiz::after,.r-raiz::after,.titulo .logo,.marcador{animation:none}}
 </style>
 </head>
@@ -260,7 +269,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     <div class="tela-tit"><span class="etq" style="background:linear-gradient(135deg,#ff6b5a,#ec4899)">Seu portal</span><b>Fonseca e Braga</b><small>Este é o seu: arraste para reorganizar</small></div>
     <div id="palco"><div id="tela"><svg id="fios"></svg><div class="mapa" id="mapa"></div></div></div>
     <div id="zona-grupo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><path d="M7 14h14M7 18h10"/><path d="M3 14v4"/></svg><div>Solte aqui para virar um grupo<small>fica igual a Jurídico e Atendimento</small></div></div>
-    <div class="dica" id="dica"><b>Como usar:</b> arraste uma aba para outro grupo ou área (aparece uma linha brilhante onde ela vai entrar). O botão ⇄ em cada cartão também move. Para uma aba ou área ficar no nível de Jurídico e Atendimento, passe o mouse nela e clique em <b>Virar grupo</b>. <b>Clique</b> numa aba para abrir a tela dela. Nenhuma aba é apagada, só muda de lugar. O que você mexe fica guardado neste computador até clicar em <b>Salvar no portal</b>: aí o menu muda na hora para todos, e cada pessoa continua vendo só o que tem liberado. <button class="mini" id="fecha-dica" style="display:inline-grid;vertical-align:middle;background:#f3f2f8;color:#1d1b26">✕</button></div>
+    <div class="dica" id="dica"><b>Como usar:</b> arraste uma aba para outro grupo ou área (aparece uma linha brilhante onde ela vai entrar). O botão <b>Mover</b> em cada cartão também move. No <b>topo</b> e na <b>engrenagem</b>, use <b>+ Pôr uma aba aqui</b> e as setas para mudar a ordem; os botões do topo podem ir para a engrenagem e os da engrenagem para o topo. Para uma aba ou área ficar no nível de Jurídico e Atendimento, passe o mouse nela e clique em <b>Virar grupo</b>. <b>Clique</b> numa aba para abrir a tela dela. Nenhuma aba é apagada, só muda de lugar. O que você mexe fica guardado neste computador até clicar em <b>Salvar no portal</b>: aí o menu muda na hora para todos, e cada pessoa continua vendo só o que tem liberado. <button class="mini" id="fecha-dica" style="display:inline-grid;vertical-align:middle;background:#f3f2f8;color:#1d1b26">✕</button></div>
   </section>
   <aside id="previa" class="fechada"><h2>Prévia do menu lateral</h2><div class="pv" id="pv"></div></aside>
 </main>
@@ -282,7 +291,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     busca: { desc: 'pesquisar ferramentas' }, assistente: { desc: 'atalho: abre o Assistente ao lado', f: 'assistente-ia' },
     agenda: { desc: 'atalho: calendário em tela cheia', f: 'agenda-teste', d: 'agenda' }, online: { desc: 'bolinhas de quem está no portal' },
     tema: { desc: 'chave do tema' }, globo: { desc: 'janela (globo)' }, sistemas: { desc: 'janela' }, comunicados: { desc: 'janela (megafone)' },
-    mencoes: { desc: 'janela (sino)' }, 'perfil-foto': { desc: 'janela com seus dados' }, 'tema-eng': { desc: 'chave do tema' },
+    mencoes: { desc: 'janela (sino)' }, engrenagem: { desc: 'abre o menu da engrenagem' }, 'perfil-foto': { desc: 'janela com seus dados' }, 'tema-eng': { desc: 'chave do tema' },
     'sugestoes-eng': { desc: 'atalho: a aba também está no menu', f: 'sugestoes' }, 'holerites-meus': { desc: 'janela; só para quem é CLT' },
     logomarcas: { desc: 'janela de download' }, 'baixar-sistema': { desc: 'janela de download' }, 'voltar-atual': { desc: 'só o administrador' }, sair: { desc: 'sai da conta' }
   };
@@ -294,8 +303,21 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   function espItem(x) {
     if (!x.botao) return x;
     var b = BOT[x.botao] || {}, r = REC[x.botao] || {};
-    return { rec: x.botao, rot: x.rot || b.rot || x.botao, desc: r.desc || '', f: r.f, d: r.d, fixo: !!b.fixo, lado: b.lado || '' };
+    return { rec: x.botao, rot: x.rot || b.rot || x.botao, desc: r.desc || '', f: r.f, d: r.d, fixo: !!b.fixo, lado: b.lado || '', zona: b.zona || '', podeEng: !!b.podeEng, podeTopo: !!b.podeTopo };
   }
+  // topo em duas partes (como na tela) e engrenagem; onde cada botão pode ficar (mesma regra de layout-menu.js)
+  var ONDE = { __topo__: 'esq', __topodir__: 'dir', __engrenagem__: 'eng' };
+  var NOME_ONDE = { esq: 'Topo · lado esquerdo', dir: 'Topo · ícones da direita', eng: 'Engrenagem' };
+  function cabe(no, onde) { return onde === 'eng' ? (no.lado === 'eng' || no.podeEng) : (no.zona === onde || no.podeTopo); }
+  function motivoNao(no, onde) {
+    var n = '"' + no.rot + '"';
+    if (no.rec === 'sair') return n + ' fica na engrenagem';
+    if (no.rec === 'engrenagem') return 'O botão da engrenagem fica nos ícones da direita do topo; dá para mudar a ordem dele lá';
+    if (onde === 'eng') return n + ' não vai para a engrenagem' + (no.rec === 'tema' ? ' (ela já tem o Tema)' : no.rec === 'perfil-foto' ? ' (ela já tem o Perfil)' : '') + '; dá para mudar a ordem ou tirar';
+    if (no.lado === 'topo') return n + ' fica no ' + (no.zona === 'esq' ? 'lado esquerdo' : 'lado direito') + ' do topo; dá para mudar a ordem dentro dele';
+    return n + ' fica na engrenagem' + (no.rec === 'tema-eng' ? ' (o topo já tem a chave do tema)' : '');
+  }
+  function lugaresDe(no) { return ['esq', 'dir', 'eng'].filter(function (o) { return cabe(no, o); }); }
   function lerSalvo() {
     var c = MC.config();
     BASE = assinatura(c);
@@ -303,17 +325,18 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     // aba do portal que ainda não está na organização: entra no fim de Escritório (ou do último grupo), como no menu
     var tem = {}; var marca = function (x) { if (x.f) tem[x.f] = 1; };
     c.menu.forEach(function (g) { g.itens.forEach(function (x) { if (x.area) x.itens.forEach(marca); else marca(x); }); });
-    c.topo.concat(c.engrenagem).forEach(marca);
+    c.topo.concat(c.topoDir || [], c.engrenagem).forEach(marca);
     var gs = ATUAL.filter(function (g) { return g.id === MC.sobras(); })[0] || ATUAL[ATUAL.length - 1];
     MC.abas().forEach(function (a) { if (!tem[a.f] && !SO_PROMO[a.f]) { tem[a.f] = 1; gs.itens.push({ f: a.f }); } });
     ESPECIAIS = [
-      { id: '__topo__', rot: 'Topo', sub: 'barra de cima', cor: '#475569', itens: c.topo.map(espItem) },
+      { id: '__topo__', rot: 'Topo · esquerda', sub: 'barra de cima, lado esquerdo', cor: '#475569', itens: c.topo.map(espItem) },
+      { id: '__topodir__', rot: 'Topo · direita', sub: 'ícones da direita', cor: '#0f766e', itens: (c.topoDir || []).map(espItem) },
       { id: '__engrenagem__', rot: 'Engrenagem', sub: 'menu do canto', cor: '#78716c', itens: c.engrenagem.map(espItem) }
     ];
     TIRADOS = c.tirados.map(espItem);
   }
   var CORES = ['#ff6b5a', '#8b5cf6', '#14b8a6', '#f59e0b', '#3b82f6', '#ec4899', '#22c55e', '#0ea5e9', '#a855f7', '#ef4444'];
-  var CHAVE_LS = 'fb-organizar-menu-portal-v1';
+  var CHAVE_LS = 'fb-organizar-menu-portal-v2';   // v2 (27/12/2026): topo em duas partes
   var IC = {
     mover: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>',
     lapis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
@@ -321,7 +344,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     pasta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
     desfaz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="m8 7-5 5 5 5"/></svg>',
     subir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7h10"/><path d="M17 17 7 7"/></svg>',
-    grupo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><path d="M7 14h14M7 18h10"/><path d="M3 14v4"/></svg>'
+    grupo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><path d="M7 14h14M7 18h10"/><path d="M3 14v4"/></svg>',
+    cima: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>',
+    baixo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    mais: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
   };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -334,7 +360,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
   // ------------------------------------------------------------ estado
   function conv(x) {
     if (x.area) return { id: novoId(), tipo: 'area', chave: x.area, rot: x.rot, ic: x.ic || 'folder', itens: x.itens.map(conv) };
-    if (x.rec) return { id: novoId(), tipo: 'recurso', rec: x.rec, f: x.f || '', d: x.d || '', desc: x.desc || '', fixo: !!x.fixo, lado: x.lado || '', nomeOrig: x.rot, rot: x.rot };
+    if (x.rec) return { id: novoId(), tipo: 'recurso', rec: x.rec, f: x.f || '', d: x.d || '', desc: x.desc || '', fixo: !!x.fixo, lado: x.lado || '', zona: x.zona || '', podeEng: !!x.podeEng, podeTopo: !!x.podeTopo, nomeOrig: x.rot, rot: x.rot };
     return { id: novoId(), tipo: 'aba', f: x.f || '', d: x.d || '', admin: !!x.admin, nomeOrig: nomeOriginal(x), rot: nomeOriginal(x), rotOriginal: x.rot || '' };
   }
   function converterEspeciais() {
@@ -346,9 +372,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     }) };
   }
   // onde cada aba (e cada item do topo/engrenagem) está no que foi salvo (para contar o que mudou)
-  var LUGAR_ORIGINAL = {}, TOTAL_ABAS = 0;
+  var LUGAR_ORIGINAL = {}, POS_ORIGINAL = {}, TOTAL_ABAS = 0;
   function calcularOriginais() {
-    LUGAR_ORIGINAL = {}; TOTAL_ABAS = 0;
+    LUGAR_ORIGINAL = {}; POS_ORIGINAL = {}; TOTAL_ABAS = 0;
+    ESPECIAIS.forEach(function (g) { g.itens.forEach(function (x, i) { POS_ORIGINAL[chaveAba(x)] = i; }); });   // ordem no topo e na engrenagem
     ATUAL.concat(ESPECIAIS).forEach(function (g) { g.itens.forEach(function (x) {
       if (x.area) x.itens.forEach(function (y) { LUGAR_ORIGINAL[chaveAba(y)] = g.id + '/' + x.area; TOTAL_ABAS++; });
       else { LUGAR_ORIGINAL[chaveAba(x)] = g.id; if (!x.rec) TOTAL_ABAS++; }
@@ -398,13 +425,16 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     if (a.no.tipo === 'area' && destino === 'a:' + a.no.id) return false;
     if (a.no.tipo === 'area' && d.especial) { motivo = 'No topo e na engrenagem não entram áreas, só abas'; return false; }
     if (a.no.tipo === 'recurso') {
-      var lane = a.no.lado === 'topo' ? '__topo__' : '__engrenagem__';
-      if (lane === '__topo__') { motivo = 'Os botões do topo não mudam de lugar; dá para renomear ou tirar'; return false; }
-      if (!d.especial || d.grupo.chave !== lane) { motivo = 'Os botões da engrenagem ficam na engrenagem; dá para mudar a ordem, renomear ou tirar'; return false; }
+      if (!d.especial) { motivo = 'No menu lateral só ficam abas; "' + a.no.rot + '" pode ficar em: ' + lugaresDe(a.no).map(function (o) { return NOME_ONDE[o]; }).join(', '); return false; }
+      var onde = ONDE[d.grupo.chave];
+      if (!cabe(a.no, onde)) { motivo = motivoNao(a.no, onde); return false; }
     }
     if (a.no.admin && d.especial) { motivo = 'A Administração fica no menu lateral'; return false; }
     antesDeMudar();
     a.L.arr.splice(a.idx, 1);
+    if (idx == null && d.especial && d.grupo.chave === '__engrenagem__') {   // na engrenagem, entra antes de "Sair"
+      var iSair = d.arr.findIndex(function (x) { return x.rec === 'sair'; }); if (iSair >= 0) idx = iSair;
+    }
     if (idx == null || idx > d.arr.length) idx = d.arr.length;
     d.arr.splice(idx, 0, a.no);
     return true;
@@ -416,23 +446,40 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
 
   // ------------------------------------------------------------ desenho (com animação de quem mudou de lugar)
   var mapa = $('#mapa'), tela = $('#tela'), palco = $('#palco');
-  function cartaoAba(x, cor, sub) {
+  // a engrenagem não repete o que já está no topo (layout-menu.js esconde): Tema, com a chave do tema no topo; Perfil, com a foto no topo
+  function noTopo(rec) { return E.especiais.some(function (g) { return g.chave !== '__engrenagem__' && g.itens.some(function (y) { return y.rec === rec; }); }); }
+  function repeteOTopo(x, g) {
+    if (!g || g.chave !== '__engrenagem__') return '';
+    if (x.rec === 'tema-eng' && noTopo('tema')) return 'não aparece: o topo já tem a chave do tema';
+    if (x.tipo === 'aba' && x.f === 'perfil' && !x.d && noTopo('perfil-foto')) return 'não aparece: o topo já tem o perfil (foto)';
+    return '';
+  }
+  // setas de ordem (topo e engrenagem): sobem e descem dentro da mesma parte
+  function setas(x, g, i) {
+    if (!g || !g.especial) return '';
+    return '<button class="mini" data-acao="subir" data-alvo="' + x.id + '" title="Subir (vem antes)"' + (i === 0 ? ' disabled' : '') + '>' + IC.cima + '</button>'
+      + '<button class="mini" data-acao="descer" data-alvo="' + x.id + '" title="Descer (vem depois)"' + (i === g.itens.length - 1 ? ' disabled' : '') + '>' + IC.baixo + '</button>';
+  }
+  function cartaoAba(x, cor, sub, g, i) {
     var mudou = LUGAR_ORIGINAL[chaveAba(x)] !== lugarAtual(x.id);
-    var ren = x.rot !== x.nomeOrig;
+    var ren = x.rot !== x.nomeOrig, rep = repeteOTopo(x, g);
+    var mover = '<button class="mini txt" data-acao="mover" data-alvo="' + x.id + '" title="Mover para outro lugar">' + IC.mover + 'Mover</button>';
     if (x.tipo === 'recurso') {
-      var preso = x.lado === 'topo';
-      return '<div class="card rec' + (preso ? ' preso' : '') + (sub ? ' sub' : '') + (ren ? ' renomeada' : '') + (mudou ? ' movida' : '') + '" draggable="' + (preso ? 'false' : 'true') + '" data-id="' + x.id + '" data-tipo="recurso" style="--cor:' + cor + '" title="' + esc(x.rot) + ' — ' + esc(x.desc) + (mudou ? ' — mudou de lugar' : '') + '">'
-        + '<span class="bola"></span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + '<i>' + esc(x.desc) + '</i></span>'
+      var podeMover = lugaresDe(x).length > 1;
+      return '<div class="card rec' + (sub ? ' sub' : '') + (ren ? ' renomeada' : '') + (mudou ? ' movida' : '') + (rep ? ' gemeo' : '') + '" draggable="true" data-id="' + x.id + '" data-tipo="recurso" style="--cor:' + cor + '" title="' + esc(x.rot) + ' — ' + esc(rep || x.desc) + (mudou ? ' — mudou de lugar' : '') + '">'
+        + '<span class="bola"></span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + '<i>' + esc(rep || x.desc) + '</i></span>'
         + '<span class="acoes">' + (sub ? '<button class="mini txt virar" data-acao="virar-menu" data-alvo="' + x.id + '" title="Sai da área e fica direto no grupo">' + IC.subir + 'Tirar da área</button>' : '')
+        + setas(x, g, i) + (podeMover ? mover : '')
         + (x.fixo ? '' : '<button class="mini txt tirar" data-acao="tirar" data-alvo="' + x.id + '" title="Tirar do portal (dá para devolver depois)">' + IC.x + 'Tirar</button>')
         + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear">' + IC.lapis + '</button></span></div>';
     }
-    return '<div class="card' + (sub ? ' sub' : '') + (ren ? ' renomeada' : '') + (mudou ? ' movida' : '') + '" draggable="true" data-id="' + x.id + '" data-tipo="aba" style="--cor:' + cor + '" title="' + esc(x.rot) + (mudou ? ' — mudou de lugar' : '') + '">'
-      + '<span class="bola"></span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + (x.d || x.admin ? '<i>' + esc(x.admin ? 'Administração' : (NOMES[x.f] || x.f) + ' › ' + x.d) + '</i>' : '') + '</span>'
+    var info = rep || (x.d || x.admin ? (x.admin ? 'Administração' : (NOMES[x.f] || x.f) + ' › ' + x.d) : '');
+    return '<div class="card' + (sub ? ' sub' : '') + (ren ? ' renomeada' : '') + (mudou ? ' movida' : '') + (rep ? ' gemeo' : '') + '" draggable="true" data-id="' + x.id + '" data-tipo="aba" style="--cor:' + cor + '" title="' + esc(x.rot) + (rep ? ' — ' + esc(rep) : '') + (mudou ? ' — mudou de lugar' : '') + '">'
+      + '<span class="bola"></span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + (info ? '<i>' + esc(info) + '</i>' : '') + '</span>'
       + '<span class="acoes">' + (sub ? '<button class="mini txt virar" data-acao="virar-menu" data-alvo="' + x.id + '" title="Sai da área e fica direto no grupo, logo abaixo da área">' + IC.subir + 'Tirar da área</button>' : '')
       + '<button class="mini txt grupo" data-acao="virar-grupo" data-alvo="' + x.id + '" title="Vira um grupo próprio, como Jurídico e Atendimento">' + IC.grupo + 'Virar grupo</button>'
-      + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear">' + IC.lapis + '</button>'
-      + '<button class="mini" data-acao="mover" data-alvo="' + x.id + '" title="Mover para…">' + IC.mover + '</button></span></div>';
+      + setas(x, g, i) + mover
+      + '<button class="mini" data-acao="renomear" data-alvo="' + x.id + '" title="Renomear">' + IC.lapis + '</button></span></div>';
   }
   function lugarAtual(id) {
     var G = todosGrupos();
@@ -475,7 +522,7 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
             + '<button class="mini" data-acao="apagar-grupo" data-alvo="' + g.id + '" title="' + (g.itens.length ? 'Para apagar, tire as abas deste grupo antes' : 'Apagar grupo vazio') + '"' + (g.itens.length ? ' disabled' : '') + '>' + IC.x + '</button></span></div>')
         + '<div class="filhos" data-lista="g:' + g.id + '" style="--cor:' + g.cor + '">';
       if (!g.itens.length) h += '<div class="vazio">' + (esp ? 'Solte abas aqui (viram atalhos)' : 'Solte abas ou áreas aqui') + '</div>';
-      g.itens.forEach(function (x) {
+      g.itens.forEach(function (x, i) {
         if (x.tipo === 'area') {
           h += '<div class="linha" data-linha="' + x.id + '"><div class="card area" draggable="true" data-id="' + x.id + '" data-tipo="area" style="--cor:' + g.cor + '">'
             + '<span class="pasta">' + IC.pasta + '</span><span class="nome" data-ren="' + x.id + '">' + esc(x.rot) + '<i>área com submenu</i></span><span class="qt">' + x.itens.length + '</span>'
@@ -486,9 +533,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
             + '<div class="subs" data-lista="a:' + x.id + '" style="--cor:' + g.cor + '">' + (x.itens.length ? '' : '<div class="vazio">Solte abas aqui</div>');
           x.itens.forEach(function (y) { h += cartaoAba(y, g.cor, true); });
           h += '</div></div>';
-        } else h += '<div class="linha" data-linha="' + x.id + '">' + cartaoAba(x, g.cor, false) + '</div>';
+        } else h += '<div class="linha" data-linha="' + x.id + '">' + cartaoAba(x, g.cor, false, g, i) + '</div>';
       });
-      h += (esp ? '' : '<button class="mais-area" data-acao="nova-area" data-alvo="' + g.id + '">+ Nova área</button>') + '</div></div>';
+      h += (esp ? '<button class="mais-area por-aba" data-acao="por-aba" data-alvo="' + g.id + '">+ Pôr uma aba aqui</button>'
+        : '<button class="mais-area" data-acao="nova-area" data-alvo="' + g.id + '">+ Nova área</button>') + '</div></div>';
       return h;
   }
   function pintarEntrada(antes) {
@@ -682,10 +730,10 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     }
     if (a === 'devolver') {
       var ri = E.removidos.findIndex(function (x) { return x.id === id; }); if (ri < 0) return;
-      antesDeMudar(); var dv = E.removidos.splice(ri, 1)[0], lane = dv.lado === 'topo' ? '__topo__' : '__engrenagem__';
+      antesDeMudar(); var dv = E.removidos.splice(ri, 1)[0], lane = dv.lado === 'topo' ? (dv.zona === 'dir' ? '__topodir__' : '__topo__') : '__engrenagem__';
       var gd = E.especiais.find(function (x) { return x.chave === lane; }) || E.especiais[0];
       // volta para a posição de sempre (antes do primeiro item que vem depois dele; "Sair" continua no fim)
-      var ordem = (lane === '__topo__' ? PADRAO.topo : PADRAO.engrenagem).map(function (x) { return x.botao ? 'rec:' + x.botao : chaveAba(x); });
+      var ordem = (lane === '__topo__' ? PADRAO.topo : lane === '__topodir__' ? PADRAO.topoDir : PADRAO.engrenagem).map(function (x) { return x.botao ? 'rec:' + x.botao : chaveAba(x); });
       var minha = ordem.indexOf(chaveAba(dv)), pos = gd.itens.length;
       if (minha >= 0) for (var k = 0; k < gd.itens.length; k++) { if (ordem.indexOf(chaveAba(gd.itens[k])) > minha) { pos = k; break; } }
       gd.itens.splice(pos, 0, dv);
@@ -693,6 +741,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     }
     if (a === 'renomear') return renomear(id);
     if (a === 'mover') return abrirMover(id, b);
+    if (a === 'subir' || a === 'descer') {
+      var rs = achar(id); if (!rs) return; var j = rs.idx + (a === 'subir' ? -1 : 1);
+      if (j < 0 || j >= rs.L.arr.length) return;
+      antesDeMudar(); rs.L.arr.splice(rs.idx, 1); rs.L.arr.splice(j, 0, rs.no); desenhar(); guardar();
+      var bt = mapa.querySelector('[data-acao="' + a + '"][data-alvo="' + id + '"]'); if (bt && !bt.disabled) bt.focus();
+      return;
+    }
+    if (a === 'por-aba') return abrirPorAba(id, b);
     if (a === 'virar-menu') return virarMenu(id);
     if (a === 'virar-grupo') return virarGrupo(id);
     if (a === 'nova-area') {
@@ -774,12 +830,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var h = '<div class="t">Mover "' + esc(r.no.rot) + '" para…</div>';
     if (!ehRec) h += '<button class="destaque" data-virar-grupo>' + IC.grupo.replace('<svg ', '<svg width="14" height="14" ') + 'Virar grupo (como Jurídico e Atendimento)</button>';
     if (!ehArea && !r.no.admin) {
-      h += '<div class="sec">Topo e engrenagem (fora do menu): vira atalho</div>';
+      h += '<div class="sec">' + (ehRec ? 'Pode ficar em' : 'Topo e engrenagem (fora do menu): vira atalho') + '</div>';
       E.especiais.forEach(function (g) {
-        if (g === r.L.grupo) return;   // (botões não têm este menu)
+        if (g === r.L.grupo) return;
+        if (ehRec && !cabe(r.no, ONDE[g.chave])) return;   // botão: só onde ele funciona
         h += '<button data-dest="g:' + g.id + '" data-nome="' + esc(g.rot) + '"><span class="b" style="background:' + g.cor + '"></span><b>' + esc(g.rot) + '</b><small>' + esc(g.sub) + '</small></button>';
       });
     }
+    if (ehRec) { pop.innerHTML = h; document.body.appendChild(pop); posicionarPop(botao); ligarPop(id); return; }
     if (ehSub) h += '<button class="destaque" data-virar>' + IC.subir.replace('<svg ', '<svg width="13" height="13" ') + 'Tirar da área: fica direto em ' + esc(r.L.grupo.rot) + '</button>';
     h += '<div class="sec">' + (ehArea ? 'Levar a área para o grupo' : 'Como menu (item direto)') + '</div>';
     E.grupos.forEach(function (g) {
@@ -794,15 +852,77 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
       });
     }
     pop.innerHTML = h; document.body.appendChild(pop);
+    posicionarPop(botao); ligarPop(id);
+  }
+  function posicionarPop(botao) {
     var rr = botao.getBoundingClientRect();
-    pop.style.left = Math.min(rr.left, window.innerWidth - pop.offsetWidth - 12) + 'px';
+    pop.style.left = Math.max(12, Math.min(rr.left, window.innerWidth - pop.offsetWidth - 12)) + 'px';
     pop.style.top = Math.max(12, Math.min(rr.bottom + 6, window.innerHeight - pop.offsetHeight - 12)) + 'px';
+  }
+  function ligarPop(id) {
     pop.addEventListener('click', function (e) {
       if (e.target.closest('[data-virar]')) { fecharPop(); virarMenu(id); return; }
       if (e.target.closest('[data-virar-grupo]')) { fecharPop(); virarGrupo(id); return; }
       var b = e.target.closest('[data-dest]'); if (!b) return;
-      if (mover(id, b.dataset.dest, null)) { desenhar(); guardar(); aviso('Movido para ' + b.dataset.nome); }
+      if (mover(id, b.dataset.dest, null)) { desenhar(); guardar(); aviso('Movido para ' + b.dataset.nome); } else aviso(motivo);
       fecharPop();
+    });
+  }
+  // "+ Pôr uma aba aqui" (topo e engrenagem): lista as abas de todo o menu e os botões que podem vir para esta parte
+  function abrirPorAba(laneId, botao) {
+    fecharPop();
+    var g = E.especiais.find(function (x) { return x.id === laneId; }); if (!g) return;
+    var onde = ONDE[g.chave];
+    pop = document.createElement('div'); pop.id = 'pop'; pop.className = 'pop-por'; pop._t = Date.now();
+    var h = '<div class="t">Pôr em "' + esc(g.rot) + '"</div><input type="search" class="pop-busca" placeholder="Procurar aba…" aria-label="Procurar aba" autocomplete="off">';
+    var op = function (x, onde2, cor) {
+      return '<button data-pegar="' + x.id + '" data-rot="' + esc(x.rot) + '" data-busca="' + esc((x.rot + ' ' + onde2).toLowerCase()) + '"><span class="b" style="background:' + cor + '"></span>' + esc(x.rot) + '<small>' + esc(onde2) + '</small></button>';
+    };
+    var botoes = '';
+    E.especiais.forEach(function (o) {
+      if (o === g) return;
+      o.itens.forEach(function (x) { if (x.tipo === 'recurso' && cabe(x, onde)) botoes += op(x, o.rot, o.cor); });
+    });
+    E.removidos.forEach(function (x) { if (cabe(x, onde)) botoes += op(x, 'tirado', '#94a3b8'); });
+    if (botoes) h += '<div class="sec">Botões que podem vir para cá</div>' + botoes;
+    var abas = '';
+    E.especiais.forEach(function (o) { if (o !== g) o.itens.forEach(function (x) { if (x.tipo === 'aba') abas += op(x, o.rot, o.cor); }); });
+    E.grupos.forEach(function (o) {
+      o.itens.forEach(function (x) {
+        if (x.tipo === 'area') x.itens.forEach(function (y) { if (y.tipo === 'aba' && !y.admin) abas += op(y, o.rot + ' › ' + x.rot, o.cor); });
+        else if (x.tipo === 'aba' && !x.admin) abas += op(x, o.rot, o.cor);
+      });
+    });
+    h += '<div class="sec">Abas (viram atalho' + (onde === 'eng' ? ' na engrenagem' : ' no topo') + ')</div>' + (abas || '<div class="pop-nada">Nenhuma aba para pôr aqui</div>');
+    h += '<div class="pop-nada" hidden data-sem>Nada encontrado</div>';
+    pop.innerHTML = h; document.body.appendChild(pop);
+    posicionarPop(botao);
+    var busca = pop.querySelector('.pop-busca');
+    busca.addEventListener('input', function () {
+      var t = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), n = 0;
+      pop.querySelectorAll('[data-pegar]').forEach(function (b) {
+        var ok = !t || b.dataset.busca.normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(t) >= 0; b.hidden = !ok; if (ok) n++;
+      });
+      pop.querySelectorAll('.sec').forEach(function (s) {   // título sem nenhuma opção visível some junto
+        var v = false, e = s.nextElementSibling; while (e && !e.classList.contains('sec')) { if (e.matches('[data-pegar]') && !e.hidden) v = true; e = e.nextElementSibling; }
+        s.hidden = !v;
+      });
+      pop.querySelector('[data-sem]').hidden = n > 0;
+    });
+    setTimeout(function () { busca.focus(); }, 30);
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pegar]'); if (!b) return;
+      var id = b.dataset.pegar, ri = E.removidos.findIndex(function (x) { return x.id === id; }), ok;
+      if (ri >= 0) {   // botão tirado volta direto para cá (na engrenagem, antes de "Sair")
+        antesDeMudar(); var vt = E.removidos.splice(ri, 1)[0], iS = g.chave === '__engrenagem__' ? g.itens.findIndex(function (x) { return x.rec === 'sair'; }) : -1;
+        g.itens.splice(iS >= 0 ? iS : g.itens.length, 0, vt); ok = true;
+      }
+      else ok = mover(id, 'g:' + g.id, null);
+      fecharPop();
+      if (ok) {
+        desenhar(); guardar(); aviso('"' + b.dataset.rot + '" agora está em ' + g.rot + '. Use as setas para mudar a ordem.');
+        var c = mapa.querySelector('.card[data-id="' + id + '"]'); if (c) setTimeout(function () { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+      } else aviso(motivo);
     });
   }
 
@@ -839,14 +959,14 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
     var EE = estado || E, usados = {};
     function idUnico(base) { var b = slug(base), s = b, i = 2; while (usados[s]) s = b + '-' + (i++); usados[s] = 1; return s; }
     function esp(ch) { var g = EE.especiais.filter(function (x) { return x.chave === ch; })[0]; return g ? g.itens.map(item) : []; }
-    return { origem: 'Organizar menu do portal', versao: 2, gerado: new Date().toISOString(), totalAbas: TOTAL_ABAS,
+    return { origem: 'Organizar menu do portal', versao: 3, gerado: new Date().toISOString(), totalAbas: TOTAL_ABAS,
       menu: EE.grupos.map(function (g) {
         return { id: idUnico(g.chave || g.rot), rot: g.rot, itens: g.itens.map(function (x) {
           if (x.tipo === 'area') return { area: idUnico(x.chave || x.rot), rot: x.rot, ic: x.ic || 'folder', itens: x.itens.map(item) };
           return item(x);
         }) };
       }),
-      topo: esp('__topo__'), engrenagem: esp('__engrenagem__'), tirados: EE.removidos.map(item) };
+      topo: esp('__topo__'), topoDir: esp('__topodir__'), engrenagem: esp('__engrenagem__'), tirados: EE.removidos.map(item) };
     function item(x) { return x.tipo === 'recurso' ? botao(x) : aba(x); }
     function botao(x) {   // botão, janela ou atalho do topo/engrenagem (não é aba)
       var o = { botao: x.rec, rot: x.rot }; if (x.f) { o.f = x.f; if (x.d) o.d = x.d; }
@@ -869,6 +989,12 @@ input.renomear{font:inherit;font-weight:700;width:100%;border:0;outline:2px soli
         if (x.tipo === 'area' && !x.chave) areasNovas++;
         lista.forEach(function (y) { if (LUGAR_ORIGINAL[chaveAba(y)] !== lugarAtual(y.id)) movidas++; if (y.rot !== y.nomeOrig) renomeadas++; });
       });
+    });
+    // no topo e na engrenagem, mudar a ordem também é mudar de lugar
+    E.especiais.forEach(function (g) {
+      var mesmos = g.itens.filter(function (y) { return LUGAR_ORIGINAL[chaveAba(y)] === g.chave; });
+      var antes = mesmos.slice().sort(function (a, b) { return POS_ORIGINAL[chaveAba(a)] - POS_ORIGINAL[chaveAba(b)]; });
+      mesmos.forEach(function (y, i) { if (antes[i] !== y) movidas++; });
     });
     return { movidas: movidas, renomeadas: renomeadas, novas: areasNovas + gruposNovos, tirados: E.removidos.length };
   }
