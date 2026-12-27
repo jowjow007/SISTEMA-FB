@@ -36,7 +36,7 @@ function setup(extra={}){
   }
   if(url.startsWith(GEMINI_BASE)&&url.endsWith(':generateContent')){
    st.gemini.push({model:decodeURIComponent(url.slice(GEMINI_BASE.length).split(':')[0]),headers:init.headers,body:JSON.parse(init.body)});
-   const next=st.replies.shift()??{resposta:'Olá! Sou a assistente virtual do escritório. Pode me contar o assunto?',setor:'indefinido',resumo:'Primeiro contato.',encaminhar:false,urgente:false};
+   const next=st.replies.shift()??{resposta:'Olá! Tudo bem? Em que posso ajudar?',setor:'indefinido',resumo:'Primeiro contato.',encaminhar:false,urgente:false};
    return next instanceof Response?next:reply(next);
   }
   if(url==='https://graph.facebook.com/v27.0/'+number+'/messages'){const b=JSON.parse(init.body);st.meta.push(b);return Response.json({messages:[{id:'wamid.out-'+(++st.seq)}]});}
@@ -60,7 +60,7 @@ function setup(extra={}){
  const run=async body=>{let ok=0;await worker.queue({messages:[{body,ack(){ok++;},retry(){throw Error('retry inesperado');}}]},env);assert.equal(ok,1);};
  // Dispara os avisos da fila que pedem a assistente (como se o tempo de espera tivesse passado).
  const fire=async(items)=>{for(const q of items)if(q.body.ai)await run(q.body);};
- const turnOn=(over={})=>expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'Atendimento de segunda a sexta, das 8h às 18h.',...over});
+ const turnOn=(over={})=>expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'Atendimento de segunda a sexta, das 8h às 18h.',name:'Clara',...over});
  return {sql,env,queue,st,req,expect,inbound,fire,turnOn,restore(){globalThis.fetch=oldFetch;sql.close();}};
 }
 const lastMsg=(h,conv)=>h.sql.prepare("SELECT * FROM wa_messages WHERE conversation_id=? AND direction='out' ORDER BY created_at DESC,id DESC LIMIT 1").get(conv);
@@ -87,12 +87,13 @@ test('Assistente: desligada por padrão; ligada, responde depois de 1 h só ao n
   assert.equal(h.st.gemini.length,1);
   const g=h.st.gemini[0],input=g.body.contents[0].parts[0].text;
   assert.equal(g.headers['x-goog-api-key'],'chave-falsa');
-  assert.ok(g.body.systemInstruction.parts[0].text.includes('assistente virtual'));
+  const sys=g.body.systemInstruction.parts[0].text;
+  assert.ok(sys.startsWith('Você se chama Clara e é atendente'));assert.ok(sys.includes('não minta'));assert.ok(sys.includes('Nunca diga frases como "a equipe vai continuar o atendimento"'));
   assert.ok(input.includes('contrato de locação'));assert.ok(input.includes('segunda a sexta'));assert.ok(input.includes('Fulano'));
   assert.ok(input.includes('recepcao = Recepção'));
   assert.ok(!input.includes('SEGREDO'));assert.ok(!input.includes('NOTA INTERNA'));assert.ok(!input.includes('Estacionamento'),'linha a conferir fica de fora');
   assert.equal(h.st.meta.length,1);assert.equal(h.st.meta[0].to,TESTE);
-  assert.ok(h.st.meta[0].text.body.startsWith('*Assistente virtual:*\nOlá! Sou a assistente virtual'));
+  assert.equal(h.st.meta[0].text.body,'*Clara:*\nOlá! Tudo bem? Em que posso ajudar?');
   const m=lastMsg(h,b.conversation_id);assert.equal(m.id,'ia-'+b.id);assert.equal(m.author_uid,'ia');assert.equal(m.status,'accepted');
   assert.equal(h.sql.prepare('SELECT state FROM wa_ai_runs WHERE trigger_id=?').get(b.id).state,'sent');
   assert.equal(h.sql.prepare("SELECT count(*) n FROM wa_audit WHERE action='ai_send_sent' AND actor='ia'").get().n,1);
@@ -143,8 +144,8 @@ test('Assistente: segue a conversa em 1 minuto; ao encaminhar, muda o setor, dei
   h.st.replies.push({resposta:'Obrigada! Vou avisar a equipe com prioridade.',setor:'condominial',resumo:'Multa de condomínio; assembleia amanhã.',encaminhar:true,urgente:true});
   await h.fire(b.queued);
   const input=h.st.gemini[1].body.contents[0].parts[0].text;
-  assert.ok(input.includes('Assistente virtual: Olá! Sou a assistente virtual'),'a resposta anterior entra sem o prefixo');
-  assert.ok(!input.includes('*Assistente virtual:*'));
+  assert.ok(input.includes('Você: Olá! Tudo bem? Em que posso ajudar?'),'a resposta anterior entra como "Você", sem a assinatura');
+  assert.ok(!input.includes('*Clara:*'));
   const c=h.sql.prepare('SELECT department_id,assigned_uid FROM wa_conversations WHERE id=?').get(a.conversation_id);
   assert.equal(c.department_id,'condominial');assert.equal(c.assigned_uid,null);
   const n=h.sql.prepare("SELECT body FROM wa_notes WHERE conversation_id=? AND author_uid='ia'").get(a.conversation_id);
@@ -164,7 +165,7 @@ test('Assistente: link ou valor vira recado padrão só na primeira vez; Gemini 
  const h=setup();
  try{
   assert.equal(safeReply('Veja https://golpe.example'),null);assert.equal(safeReply('Custa R$ 500,00'),null);assert.equal(safeReply('x'.repeat(1501)),null);
-  assert.equal(safeReply('*Assistente virtual:* Olá!'),'Olá!');
+  assert.equal(safeReply('*Assistente virtual:* Olá!'),'Olá!');assert.equal(safeReply('*Clara:* Olá!','','Clara'),'Olá!');assert.equal(safeReply('Clara é meu nome.','','Clara'),'Clara é meu nome.');
   // Site e e-mail do escritório passam se estiverem no texto do escritório; qualquer outro endereço, não.
   const info='Site: fonsecaebraga.com.br\nE-mail: contato@fonsecaebraga.com.br\nPortal: portal.fonsecaebraga.com.br [CONFIRA]\nHorário: [PREENCHA]';
   for(const ok of ['Visite www.fonsecaebraga.com.br','Veja https://fonsecaebraga.com.br/contato','Escreva para contato@fonsecaebraga.com.br','O escritório fica na R. Senador Salgado Filho, 426.'])assert.ok(safeReply(ok,info),ok);
@@ -175,7 +176,7 @@ test('Assistente: link ou valor vira recado padrão só na primeira vez; Gemini 
   h.st.replies.push({resposta:'Os honorários são R$ 500,00. Pague em https://golpe.example',setor:'indefinido',resumo:'',encaminhar:false,urgente:false});
   await h.fire(a.queued);
   assert.equal(h.st.meta.length,1);
-  assert.equal(h.st.meta[0].text.body,'*Assistente virtual:*\nOlá! Recebemos sua mensagem. Nossa equipe vai verificar e retornar assim que possível.');
+  assert.equal(h.st.meta[0].text.body,'*Clara:*\nOlá! Recebi sua mensagem e já vou verificar.');
   assert.equal(h.sql.prepare('SELECT state FROM wa_ai_runs WHERE trigger_id=?').get(a.id).state,'fallback');
   assert.ok(h.sql.prepare("SELECT body FROM wa_notes WHERE author_uid='ia'").get().body.includes('recado padrão'));
   const b=await h.inbound(TESTE,'Alô?');assert.equal(b.queued[0].opts.delaySeconds,60);
@@ -189,7 +190,7 @@ test('Assistente: link ou valor vira recado padrão só na primeira vez; Gemini 
   const c=await h.inbound(OUTRO,'Oi');
   h.st.replies.push(Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'isto não é JSON'}]}}]}));
   await h.fire(c.queued);
-  assert.equal(h.st.meta.length,2);assert.ok(h.st.meta[1].text.body.includes('Recebemos sua mensagem'));
+  assert.equal(h.st.meta.length,2);assert.ok(h.st.meta[1].text.body.includes('Recebi sua mensagem'));
  }finally{h.restore();}
 });
 
@@ -254,7 +255,7 @@ test('Assistente: Gemini ocupado (503) tenta de novo e usa o modelo reserva; a n
   h.st.replies.push(busy(),busy(),busy());
   await h.fire(b.queued);
   assert.equal(h.st.gemini.length,6);
-  assert.ok(h.st.meta[1].text.body.includes('Recebemos sua mensagem'));
+  assert.ok(h.st.meta[1].text.body.includes('Recebi sua mensagem'));
   const n=h.sql.prepare("SELECT body FROM wa_notes WHERE conversation_id=? AND author_uid='ia'").get(b.conversation_id).body;
   assert.ok(n.includes('503 UNAVAILABLE: The model is overloaded'),n);assert.ok(n.includes('reserva:'),n);
   assert.ok(!n.includes('chave-falsa'));
@@ -271,5 +272,31 @@ test('Assistente: Gemini ocupado (503) tenta de novo e usa o modelo reserva; a n
   await h.fire(d.queued);
   assert.deepEqual(h.st.gemini.slice(7).map(g=>g.model),['gemini-teste','gemini-reserva']);
   assert.equal(h.st.unexpected,0);
+ }finally{h.restore();}
+});
+
+test('Assistente: nome da atendente na assinatura; sem nome ou com a assinatura desligada, sai só o texto',async()=>{
+ const h=setup();
+ try{
+  await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'',name:'*Clara*'},400);
+  await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:'',name:'x'.repeat(31)},400);
+  const cfg=await h.turnOn({name:'  Ana Paula '});assert.equal(cfg.name,'Ana Paula');
+  // Salvar sem mandar o nome mantém o que estava.
+  assert.equal((await h.expect('admin','wa/ia',{on:true,scope:'teste',delay:60,info:''})).name,'Ana Paula');
+  const a=await h.inbound(TESTE,'Oi');await h.fire(a.queued);
+  assert.ok(h.st.meta[0].text.body.startsWith('*Ana Paula:*\n'));
+  assert.ok(h.st.gemini[0].body.systemInstruction.parts[0].text.startsWith('Você se chama Ana Paula'));
+  // Assinatura da equipe desligada: a atendente também sai sem nome.
+  await h.expect('admin','wa/settings',{sign:false});
+  h.env.TEST_RECIPIENTS=TESTE+','+OUTRO;
+  const b=await h.inbound(OUTRO,'Olá');await h.fire(b.queued);
+  assert.equal(h.st.meta[1].text.body,'Olá! Tudo bem? Em que posso ajudar?');
+  // Sem nome: instruções sem nome e mensagem sem assinatura.
+  await h.expect('admin','wa/settings',{sign:true});
+  await h.turnOn({name:''});
+  h.env.TEST_RECIPIENTS=TESTE+','+OUTRO+','+TERCEIRO;
+  const c=await h.inbound(TERCEIRO,'Bom dia');await h.fire(c.queued);
+  assert.equal(h.st.meta[2].text.body,'Olá! Tudo bem? Em que posso ajudar?');
+  assert.ok(h.st.gemini[2].body.systemInstruction.parts[0].text.startsWith('Você é atendente do escritório'));
  }finally{h.restore();}
 });

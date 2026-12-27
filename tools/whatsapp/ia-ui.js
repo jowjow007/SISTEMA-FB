@@ -11,6 +11,7 @@ export function createIaUI({$,api,setStatus}){
   $('iaTeste').checked=cfg.scope!=='todos';$('iaTodos').checked=cfg.scope==='todos';
   $('iaTodos').disabled=!cfg.allowAll;$('iaTodosNota').hidden=cfg.allowAll;
   $('iaTesteNota').textContent=cfg.testNumbers===1?'1 número de teste cadastrado no servidor, mais o simulador.':cfg.testNumbers+' números de teste cadastrados no servidor, mais o simulador.';
+  $('iaNome').value=cfg.name||'';
   $('iaInfo').value=cfg.info||'';count();
   $('iaUso').textContent='Respostas nas últimas 24 h: '+cfg.today+' de '+cfg.dailyMax+' (no máximo '+cfg.convMax+' por conversa).';
  }
@@ -21,7 +22,7 @@ export function createIaUI({$,api,setStatus}){
  async function save(ev){
   ev.preventDefault();if(saving||!cfg)return;saving=true;$('iaSalvar').disabled=true;
   try{
-   cfg=await api('/api/wa/ia',{on:$('iaLigada').checked,scope:$('iaTodos').checked?'todos':'teste',delay:Number($('iaEspera').value),info:$('iaInfo').value});
+   cfg=await api('/api/wa/ia',{on:$('iaLigada').checked,scope:$('iaTodos').checked?'todos':'teste',delay:Number($('iaEspera').value),info:$('iaInfo').value,name:$('iaNome').value.trim()});
    paint();setStatus(cfg.on?'Assistente virtual ligada.':'Assistente virtual desligada.');$('ia').close();
   }catch(e){setStatus(e.message,true);}
   finally{saving=false;$('iaSalvar').disabled=false;}
