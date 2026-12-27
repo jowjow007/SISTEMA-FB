@@ -115,25 +115,46 @@ export async function buildInput(db,c,s,date=new Date()){
   'Conversa (da mais antiga para a mais recente):\n<<<\n'+lines.join('\n')+'\n>>>',
   'Escreva a próxima resposta da assistente virtual.'].join('\n\n')};
 }
-// Uma chamada ao Gemini, sem novas tentativas. Devolve {ok:true,out} ou {ok:false,motivo}.
-async function askGemini(env,input,fetcher){
+// Espera entre tentativas (o teste zera para não demorar).
+export const RETRY={waits:[2000,3000]};
+const MODEL_RE=/^[\w.-]{1,80}$/;
+const pause=ms=>ms>0?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
+// Uma chamada a um modelo. transient = vale tentar de novo (servidor ocupado ou sem resposta).
+async function callModel(env,model,input,fetcher){
  let r;
  try{
-  r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL)+':generateContent',{
-   method:'POST',headers:{'x-goog-api-key':env.GEMINI_API_KEY,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000),
+  r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+   method:'POST',headers:{'x-goog-api-key':env.GEMINI_API_KEY,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(15000),
    body:JSON.stringify({systemInstruction:{parts:[{text:INSTRUCTIONS}]},contents:[{role:'user',parts:[{text:input}]}],
     generationConfig:{maxOutputTokens:1024,candidateCount:1,temperature:0.3,responseMimeType:'application/json',
      responseSchema:{type:'OBJECT',properties:{resposta:{type:'STRING'},setor:{type:'STRING'},resumo:{type:'STRING'},encaminhar:{type:'BOOLEAN'},urgente:{type:'BOOLEAN'}},
       required:['resposta','setor','resumo','encaminhar','urgente']}}})});
- }catch{return {ok:false,motivo:'o Gemini não respondeu a tempo'};}
- if(!r.ok)return {ok:false,motivo:r.status===429?'limite do Gemini atingido':r.status===401||r.status===403?'chave do Gemini recusada':'Gemini indisponível ('+r.status+')'};
+ }catch{return {ok:false,transient:true,motivo:'o Gemini não respondeu a tempo'};}
+ if(!r.ok){
+  // A mensagem do Google ajuda a equipe a entender (ex.: "The model is overloaded"); não traz a chave.
+  let detalhe='';try{const e=(await r.json())?.error;detalhe=[e?.status,e?.message].filter(x=>typeof x==='string').join(': ').replace(/\p{Cc}/gu,' ').slice(0,140);}catch{}
+  const base=r.status===429?'limite do Gemini atingido':r.status===401||r.status===403?'chave do Gemini recusada':'Gemini indisponível';
+  return {ok:false,status:r.status,transient:r.status>=500,motivo:base+' ('+r.status+(detalhe?' '+detalhe:'')+')'};
+ }
  try{
   const d=await r.json(),cand=d?.candidates?.[0];
   if(d?.promptFeedback?.blockReason||cand?.finishReason!=='STOP'||!Array.isArray(cand?.content?.parts))return {ok:false,motivo:'resposta incompleta do Gemini'};
   const out=JSON.parse(cand.content.parts.filter(x=>!x?.thought&&typeof x?.text==='string').map(x=>x.text).join(''));
   if(!out||typeof out!=='object')return {ok:false,motivo:'resposta fora do formato'};
-  return {ok:true,out};
+  return {ok:true,out,model};
  }catch{return {ok:false,motivo:'resposta fora do formato'};}
+}
+// Até 3 chamadas ao modelo (nunca ao WhatsApp): servidor ocupado → espera e tenta de novo; se seguir
+// ocupado ou com limite atingido, usa o modelo reserva (GEMINI_FALLBACK_MODEL). Erro de chave ou de
+// formato não se repete. A resposta ao cliente continua sendo uma só.
+async function askGemini(env,input,fetcher){
+ const main=env.GEMINI_MODEL,spare=MODEL_RE.test(env.GEMINI_FALLBACK_MODEL||'')&&env.GEMINI_FALLBACK_MODEL!==main?env.GEMINI_FALLBACK_MODEL:null;
+ let r=await callModel(env,main,input,fetcher);
+ if(r.ok||!(r.transient||r.status===429))return r;
+ if(r.transient){await pause(RETRY.waits[0]);r=await callModel(env,main,input,fetcher);if(r.ok||!(r.transient||r.status===429))return r;}
+ if(spare){await pause(RETRY.waits[1]);const s=await callModel(env,spare,input,fetcher);return s.ok?s:{...s,motivo:r.motivo+'; reserva: '+s.motivo};}
+ if(r.transient){await pause(RETRY.waits[1]);r=await callModel(env,main,input,fetcher);}
+ return r;
 }
 // Linhas com [CONFIRA] ou [PREENCHA] ainda não foram conferidas pelo escritório: ficam de fora.
 export const usableInfo=info=>String(info||'').split('\n').filter(l=>!/\[(CONFIRA|PREENCHA)/i.test(l)).join('\n').trim();

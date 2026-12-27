@@ -29,6 +29,8 @@ FIXED = {
     "ANTHROPIC_SYNTHETIC_LAB_ENABLED": "false",
     "GEMINI_SYNTHETIC_LAB_ENABLED": "true",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    # Reserva da assistente virtual quando o principal responde "ocupado" (503) ou limite (26/12/2026).
+    "GEMINI_FALLBACK_MODEL": "gemini-3.1-flash-lite",
     # Atendimento aberto (26/12/2026): recebe de qualquer pessoa no número autorizado; a equipe
     # responde só dentro da janela de 24 h da Meta. Sem campanhas nem modelos.
     "OPEN_INBOX": "true",

@@ -4,12 +4,13 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import worker from '../../workers/whatsapp/worker.js';
-import {safeReply,usableInfo,CONV_MAX,INFO_MAX} from '../../workers/whatsapp/ai-auto.js';
+import {safeReply,usableInfo,CONV_MAX,INFO_MAX,RETRY} from '../../workers/whatsapp/ai-auto.js';
+RETRY.waits=[0,0];
 
 // Assistente virtual (fase 2a). Dados 100% fictícios; Gemini e Meta são falsos (nenhuma chamada externa real).
 let keySeq=0;
 const number='1234567890',TESTE='5534900000001',OUTRO='5534900000002',TERCEIRO='5534900000003';
-const GEMINI='https://generativelanguage.googleapis.com/v1beta/models/gemini-teste:generateContent';
+const GEMINI_BASE='https://generativelanguage.googleapis.com/v1beta/models/';
 function setup(extra={}){
  const kid='ia-fixture-'+(++keySeq);
  const sql=new DatabaseSync(':memory:');
@@ -33,8 +34,8 @@ function setup(extra={}){
   if(url.startsWith('https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents/users/')){
    const uid=url.split('/').at(-1);return Response.json({fields:{role:{stringValue:uid==='admin'?'admin':'membro'},acesso:{stringValue:'ativo'},nome:{stringValue:uid==='admin'?'Ana Teste':'Carla Teste'},tabs:{arrayValue:{values:[{stringValue:'fb-whatsapp'}]}}}});
   }
-  if(url===GEMINI){
-   st.gemini.push({headers:init.headers,body:JSON.parse(init.body)});
+  if(url.startsWith(GEMINI_BASE)&&url.endsWith(':generateContent')){
+   st.gemini.push({model:decodeURIComponent(url.slice(GEMINI_BASE.length).split(':')[0]),headers:init.headers,body:JSON.parse(init.body)});
    const next=st.replies.shift()??{resposta:'Olá! Sou a assistente virtual do escritório. Pode me contar o assunto?',setor:'indefinido',resumo:'Primeiro contato.',encaminhar:false,urgente:false};
    return next instanceof Response?next:reply(next);
   }
@@ -231,6 +232,44 @@ test('Assistente: no simulador responde dentro do sistema, sem a Meta; limite po
   }
   assert.equal(h.sql.prepare("SELECT count(*) n FROM wa_messages WHERE conversation_id=? AND author_uid='ia'").get(s.conversationId).n,CONV_MAX);
   assert.ok(h.sql.prepare("SELECT count(*) n FROM wa_audit WHERE action='ai_auto_conv_cap'").get().n>=1);
+  assert.equal(h.st.unexpected,0);
+ }finally{h.restore();}
+});
+
+test('Assistente: Gemini ocupado (503) tenta de novo e usa o modelo reserva; a nota mostra o motivo do Google',async()=>{
+ const h=setup({GEMINI_FALLBACK_MODEL:'gemini-reserva'});
+ try{
+  await h.turnOn();
+  const busy=()=>Response.json({error:{code:503,status:'UNAVAILABLE',message:'The model is overloaded. Please try again later.'}},{status:503});
+  // 1) Ocupado duas vezes no principal, reserva responde: vai a resposta da IA (não o recado padrão).
+  const a=await h.inbound(TESTE,'Vocês atuam em direito empresarial?');
+  h.st.replies.push(busy(),busy(),{resposta:'Sim! Atuamos em direito empresarial. A equipe vai continuar seu atendimento.',setor:'empresarial',resumo:'Pergunta sobre direito empresarial.',encaminhar:false,urgente:false});
+  await h.fire(a.queued);
+  assert.deepEqual(h.st.gemini.map(g=>g.model),['gemini-teste','gemini-teste','gemini-reserva']);
+  assert.equal(h.st.meta.length,1);assert.ok(h.st.meta[0].text.body.includes('Atuamos em direito empresarial'));
+  assert.equal(h.sql.prepare('SELECT state FROM wa_ai_runs WHERE trigger_id=?').get(a.id).state,'sent');
+  // 2) Tudo ocupado em outra conversa: três chamadas no máximo, recado padrão e nota com a mensagem do Google.
+  h.env.TEST_RECIPIENTS=TESTE+','+OUTRO;
+  const b=await h.inbound(OUTRO,'Oi');
+  h.st.replies.push(busy(),busy(),busy());
+  await h.fire(b.queued);
+  assert.equal(h.st.gemini.length,6);
+  assert.ok(h.st.meta[1].text.body.includes('Recebemos sua mensagem'));
+  const n=h.sql.prepare("SELECT body FROM wa_notes WHERE conversation_id=? AND author_uid='ia'").get(b.conversation_id).body;
+  assert.ok(n.includes('503 UNAVAILABLE: The model is overloaded'),n);assert.ok(n.includes('reserva:'),n);
+  assert.ok(!n.includes('chave-falsa'));
+  // 3) Chave recusada não se repete nem vai para a reserva.
+  h.env.TEST_RECIPIENTS=TESTE+','+OUTRO+','+TERCEIRO;
+  const c=await h.inbound(TERCEIRO,'Olá');
+  h.st.replies.push(Response.json({error:{code:403,status:'PERMISSION_DENIED',message:'API key not valid.'}},{status:403}));
+  await h.fire(c.queued);
+  assert.equal(h.st.gemini.length,7);
+  // 4) Limite (429) no principal vai direto para a reserva, sem esperar.
+  h.env.TEST_RECIPIENTS=TESTE+','+OUTRO+','+TERCEIRO+',5534900000004';
+  const d=await h.inbound('5534900000004','Bom dia');
+  h.st.replies.push(Response.json({error:{code:429,status:'RESOURCE_EXHAUSTED',message:'Quota exceeded.'}},{status:429}));
+  await h.fire(d.queued);
+  assert.deepEqual(h.st.gemini.slice(7).map(g=>g.model),['gemini-teste','gemini-reserva']);
   assert.equal(h.st.unexpected,0);
  }finally{h.restore();}
 });
