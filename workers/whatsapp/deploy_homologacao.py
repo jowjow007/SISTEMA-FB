@@ -32,6 +32,11 @@ FIXED = {
     # Atendimento aberto (26/12/2026): recebe de qualquer pessoa no número autorizado; a equipe
     # responde só dentro da janela de 24 h da Meta. Sem campanhas nem modelos.
     "OPEN_INBOX": "true",
+    # Assistente virtual (26/12/2026): o código fica disponível, mas começa desligado (a administração liga
+    # na tela). Com o Gemini gratuito, responde só aos números de teste e ao simulador. AI_ALLOW_ALL só
+    # vira "true" depois de o escritório confirmar que a conta do Gemini é paga.
+    "AI_AUTO_ENABLED": "true",
+    "AI_ALLOW_ALL": "false",
 }
 # Número do financeiro registrado na API oficial em 26/12/2026 (conta nova do WhatsApp Business).
 PHONE_ID = "1457957514075499"

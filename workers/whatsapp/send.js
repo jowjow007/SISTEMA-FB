@@ -97,6 +97,30 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',r.mid).first();
   return finish(db,u,r.mid,await post(env,textPayload(r.c.phone,sent.body),fetcher),'test_send');
 }
+// Virtual assistant (ai-auto.js): same allowlist, real inbound and 24 h window as a person, plus
+// atomically: nobody took the conversation, the trigger is still the latest client message, nobody from
+// the team answered after it, and one reply per client message (id ia-<message>). Never resent.
+export async function sendAuto(db,env,c,body,triggerId,fetcher=fetch){
+  if(!allowedTest(env,c)||typeof body!=='string'||!body||body.length>4096||typeof triggerId!=='string')return {state:'blocked'};
+  const at=Date.now(),mid='ia-'+triggerId;
+  await db.batch([
+    stmt(db,`INSERT OR IGNORE INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status,author_uid)
+      SELECT ?,c.id,'out','text',?,?,'pending','ia' FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+      JOIN wa_messages t ON t.id=? AND t.conversation_id=c.id AND t.direction='in' AND t.provider_id LIKE 'wamid.%'
+      WHERE c.id=? AND c.phone_number_id=? AND ct.phone=? AND c.status<>'resolved' AND c.assigned_uid IS NULL
+      AND c.last_inbound<=? AND c.last_inbound>?
+      AND (SELECT id FROM wa_messages WHERE conversation_id=c.id AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1)=t.id
+      AND NOT EXISTS(SELECT 1 FROM wa_messages h WHERE h.conversation_id=c.id AND h.direction='out' AND h.created_at>=t.created_at
+        AND coalesce(h.author_uid,'')<>'ia' AND h.status<>'historico')`,
+      mid,body,at,triggerId,c.id,c.phone_number_id,c.phone,at,at-86400000),
+    stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at)
+      SELECT ?,conversation_id,id,'pending',? FROM wa_messages WHERE id=? AND author_uid='ia' AND status='pending'`,mid,at,mid)
+  ]);
+  const claimed=await stmt(db,"UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending'",mid).run();
+  if(!claimed.meta.changes)return {state:'blocked'};
+  const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',mid).first();
+  return finish(db,{uid:'ia'},mid,await post(env,textPayload(c.phone,sent.body),fetcher),'ai_send');
+}
 // Attachment or voice note (26/12/2026). Same safeguards as text; the office copy goes to R2 first.
 // input: {requestId, mime, name, caption, voice, prefix, bytes:ArrayBuffer}
 export async function sendMedia(db,env,u,c,input,fetcher=fetch){

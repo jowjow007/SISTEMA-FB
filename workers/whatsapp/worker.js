@@ -9,6 +9,7 @@ import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
 import {historyApi} from './history.js';
+import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
@@ -59,7 +60,11 @@ async function processEvent(env,eventId){
   if(env.STAGE!=='homologacao')throw Error('Wrong stage');
   const payload=sanitizedMeta(JSON.parse(e.payload),env.META_PHONE_NUMBER_ID,allowed);
   const media=[];
-  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);}
+  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){
+    await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);
+    // Assistente virtual: só agenda a conferência (fila com atraso). Falha aqui não atrapalha o recebimento.
+    try{await scheduleAuto(env,m.id);}catch{}
+  }
   for(const entry of payload.entry||[])for(const change of entry.changes||[]){
     const v=change.value;if(v?.metadata?.phone_number_id!==env.META_PHONE_NUMBER_ID)continue;
     for(const s of v.statuses||[])if(['sent','delivered','read','failed'].includes(s.status)){
@@ -97,7 +102,7 @@ export default {
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
-    await ensureInbox(db);
+    await ensureInbox(db);await ensureAi(db);
     if(p==='/api/meta-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await metaCheck(env));}
     if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
@@ -111,11 +116,14 @@ export default {
       const name=text(b.name,80)||'Cliente simulado',digits=String(b.phone??'').replace(/\D/g,''),body=text(b.body,2000);
       if(!body)return respond({error:'Escreva a mensagem do cliente simulado.'},400);
       if(!/^\d{10,13}$/.test(digits))return respond({error:'WhatsApp simulado: DDD + número (10 a 13 dígitos).'},400);
-      await persistInbound(db,{id:'sim.'+uuid(),phone:'sim:'+digits,name:name.replace(/[<>\p{Cc}]/gu,''),kind:'text',body,mediaId:null,at:now()},SIMULATOR);
+      const simId='sim.'+uuid();
+      await persistInbound(db,{id:simId,phone:'sim:'+digits,name:name.replace(/[<>\p{Cc}]/gu,''),kind:'text',body,mediaId:null,at:now()},SIMULATOR);
+      let ia=null;try{const d=await scheduleAuto(env,simId);if(d)ia=Math.max(1,Math.round(d/60));}catch{}
       const conv=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone=? AND c.phone_number_id=?','sim:'+digits,SIMULATOR).first();
-      await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id});
+      await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id,ia});
     }
     if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
+    if(p==='/api/wa/ia'){const {status,value}=await aiApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
@@ -195,5 +203,5 @@ export default {
     return respond({error:'Rota não encontrada'},404);
   }catch{return respond({error:'Falha ao processar solicitação'},500);}
  },
- async queue(batch,env){for(const msg of batch.messages){try{if(msg.body?.media)await storeInbound(env,String(msg.body.media));else await processEvent(env,msg.body.eventId);msg.ack();}catch{msg.retry();}}}
+ async queue(batch,env){for(const msg of batch.messages){try{if(msg.body?.media)await storeInbound(env,String(msg.body.media));else if(msg.body?.ai)await runAuto(env,String(msg.body.ai));else await processEvent(env,msg.body.eventId);msg.ack();}catch{msg.retry();}}}
 };

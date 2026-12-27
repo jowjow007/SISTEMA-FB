@@ -4,6 +4,7 @@
 import {createSacUI} from './sac-ui.js';
 import {createMediaUI,createRecorder,ACCEPT,fileType,fmtSize} from './midia-ui.js';
 import {createHistoryUI} from './historico-ui.js';
+import {createIaUI} from './ia-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const SVGNS='http://www.w3.org/2000/svg';
@@ -35,7 +36,7 @@ let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[]
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
 // Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
-let limite=100,keepScroll=null,hist=null;
+let limite=100,keepScroll=null,hist=null,ia=null;
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
@@ -176,8 +177,8 @@ function renderTimeline(data){
   const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
   const m=it.m;
   if(it.n){const w=el('div','nota'),b=el('div','nota-caixa'),top=el('div','nota-topo'),l=el('span');l.append(icon('nota'),'Nota interna · '+(data.people[m.author_uid]||'Equipe')+' (não enviada ao cliente)');top.append(l,el('span','',clock(m.created_at)));b.append(top,el('p','',m.body));w.append(b);nodes.push(w);continue;}
-  const inn=m.direction==='in',old=m.status==='historico',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')),b=el('div','bolha');
-  if(!inn){const a=el('div','bolha-autor');a.append(icon('pessoa'),old?'Celular antigo':data.people[m.author_uid]||'Equipe');b.append(a);}
+  const inn=m.direction==='in',old=m.status==='historico',bot=!inn&&m.author_uid==='ia',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')+(bot?' ia':'')),b=el('div','bolha');
+  if(!inn){const a=el('div','bolha-autor');a.append(icon(bot?'brilho':'pessoa'),old?'Celular antigo':data.people[m.author_uid]||(bot?'Assistente virtual':'Equipe'));b.append(a);}
   if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
@@ -379,6 +380,8 @@ function openNumbers(){
  if(meta.simulator){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Simulador'),el('small','','Para testar o atendimento sem sair do sistema'));r.append(t,selo('teste','Só administração'));box.append(r);}
  if(me.role==='admin'&&meta.numbers[0]?.connected){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Conversas do celular antigo'),el('small','','Traz o backup do WhatsApp antigo para o histórico de cada contato'));
   r.append(t,button('Importar',()=>{$('numeros').close();hist.open();}));box.append(r);}
+ if(me.role==='admin'){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Assistente virtual (IA)'),el('small','','Responde quando a equipe não responde a tempo'));
+  r.append(t,button('Configurar',()=>{$('numeros').close();ia.open();}));box.append(r);}
  box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o do financeiro), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
  $('numeros').showModal();
 }
@@ -394,7 +397,7 @@ async function simulate(text){
   const step=(ico,t)=>{const s=el('div','sim-passo');s.append(icon(ico),t);return s;};
   const go=el('button','btn-escuro pequeno','Abrir conversa no atendimento →');go.type='button';
   go.addEventListener('click',async()=>{$('simulador').close();if(view==='minhas'||view==='resolvidas')view='aguardando';sector='todos';await refresh().catch(()=>{});select(r.conversationId);});
-  box.replaceChildren(title,step('caixa','Entrou no atendimento, na fila e sem responsável.'),step('mao','Quem responder primeiro fica com a conversa (ou alguém puxa para si).'),step('brilho','A resposta automática da IA entra na próxima etapa.'),go);box.hidden=false;
+  box.replaceChildren(title,step('caixa','Entrou no atendimento, na fila e sem responsável.'),step('mao','Quem responder primeiro fica com a conversa (ou alguém puxa para si).'),step('brilho',r.ia?'Se ninguém responder em '+(r.ia===1?'1 minuto':r.ia>=60?(r.ia===60?'1 hora':r.ia/60+' horas'):r.ia+' minutos')+', a assistente virtual responde.':'A assistente virtual está desligada (ligue em Números do escritório).'),go);box.hidden=false;
   refresh().catch(()=>{});
  }catch(e){setStatus(e.message,true);}finally{$('simEnviar').disabled=false;}
 }
@@ -527,7 +530,8 @@ async function start(){
   sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch:selEpoch})});
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
-  bind();hist.bind();
+  ia=createIaUI({$,api,setStatus});
+  bind();hist.bind();ia.bind();
   firebase.onAuthStateChanged(auth,async user=>{
    clear();const e=epoch;if(!user)return;
    try{
