@@ -1421,3 +1421,12 @@ Duas pessoas usando ao mesmo tempo veem as mudanças uma da outra sem recarregar
 - v397 (Juntar repetidos): passo novo "CPF/CNPJ escrito no nome" (passa o número válido para o campo CPF/CNPJ, limpa o nome e o nome nas fichas de arquivo; com Desfazer) e grupos "Nomes parecidos" nos clientes (desmarcados; erro de digitação, nome abreviado, "e outros", "(vítima)"; caixinha "não é o mesmo" por cadastro em qualquer grupo).
 
 - v400 (Organizar › 7): liga ao processo os arquivos soltos pela pasta (outros arquivos da mesma pasta/pasta de cima já num único processo) e pela parte contrária citada no texto (rota nova do Worker /textos/termos, só admin; colar worker.js v400 no Cloudflare). Pasta genérica, banco/financeira e sinais que discordam vêm desmarcados; órgão público não é usado.
+
+## 18. FB SAC — WhatsApp do escritório (`tools/fb-sac/`)
+
+Central de atendimento do WhatsApp (API oficial da Meta), aberta como aba do portal com o login do próprio portal.
+
+- **Não editar à mão:** `tools/fb-sac/` e `novo/tools/fb-sac/` são gerados a partir do ramo `feature/fb-whatsapp-ai` por `py -3 tools/whatsapp/montar_portal.py <raiz do portal>`. Detalhes em `workers/whatsapp/HOMOLOGACAO.md` daquele ramo.
+- **Servidor:** Worker `portal-fb-whatsapp-dev` (implantado pelo próprio ramo). Ele confere o login do portal e decide quem entra; a tela não guarda nenhuma credencial.
+- **Aba:** Administração › Abas › nova aba "FB SAC", url `tools/fb-sac/index.html`. Liberar em Editar abas para quem atende. O admin entra sempre; membro e gestor só com a aba (gestor entra como Gestão no FB SAC). Tirar a aba corta o acesso na hora.
+- Sem regra nova no Firestore: o servidor lê só o cadastro da própria pessoa e o catálogo de abas, com o login dela.

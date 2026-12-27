@@ -14,7 +14,7 @@
 
   // ícone Lucide de cada ferramenta (pasta) ou item promovido (pasta|destino) — PROMPT seção 3
   var ICONE = {
-    'minhas-anotacoes': 'notebook-pen', 'chat': 'messages-square', 'gmail': 'mail', 'conferencia-emails': 'mail-check',
+    'minhas-anotacoes': 'notebook-pen', 'chat': 'messages-square', 'gmail': 'mail', 'conferencia-emails': 'mail-check', 'fb-sac': 'message-square-text',
     'agenda-teste': 'calendar-clock', 'matriz-demandas': 'git-branch', 'peticoes': 'file-pen-line', 'documentos': 'files', 'contratos': 'file-signature',
     'calculadoras': 'calculator', 'assistente-ia': 'sparkles', 'sistemas': 'external-link',
     'condominios|consultar': 'contact-round', 'condominios|notificacao': 'file-warning', 'condominios|sessoes': 'gavel',
@@ -29,6 +29,7 @@
   var INTRO = {
     'minhas-anotacoes': 'Suas listas, anotações e as tarefas enviadas e recebidas.',
     'chat': 'Conversas da equipe, com arquivos, áudios e tarefas.',
+    'fb-sac': 'Atendimento dos clientes pelo WhatsApp do escritório.',
     'gmail': 'Sua caixa de e-mail do escritório, sem sair do portal.',
     'conferencia-emails': 'E-mails que chegam ao escritório: quem responde, o que falta e o histórico.',
     'agenda-teste': '',   // cada seção da Agenda tem a própria descrição, logo abaixo das abas
