@@ -433,6 +433,41 @@
     } catch (e) { return S.estado[tabId] || ''; }
   }
 
+  // ---------------------------------------------------------------- Administração: seção aberta pela pílula (28/12/2026)
+  // Senhas, Segurança, Computadores, Intimações, Assinaturas e Integrações são outras ferramentas. Abertas pela pílula da
+  // Administração, a página continua "dentro" da Administração: o cabeçalho mantém o título e a pílula (com a seção acesa,
+  // para ir de uma seção a outra sem voltar) e a lateral mantém Administração acesa. Acaba ao abrir outra página ou ao tocar
+  // num item da lateral; andar dentro da própria ferramenta (ex.: de uma intimação para o processo) continua na Administração
+  // (a Agenda, por exemplo, abre na aba Agenda e só depois vai para Publicações). Não muda permissão nenhuma: a seção abre
+  // pelo mesmo botão da lateral.
+  var ADM_CTX = null;
+  function admCtx() {
+    var c = ADM_CTX, p = P(); if (!c || !p) return null;
+    if (p.ativa() !== c.tabId) { if (Date.now() - c.desde > 1500) ADM_CTX = null; return null; }
+    return c;
+  }
+  window.__fbAdmCtx = {
+    // m = o botão da lateral que abre a seção; info = { rot, botao (o da pílula), semAbas }
+    abrir: function (m, info) {
+      ADM_CTX = null;
+      var tabId = m.dataset.vgTab || m.dataset.tabId || '';
+      pelaArea = true;   // aberta pela Administração: não abre (nem lembra aberta) a área da lateral onde a ferramenta mora
+      try { m.click(); } finally { pelaArea = false; }
+      if (tabId && tabId !== '__admin__' && tabId !== '__home__') ADM_CTX = { tabId: tabId, d: m.dataset.vgDest || '', rot: info.rot || '', botao: info.botao || null, semAbas: !!info.semAbas, desde: Date.now() };
+      marcar();
+      if (window.__fbPonte) window.__fbPonte.sincronizar();
+    },
+    atual: function () { return admCtx(); }
+  };
+  // tocar num item da lateral (abrir outra página, Início, favorito, Todas as páginas) sai da Administração
+  document.addEventListener('click', function (ev) {
+    if (!ADM_CTX || !ev.isTrusted) return;
+    var t = ev.target && ev.target.closest ? ev.target.closest('#tabstrip .tab-btn, #tabstrip .vg-home, #tabstrip .vg-fixo-proxy, #tabstrip .rt-area-cab') : null;
+    if (!t) return;
+    ADM_CTX = null;
+    setTimeout(marcar, 0);
+  }, true);
+
   // ---------------------------------------------------------------- marcação, "onde estou", endereço
   function infoAtual() {
     var p = P(); if (!p) return null;
@@ -460,6 +495,11 @@
     lista.querySelectorAll('.vg-fav-item').forEach(function (b) {
       trocar(b, !!i.f && b.dataset.chave === chave(i.f, i.d));
     });
+    // seção aberta pela pílula da Administração: a lateral continua com Administração acesa
+    if (admCtx()) {
+      document.querySelectorAll('#tabstrip .tab-btn.active').forEach(function (b) { if (b.dataset.tabId !== '__admin__') b.classList.remove('active'); });
+      var ba = document.querySelector('#tabstrip .tab-btn[data-tab-id="__admin__"]'); if (ba) trocar(ba, true);
+    }
     // categoria da página aberta fica aberta
     aplicarAberturas();
     aplicarRecolhidos();
@@ -473,6 +513,7 @@
         var promo = i.f ? promovidoDe(i.f, i.d) : null;
         var base = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
         txt = det && det !== base ? base + ' › ' + det : base;
+        var ca = admCtx(); if (ca) txt = 'Administração › ' + ca.rot;
       }
       if (el.textContent !== txt) el.textContent = txt;
     }
@@ -484,6 +525,7 @@
   function infoCabecalho(i) {
     if (!i || i.home) return { home: true };
     if (i.tabId === '__admin__') return { cat: 'Administração do portal', rot: 'Administração', chave: '__admin__', admin: true };
+    var ca = admCtx(); if (ca) return { cat: 'Administração do portal', rot: 'Administração', det: ca.rot, chave: '__admin__', f: i.f, admin: true };
     var promo = i.f ? promovidoDe(i.f, i.d) : null;
     if (!promo && i.f && SO_PROMOVIDOS[i.f]) promo = promovidos(i.f)[0];
     var cat = null;
@@ -672,7 +714,7 @@
 
   // estrela: favoritar a página aberta (ferramenta inteira e/ou o destino interno)
   function opcoesEstrela() {
-    var i = infoAtual(); if (!i || i.home || !i.f || INATIVAS[i.f]) return [];
+    var i = infoAtual(); if (!i || i.home || !i.f || INATIVAS[i.f] || admCtx()) return [];
     var r = [], promo = promovidoDe(i.f, i.d) || (SO_PROMOVIDOS[i.f] ? promovidos(i.f)[0] : null);
     if (temItemPrincipal(i.f) && !promo) r.push({ k: chave(i.f, ''), rot: i.rotAba, tipo: 'Ferramenta inteira' });
     if (promo) r.push({ k: chave(i.f, promo.d), rot: promo.rot, tipo: 'Página' });

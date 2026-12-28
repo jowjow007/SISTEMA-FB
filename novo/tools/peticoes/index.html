@@ -406,7 +406,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
     <!-- exportar -->
     <div class="card">
       <h2>Exportar</h2>
-      <p class="desc">O Google Docs cria o documento já com o timbrado do escritório, para os ajustes finais. O PDF usa a impressão do navegador.</p>
+      <p class="desc">O Google Docs cria o documento já com o timbrado do escritório, para os ajustes finais. O PDF usa a impressão do navegador.<span id="editor-desc" hidden> O editor de Petições abre a peça no próprio portal, para ajustar ali mesmo.</span></p>
       <p class="section-lbl">Nome do arquivo (POP 008/2023)</p>
       <div class="grid2">
         <div class="field"><label><span class="so-peticao">Autor</span><span class="so-parecer">Interessado</span><span class="so-notificacao">Notificante</span><span class="so-termo">Parte 1</span></label><input id="nom-autor" class="nom-in"></div>
@@ -419,6 +419,10 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
         <button class="btn green" id="btn-docs">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:5px;"><path d="M14 2H6a2 2 0 0 0-2 2h12a2 2 0 0 0 2-2V8z"/><polyline fill="none" stroke="#fff" stroke-width="2" points="14 2 14 8 20 8"/></svg>
           Criar no Google Docs
+        </button>
+        <button class="btn secondary" id="btn-editor" hidden title="Abre a peça no editor de Petições do portal, para ajustar ali (revisão, aprovação e PDF)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          Abrir no editor de Petições
         </button>
         <button class="btn secondary" id="btn-pdf">Imprimir / PDF</button>
         <button class="btn secondary small" id="btn-limpar">Limpar</button>
@@ -1577,6 +1581,144 @@ function buildBody(d){
     return '';
   }).join('');
 }
+
+// ══ ABRIR NO EDITOR DE PETIÇÕES (tools/redacao) ═══════════════
+// 28/12/2026: a mesma peça da prévia vira o texto do editor de Petições, com os estilos dele (numeração, alíneas, I –, I.1 —
+// e quebra de página feitas pelo editor). Onde a numeração do editor não bateria com a do Formatador, o número vai escrito.
+// Nada é gravado aqui: o editor abre a janela "Nova petição" já preenchida e a pessoa escolhe o cliente e cria.
+var ROMANO_SECAO_RE = /^([IVXLC]+)\s+[—–-]\s+(.+)$/, ROMANO_SUB_RE = /^([IVXLC]+)\.(\d+(?:\.\d+)*)\s+[—–-]\s+(.+)$/;
+function htmlParaEditor(d){
+  var P = function(est, html){ return '<p data-estilo="'+est+'">'+(html||'')+'</p>'; };
+  var ricoEd = function(texto, negrito){
+    return trechos(texto, negrito).map(function(p){
+      if(p.url) return esc(p.t) + (p.url !== p.t ? ' (' + esc(p.url) + ')' : '');
+      return p.b ? '<strong>'+esc(p.t)+'</strong>' : esc(p.t);
+    }).join('');
+  };
+  var assina = function(s, traco){
+    var l = [(traco ? '_______________________________________<br>' : '') + '<strong>'+esc(String(s.nome||'').toUpperCase())+'</strong>'];
+    if(rotuloDoc(s)) l.push(traco ? esc(rotuloDoc(s)) : '<strong>'+esc(rotuloDoc(s))+'</strong>');
+    linhasFuncao(s).forEach(function(f){ l.push(esc(f)); });
+    return P('centro') + P('centro', l.join('<br>'));
+  };
+  // contadores do editor (mesma lógica do CSS dele), para conferir com os números do Formatador
+  var c = {par:0, sec:0, sub:0, al:0}, quebrou = false, h = [], imgs = 0;
+  var quebra = function(){ if(quebrou) return; h.push('<div data-quebra="" data-reiniciar="true"></div>'); c = {par:0, sec:0, sub:0, al:0}; quebrou = true; };
+  // mantem = o editor não recomeça o a), b), c) (alínea, quadro do título, imagem, tabela); parágrafos e títulos I – recomeçam
+  var por = function(html, mantem){ if(!mantem) c.al = 0; quebrou = false; h.push(html); };
+  montarBlocos(d).forEach(function(b){
+    switch(b.t){
+      case 'ender':    if(b.quebra) quebra(); por(P('ender', b.linhas.map(esc).join('<br>'))); break;
+      case 'processo': if(b.quebra) quebra(); por(P('esquerda', '<strong>Autos nº.</strong> '+esc(b.texto)+'.')); break;
+      case 'qualif':   por(P('semnum', (b.q.nome?'<strong>'+esc(b.q.nome)+'</strong>':'')+esc(b.q.resto)+esc(b.q.sufixo))); break;
+      case 'titulo':   por('<h1>'+esc(b.texto)+(b.sub?'<br>'+esc(b.sub):'')+'</h1>', true); break;
+      case 'abertura': if(!b.semQuebra) quebra(); por('<h1>'+esc(b.texto)+'</h1>', true); break;
+      case 'secao': {
+        var ms = String(b.texto).match(ROMANO_SECAO_RE);
+        if(ms && ms[1] === roman(c.sec + 1)){ c.sec++; c.sub = 0; por('<h2>'+esc(ms[2])+'</h2>'); }
+        else por(P('esquerda', '<strong>'+esc(b.texto)+'</strong>'));
+        break;
+      }
+      case 'subsecao': {
+        var mu = String(b.texto).match(ROMANO_SUB_RE);
+        if(mu && mu[1] === roman(c.sec) && mu[2] === String(c.sub + 1)){ c.sub++; por('<h3>'+esc(mu[3])+'</h3>'); }
+        else por(P('esquerda', '<strong>'+esc(b.texto)+'</strong>'));
+        break;
+      }
+      case 'p':
+        if(b.n){
+          if(b.n === c.par + 1){ c.par++; por(P('corpo', ricoEd(b.texto))); }
+          else por(P('esquerda', '<strong>'+b.n+'.</strong> '+ricoEd(b.texto)));
+        } else por(P(b.semRecuo ? 'esquerda' : 'semnum', ricoEd(b.texto, b.negrito)));
+        break;
+      case 'cit':      por(P('semnum', ricoEd(b.texto))); break;
+      case 'alinea':
+      case 'pedido':
+        if(b.letra === alinea(c.al)){ por(P('alinea', ricoEd(b.texto)), true); c.al++; }
+        else por(P('esquerda', '<strong>'+esc(b.letra)+'</strong> '+ricoEd(b.texto)));
+        break;
+      case 'subalinea':
+      case 'subpedido': {
+        // o editor não tem segundo nível: o subitem vai na linha de baixo do pedido (sem quebrar a sequência a), b), c))
+        var linha = '<strong>'+esc(b.letra)+'</strong> '+ricoEd(b.texto), ult = h[h.length-1] || '';
+        if(c.al && /^<p data-estilo="alinea">/.test(ult)) h[h.length-1] = ult.replace(/<\/p>$/, '<br>'+linha+'</p>');
+        else por(P('esquerda', linha));
+        break;
+      }
+      case 'fonte':    por(P('esquerda', ricoEd(b.texto))); break;
+      case 'imagem': {
+        var im = imagensPeticao[b.n];
+        // imagens entram até ~700 KB somadas (a primeira gravação do editor vai inteira ao banco); as demais ficam marcadas
+        if(im && im.url && /^data:image\//.test(im.url) && imgs + im.url.length < 700000){ imgs += im.url.length; por('<img src="'+im.url+'" alt="">', true); }
+        else por(P('centro', '<em>[INSERIR AQUI A IMAGEM'+(b.n?' '+b.n:'')+' DO DOCUMENTO ORIGINAL]</em>'));
+        break;
+      }
+      case 'espaco':   por(P('esquerda')); break;
+      case 'aposSig':  por(P('esquerda') + P('esquerda')); break;
+      case 'formula':
+      case 'centro':   por(P('centro', '<strong>'+esc(b.texto)+'</strong>')); break;
+      case 'tabela':
+        por('<table><tbody>'+b.linhas.map(function(r, ri){
+          var cab = ri === 0 && !r.some(function(x){ return /R\$|\d/.test(x); }), tg = cab ? 'th' : 'td';
+          return '<tr>'+r.map(function(x){ return '<'+tg+'>'+P('esquerda', esc(x))+'</'+tg+'>'; }).join('')+'</tr>';
+        }).join('')+'</tbody></table>', true);
+        break;
+      case 'rotulo':   por(P('esquerda', '<strong>'+esc(b.rot)+'</strong>'+ricoEd(b.texto))); break;
+      case 'dest':     por(P('esquerda', b.linhas.map(function(l, k){ return k ? esc(l) : '<strong>'+esc(l)+'</strong>'; }).join('<br>'))); break;
+      case 'protocolo':
+        por(P('esquerda') + '<table><tbody><tr><td>' + P('centro', '<strong>'+esc(b.titulo)+'</strong>') + b.linhas.map(function(l){ return P('esquerda', esc(l)); }).join('') + '</td></tr></tbody></table>');
+        break;
+      case 'fech':     por(P('esquerda') + P('centro', b.parecer ? 'É o parecer,<br>salvo melhor juízo.' : 'Nestes Termos,<br>Pede Deferimento.')); break;
+      case 'local':    por((b.termo ? P('esquerda') : '') + P('centro', esc(b.texto))); break;
+      case 'parte':    por(P('esquerda', '<strong>'+esc(String(b.rot).toUpperCase())+'</strong>') + P('esquerda', ricoEd(b.texto))); break;
+      case 'clausula': por(P('esquerda', (b.n||b.tit ? '<strong>'+esc((b.n ? b.n+' ' : '')+b.tit)+'</strong> ' : '')+ricoEd(b.texto))); break;
+      case 'sigTermo': por(P('esquerda') + b.lista.map(function(s){ return assina(s, true); }).join('')); break;
+      case 'sig':      por(b.lista.map(function(s){ return assina(s, false); }).join('')); break;
+    }
+  });
+  return h.join('');
+}
+// o portal (quando o Formatador está aberto dentro dele) e a aba Petições, se a pessoa tem acesso
+function portalPai(){ try { return window.parent !== window && window.parent.__fbPortal ? window.parent.__fbPortal : null; } catch(e){ return null; } }
+function abaEditorPeticoes(){
+  var P = portalPai(); if(!P || !P.abas) return null;
+  var t = P.abas().filter(function(a){ return /(^|\/)tools\/redacao\//.test(a.url || ''); })[0];
+  return t && P.permitida(t.id) ? t : null;
+}
+function mostrarBotaoEditor(){
+  var ok = !!abaEditorPeticoes(), b = document.getElementById('btn-editor'), s = document.getElementById('editor-desc');
+  if(b && b.hidden === ok) b.hidden = !ok;
+  if(s && s.hidden === ok) s.hidden = !ok;
+}
+mostrarBotaoEditor(); setTimeout(mostrarBotaoEditor, 1500);
+window.addEventListener('focus', mostrarBotaoEditor);
+document.addEventListener('visibilitychange', function(){ if(!document.hidden) mostrarBotaoEditor(); });
+document.getElementById('btn-editor').addEventListener('click', function(){
+  var btn = this, status = document.getElementById('export-status');
+  status.style.display = 'block'; status.style.color = 'var(--muted)';
+  var P = portalPai(), t = abaEditorPeticoes();
+  if(!P || !t){ btn.hidden = true; status.textContent = 'O editor de Petições não está liberado para você. Peça ao administrador.'; status.style.color = 'var(--err)'; return; }
+  var d = coletar(), html = htmlParaEditor(d);
+  if(!html.replace(/<[^>]*>/g, '').replace(/[\s_]+/g, '').length){ status.textContent = 'Preencha a peça primeiro: o editor recebe o que está na prévia.'; status.style.color = 'var(--err)'; return; }
+  var dados = { de: 'formatador', titulo: nomeArquivo(d).slice(0, 200), modelo: modoAtual(), html: html,
+    cliente: (document.getElementById('nom-autor').value || '').trim().slice(0, 120), fbo: d.timbrado === 'fbo' };
+  btn.disabled = true;
+  status.textContent = 'Abrindo o editor de Petições…';
+  P.selectTab(t.id);
+  var fim = Date.now() + 30000;
+  (function entregar(){
+    var f = null, w = null;
+    try { f = P.quadro(t.id); w = f && f.contentWindow; } catch(e){}
+    var fn = null; try { fn = w && w.__redacaoImportar; } catch(e){}
+    if(typeof fn === 'function' && fn(dados) !== false){
+      btn.disabled = false;
+      status.textContent = '✓ Peça enviada ao editor de Petições: lá, escolha o cliente e clique em “Criar e abrir”.'; status.style.color = 'var(--ok)';
+      return;
+    }
+    if(Date.now() > fim){ btn.disabled = false; status.textContent = '✗ O editor de Petições não abriu a tempo. Tente de novo.'; status.style.color = 'var(--err)'; return; }
+    setTimeout(entregar, 250);
+  })();
+});
 
 // ══ EXPORTAR GOOGLE DOCS ══════════════════════════════════════
 document.getElementById('btn-docs').addEventListener('click', async function(){

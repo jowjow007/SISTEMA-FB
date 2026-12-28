@@ -610,17 +610,36 @@
     $('m-ok').onclick = function(){ const a = lerAssinantes(); feito = true; salvarModelo(m); fim(); aplicarModelo(m, a); };
   };
 
-  function janelaNova(){
-    const f = janela('<h2>Nova petição</h2>' +
+  // imp = peça vinda do Formatador (o texto já vem pronto, com os estilos daqui): a janela abre preenchida
+  function janelaNova(imp){
+    imp = imp && imp.html ? imp : null;
+    const f = janela('<h2>' + (imp ? 'Nova petição vinda do Formatador' : 'Nova petição') + '</h2>' +
+      (imp ? '<p style="font-size:.84rem;margin:0 0 12px;">A peça do Formatador entra pronta, com a numeração e os estilos do escritório. Escolha o cliente e o processo (para guardar o PDF no processo depois) e clique em <b>Criar e abrir</b>.' +
+        (imp.fbo ? ' O editor usa o timbrado Fonseca e Braga; o timbrado FBO continua só no Formatador.' : '') + '</p>' : '') +
       '<label class="campo">Título<input id="n-tit" maxlength="200" placeholder="Ex.: Contestação — Maria x Banco"></label>' +
-      '<label class="campo">Tipo<select id="n-tipo">' + Object.keys(NOME_MODELO).map(function(k){ return '<option value="' + k + '">' + esc(NOME_MODELO[k]) + (k === 'livre' ? ' (página em branco)' : ' (com a estrutura do Formatador)') + '</option>'; }).join('') + '</select></label>' +
+      '<label class="campo">Tipo<select id="n-tipo">' + Object.keys(NOME_MODELO).map(function(k){ return '<option value="' + k + '">' + esc(NOME_MODELO[k]) + (imp ? '' : (k === 'livre' ? ' (página em branco)' : ' (com a estrutura do Formatador)')) + '</option>'; }).join('') + '</select></label>' +
       camposCliente('n', 'Sem cliente (modelo ou uso interno)') +
       '<div id="n-assins"></div>' +
       '<div class="rodape"><button class="btn sec" id="n-cancela">Cancelar</button><button class="btn" id="n-ok">Criar e abrir</button></div>');
     const esc_ = escolhaCliente('n', '', '');
     $('n-tit').focus();
+    if (imp) {
+      $('n-tit').value = imp.titulo; $('n-tipo').value = imp.modelo;
+      // o nome do autor já procura o cliente (a pessoa escolhe na lista); na 1ª abertura do editor a lista ainda está chegando
+      if (imp.cliente) {
+        const campo = $('n-cli'); campo.value = imp.cliente;
+        const ate = Date.now() + 20000;
+        (function procurar(){
+          if (!document.body.contains(campo) || campo.value !== imp.cliente) return;   // janela fechada ou a pessoa já digitou
+          if (LISTA_CLI.length) { campo.oninput(); return; }
+          if (Date.now() < ate) setTimeout(procurar, 300);
+        })();
+      }
+      $('n-cli').focus();
+    }
     $('n-tipo').onchange = function(){
       const m = this.value;
+      if (imp) return;   // a peça já traz as assinaturas
       if (m === 'livre') { $('n-assins').innerHTML = ''; return; }
       carregarAssinantes().then(function(){ if ($('n-tipo') && $('n-tipo').value === m) $('n-assins').innerHTML = htmlAssinantes(m); });
     };
@@ -628,20 +647,44 @@
     $('n-ok').onclick = function(){
       const tit = $('n-tit').value.trim();
       if (!tit) { toast('Dê um título à petição.'); $('n-tit').focus(); return; }
-      const cli = esc_.cli(), caso = esc_.caso(), modelo = $('n-tipo').value, assins = modelo === 'livre' ? [] : lerAssinantes();
+      const cli = esc_.cli(), caso = esc_.caso(), modelo = $('n-tipo').value, assins = (imp || modelo === 'livre') ? [] : lerAssinantes();
       this.disabled = true;
       db.collection('peticoes').add({
         titulo: tit.slice(0, 200), clienteId: cli, clienteNome: cli ? nomeCli(cli).slice(0, 200) : '', casoId: caso, casoTitulo: caso ? rotuloCaso(caso).slice(0, 300) : '',
         modelo: modelo, status: 'rascunho', criadoPor: eu.uid, criadoPorNome: eu.nome, criadoEm: FV.serverTimestamp(), alteradoEm: FV.serverTimestamp(),
         alteradoPor: eu.uid, alteradoPorNome: eu.nome, excluido: false
       }).then(function(r){
-        // só esta aba põe o esqueleto, e só se a página ainda estiver vazia quando abrir
-        if (modelo !== 'livre') try { sessionStorage.setItem('redacao-modelo-' + r.id, JSON.stringify({ m: modelo, a: assins })); } catch (e) {}
+        // só esta aba põe o esqueleto (ou a peça do Formatador), e só se a página ainda estiver vazia quando abrir
+        if (imp) PEND_HTML[r.id] = imp.html;
+        else if (modelo !== 'livre') try { sessionStorage.setItem('redacao-modelo-' + r.id, JSON.stringify({ m: modelo, a: assins })); } catch (e) {}
         f.remove(); abrir(r.id, true);
       }).catch(function(e){ $('n-ok').disabled = false; toast('Não foi possível criar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
     };
   }
-  $('b-nova').onclick = janelaNova;
+  $('b-nova').onclick = function(){ janelaNova(); };
+
+  // ---------- peça vinda do Formatador (tools/peticoes › "Abrir no editor de Petições", 28/12/2026) ----------
+  // O Formatador entrega a peça já convertida para os estilos deste editor; aqui só abre a "Nova petição" preenchida. Nada é
+  // criado sem a pessoa clicar em "Criar e abrir" (mesma regra e mesma permissão de sempre).
+  const PEND_HTML = {};
+  let IMPORTAR = null;
+  function tentarImportar(){
+    if (!IMPORTAR) return;
+    if (!eu.uid || $('app').style.display !== 'block') {
+      if (Date.now() - IMPORTAR.em > 60000) { IMPORTAR = null; return; }   // sem acesso à aba: desiste
+      setTimeout(tentarImportar, 300); return;
+    }
+    const p = IMPORTAR; IMPORTAR = null;
+    document.querySelectorAll('.fundo-jan').forEach(function(x){ x.remove(); });
+    janelaNova(p);
+  }
+  window.__redacaoImportar = function(p){
+    if (!p || typeof p.html !== 'string' || !p.html || p.html.length > 3000000) return false;
+    IMPORTAR = { html: p.html, titulo: String(p.titulo || '').slice(0, 200), modelo: NOME_MODELO[p.modelo] && p.modelo !== 'livre' ? p.modelo : 'peticao',
+      cliente: String(p.cliente || '').slice(0, 120), fbo: !!p.fbo, em: Date.now() };
+    tentarImportar();
+    return true;
+  };
 
   // ---------- Subir PDF (ex.: o que saiu do Formatador): vai direto para Arquivos dos clientes › processo › Petições ----------
   const ARQ_WORKER_URL = 'https://portal-fb-arquivos.jowjow07.workers.dev';
@@ -774,6 +817,8 @@
     let pend = null;
     try { pend = JSON.parse(sessionStorage.getItem('redacao-modelo-' + id) || 'null'); sessionStorage.removeItem('redacao-modelo-' + id); } catch (e) {}
     if (pend && pend.m && A.ed.isEmpty) aplicarModelo(pend.m, pend.a || []);
+    const ph = PEND_HTML[id];
+    if (ph != null) { delete PEND_HTML[id]; if (A.ed.isEmpty) semSugestao(function(){ A.ed.commands.setContent(ph); }); }
     A.ed.commands.focus('start');
   }
   function pintarCabecalho(){

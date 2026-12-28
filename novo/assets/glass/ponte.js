@@ -171,8 +171,24 @@
     }
   };
 
+  // 28/12/2026: seção da Administração que é outra ferramenta (Senhas, Segurança...) aberta pela pílula: a pílula continua à
+  // frente do título, com essa seção acesa; tocar noutra seção da página da Administração (Usuários, Abas...) volta para ela
+  function lerAdminFora(c) {
+    var ok = function (b) { return !b.hidden && !b.disabled && b.style.display !== 'none'; };
+    var abrirAdm = function () { var P0 = window.__fbPortal; if (P0 && P0.ativa() !== '__admin__') P0.selectTab('__admin__'); };
+    var abas = todos(document, '#admin-view .admin-subtabs > button').filter(ok).map(function (b) {
+      var ant = b.previousElementSibling;
+      while (ant && ant.tagName === 'BUTTON' && !ok(ant)) ant = ant.previousElementSibling;
+      var naPagina = !!b.dataset.sub || b.id === 'rt-adm-org-bt' || b.classList.contains('rt-pend');
+      return { el: b, ativo: b === c.botao, sep: !!(ant && ant.classList.contains('rt-config-sep')), pend: b.classList.contains('rt-pend'), antes: naPagina ? abrirAdm : null };
+    });
+    return { abas: abas, acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: { doc: document, pasta: '__admin__' }, estado: null, naLinha: true, pilula: true, compacta: true, icoAcoes: {} };
+  }
+  function vazio() { return { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: null, estado: null, naLinha: false, pilula: false, compacta: false, icoAcoes: {} }; }
+
   // ---------------------------------------------------------------- leitura da página aberta
   var E = { doc: null, obs: null, sinal: '', itens: [], timer: null, pol: null };
+  var E2 = { sinal: '', itens: null, pol: null };   // segunda linha: botões da seção aberta pela pílula da Administração
   function quadroAtivo() {
     var P = window.__fbPortal; if (!P || !P.ativa) return null;
     var id = P.ativa(); if (!id || id === '__home__') return null;
@@ -244,17 +260,30 @@
 
   // ---------------------------------------------------------------- desenho no cabeçalho
   function caixa() { return $('gl-cab-ext'); }
+  function caixa2() {
+    var x = $('gl-cab-ext2'); if (x) return x;
+    var c1 = caixa(); if (!c1 || !c1.parentNode) return null;
+    x = document.createElement('div'); x.id = 'gl-cab-ext2'; x.className = 'gl-cab-ext gl-cab-ext2';
+    c1.parentNode.insertBefore(x, c1.nextSibling);
+    return x;
+  }
+  function estadoDe(alvo) {
+    var c1 = caixa(), c2 = $('gl-cab-ext2');
+    if (c1 && c1.contains(alvo)) return E;
+    if (c2 && c2.contains(alvo)) return E2;
+    return null;
+  }
   function sinal(it) {
     return JSON.stringify([it.pilula, it.compacta, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo, !!a.sep]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
-  function desenhar(it) {
-    var cx = caixa(); if (!cx) return;
+  function desenhar(it, cx, st) {
+    if (cx === undefined) cx = caixa(); st = st || E; if (!cx) return;
     var s = sinal(it);
-    E.itens = it;
-    if (s === E.sinal) { if (it.busca && document.activeElement !== cx.querySelector('.gl-ext-busca input')) { var bi = cx.querySelector('.gl-ext-busca input'); if (bi && bi.value !== it.busca.value) bi.value = it.busca.value; } return; }
-    E.sinal = s;
+    st.itens = it;
+    if (s === st.sinal) { if (it.busca && document.activeElement !== cx.querySelector('.gl-ext-busca input')) { var bi = cx.querySelector('.gl-ext-busca input'); if (bi && bi.value !== it.busca.value) bi.value = it.busca.value; } return; }
+    st.sinal = s;
     var h = '';
     if (it.busca) h += '<label class="gl-ext-busca">' + IC('search') + '<input type="search" aria-label="' + esc(it.busca.placeholder || 'Buscar') + '" placeholder="' + esc(it.busca.placeholder || 'Buscar') + '" value="' + esc(it.busca.value) + '"></label>';
     // botões só de ícone da ferramenta (ex.: o sino do Chat), ao lado da busca
@@ -282,7 +311,7 @@
       var ics = { ok: 'circle-check', erro: 'circle-alert', espera: 'loader-circle' };
       h += '<span class="gl-ext-estado" data-st="' + esc(it.estado.st) + '" role="status"' + (it.estado.tit ? ' title="' + esc(it.estado.tit) + '"' : '') + '>' + (ics[it.estado.st] ? IC(ics[it.estado.st]) : '') + '<span>' + esc(it.estado.txt) + '</span></span>';
     }
-    var polAntes = E.pol;
+    var polAntes = st.pol;
     cx.innerHTML = h;
     cx.classList.toggle('on', !!h);
     var ab = cx.querySelector('.gl-ext-abas'); if (ab && !ab.querySelector('[tabindex="0"]')) { var p = ab.querySelector('[role=tab]'); if (p) p.tabIndex = 0; }
@@ -291,22 +320,23 @@
     Array.prototype.forEach.call(cx.querySelectorAll('.gl-ext-link'), function (l) {
       try { l.href = new URL(it.extras[+l.dataset.x].href, it.ctx.doc.location.href).href; } catch (e) {}
     });
-    modoAbas();
-    polegar(polAntes);
+    if (st === E) modoAbas();
+    polegar(polAntes, cx, st);
   }
   // pílula (27/12/2026): o fundo branco desliza até a opção ativa, com a mesma mola da chave do tema. Depois de redesenhar o
   // cabeçalho, parte de onde estava e vai até a nova opção.
-  function polegar(de) {
-    var ab = document.querySelector('#gl-cab-ext .gl-ext-pilula'), pol = ab && ab.querySelector('.gl-pil-pol'); if (!pol) { E.pol = null; return; }
+  function polegar(de, cx, st) {
+    if (cx === undefined) cx = caixa(); st = st || E; if (!cx) return;
+    var ab = cx.querySelector('.gl-ext-pilula'), pol = ab && ab.querySelector('.gl-pil-pol'); if (!pol) { st.pol = null; return; }
     var at = ab.querySelector('[role=tab].active');
-    if (!at) { pol.style.opacity = '0'; E.pol = null; return; }
+    if (!at) { pol.style.opacity = '0'; st.pol = null; return; }
     var alvo = { x: at.offsetLeft, w: at.offsetWidth };
     var por = function (v) { pol.style.transform = 'translateX(' + v.x + 'px)'; pol.style.width = v.w + 'px'; };
     pol.style.opacity = '1';
     if (de && (de.x !== alvo.x || de.w !== alvo.w)) {
       pol.style.transition = 'none'; por(de); void pol.offsetWidth; pol.style.transition = ''; por(alvo);
     } else { pol.style.transition = 'none'; por(alvo); void pol.offsetWidth; pol.style.transition = ''; }
-    E.pol = alvo;
+    st.pol = alvo;
   }
   // modelo G: as abas de pasta ficam à direita do título; se não couberem numa linha, espremerem a descrição ou dividirem
   // o espaço com busca e botões,
@@ -335,7 +365,7 @@
     if (cab.classList.contains('gl-abas-linha') !== linha) cab.classList.toggle('gl-abas-linha', linha);
   }
   var modoPendente = 0;
-  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); polegar(null); }); }
+  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); polegar(null); polegar(null, $('gl-cab-ext2'), E2); }); }
   function agendar(ms) { clearTimeout(E.timer); E.timer = setTimeout(sincronizar, ms == null ? 120 : ms); }
   function sincronizar() {
     var it = ler(), q = it.ctx;
@@ -350,8 +380,17 @@
       } else E.obs = null;
     }
     if (!q) E.doc = null;
-    desenhar(it);
-    var c = $('content'), tela = !!(q && q.pasta === 'sistemas'), largo = !!(q && q.pasta === 'fb-sac');
+    var adm = window.__fbAdmCtx ? window.__fbAdmCtx.atual() : null;
+    if (adm) {
+      if (adm.semAbas) it.abas = [];
+      desenhar(lerAdminFora(adm));
+      desenhar(it, caixa2(), E2);
+    } else {
+      desenhar(it);
+      if ($('gl-cab-ext2')) desenhar(vazio(), caixa2(), E2);
+    }
+    // Sistemas ocupa a tela toda; aberto pela Administração, o cabeçalho (com a pílula) continua
+    var c = $('content'), tela = !!(q && q.pasta === 'sistemas') && !adm, largo = !!(q && q.pasta === 'fb-sac');
     if (c && c.classList.contains('gl-tela-cheia') !== tela) c.classList.toggle('gl-tela-cheia', tela);
     // FB SAC (27/12/2026): painel mais largo, com a borda mais perto do menu lateral
     if (c && c.classList.contains('gl-largo') !== largo) c.classList.toggle('gl-largo', largo);
@@ -360,8 +399,8 @@
 
   // ---------------------------------------------------------------- ações do cabeçalho → controles reais da ferramenta
   document.addEventListener('click', function (ev) {
-    var cx = caixa(); if (!cx || !cx.contains(ev.target)) return;
-    var it = E.itens; if (!it) return;
+    var st = estadoDe(ev.target); if (!st) return;
+    var it = st.itens; if (!it) return;
     var t = ev.target.closest('[data-i],[data-a],[data-c]'); if (!t) return;
     if (t.dataset.c != null) { var ic = it.icones[+t.dataset.c]; if (ic) ic.click(); }
     else if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.so) a.so(); else { if (a.antes) a.antes(); a.el.click(); } } }
@@ -380,23 +419,24 @@
     agendar(60); setTimeout(sincronizar, 400);
   });
   document.addEventListener('input', function (ev) {
-    var cx = caixa(); if (!cx || !cx.contains(ev.target) || !E.itens || !E.itens.busca) return;
-    var o = E.itens.busca; o.value = ev.target.value;
+    var st = estadoDe(ev.target); if (!st || !st.itens || !st.itens.busca) return;
+    var o = st.itens.busca; o.value = ev.target.value;
     o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
   });
   document.addEventListener('change', function (ev) {
-    var cx = caixa(); if (!cx || !cx.contains(ev.target) || ev.target.tagName !== 'SELECT' || !E.itens || !E.itens.sel) return;
-    var o = E.itens.sel; o.value = ev.target.value; o.dispatchEvent(new Event('change', { bubbles: true })); agendar(60);
+    var st = estadoDe(ev.target); if (!st || ev.target.tagName !== 'SELECT' || !st.itens || !st.itens.sel) return;
+    var o = st.itens.sel; o.value = ev.target.value; o.dispatchEvent(new Event('change', { bubbles: true })); agendar(60);
   });
   // teclado nas abas do cabeçalho: setas, Home e End trocam de aba (o foco acompanha)
   document.addEventListener('keydown', function (ev) {
-    var b = ev.target; if (!b || !b.getAttribute || b.getAttribute('role') !== 'tab' || !b.closest('#gl-cab-ext')) return;
+    var b = ev.target; if (!b || !b.getAttribute || b.getAttribute('role') !== 'tab' || !b.closest('.gl-cab-ext')) return;
+    var cont = b.closest('.gl-cab-ext');
     var tabs = Array.prototype.slice.call(b.parentNode.querySelectorAll('[role=tab]')), i = tabs.indexOf(b), k = ev.key;
     if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(k) < 0) return;
     ev.preventDefault();
     var j = k === 'Home' ? 0 : k === 'End' ? tabs.length - 1 : (i + (k === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     tabs[j].click();
-    setTimeout(function () { var n = document.querySelector('#gl-cab-ext [role=tab][data-i="' + j + '"]'); if (n) n.focus(); }, 200);
+    setTimeout(function () { var n = cont.querySelector('[role=tab][data-i="' + j + '"]'); if (n) n.focus(); }, 200);
   }, true);
 
   function iniciar() {

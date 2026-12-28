@@ -191,7 +191,7 @@
     { pasta: 'admin-seguranca', rot: 'Segurança', ic: 'shield-check' },
     { pasta: 'monitor-pcs', rot: 'Computadores', ic: 'monitor' },
     { sep: 1 },
-    { sel: '[data-vg-pasta="agenda-teste"][data-vg-dest="publicacoes"]', rot: 'Intimações (DJEN)', ic: 'gavel' },
+    { sel: '[data-vg-pasta="agenda-teste"][data-vg-dest="publicacoes"]', rot: 'Intimações (DJEN)', ic: 'gavel', semAbas: 1 },   // sem as abas da Agenda no cabeçalho
     { pasta: 'zapsign-teste', rot: 'Assinaturas (ZapSign)', ic: 'file-signature' },
     { pasta: 'sistemas', rot: 'Integrações e sistemas', ic: 'external-link' },
     // do Rito, ainda sem equivalente no portal: o menu fica pronto e avisa que falta configurar
@@ -228,7 +228,8 @@
       else if (it.abrir) b.addEventListener('click', it.abrir);
       else if (it.org) { b.id = 'rt-adm-org-bt'; b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); mostrarOrganizar(true); }); }
       else if (it.pend) { b.classList.add('rt-pend'); b.addEventListener('click', function () { marcarSub(b, it); mostrarOrganizar(false); mostrarPendente(it); }); }
-      else { b.dataset.rtIr = '1'; b.addEventListener('click', function () { var m = botaoMenu(it); if (m) m.click(); }); b._rt = it; }
+      // 28/12/2026: a seção abre "dentro" da Administração (layout-menu.js __fbAdmCtx): a pílula continua no cabeçalho
+      else { b.dataset.rtIr = '1'; b.addEventListener('click', function () { var m = botaoMenu(it); if (!m) return; if (window.__fbAdmCtx) window.__fbAdmCtx.abrir(m, { rot: it.rot, botao: b, semAbas: !!it.semAbas }); else m.click(); }); b._rt = it; }
       bar.appendChild(b);
     });
     function mostrarPendente(it) {
