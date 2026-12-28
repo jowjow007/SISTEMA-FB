@@ -81,13 +81,19 @@ def main():
         # subpasta que virou pasta própria de processo (passo 2) não puxa a vizinha
         arq(34, 'c1', 'Nada.', '', caso='k1', veio='Chacara/Acao'); arq(35, 'c1', 'Nada.', '', caso='k1', veio='Chacara/Acao'); arq(36, 'c1', 'Nada.', 'Chacara/Outra')
 
+        # v433: nº de outro processo no nome da pasta; só a parte contrária em 2 de 8; pasta de declarações
+        CF = 'Construtora Ficticia Alfa.'
+        arq(37, 'c1', CF, 'Execucao - 0281927.05.2015.8.09.0017/Recolhimentos'); arq(38, 'c1', CF, 'Execucao - 0281927.05.2015.8.09.0017/Recolhimentos')
+        for q in range(8): arq(40 + q, 'c1', CF if q < 2 else 'Nada.', 'Tratativas')
+        arq(48, 'c1', TA, "DRP'S"); arq(49, 'c1', TA, "DRP'S")
+
         print('\n[Worker]')
         r = A.w('POST', '/textos/termos', tok['ana'], json={'itens': [{'k': 'x', 'frase': 'construtora ficticia alfa', 'clis': ['c1']}]})
         ok(r.status_code == 403, 'membro não usa a procura por frase (só o administrador)', r.text)
         r = A.w('POST', '/textos/termos', tok['chefe'], json={'itens': [{'k': 'a', 'frase': 'Construtora Fictícia Alfa', 'clis': ['c1']}, {'k': 'b', 'frase': 'construtora ficticia alfa', 'clis': ['c2']},
                                                                     {'k': 'c', 'frase': 'abc', 'clis': ['c1']}, {'k': 'd', 'frase': 'banco ficticio', 'clis': ['../x']}]})
         it = {x['k']: sorted(x['ids']) for x in r.json().get('itens', [])}
-        ok(it.get('a') == ['f8'] and it.get('b') == ['f32', 'f33'], 'acha a frase sem acento e só nos arquivos do cliente pedido', it)
+        ok(it.get('a') == ['f37', 'f38', 'f40', 'f41', 'f8'] and it.get('b') == ['f32', 'f33'], 'acha a frase sem acento e só nos arquivos do cliente pedido', it)
         ok(it.get('c') == [] and it.get('d') == [], 'frase curta demais ou cliente inválido: nada', it)
 
         with sync_playwright() as p:
@@ -117,7 +123,12 @@ def main():
             ok(eh('Mistura', 3, False, '', 'escolha'), 'dividida: para escolher', L)
             ok(eh('Documentos', 2, False, 'k1', 'pasta geral') and eh('Extras', 2, False, 'k2', 'só banco'), 'geral e só banco: para conferir', L)
             ok(M + 'Laje' not in L and M + 'Chacara' not in L and M + 'Chacara/Outra' not in L, 'pasta de dentro do processo e vizinha já levada não contam', L)
-            ok(eh('Obra Sul', 2, True, 'k4', '2 sinais', 'Empresa Exemplo Ltda|') and len(L) == 9, 'outro cliente vai para o processo dele; 9 linhas', L)
+            ok(eh('Obra Sul', 2, True, 'k4', '2 sinais', 'Empresa Exemplo Ltda|') and len(L) == 12, 'outro cliente vai para o processo dele; 12 linhas', L)
+            ok(eh('Execucao - 0281927.05.2015.8.09.0017', 2, False, '', '0281927-05.2015.8.09.0017'), 'nº de outro processo no nome da pasta: não sugere nem marca', L)
+            ok(eh('Tratativas', 8, False, 'k1', 'mesmas partes') and eh("DRP'S", 2, False, 'k1', 'pasta geral'), 'só a parte contrária em poucos arquivos, e pasta de declarações: conferir', L)
+            with po.expect_download() as dl: po.click('#b-sol-lista')
+            csv = open(dl.value.path(), encoding='utf-8-sig', newline='').read().split('\r\n')
+            ok(len(csv) == 13 and csv[0].startswith('Linha;Marcada;Situação;Cliente;Pasta') and any(';sim;forte;Maria Fictícia da Silva;Imóvel Centro;3;2;' in x for x in csv), 'baixa a lista completa', csv[:3])
             if A.FOTOS: po.screenshot(path=os.path.join(A.FOTOS, 'arq-10-pastas.png'), full_page=True)
             po.select_option('#f-sol-tipo', 'escolha')
             ok(po.evaluate("document.querySelectorAll('#sol-linhas tr').length") == 1, 'filtro "Divididas"')
@@ -145,7 +156,7 @@ def main():
             po.click('#b-ler'); po.wait_for_timeout(300); F.esperar(po, "!document.getElementById('b-ler').disabled", 20000)
             po.click('#b-sol'); F.esperar(po, "document.getElementById('log-sol').innerText.includes('Pronto.')", 30000)
             q = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => t.children[1].innerText[0] + t.querySelector('.c').options.length)")
-            ok(sorted(q) == ['E2'] + ['M4'] * 8, 'reler e procurar de novo: mesmas 9 linhas, processos sem repetir', q)
+            ok(sorted(q) == ['E2'] + ['M4'] * 11, 'reler e procurar de novo: mesmas 12 linhas, processos sem repetir', q)
             ctx.close(); b.close()
     finally:
         A.parar(proc)

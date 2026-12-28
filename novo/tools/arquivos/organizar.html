@@ -147,7 +147,7 @@
     <div class="linha"><button class="btn" id="b-sol">Procurar</button>
       <input type="search" id="f-sol" placeholder="Filtrar pelo cliente, processo ou pasta" style="width:280px;display:none">
       <select id="f-sol-tipo" style="display:none"><option value="">Todas</option><option value="forte">Sinal forte</option><option value="conferir">Para conferir</option><option value="escolha">Divididas entre processos</option></select>
-      <button class="btn sec" id="b-sol-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-sol-desmarcar" style="display:none">Desmarcar as visíveis</button>
+      <button class="btn sec" id="b-sol-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-sol-desmarcar" style="display:none">Desmarcar as visíveis</button><button class="btn sec" id="b-sol-lista" style="display:none">Baixar a lista</button>
       <span id="conta-sol" style="color:var(--muted);font-size:.85rem"></span></div>
     <div class="barra"><i id="barra-sol"></i></div>
     <div id="sol-tab" style="display:none;max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px">
@@ -886,7 +886,8 @@
 
   // ---------- 7. colocar a pasta inteira dentro do processo (v400; por pasta desde a v430) ----------
   let SOLG = [];
-  const PASTA_GENERICA = /^(\d+[\s.\-_)]*)?(documentos?|docs?|pessoais|procurac|declarac|peticoes|peticao|decisoes|decisao|intimac|financeiro|outros|outras|diversos|provas|protocolad|contratos?|comprovantes?|geral|arquivos?|digitaliz|scan|novos?|novas?|antigos?|downloads?|fotos?|imagens?|audios?|videos?|whats|e-?mails?|correspondencias?|notificac|recibos?|boletos?|notas?)/;
+  const PASTA_GENERICA = /^(\d+[\s.\-_)]*)?(documentos?|docs?|pessoais|procurac|declarac|peticoes|peticao|decisoes|decisao|intimac|financeiro|outros|outras|diversos|provas|protocolad|contratos?|comprovantes?|geral|arquivos?|digitaliz|scan|novos?|novas?|antigos?|downloads?|fotos?|imagens?|audios?|videos?|whats|e-?mails?|correspondencias?|notificac|recibos?|boletos?|notas?|drps?\b|drp.s|dhf|hipossuf|assinad|assinatur|certid|modelos?|minutas?|preparo|custas|guias?)/;
+  const RE_CNJ = /\d{7}\D{0,2}\d{2}\D{0,2}\d{4}\D{0,2}\d\D{0,2}\d{2}\D{0,2}\d{4}(?!\d)/g;
   const PASTA_GERAL = /^(\d+[\s.\-_)]*)?(processos?|juridico|acoes|casos?|judicial|judiciais|extrajudicial|civel|civeis|trabalhista|trabalhistas|criminal|tributario|administrativo|clientes?|pastas?|[\d\s.\-_]*)$/;
   function pastaGenerica(nome){ const x = norm(nome).trim(); return PASTA_GENERICA.test(x) || PASTA_GERAL.test(x); }
   const PARTE_PUBLICA = /\b(municipio|estado|uniao|fazenda|inss|instituto nacional|ministerio|receita|prefeitura|justica|tribunal|juiz|juizo|delegacia|policia|detran|procuradoria|defensoria)\b/;
@@ -1009,11 +1010,15 @@
     };
     const linha = function(x, ids, r, soDiretos){
       const gen = pastaGenerica(x.nome), t = r.top;
+      // nº de processo escrito no caminho da pasta: tem de ser o do processo sugerido
+      const nums = (x.path.match(RE_CNJ) || []).map(soDig), doCaso = soDig((CASOS[t.caso] || {}).numero);
+      const outroNum = nums.length && nums.indexOf(doCaso) < 0 ? fmtCnj(nums[nums.length - 1]) : '';
+      const soParte = Object.keys(t.como).every(function(k){ return k === 'parte'; }) && t.n < ids.length / 2;   // as mesmas partes podem ter outro processo
       const poucos = t.n < 2 && !t.certo, raso = !t.certo && t.n < ids.length * 0.05;
-      const tipo = !r.domina ? 'escolha' : (gen || poucos || raso || r.soBanco) ? 'conferir' : 'forte';
-      const obs = tipo !== 'conferir' ? '' : gen ? 'pasta geral' : r.soBanco ? 'só banco ou financeira: pode ser um extrato' : poucos ? 'um sinal só' : 'poucos sinais para o tamanho da pasta';
+      const tipo = outroNum ? 'conferir' : !r.domina ? 'escolha' : (gen || poucos || raso || r.soBanco || soParte) ? 'conferir' : 'forte';
+      const obs = tipo !== 'conferir' ? '' : outroNum ? 'o nome da pasta tem o nº ' + outroNum + ', que não é o do processo dos sinais' : soParte ? 'só a parte contrária, em menos da metade dos arquivos: pode ser outro processo com as mesmas partes' : gen ? 'pasta geral' : r.soBanco ? 'só banco ou financeira: pode ser um extrato' : poucos ? 'um sinal só' : 'poucos sinais para o tamanho da pasta';
       const partes = r.lista.slice(0, 4).map(function(c){ return (codCaso(CASOS[c.caso]) || curtoCaso(c.caso)) + ': ' + n(c.n) + (c.n === 1 ? ' sinal' : ' sinais') + ' (' + Object.keys(c.como).map(function(k){ return k === 'nome' ? COMO.nome : n(c.como[k]) + ' ' + COMO[k]; }).join(', ') + ')'; });
-      SOLG.push({ cli: x.cli, pasta: x.path, soDiretos: !!soDiretos, caso: tipo === 'escolha' ? '' : t.caso, tipo: tipo, obs: obs, motivo: partes.join(' · ') + (r.lista.length > 4 ? ' · e outros' : ''),
+      SOLG.push({ cli: x.cli, pasta: x.path, soDiretos: !!soDiretos, caso: tipo === 'escolha' || outroNum ? '' : t.caso, tipo: tipo, obs: obs, motivo: partes.join(' · ') + (r.lista.length > 4 ? ' · e outros' : ''),
         opcoes: r.lista.map(function(c){ return c.caso; }), ids: ids, nomes: ids.slice(0, 3).map(function(id){ return porId[id].nome; }), subs: soDiretos ? 0 : Object.keys(x.filhos).filter(function(k){ return soma(x.filhos[k]).ids.length; }).length, marcado: tipo === 'forte' });
     };
     const avaliar = function(x){
@@ -1051,7 +1056,7 @@
     return n(m.length) + ' pastas marcadas (' + n(m.reduce(function(t, g){ return t + g.ids.length; }, 0)) + ' arquivos)';
   }
   function pintarSol(){
-    ['f-sol', 'f-sol-tipo', 'b-sol-marcar', 'b-sol-desmarcar', 'b-sol-aplicar', 'sol-tab'].forEach(function(i){ $(i).style.display = SOLG.length ? '' : 'none'; });
+    ['f-sol', 'f-sol-tipo', 'b-sol-marcar', 'b-sol-desmarcar', 'b-sol-lista', 'b-sol-aplicar', 'sol-tab'].forEach(function(i){ $(i).style.display = SOLG.length ? '' : 'none'; });
     const l = solVisiveis(), parte = l.slice(0, 600);
     const atualiza = function(){ $('conta-sol').textContent = SOLG.length ? n(l.length) + ' pastas' + (l.length > parte.length ? ' (mostrando 600; filtre para ver as outras)' : '') + ' · ' + contaSol() : ''; };
     atualiza();
@@ -1072,6 +1077,17 @@
   $('f-sol').oninput = pintarSol; $('f-sol-tipo').onchange = pintarSol;
   $('b-sol-marcar').onclick = function(){ solVisiveis().forEach(function(g){ if (g.caso) g.marcado = true; }); pintarSol(); };
   $('b-sol-desmarcar').onclick = function(){ solVisiveis().forEach(function(g){ g.marcado = false; }); pintarSol(); };
+  // lista completa em planilha, para conferir fora da tela (fica só neste computador)
+  $('b-sol-lista').onclick = function(){
+    const cab = ['Linha', 'Marcada', 'Situação', 'Cliente', 'Pasta', 'Arquivos', 'Subpastas', 'Processo sugerido', 'Observação', 'Sinais', 'Outros processos com sinal', 'Exemplos de arquivos'];
+    const rows = SOLG.map(function(g, i){
+      return [i + 1, g.marcado ? 'sim' : 'não', g.tipo, nomeCli(g.cli), g.pasta + (g.soDiretos ? ' (só os arquivos fora das subpastas)' : ''), g.ids.length, g.subs, g.caso ? rotuloCaso(g.caso) : '', g.obs, g.motivo,
+        g.opcoes.filter(function(c){ return c !== g.caso; }).map(rotuloCaso).join(' | '), g.nomes.join(' | ')];
+    });
+    const csv = '\ufeff' + [cab].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? '' : v).replace(/\r?\n/g, ' '); if (/^[=+@-]/.test(v)) v = "'" + v; return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
+    const u = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), l = document.createElement('a');
+    l.href = u; l.download = 'pastas-para-processos-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000);
+  };
   $('b-sol-aplicar').onclick = async function(){
     if (rodando) return;
     const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });

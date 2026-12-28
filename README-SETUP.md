@@ -1449,3 +1449,4 @@ Mostra os códigos de 6 dígitos dos sistemas sem o celular do escritório. As c
 - Testes: `node tests/worker-codigos/worker.test.mjs` e `tests/funcional/novo_codigos.py`.
 
 - v430 (/novo/ › Organizar › 7): passa a tratar a **pasta inteira** do cliente, não arquivo solto. Soma os sinais dos arquivos (já no processo, número e parte contrária no texto, nome da pasta); 2+ sinais e 80% no mesmo processo = marcada; pasta dividida ou geral desce para as subpastas. Usa as rotas do worker v400 (/textos/numeros e /textos/termos). Testes em portas próprias: AUTH_PORTA/FS_PORTA + `--config firebase-outra-porta.json`.
+- v433 (/novo/ › Organizar › 7): nº CNJ no caminho da pasta diferente do processo sugerido = não sugere nem marca; só parte contrária em menos da metade dos arquivos e pastas de declarações/DRPs/certidões/preparo = conferir; botão "Baixar a lista" (CSV com todas as linhas).
