@@ -117,7 +117,7 @@
           }).map(function (de) { return de.rot; });
           if (it.d && it.f === 'condominios' && it.d === 'notificacao') subs = subs.map(function (r) { return r; });
         }
-        itens.push({ g: g, it: it, b: b, chave: chave, rot: rotulo(b), intro: GL().intro(chave) || GL().intro(it.f) || '', ic: GL().icone(chave) || 'folder', subs: subs });
+        itens.push({ g: g, it: it, b: b, chave: chave, rot: rotulo(b), intro: GL().intro(chave) || GL().intro(it.f) || '', ic: GL().icone(chave, rotulo(b)) || 'folder', subs: subs });
       });
       return { g: g, itens: itens };
     }).filter(function (x) { return x.itens.length; });

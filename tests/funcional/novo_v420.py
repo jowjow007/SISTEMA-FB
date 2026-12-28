@@ -101,7 +101,8 @@ def main():
             # ---------- 1. Todas as páginas dentro de Aprender
             o = pa.evaluate(ONDE_PAGINAS)
             caso('padrão: Todas as páginas dentro de Escritório › Aprender (não mais no fim do menu)', o == {'area': 'aprender', 'grupo': 'escritorio', 'fim': False}, o)
-            pa.evaluate("document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"] > .rt-area-cab').click()"); pa.wait_for_timeout(700)
+            # v424: o nome da área abre a página; a setinha é que mostra as páginas embaixo
+            pa.evaluate("document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"] > .rt-area-seta').click()"); pa.wait_for_timeout(700)
             sub = pa.evaluate("(() => { " + V + " const ar = document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"]'); const px = ar.querySelector('.vg-fixo-proxy');"
                               " const its = Array.from(ar.querySelectorAll('.rt-subs > *')).filter(v); return { vis: v(px), ultimo: its[its.length - 1] === (px && (px.closest('.vg-linha') || px)), nomes: its.map(e => e.innerText.trim()) }; })()")
             caso('Aprender aberto: Todas as páginas visível como último item do submenu', sub['vis'] and sub['ultimo'] and 'Todas as páginas' in sub['nomes'][-1], sub)

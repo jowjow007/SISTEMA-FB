@@ -52,7 +52,7 @@
   }
   // teclado: setas (e Home/End) movem e ativam; o foco volta para a aba ativa se a ferramenta redesenhar a barra
   document.addEventListener('keydown', function (ev) {
-    var b = ev.target; if (!b || b.getAttribute('role') !== 'tab') return;
+    var b = ev.target; if (!b || !b.getAttribute || b.getAttribute('role') !== 'tab') return;   // Esc repassado pela ferramenta chega com o documento como alvo
     var c = b.parentNode, g = c && c.__fbGrupo; if (!g) return;
     var k = ev.key, tabs = abasDe(c, g).filter(function (x) { return x.offsetParent !== null; }), i = tabs.indexOf(b);
     if (i < 0 || ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(k) < 0) return;

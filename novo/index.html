@@ -1240,10 +1240,11 @@
 <meta name="robots" content="noindex,nofollow">
 <script>window.__vgUrlLocal=function(u){u=String(u||'');var m=/^(?:https?:\/\/([^\/]+))?(?:\/[^?#]*?)?\/?(tools\/.*)$/i.exec(u);if(!m)return u;var host=(m[1]||'').toLowerCase();if(!host||host===location.host.toLowerCase()||/fonsecaebraga\.com\.br$|github\.io$/.test(host))return m[2];return u;};</script>
 <link rel="stylesheet" href="assets/layout-visao-geral.css?v=13">
-<link rel="stylesheet" href="assets/glass/glass.css?v=12">
+<link rel="stylesheet" href="assets/glass/glass.css?v=13">
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
 <link rel="stylesheet" href="assets/rito/rito.css?v=11">
+<link rel="stylesheet" href="assets/rito/lateral.css?v=2">
 <link rel="stylesheet" href="assets/usuarios-cartoes.css?v=1">
 </head>
 <body>
@@ -2172,6 +2173,9 @@
     try { ifr.contentWindow.postMessage({ type: 'fb-portal-theme', theme: currentTheme }, '*'); } catch(e){}
   }
   applyTheme(currentTheme);
+  // 27/12/2026 (v424): a chave de tema do alto usa a troca completa (grava a escolha e avisa as ferramentas abertas); antes,
+  // com a chave no topo o item da engrenagem saía do menu e a chave só trocava a casca, e as abas abertas ficavam no tema antigo
+  window.__fbTrocarTema = function(){ applyTheme(currentTheme === 'light' ? 'dark' : 'light'); };
   els.loginThemeToggle.addEventListener('click', function(){
     applyTheme(currentTheme === 'light' ? 'dark' : 'light');
   });
@@ -2630,7 +2634,11 @@
   function aoEscolherFotoCadastro(input){
     const file = input.files[0];
     if (!file) return;
-    resizeImageToDataUrl(file, 220, 0.82).then(function(dataUrl){
+    // 27/12/2026 (v424): a pessoa escolhe o recorte (quadro quadriculado); sem o recorte disponível, corta pelo meio como antes
+    const recorte = window.FBRecorteFoto ? window.FBRecorteFoto.abrir(file, { lado: 220, qualidade: 0.82 }) : resizeImageToDataUrl(file, 220, 0.82);
+    recorte.then(function(dataUrl){
+      input.value = '';
+      if (!dataUrl) return;
       registerPhotoDataUrl = dataUrl;
       els.registerPhotoPreview.style.backgroundImage = 'url(' + dataUrl + ')';
       document.getElementById('register-photo-escolher').textContent = '🖼️ Trocar foto';
@@ -2928,6 +2936,7 @@
     subscribePatrimonioPendentes();
     subscribeEmailsPendentes();
     subscribeValidacoes();
+    if (!ehContaCliente(currentProfile.role)) iniciarFbsacPendentes();
     verificarAvisoFotoObrigatoria();
     iniciarPresenca();
     iniciarChamadas();
@@ -3134,12 +3143,60 @@
         (/e-?mail/i.test(l) && /confer/i.test(l) && emailsPendentesCount > 0) ||
         (ehAbaValidacoes(t) && valPendentes.length > 0);
       b.classList.toggle('tab-blink', !!pisca);
+      marcarQtdAba(b, qtdDaAba(t, l));
       if (ehAbaValidacoes(t)) { const q = b.querySelector('.val-qtd'); if (q) { q.textContent = valPendentes.length > 99 ? '99+' : String(valPendentes.length); q.classList.toggle('show', valPendentes.length > 0); } }
     });
     // "Sugestões" fica no menu da engrenagem — acende ponto vermelho no botão
     var gearDot = document.getElementById('gear-notif-dot');
     if (gearDot) gearDot.classList.toggle('show', sugestoesPendentesCount > 0);
   }
+  // 27/12/2026 (v424): numerozinho de quanto está parado + brilho passando pelo nome (Chat, Minhas Anotações, Validações, FB SAC).
+  // -1 = aba sem número (as outras continuam só com o pontinho de sempre).
+  function qtdDaAba(t, l){
+    if (t && /tools\/fb-sac\//.test(t.url || '')) return fbsacPendentes;
+    if (ehAbaValidacoes(t)) return valPendentes.length;
+    if (/chat|mensage|recad/i.test(l)) return mhChatUnread;
+    if (/anota/i.test(l)) return anotacoesPendentesCount + anotacoesEnviadasAtencao;
+    return -1;
+  }
+  function marcarQtdAba(b, n){
+    if (n < 0) return;
+    let q = b.querySelector(':scope > .vg-qtd');
+    if (!q) { q = document.createElement('span'); q.className = 'vg-qtd'; b.appendChild(q); b.classList.add('vg-com-qtd'); }
+    const txt = n > 99 ? '99+' : String(n), ativo = n > 0;
+    if (q.dataset.n !== txt) { q.dataset.n = txt; q.innerHTML = escapeHtml(txt) + '<span class="vg-sr"> ' + (n === 1 ? 'item parado' : 'itens parados') + '</span>'; }
+    if (q.classList.contains('on') !== ativo) q.classList.toggle('on', ativo);
+    if (b.classList.contains('fb-parado') !== ativo) b.classList.toggle('fb-parado', ativo);
+  }
+  // FB SAC: o Worker do atendimento conta as conversas em aberto com mensagem do cliente que a pessoa ainda não leu (só o que
+  // ela vê lá). Pergunta a cada minuto com a página à vista; sem acesso ou fora do ar, o número fica apagado e para de perguntar.
+  const FBSAC_API = 'https://portal-fb-whatsapp-dev.jowjow07.workers.dev';
+  let fbsacPendentes = 0, fbsacTimer = null, fbsacParado = false;
+  function abaFbsac(){
+    const t = tabsCatalog.find(function(x){ return /tools\/fb-sac\//.test(x.url || ''); });
+    if (!t || !currentProfile) return null;
+    return (currentProfile.role === 'admin' || (currentProfile.tabs || []).indexOf(t.id) !== -1) ? t : null;
+  }
+  function lerFbsacPendentes(){
+    if (fbsacParado || document.hidden || !abaFbsac() || !auth.currentUser) return;
+    auth.currentUser.getIdToken().then(function(tok){
+      return fetch(FBSAC_API + '/api/wa/pendentes', { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' });
+    }).then(function(r){
+      if (r.status === 401 || r.status === 403 || r.status === 404) { fbsacParado = true; throw new Error('sem acesso'); }
+      return r.ok ? r.json() : null;
+    }).then(function(d){
+      if (!d) return;
+      const n = Math.max(0, Math.min(9999, parseInt(d.conversas, 10) || 0));
+      if (n !== fbsacPendentes) { fbsacPendentes = n; updateTabBlinks(); }
+    }).catch(function(){ if (fbsacParado && fbsacPendentes) { fbsacPendentes = 0; updateTabBlinks(); } });
+  }
+  function iniciarFbsacPendentes(){
+    if (fbsacTimer) return;
+    setTimeout(lerFbsacPendentes, 4000);
+    fbsacTimer = setInterval(lerFbsacPendentes, 60000);
+    document.addEventListener('visibilitychange', function(){ if (!document.hidden) lerFbsacPendentes(); });
+  }
+  window.__fbFbsacPendentes = function(){ lerFbsacPendentes(); };
   const updateGestaoBlink = updateTabBlinks;
   const updateAnotacoesBlink = updateTabBlinks;
 
@@ -6349,7 +6406,10 @@
   els.dadosFotoInput.addEventListener('change', function(){
     const file = els.dadosFotoInput.files[0];
     if (!file) return;
-    resizeImageToDataUrl(file, 220, 0.82).then(function(dataUrl){
+    const recorte = window.FBRecorteFoto ? window.FBRecorteFoto.abrir(file, { lado: 220, qualidade: 0.82 }) : resizeImageToDataUrl(file, 220, 0.82);
+    recorte.then(function(dataUrl){
+      els.dadosFotoInput.value = '';
+      if (!dataUrl) return;
       editDadosNovaFotoDataUrl = dataUrl;
       els.dadosFotoPreview.style.backgroundImage = 'url(' + dataUrl + ')';
     });
@@ -7109,13 +7169,14 @@
   });
 })();
 </script>
-<script src="assets/glass/icones.js?v=6"></script>
-<script src="assets/glass/glass.js?v=12"></script>
-<script src="assets/glass/abas.js?v=3"></script>
-<script src="assets/glass/ponte.js?v=9"></script>
-<script src="assets/layout-visao-geral.js?v=14"></script>
-<script src="assets/layout-menu.js?v=25"></script>
-<script src="assets/proto/proto.js?v=4"></script>
+<script src="assets/glass/icones.js?v=7"></script>
+<script src="assets/glass/glass.js?v=13"></script>
+<script src="assets/glass/abas.js?v=4"></script>
+<script src="assets/glass/ponte.js?v=11"></script>
+<script src="assets/recorte-foto.js?v=2"></script>
+<script src="assets/layout-visao-geral.js?v=15"></script>
+<script src="assets/layout-menu.js?v=26"></script>
+<script src="assets/proto/proto.js?v=5"></script>
 <script src="assets/proto/detalhes.js?v=1"></script>
 <script src="assets/rito/rito.js?v=9"></script>
 </body>

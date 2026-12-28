@@ -57,8 +57,8 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
 @keyframes piscaCampo{0%,100%{box-shadow:none;border-color:var(--line-strong)}50%{border-color:var(--red)}}
 .campo-pisca{animation:piscaCampo .5s ease-in-out 3}
 </style>
-<link rel="stylesheet" href="../../assets/ds-teste.css?v=39">
-<script src="../../assets/ds-teste.js?v=36" defer></script>
+<link rel="stylesheet" href="../../assets/ds-teste.css?v=40">
+<script src="../../assets/ds-teste.js?v=37" defer></script>
 </head>
 <body>
 
@@ -171,6 +171,7 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
+<script src="../../assets/recorte-foto.js?v=2"></script>
 <script>
 (function(){
   "use strict";
@@ -240,7 +241,11 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
   els.photoInput.addEventListener('change', function(){
     const file = els.photoInput.files[0];
     if (!file) return;
-    resizeImageToDataUrl(file, 220, 0.82).then(function(dataUrl){
+    // 27/12/2026 (v424): a pessoa escolhe o recorte (quadro quadriculado); sem o recorte disponível, corta pelo meio como antes
+    const recorte = window.FBRecorteFoto ? window.FBRecorteFoto.abrir(file, { lado: 220, qualidade: 0.82 }) : resizeImageToDataUrl(file, 220, 0.82);
+    recorte.then(function(dataUrl){
+      els.photoInput.value = '';
+      if (!dataUrl) return;
       novaFotoDataUrl = dataUrl;
       els.photoPreview.style.backgroundImage = 'url(' + dataUrl + ')';
     });

@@ -342,7 +342,8 @@ def main():
         erros = [c for c in F.console if '| ERRO |' in c or ('| error |' in c and ('layout-menu' in c or 'organizar' in c or 'rito' in c or 'TypeError' in c or 'ReferenceError' in c))]
         caso('sem erros de script', not erros, erros[:6])
         # /turn: o Chat pede as credenciais de ligação ao Worker (comportamento já existente; o teste bloqueia o endereço)
-        caso('nenhum pedido à produção (fora o /turn do Chat, já existente e bloqueado)', not [u for u in F.pedidos_producao if not u.endswith('/turn')], F.pedidos_producao[:5])
+        # v424: o numerozinho do FB SAC pergunta /api/wa/pendentes (bloqueado no teste pelo mapa de endereços, como o /turn)
+        caso('nenhum pedido à produção (fora o /turn do Chat e o número do FB SAC, já existentes e bloqueados)', not [u for u in F.pedidos_producao if not u.endswith('/turn') and not u.endswith('/api/wa/pendentes')], F.pedidos_producao[:5])
         b.close()
     site.shutdown()
     ok = sum(1 for r in R if r[1])

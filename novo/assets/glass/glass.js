@@ -23,8 +23,33 @@
     'organograma': 'users-round', 'aniversariantes': 'cake', 'sugestoes': 'lightbulb',
     'numeros-escritorio': 'chart-pie', 'financeiro': 'chart-column', 'gestao|colaboradores': 'users', 'gestao|holerites': 'receipt-text', 'remuneracao': 'wallet',
     'documentos|cobrancas': 'file-chart-column', 'gestao|compras': 'shopping-cart', 'gestao|patrimonio': 'package',
-    '__admin__': 'shield-check', 'gestao|senhas': 'key-round', 'monitor-pcs': 'monitor', 'admin-seguranca': 'database-backup', 'perfil': 'user-round'
+    '__admin__': 'shield-check', 'gestao|senhas': 'key-round', 'monitor-pcs': 'monitor', 'admin-seguranca': 'database-backup', 'perfil': 'user-round',
+    // 27/12/2026 (v424): páginas que apareciam só com a pasta
+    'validacoes': 'badge-check', 'codigos': 'rectangle-ellipsis', 'arquivos': 'folder-open', 'agenda': 'calendar', 'redacao': 'pen-line',
+    'cobrancas': 'hand-coins', 'zapsign-teste': 'signature', 'sessoes-julgamento': 'gavel', 'condominios': 'building-2', 'gestao': 'briefcase-business',
+    'agenda-teste|clientes': 'users', 'agenda-teste|agenda': 'list-todo', 'agenda-teste|processos': 'briefcase-business',
+    'agenda-teste|publicacoes': 'scroll-text', 'agenda-teste|relatorios': 'chart-column'
   };
+  // aba ou área sem ícone cadastrado (ex.: criada em Administração › Abas ou no Organizar menu): escolhe pelo nome
+  var ICONE_NOME = [
+    [/valida/, 'badge-check'], [/assinatura|assinar|zapsign/, 'signature'], [/tarefa|pendenc|to-?do/, 'list-todo'], [/publica|diario|djen/, 'scroll-text'],
+    [/codigo|authenticator|autentica|2fa|token/, 'rectangle-ellipsis'], [/agenda|calend|prazo/, 'calendar'], [/arquivo|pasta|drive/, 'folder-open'],
+    [/processo|caso/, 'briefcase-business'], [/cliente|contato/, 'users'], [/relatorio|indicador|numero|estatist/, 'chart-column'],
+    [/financ|cobran|boleto|pagament|honorar/, 'hand-coins'], [/contrato|propost/, 'file-signature'], [/peti|peca|formatad|redac/, 'file-pen-line'],
+    [/chat|mensag|recado/, 'messages-square'], [/whats|sac|atendiment/, 'message-square-text'], [/e-?mail|gmail|correio/, 'mail'],
+    [/anota|nota/, 'notebook-pen'], [/treina|curso|aula|aprend|academia/, 'graduation-cap'], [/video/, 'video'], [/noticia|informativo/, 'newspaper'],
+    [/senha|chave|acesso/, 'key-round'], [/compra/, 'shopping-cart'], [/patrimon|estoque/, 'package'], [/holerite|salario|folha/, 'receipt-text'],
+    [/colaborador|equipe|pessoa|organograma|usuario/, 'users-round'], [/condomin|predio|edific/, 'building-2'], [/sess|julgament|audienc|ementa/, 'gavel'],
+    [/calcul|juros/, 'calculator'], [/assistente|\bia\b|inteligencia/, 'sparkles'], [/sistema|link|site/, 'external-link'], [/config|ajuste/, 'settings-2'],
+    [/seguranc|backup/, 'shield-check'], [/notifica|aviso|comunicad/, 'megaphone'], [/modelo|documento|docs/, 'files'], [/empresa/, 'building'],
+    [/geral|gerais|visao/, 'layout-grid'], [/computador|monitor|pc\b/, 'monitor'], [/sugest|ideia/, 'lightbulb'], [/anivers/, 'cake'],
+    [/pop\b|procedimento|fluxo|manual/, 'workflow'], [/imprens|midia|instagram/, 'megaphone'], [/tribunal|juridic|lei\b/, 'scale']
+  ];
+  function iconeNome(rot) {
+    var n = String(rot || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    for (var i = 0; i < ICONE_NOME.length; i++) if (ICONE_NOME[i][0].test(n)) return ICONE_NOME[i][1];
+    return '';
+  }
   var ICONE_CATEGORIA = { rotina: 'sun', juridico: 'scale', condominios: 'building-2', conhecimento: 'graduation-cap', escritorio: 'users-round', gestao: 'chart-column', admin: 'shield-check' };
   var INTRO = {
     'minhas-anotacoes': 'Suas listas, anotações e as tarefas enviadas e recebidas.',
@@ -66,7 +91,7 @@
     'admin-seguranca': 'Migração de segurança das contas.',
     'perfil': 'Seus dados, foto e preferências.'
   };
-  window.__fbGlass = { icone: function (k) { return ICONE[k] || ''; }, iconeCategoria: function (id) { return ICONE_CATEGORIA[id] || 'folder'; }, intro: function (k) { return INTRO[k] || ''; } };
+  window.__fbGlass = { icone: function (k, rot) { return ICONE[k] || (rot ? iconeNome(rot) : ''); }, iconeNome: iconeNome, iconeCategoria: function (id) { return ICONE_CATEGORIA[id] || 'folder'; }, intro: function (k) { return INTRO[k] || ''; } };
 
   function dataHoje() {
     var t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' });

@@ -187,7 +187,8 @@ def main():
 
             erros = [c for c in F.console if '| ERRO |' in c or ('| error |' in c and ('TypeError' in c or 'ReferenceError' in c or 'SyntaxError' in c))]
             caso('sem erros de script', not erros, erros[:6])
-            caso('nenhum pedido à produção (fora o /turn do Chat)', not [u for u in F.pedidos_producao if not u.endswith('/turn')], F.pedidos_producao[:5])
+            # v424: o numerozinho do FB SAC pergunta /api/wa/pendentes (bloqueado no teste pelo mapa de endereços, como o /turn)
+            caso('nenhum pedido à produção (fora o /turn do Chat e o número do FB SAC, bloqueados)', not [u for u in F.pedidos_producao if not u.endswith('/turn') and not u.endswith('/api/wa/pendentes')], F.pedidos_producao[:5])
             b.close()
     finally:
         site.shutdown()

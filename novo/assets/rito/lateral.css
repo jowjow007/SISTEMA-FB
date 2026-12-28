@@ -1,0 +1,113 @@
+/* ================================================================================================
+   PORTAL NOVO (/novo/) — LATERAL E MOVIMENTO (27/12/2026, v424)
+   1. Áreas: tocar no nome abre a página; só a setinha mostra as páginas embaixo (com mola, como no iPhone).
+   2. Favoritos num cartão de vidro, com o nome cinza igual aos separadores e o "+" para adicionar.
+   3. Numerozinho e brilho passando pelo nome (Chat, Validações, Minhas Anotações, FB SAC) quando há algo parado.
+   4. Menus do topo e janelinhas abrem crescendo do botão.
+   ================================================================================================ */
+#tabstrip{
+  --lt-mola:cubic-bezier(.32,.72,0,1); --lt-suave:cubic-bezier(.22,1,.36,1); --lt-pulo:cubic-bezier(.34,1.36,.64,1);
+  --lt-vidro:rgba(255,255,255,.55); --lt-vidro-borda:rgba(255,255,255,.92);
+  --lt-vidro-sombra:0 12px 26px -18px rgba(60,56,100,.45),inset 0 1px 0 rgba(255,255,255,.95);
+  --lt-brilho:#c2264a; --lt-qtd:#d6334f; --lt-qtd-txt:#fff;
+}
+html:not([data-theme="light"]) #tabstrip{
+  --lt-vidro:rgba(255,255,255,.05); --lt-vidro-borda:rgba(255,255,255,.09);
+  --lt-vidro-sombra:0 14px 30px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06);
+  --lt-brilho:#ff8a9b; --lt-qtd:#e5484d;
+}
+
+/* ------------------------------------------------------------ 1. áreas: nome × setinha */
+html body #app-screen #tabstrip:not(.collapsed) .rt-area{display:grid;grid-template-columns:minmax(0,1fr) 30px;}
+html body #app-screen #tabstrip:not(.collapsed) .rt-area > .rt-area-cab{grid-column:1/-1;grid-row:1;padding-right:38px!important;}
+html body #app-screen #tabstrip:not(.collapsed) .rt-area > .rt-area-seta{grid-column:2;grid-row:1;align-self:stretch;margin:0 2px 2px 0;display:flex;align-items:center;justify-content:center;
+  padding:0;border:0;border-radius:9px;background:transparent;color:var(--rt-suave);cursor:pointer;z-index:1;transition:background-color .15s,color .15s;}
+html body #app-screen #tabstrip .rt-area > .rt-area-seta:hover{background:var(--rt-hover);color:var(--rt-tinta);}
+html body #app-screen #tabstrip .rt-area > .rt-area-seta:focus-visible{outline:2px solid var(--rt-tinta);outline-offset:-2px;}
+html body #app-screen #tabstrip:not(.collapsed) .rt-area > .rt-subs-g{grid-column:1/-1;grid-row:2;}
+html body #app-screen #tabstrip.collapsed .rt-area-seta{display:none!important;}
+#tabstrip .rt-area-seta .rt-chev{transition:transform 360ms var(--lt-pulo)!important;}
+#tabstrip .rt-area.aberta > .rt-area-seta .rt-chev{transform:rotate(90deg);opacity:.8;}
+/* abrir mais devagar que fechar, mola rápida; as páginas entram uma depois da outra */
+#tabstrip .rt-subs-g{transition:grid-template-rows 260ms var(--lt-mola),opacity 200ms ease!important;}
+#tabstrip .rt-area.aberta > .rt-subs-g{transition:grid-template-rows 420ms var(--lt-mola),opacity 300ms ease!important;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > *{animation:ltSubEntra 380ms var(--lt-suave) backwards;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > :nth-child(2){animation-delay:35ms;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > :nth-child(3){animation-delay:70ms;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > :nth-child(4){animation-delay:105ms;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > :nth-child(5){animation-delay:140ms;}
+#tabstrip.rt-movimento .rt-area.aberta .rt-subs > :nth-child(n+6){animation-delay:170ms;}
+@keyframes ltSubEntra{from{opacity:0;translate:0 -6px;filter:blur(2px);}to{opacity:1;translate:0 0;filter:blur(0);}}
+/* nome do grupo: a setinha gira com o mesmo pulo */
+#tabstrip .rt-grupo-chev,#tabstrip .vg-favs-chev{transition:transform 320ms var(--lt-pulo)!important;}
+
+/* ------------------------------------------------------------ 2. favoritos em cartão de vidro */
+html body #app-screen #tabstrip #vg-favs{border-top:0!important;padding-top:4px!important;margin-top:12px!important;}
+html body #app-screen #tabstrip .vg-favs-cab{display:flex!important;align-items:center;justify-content:space-between;gap:6px;margin:0!important;padding:0 4px 5px 10px!important;
+  font-size:10.5px!important;font-weight:500!important;letter-spacing:0!important;text-transform:none!important;color:var(--rt-rotulo)!important;}
+html body #app-screen #tabstrip .vg-favs-tog{display:inline-flex!important;align-items:center;gap:4px;padding:0!important;margin:0!important;border:0!important;background:transparent!important;
+  font:inherit!important;font-size:10.5px!important;font-weight:500!important;letter-spacing:0!important;text-transform:none!important;color:var(--rt-rotulo)!important;cursor:pointer;}
+html body #app-screen #tabstrip .vg-favs-tog:hover{color:var(--rt-suave)!important;}
+html body #app-screen #tabstrip .vg-favs-est{display:none!important;}
+html body #app-screen #tabstrip .vg-favs-chev{width:11px!important;height:11px!important;opacity:.7;}
+html body #app-screen #tabstrip .vg-favs-mais{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:8px;background:transparent;
+  color:var(--rt-rotulo);cursor:pointer;transition:background-color .15s,color .15s,transform .2s var(--lt-pulo);}
+html body #app-screen #tabstrip .vg-favs-mais svg{width:15px;height:15px;}
+html body #app-screen #tabstrip .vg-favs-mais:hover,html body #app-screen #tabstrip .vg-favs-mais[aria-expanded="true"]{background:var(--rt-hover);color:var(--rt-tinta);}
+html body #app-screen #tabstrip .vg-favs-mais[aria-expanded="true"] svg{transform:rotate(45deg);transition:transform .3s var(--lt-pulo);}
+html body #app-screen #tabstrip .vg-favs-mais:focus-visible{outline:2px solid var(--rt-tinta);outline-offset:1px;}
+html body #app-screen #tabstrip .vg-favs-lista{margin:0 2px!important;padding:5px!important;border-radius:16px;background:var(--lt-vidro);border:1px solid var(--lt-vidro-borda);
+  box-shadow:var(--lt-vidro-sombra);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);gap:1px!important;}
+html body #app-screen #tabstrip .vg-favs-lista .vg-linha > .tab-btn{border-radius:11px!important;}
+html body #app-screen #tabstrip .vg-fav-vazio{padding:8px 10px;font-size:12px;line-height:1.35;color:var(--rt-rotulo);}
+
+/* janelinha do "+" */
+.vg-favs-add{position:fixed;z-index:2147482000;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;
+  background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.95);color:#17191e;
+  box-shadow:0 24px 60px -24px rgba(40,36,80,.45),0 2px 8px rgba(40,36,80,.08),inset 0 1px 0 rgba(255,255,255,.9);
+  -webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);
+  transform-origin:top left;opacity:0;scale:.97;transition:opacity 250ms cubic-bezier(.22,1,.36,1),scale 250ms cubic-bezier(.22,1,.36,1);font-size:13px;}
+.vg-favs-add[data-origem="baixo"]{transform-origin:bottom left;}
+.vg-favs-add.aberto{opacity:1;scale:1;}
+.vg-favs-add.fechando{opacity:0;scale:.99;transition-duration:150ms;pointer-events:none;}
+html:not([data-theme="light"]) .vg-favs-add{background:rgba(30,33,41,.9);border-color:rgba(255,255,255,.09);color:#f3f2ee;box-shadow:0 24px 60px -20px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.06);}
+.vg-add-cab{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 6px 14px;}
+.vg-add-cab b{font-size:13px;font-weight:600;}
+.vg-add-fechar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:inherit;opacity:.6;cursor:pointer;}
+.vg-add-fechar:hover{opacity:1;background:rgba(127,127,127,.14);}
+.vg-add-busca{display:flex;align-items:center;gap:8px;margin:4px 10px 8px;padding:0 10px;height:34px;border-radius:10px;background:rgba(127,127,127,.12);}
+.vg-add-busca svg{width:14px;height:14px;opacity:.55;flex:0 0 14px;}
+.vg-add-busca input{flex:1;min-width:0;border:0;background:transparent;color:inherit;font:inherit;outline:none;}
+.vg-add-lista{overflow:auto;padding:0 6px 8px;display:flex;flex-direction:column;gap:1px;}
+.vg-add-op{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border:0;border-radius:10px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit;
+  transition:background-color .15s,opacity .25s,translate .25s cubic-bezier(.22,1,.36,1);}
+.vg-add-op:hover,.vg-add-op:focus-visible{background:rgba(127,127,127,.13);outline:none;}
+.vg-add-op > svg.gl-ic{width:16px;height:16px;flex:0 0 16px;opacity:.75;}
+.vg-add-t{flex:1;min-width:0;display:flex;flex-direction:column;}
+.vg-add-t b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vg-add-t small{font-size:11px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vg-add-mais{width:15px;height:15px;opacity:.45;flex:0 0 15px;}
+.vg-add-op.feito{opacity:0;translate:8px 0;}
+.vg-add-vazio{padding:14px 10px;font-size:12px;opacity:.6;text-align:center;}
+
+/* ------------------------------------------------------------ 3. numerozinho + brilho no nome */
+html body #app-screen #tabstrip .tab-btn .vg-qtd{display:none;margin-left:auto;flex:0 0 auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--lt-qtd);color:var(--lt-qtd-txt);
+  font-size:10.5px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px -2px rgba(214,51,79,.55);}
+html body #app-screen #tabstrip .tab-btn .vg-qtd.on{display:inline-block;animation:ltQtdEntra 500ms var(--lt-pulo) backwards;}
+/* com a estrelinha de favorito na linha (fica no canto direito), o número vai para antes dela */
+html body #app-screen #tabstrip:not(.collapsed) .vg-linha:has(> .vg-aba-est) > .tab-btn .vg-qtd{margin-right:24px;}
+@keyframes ltQtdEntra{from{scale:0;opacity:0;}to{scale:1;opacity:1;}}
+/* o número substitui o pontinho e o selo antigos dessas abas */
+html body #app-screen #tabstrip .tab-btn.vg-com-qtd .tab-blink-dot,html body #app-screen #tabstrip .tab-btn.vg-com-qtd .val-qtd{display:none!important;}
+html body #app-screen #tabstrip .tab-btn.fb-parado > span:not([class]){
+  background-image:linear-gradient(100deg,currentColor 0%,currentColor 38%,var(--lt-brilho) 50%,currentColor 62%,currentColor 100%);
+  background-size:300% 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  animation:ltBrilho 2.6s linear infinite;}
+@keyframes ltBrilho{0%{background-position:100% 0;}100%{background-position:0% 0;}}
+/* menu recolhido (só ícones): o número vira um selinho no canto do ícone */
+html body #app-screen #tabstrip.collapsed .tab-btn .vg-qtd.on{position:absolute;top:1px;right:4px;min-width:15px;height:15px;padding:0 3px;font-size:9px;line-height:15px;display:inline-block!important;}
+
+/* ------------------------------------------------------------ 4. menus do topo crescem do botão */
+#app-screen .user-menu-dropdown.open,.vg-fav-pop.aberto{animation:ltMenuAbre 250ms cubic-bezier(.22,1,.36,1) backwards;transform-origin:top right;}
+@keyframes ltMenuAbre{from{opacity:0;scale:.97;translate:0 -4px;}to{opacity:1;scale:1;translate:0 0;}}
+.vg-sr{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;}

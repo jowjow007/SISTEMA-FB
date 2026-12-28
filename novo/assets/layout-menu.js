@@ -582,11 +582,11 @@
     var lista = box.querySelector('.vg-favs-lista');
     var html = itens.length ? itens.map(function (x) {
       var nome = x.rot + (x.sec ? ' — ' + x.sec : '');
-      var ic = window.FBIcone ? lucide((G().icone(x.k) || G().icone(x.f) || 'folder'), 'vg-fav-ic') : '';
+      var ic = window.FBIcone ? lucide((G().icone(x.k) || G().icone(x.f, x.rot) || 'folder'), 'vg-fav-ic') : '';
       return '<div class="vg-linha vg-fav-linha">' + (ESTRELAS_NA_LATERAL ? estrelaAba(x.k, x.rot, true) : '') +
         '<button type="button" class="tab-btn vg-item vg-fav-item" data-chave="' + esc(x.k) + '" title="' + esc(nome) + '" aria-label="Abrir ' + esc(nome) + '">' + ic + x.ico +
         '<span class="vg-dois" aria-hidden="true"><span class="vg-l1">' + esc(x.rot) + '</span>' + (x.sec ? '<span class="vg-l2">' + esc(x.sec) + '</span>' : '') + '</span></button></div>';
-    }).join('') : '<div class="vg-fav-vazio">Adicione ferramentas aos favoritos pela estrela.</div>';
+    }).join('') : '<div class="vg-fav-vazio">Toque no + para adicionar páginas aqui.</div>';
     if (lista._vgHtml !== html) { lista._vgHtml = html; lista.innerHTML = html; }
     marcar();
   }
@@ -729,10 +729,14 @@
     var recolhido = false; try { recolhido = localStorage.getItem('vg-favs-recolhido') === '1'; } catch (e) {}
     if (recolhido) favs.classList.add('recolhido');
     favs.innerHTML = '<div class="vg-favs-cab"><button type="button" class="vg-favs-tog" aria-expanded="' + !recolhido + '" aria-controls="vg-favs-lista" title="Mostrar ou recolher os favoritos">'
-      + '<span class="vg-favs-est">' + ICONE_ESTRELA_CHEIA + '</span><span>Favoritos</span>' + (window.FBIcone ? lucide('chevron-down', 'vg-favs-chev') : '') + '</button><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button></div><div class="vg-favs-lista" id="vg-favs-lista"></div>';
+      + '<span class="vg-favs-est">' + ICONE_ESTRELA_CHEIA + '</span><span>Favoritos</span>' + (window.FBIcone ? lucide('chevron-down', 'vg-favs-chev') : '') + '</button><button type="button" class="vg-fav-pagina" id="vg-fav-pagina" title="Favoritar a página aberta" aria-label="Favoritar a página aberta"><span class="vg-est">' + ICONE_ESTRELA + '</span></button>'
+      + '<button type="button" class="vg-favs-mais" id="vg-favs-mais" title="Adicionar páginas aos favoritos" aria-label="Adicionar páginas aos favoritos" aria-haspopup="dialog" aria-expanded="false">' + lucide('plus') + '</button>'
+      + '</div><div class="vg-favs-g"><div class="vg-favs-lista" id="vg-favs-lista"></div></div>';
     favs.querySelector('.vg-favs-tog').addEventListener('click', function (ev) {
       ev.stopPropagation();
-      var r = favs.classList.toggle('recolhido'); this.setAttribute('aria-expanded', String(!r));
+      var r = !favs.classList.contains('recolhido'), tog = this;
+      animarAltura(favs.querySelector('.vg-favs-g'), !r, function () { favs.classList.toggle('recolhido', r); });
+      tog.setAttribute('aria-expanded', String(!r));
       try { localStorage.setItem('vg-favs-recolhido', r ? '1' : '0'); } catch (e) {}
     });
     raiz.appendChild(favs);
@@ -779,8 +783,10 @@
         if (!it.area) return porItem(it, cx);
         var ar = document.createElement('div'); ar.className = 'rt-area'; ar.dataset.area = it.area;
         var idSub = 'rt-sub-' + it.area;
-        ar.innerHTML = '<button type="button" class="rt-area-cab" aria-expanded="false" aria-controls="' + idSub + '" title="' + esc(it.rot) + '">' + lucide(it.ic || 'folder') + '<span>' + esc(it.rot) + '</span>'
-          + lucide('chevron-right', 'rt-chev') + '</button><div class="rt-subs-g"><div class="rt-subs" id="' + idSub + '" role="group" aria-label="' + esc(it.rot) + '"></div></div>';
+        // 27/12/2026: tocar no nome abre a página (o submenu dela já aparece no alto); só a setinha mostra as páginas embaixo
+        ar.innerHTML = '<button type="button" class="rt-area-cab" title="' + esc(it.rot) + '">' + lucide(icArea(it)) + '<span>' + esc(it.rot) + '</span></button>'
+          + '<button type="button" class="rt-area-seta" aria-expanded="false" aria-controls="' + idSub + '" aria-label="Mostrar as páginas de ' + esc(it.rot) + '" title="Mostrar ou esconder as páginas">' + lucide('chevron-right', 'rt-chev') + '</button>'
+          + '<div class="rt-subs-g"><div class="rt-subs" id="' + idSub + '" role="group" aria-label="' + esc(it.rot) + '"></div></div>';
         var sx = ar.querySelector('.rt-subs');
         // Início / Todas as páginas dentro da área (ex.: Todas as páginas em Escritório › Aprender)
         var fxa = Object.keys(POS_FIXO).filter(function (k) { return POS_FIXO[k].g === c.id && POS_FIXO[k].a === it.area; }).sort(function (a, b) { return POS_FIXO[a].r - POS_FIXO[b].r; });
@@ -830,7 +836,8 @@
       if (b.classList.contains('vg-promo')) k = b.dataset.vgPasta + '|' + b.dataset.vgDest;
       else if (b.dataset.tabId === '__admin__') k = '__admin__';
       else { var tb = abas.filter(function (x) { return x.id === b.dataset.tabId; })[0]; k = tb ? pasta(tb.url) : ''; }
-      b.insertAdjacentHTML('afterbegin', lucide(G().icone(k) || 'folder'));
+      var sp0 = b.querySelector('span');
+      b.insertAdjacentHTML('afterbegin', lucide(G().icone(k, sp0 ? sp0.textContent : b.title) || 'folder'));
     });
     // o que sobrou do portal (títulos e divisórias) sai da lista
     Array.prototype.slice.call(lista.children).forEach(function (n) { if (n !== raiz) n.remove(); });
@@ -840,6 +847,8 @@
     // ferramentas com itens promovidos: carrega o quadro em segundo plano para confirmar o que a pessoa pode abrir
     Object.keys(SO_PROMOVIDOS).concat(['documentos']).forEach(function (f) { if (!(DESTINOS[f] || {}).nav) return; var t = porPasta[f]; if (t && p.permitida(t.id)) { p.quadro(t.id); vigiarQuadro(t.id); } });
     S.montando = false;
+    // animação de entrada das páginas de uma área só depois de montado (ao carregar, nada fica piscando)
+    setTimeout(function () { var tm = $('tabstrip'); if (tm) tm.classList.add('rt-movimento'); }, 900);
     atualizarDisponiveis();
     desenharFavoritos();
     estrelasAbas();
@@ -850,6 +859,14 @@
   }
   // item igual ao Início / Todas as páginas, no lugar escolhido em Organizar menu: o clique aciona o original (mesmo comportamento,
   // inclusive fechar o menu do celular); acende pelo CSS, com o mesmo estado do original
+  // área com a pasta (padrão de área nova no Organizar menu): ícone pelo nome; senão, o do primeiro item dela
+  function icArea(it) {
+    if (it.ic && it.ic !== 'folder') return it.ic;
+    var n = G().iconeNome ? G().iconeNome(it.rot) : '';
+    if (n) return n;
+    var y = (it.itens || []).filter(function (x) { return x && x.f; })[0];
+    return (y && G().icone(y.d ? y.f + '|' + y.d : y.f, y.rot)) || 'layers';
+  }
   function itemFixo(k) {
     var f = FIXOS[k], l = document.createElement('div'); l.className = 'vg-linha';
     l.innerHTML = '<span class="vg-est-vaga" aria-hidden="true"></span><button type="button" class="pt-nav-item vg-fixo-proxy" data-vg-fixo="' + k + '" title="' + esc(f.rot) + '">' + lucide(f.ic) + '<span>' + esc(f.rot) + '</span></button>';
@@ -939,7 +956,7 @@
           return;
         }
         var t = abas.filter(function (a) { return pasta(a.url) === x.f; })[0]; if (!t || !p.permitida(t.id)) return;
-        itens[par[0]].push({ chave: chaveItem(x), tabId: t.id, f: x.f, d: x.d || '', rot: nomeDaAbaCfg(x, t), ic: G().icone(x.d ? x.f + '|' + x.d : x.f) || 'folder' });
+        itens[par[0]].push({ chave: chaveItem(x), tabId: t.id, f: x.f, d: x.d || '', rot: nomeDaAbaCfg(x, t), ic: G().icone(x.d ? x.f + '|' + x.d : x.f, nomeDaAbaCfg(x, t)) || 'folder' });
       });
     });
     var velho = $('vg-topo-atalhos'); if (velho) velho.remove();   // caixa única de antes (v415)
@@ -1185,10 +1202,15 @@
     lista.querySelectorAll('.vg-cat').forEach(function (c) { c.classList.add('aberto'); });
     lista.querySelectorAll('.rt-area').forEach(function (ar) {
       var temAtivo = !!ar.querySelector('.rt-subs .tab-btn.active'), id = ar.dataset.area;
-      var aberta = temAtivo ? S.areas[id] !== false : S.areas[id] === true;
+      var aberta = S.areas[id] === true;   // 27/12/2026: só abre pela setinha (a página em uso não abre a área sozinha)
       ar.classList.toggle('ativa', temAtivo);
       if (ar.classList.contains('aberta') !== aberta) ar.classList.toggle('aberta', aberta);
-      var cab = ar.querySelector('.rt-area-cab'); if (cab) cab.setAttribute('aria-expanded', String(aberta));
+      var seta = ar.querySelector('.rt-area-seta');
+      if (seta && seta.getAttribute('aria-expanded') !== String(aberta)) {
+        seta.setAttribute('aria-expanded', String(aberta));
+        var nm = (ar.querySelector('.rt-area-cab span') || {}).textContent || '';
+        seta.setAttribute('aria-label', (aberta ? 'Esconder as páginas de ' : 'Mostrar as páginas de ') + nm);
+      }
     });
   }
   // 27/12/2026: grupo inteiro recolhido (ex.: Jurídico) — tocar no nome do grupo esconde ou mostra as abas dele. Fica lembrado
@@ -1217,9 +1239,31 @@
   window.__fbMenuRecolhidos = aplicarRecolhidos;
   function alternarGrupo(id) {
     if (!id) return;
-    if (RECOLHIDOS[id]) delete RECOLHIDOS[id]; else RECOLHIDOS[id] = 1;
+    var abrir = !!RECOLHIDOS[id];
+    if (abrir) delete RECOLHIDOS[id]; else RECOLHIDOS[id] = 1;
     gravarLS('vg-cat-recolhidos', RECOLHIDOS);
-    aplicarRecolhidos();
+    var c = document.querySelector('#vg-menu .vg-cat[data-cat="' + String(id).replace(/["\\]/g, '') + '"]');
+    animarAltura(c && c.querySelector(':scope > .vg-grupo-itens'), abrir, aplicarRecolhidos);
+  }
+  // 27/12/2026: abrir e fechar com a altura animada (mola rápida, como no iPhone): abrir mede depois de mostrar; fechar
+  // anima até zero e só então esconde. Sem animação disponível, só aplica.
+  var MOLA = 'cubic-bezier(.32,.72,0,1)';
+  function animarAltura(el, abrir, aplicar) {
+    if (!el || !el.animate) { aplicar(); return; }
+    (el.getAnimations ? el.getAnimations() : []).forEach(function (a) { if (a.__fbAltura) a.cancel(); });
+    var fim = function () { el.style.overflow = ''; };
+    if (abrir) {
+      aplicar();
+      var h = el.scrollHeight; if (!h) return;
+      el.style.overflow = 'hidden';
+      var a = el.animate([{ height: '0px', opacity: 0, transform: 'translateY(-4px)' }, { height: h + 'px', opacity: 1, transform: 'none' }], { duration: 380, easing: MOLA });
+      a.__fbAltura = 1; a.onfinish = fim; a.oncancel = fim;
+    } else {
+      var h0 = el.offsetHeight; if (!h0) { aplicar(); return; }
+      el.style.overflow = 'hidden';
+      var b = el.animate([{ height: h0 + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 240, easing: MOLA });
+      b.__fbAltura = 1; b.onfinish = function () { fim(); aplicar(); }; b.oncancel = fim;
+    }
   }
   // mostra os itens promovidos já confirmados e esconde categorias vazias
   var tentativas = 0;
@@ -1336,6 +1380,7 @@
     vooObs = new MutationObserver(function () { if (!ts.classList.contains('collapsed')) fecharVoo(false); }); vooObs.observe(ts, { attributes: true, attributeFilter: ['class'] }); }
 
   // ---------------------------------------------------------------- eventos
+  var pelaArea = false;   // a página aberta pelo nome da área não conta como "escolhida no submenu" (não abre a área)
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     var ea = t.closest && t.closest('.vg-aba-est');
@@ -1343,13 +1388,18 @@
     var acab = t.closest && t.closest('.rt-area > .rt-area-cab');
     var ts0 = document.getElementById('tabstrip');
     if (acab && ts0 && ts0.classList.contains('collapsed')) { ev.stopPropagation(); abrirVoo(acab.parentNode, acab, false); return; }
-    if (acab) {
-      var ar = acab.parentNode, id = ar.dataset.area, abrir = !ar.classList.contains('aberta');
-      S.areas = S.areas || {}; S.areas[id] = abrir; gravarLS('rt-areas', S.areas);
-      // abrir uma área fechada que não está em uso leva ao primeiro item dela (como no Rito)
-      if (abrir && !ar.querySelector('.rt-subs .tab-btn.active')) {
-        var prim = [].slice.call(ar.querySelectorAll('.rt-subs .tab-btn')).filter(function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); })[0];
-        if (prim) prim.click();
+    var aseta = t.closest && t.closest('.rt-area > .rt-area-seta');
+    if (aseta && !(ts0 && ts0.classList.contains('collapsed'))) {   // setinha: só mostra ou esconde as páginas da área
+      ev.stopPropagation();
+      var ar0 = aseta.parentNode; S.areas = S.areas || {}; S.areas[ar0.dataset.area] = !ar0.classList.contains('aberta'); gravarLS('rt-areas', S.areas);
+      aplicarAberturas();
+      return;
+    }
+    if (acab) {   // nome da área: abre a página (a primeira da área, ou continua na que está aberta), sem abrir o submenu embaixo
+      var ar = acab.parentNode;
+      if (!ar.querySelector('.rt-subs .tab-btn.active')) {
+        var prim = [].slice.call(ar.querySelectorAll('.rt-subs .tab-btn, .rt-subs .vg-fixo-proxy')).filter(function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); })[0];
+        if (prim) { pelaArea = true; try { prim.click(); } finally { pelaArea = false; } }
       }
       aplicarAberturas();
       return;
@@ -1365,13 +1415,15 @@
       return;
     }
     var subA = t.closest && t.closest('.rt-subs .tab-btn');   // escolher uma página do submenu deixa a área aberta
-    if (subA) { var arA = subA.closest('.rt-area'); if (arA) { S.areas = S.areas || {}; S.areas[arA.dataset.area] = true; gravarLS('rt-areas', S.areas); } }
+    if (subA && !pelaArea) { var arA = subA.closest('.rt-area'); if (arA) { S.areas = S.areas || {}; S.areas[arA.dataset.area] = true; gravarLS('rt-areas', S.areas); } }
     var promo = t.closest && t.closest('.vg-promo');
     if (promo) { P().selectTab(promo.dataset.vgTab, { destino: promo.dataset.vgDest }); return; }
     var fav = t.closest && t.closest('.vg-fav-item');
     if (fav) { abrirFavorito(fav.dataset.chave); return; }
     var ach = t.closest && t.closest('.vg-achado');
     if (ach) { P().selectTab(ach.dataset.tab, { destino: ach.dataset.d }); return; }
+    var mais = t.closest && t.closest('#vg-favs-mais');
+    if (mais) { ev.stopPropagation(); if ($('vg-favs-add')) fecharMaisFav(); else abrirMaisFav(mais); return; }
     var est = t.closest && t.closest('#vg-fav-btn, #vg-fav-pagina');
     if (est) {
       ev.stopPropagation();
@@ -1388,6 +1440,68 @@
 
   // clicar dentro da ferramenta (outro documento) também fecha o painel da estrela
   window.addEventListener('blur', function () { var pop = $('vg-fav-pop'); if (pop) pop.classList.remove('aberto'); });
+  // ---------------------------------------------------------------- "+" dos favoritos (27/12/2026)
+  // Lista as páginas que a pessoa tem no menu (o que ela já vê) e ainda não favoritou; tocar adiciona. Busca pelo nome.
+  function candidatosFav() {
+    var raiz = $('vg-menu'), vistos = {}, r = []; if (!raiz) return r;
+    raiz.querySelectorAll('.vg-cat .tab-btn').forEach(function (b) {
+      if (b.classList.contains('vg-oculto') || b.style.display === 'none' || b.classList.contains('vg-fav-item')) return;
+      var ar = b.closest('.rt-area'), cat = b.closest('.vg-cat');
+      if ((ar && ar.style.display === 'none') || (cat && cat.style.display === 'none')) return;
+      var k = chaveDoBotao(b); if (!k || vistos[k] || S.favs.indexOf(k) >= 0) return; vistos[k] = 1;
+      var nome = ((b.querySelector('span') || {}).textContent || b.title || '').trim(); if (!nome) return;
+      var grupo = ((cat && cat.querySelector(':scope > .rt-grupo-tog span')) || {}).textContent || '';
+      var area = ar ? ((ar.querySelector('.rt-area-cab span') || {}).textContent || '') : '';
+      var sv = b.querySelector(':scope > svg.gl-ic');
+      r.push({ k: k, nome: nome, onde: [grupo, area].filter(Boolean).join(' › '), ic: sv ? sv.outerHTML : '' });
+    });
+    return r;
+  }
+  function desenharMaisFav(box) {
+    var termo = norm((box.querySelector('input') || {}).value || ''), l = candidatosFav().filter(function (c) { return !termo || norm(c.nome + ' ' + c.onde).indexOf(termo) >= 0; });
+    var ul = box.querySelector('.vg-add-lista');
+    ul.innerHTML = l.length ? l.map(function (c) {
+      return '<button type="button" class="vg-add-op" data-k="' + esc(c.k) + '">' + c.ic + '<span class="vg-add-t"><b>' + esc(c.nome) + '</b>' + (c.onde ? '<small>' + esc(c.onde) + '</small>' : '') + '</span>' + lucide('plus', 'vg-add-mais') + '</button>';
+    }).join('') : '<div class="vg-add-vazio">' + (termo ? 'Nenhuma página com esse nome.' : 'Todas as suas páginas já estão nos favoritos.') + '</div>';
+  }
+  function abrirMaisFav(btn) {
+    fecharMaisFav(true);
+    var box = document.createElement('div'); box.id = 'vg-favs-add'; box.className = 'vg-favs-add'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Adicionar aos favoritos');
+    box.innerHTML = '<div class="vg-add-cab"><b>Adicionar aos favoritos</b><button type="button" class="vg-add-fechar" aria-label="Fechar">' + lucide('x') + '</button></div>'
+      + '<label class="vg-add-busca">' + lucide('search') + '<input type="search" placeholder="Buscar página" aria-label="Buscar página" autocomplete="off"></label><div class="vg-add-lista" role="list"></div>';
+    document.body.appendChild(box);
+    var r = btn.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16);
+    box.style.width = w + 'px';
+    box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    var alto = Math.min(420, window.innerHeight - 24);
+    box.style.maxHeight = alto + 'px';
+    var top = r.bottom + 8; if (top + alto > window.innerHeight - 8) { top = Math.max(8, r.top - 8 - alto); box.dataset.origem = 'baixo'; }
+    box.style.top = top + 'px';
+    desenharMaisFav(box);
+    btn.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(function () { box.classList.add('aberto'); });
+    var inp = box.querySelector('input');
+    inp.addEventListener('input', function () { desenharMaisFav(box); });
+    box.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (ev.target.closest('.vg-add-fechar')) { fecharMaisFav(); return; }
+      var op = ev.target.closest('.vg-add-op'); if (!op) return;
+      if (S.favs.indexOf(op.dataset.k) < 0) alternarFavorito(op.dataset.k);
+      op.classList.add('feito'); setTimeout(function () { if (document.contains(box)) desenharMaisFav(box); }, 260);
+    });
+    box.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); fecharMaisFav(); } });
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 30);
+  }
+  function fecharMaisFav(ja) {
+    var box = $('vg-favs-add'), b = $('vg-favs-mais'); if (b) b.setAttribute('aria-expanded', 'false');
+    if (!box) return;
+    box.id = ''; box.classList.remove('aberto'); box.classList.add('fechando');
+    setTimeout(function () { box.remove(); }, ja ? 0 : 160);
+    if (!ja && b) try { b.focus(); } catch (e) {}
+  }
+  document.addEventListener('click', function (ev) { var box = $('vg-favs-add'); if (box && !box.contains(ev.target) && !(ev.target.closest && ev.target.closest('#vg-favs-mais'))) fecharMaisFav(); });
+  window.addEventListener('resize', function () { if ($('vg-favs-add')) fecharMaisFav(true); });
+  window.addEventListener('blur', function () { if ($('vg-favs-add')) fecharMaisFav(true); });   // clicar dentro da ferramenta (outro documento) também fecha
   function iniciar() {
     var lista = $('tabstrip-list'); if (!lista) return;
     // estrela no topo (ao lado de "onde estou") e o painel de opções

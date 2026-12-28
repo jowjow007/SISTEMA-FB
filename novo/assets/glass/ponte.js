@@ -197,6 +197,24 @@
     var g = (cfg.abas || []).map(function (sel) { return todos(d, sel).filter(liberado).filter(fora).map(function (b) { return { el: b, ativo: ativo(b) }; }); });
     return g.filter(function (x) { return x.length >= 2; })[0] || [];
   }
+  // 27/12/2026: a ferramenta às vezes esconde a própria barra ao trocar de tela (ex.: Contratos › Contrato de associação esconde
+  // os tipos de contrato) e a pílula ficava com uma opção só e sumia, sem caminho de volta. Agora, se sobrar menos de 2
+  // opções, a pílula continua com as últimas que a pessoa via, desde que esses botões ainda existam na página e não tenham
+  // sido escondidos eles mesmos (botão tirado ou escondido por permissão sai da lista). Só a opção da tela atual fica acesa.
+  var MEM = { doc: null, pasta: '', abas: null };
+  function proprioVisivel(el) {
+    if (!el || !el.isConnected || el.disabled || el.hidden) return false;
+    return el.ownerDocument.defaultView.getComputedStyle(el).display !== 'none';
+  }
+  function lembrarAbas(q, abas) {
+    if (MEM.doc !== q.doc || MEM.pasta !== q.pasta) { MEM.doc = q.doc; MEM.pasta = q.pasta; MEM.abas = null; }
+    if (abas.length >= 2) { MEM.abas = abas; return abas; }
+    if (!MEM.abas || !MEM.abas.every(function (a) { return proprioVisivel(a.el); })) { MEM.abas = null; return abas; }
+    return MEM.abas.map(function (a) {
+      var agora = abas.filter(function (x) { return x.el === a.el; })[0];
+      return Object.assign({}, a, { ativo: !!(agora && agora.ativo) });
+    });
+  }
   function ler() {
     var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false, compacta: false };
     if (!q || !q.cfg) return it;
@@ -205,7 +223,7 @@
     ROT = c.rotulos || {};
     if (c.quando && !c.quando(d)) return it;
     estiloNoQuadro(d);
-    it.abas = grupoDeAbas(d, c);
+    it.abas = lembrarAbas(q, grupoDeAbas(d, c));
     // grupos com uma opção só (já aberta) não precisam de faixa nenhuma
     (typeof c.abas === 'function' ? [] : (c.abas || [])).forEach(function (sel) {
       var g = todos(d, sel).filter(liberado); if (g.length) g.forEach(function (b) { if (b.parentElement) b.parentElement.classList.add('gl-na-casca'); });
@@ -372,7 +390,7 @@
   });
   // teclado nas abas do cabeçalho: setas, Home e End trocam de aba (o foco acompanha)
   document.addEventListener('keydown', function (ev) {
-    var b = ev.target; if (!b || b.getAttribute('role') !== 'tab' || !b.closest('#gl-cab-ext')) return;
+    var b = ev.target; if (!b || !b.getAttribute || b.getAttribute('role') !== 'tab' || !b.closest('#gl-cab-ext')) return;
     var tabs = Array.prototype.slice.call(b.parentNode.querySelectorAll('[role=tab]')), i = tabs.indexOf(b), k = ev.key;
     if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(k) < 0) return;
     ev.preventDefault();

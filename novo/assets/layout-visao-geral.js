@@ -39,7 +39,8 @@
       var b = document.createElement('button'); b.type = 'button'; b.id = 'vg-tema'; b.className = 'vg-tema'; b.title = 'Tema claro / escuro'; b.innerHTML = IC.sol;
       b.addEventListener('click', function () {
         var item = document.querySelector('#user-menu-dropdown .theme-switch-item');
-        if (item) item.click();
+        if (window.__fbTrocarTema) window.__fbTrocarTema();   // troca completa: grava e avisa as ferramentas abertas
+        else if (item) item.click();
         else { var claro = document.documentElement.getAttribute('data-theme') !== 'light'; document.documentElement.setAttribute('data-theme', claro ? 'light' : 'dark'); }
       });
       menu.insertBefore(b, menu.firstChild);
