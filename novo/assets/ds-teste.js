@@ -48,7 +48,7 @@
       img.setAttribute('data-ds', '1'); img.replaceWith(s);
     });
   }
-  // versão nova publicada em /novo/: dentro das ferramentas também só o administrador (os demais voltam ao portal)
+  // versão nova publicada em /novo/: dentro das ferramentas também só o administrador e quem ele liberou (users.versaoNova); os demais voltam ao portal
   if (/\/novo\//.test(location.pathname)) {
     var tent = 0;
     (function trava() {
@@ -59,7 +59,8 @@
         // só manda de volta quando SABE que não é administrador; falha de leitura (rede oscilando, banco ocupado) tenta de novo
         // em vez de expulsar o administrador no meio do trabalho (os dados continuam protegidos pelas regras do banco)
         var tentativas = 0;
-        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().role !== 'admin') sair(); })
+        // (sai quando não existe cadastro, ou quando não tem a liberação E não é administrador)
+        var conferir = function () { firebase.firestore().collection('users').doc(u.uid).get().then(function (d) { if (!d.exists || d.data().versaoNova !== true && d.data().role !== 'admin') sair(); })
           .catch(function () { if (++tentativas < 4) setTimeout(conferir, 4000 * tentativas); }); };
         if (typeof firebase.firestore === 'function') return conferir();
         // dentro da casca do /novo/ (mesma origem), a página principal já tem a mesma trava

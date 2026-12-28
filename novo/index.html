@@ -1245,7 +1245,7 @@
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
 <link rel="stylesheet" href="assets/rito/rito.css?v=11">
 <link rel="stylesheet" href="assets/rito/lateral.css?v=2">
-<link rel="stylesheet" href="assets/usuarios-cartoes.css?v=1">
+<link rel="stylesheet" href="assets/usuarios-cartoes.css?v=2">
 </head>
 <body>
 
@@ -1507,7 +1507,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v423</span>
+      <span class="version-tag">v424</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -5063,8 +5063,8 @@
     divLogo.className = 'user-menu-divider';
     els.userMenuDropdown.appendChild(divLogo);
 
-    // só admin: alterna entre o portal atual e a versão nova (layout em teste), também dentro do app do Windows
-    if (currentProfile && currentProfile.role === 'admin') {
+    // admin e quem ele liberou para a versão nova: volta ao portal atual, também dentro do app do Windows
+    if (currentProfile && (currentProfile.role === 'admin' || currentProfile.versaoNova === true)) {
       const novoBtn = document.createElement('button');
       novoBtn.type = 'button';
       novoBtn.innerHTML = iconeSvg('logout') + '<span>Voltar ao portal atual</span>';
@@ -5123,7 +5123,7 @@
     item('shieldcheck', 'Sistemas liberados', function(){ fecharMenuMobile(); setTimeout(function(){ els.sistemasStatusBtn.click(); }, 0); });
     if (currentProfile && currentProfile.tipoColaborador === 'clt') item('download', 'Meus holerites', function(){ fecharMenuMobile(); abrirMeusHolerites(); });
     if (!ehContaCliente(currentProfile.role)) item('download', 'Logomarcas e papéis de parede', function(){ fecharMenuMobile(); abrirDownloadLogo(); });
-    if (currentProfile && currentProfile.role === 'admin') item('logout', 'Voltar ao portal atual', function(){ location.href = '/'; });
+    if (currentProfile && (currentProfile.role === 'admin' || currentProfile.versaoNova === true)) item('logout', 'Voltar ao portal atual', function(){ location.href = '/'; });
     // notificações do Chat (Android e iPhone com o app na tela de início): avisam cada mensagem nova, mesmo com o app fechado
     if (pushPronto() && Notification.permission !== 'denied') {
       const ativas = Notification.permission === 'granted';
@@ -5890,7 +5890,8 @@
     mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     cadeado: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     alerta: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-    frasco: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>'
+    frasco: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>',
+    brilho: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>'
   };
   function ucIc(n, cls){ return '<svg class="uc-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (UC_IC[n] || '') + '</svg>'; }
   function ucPasta(t){ const m = /tools\/([^\/?#]+)/.exec(String((t && t.url) || '')); return m ? m[1] : ''; }
@@ -6020,6 +6021,7 @@
     if (restritas.length) tags.push('<span class="uc-tag restrita" title="Áreas restritas liberadas">' + ucIc('cadeado') + escapeHtml(restritas.join(' · ')) + '</span>');
     const revisar = restritasARevisar(u);
     if (revisar.length) tags.push('<span class="uc-tag revisar" title="Até 02/11/2026 essas sub-abas restritas apareciam por padrão. Libere em Sub-abas e áreas restritas se a pessoa deve continuar vendo.">' + ucIc('alerta') + 'Revisar: ' + escapeHtml(revisar.join(', ')) + '</span>');
+    if (u.versaoNova === true && u.role !== 'admin') tags.push('<span class="uc-tag novo" title="Liberada para usar a versão nova do portal (/novo/). Tirar: menu ⋯ › Tirar da versão nova">' + ucIc('brilho') + 'Versão nova</span>');
     if (u.contaTeste) tags.push('<span class="uc-tag teste" title="Conta de teste: recebe as permissões de outra pessoa em &quot;Espelhar de…&quot;. Não aparece em Pagamentos, no organograma nem nas contagens de pessoas.">' + ucIc('frasco') + 'Conta de teste' + (u.espelhoDeNome ? ' · espelho de ' + escapeHtml(u.espelhoDeNome) : '') + '</span>');
     // abas por grupo
     const soLib = UC.vista === 'liberadas';
@@ -6042,6 +6044,9 @@
       + (u.contaTeste
         ? '<button type="button" role="menuitem" data-uc="espelhar">Espelhar permissões de…</button><button type="button" role="menuitem" data-uc="teste-off">Deixar de ser conta de teste</button>'
         : (u.role !== 'admin' && u.uid !== currentProfile.uid ? '<button type="button" role="menuitem" data-uc="teste-on">Usar como conta de teste</button>' : ''))
+      + (u.role !== 'admin' && !cli ? (u.versaoNova === true
+        ? '<button type="button" role="menuitem" data-uc="novo-off">Tirar da versão nova</button>'
+        : '<button type="button" role="menuitem" data-uc="novo-on">Liberar a versão nova</button>') : '')
       + '<hr><button type="button" role="menuitem" class="perigo" data-uc="revogar">Revogar acesso</button>'
       + '<button type="button" role="menuitem" class="perigo" data-uc="excluir">Excluir conta</button></div></details>';
     return '<article class="uc-card' + (st.cls === 'pend' ? ' aguardando' : '') + (st.cls === 'bloq' ? ' bloqueado' : '') + (e.n ? ' com-pend' : '') + '" data-uid="' + u.uid + '" aria-label="' + escapeHtml(nome) + '">'
@@ -6159,6 +6164,7 @@
       }
       else if (a === 'teste-on') { fecharMenu(); window.__marcarContaTeste(uid, true); }
       else if (a === 'teste-off') { fecharMenu(); window.__marcarContaTeste(uid, false); }
+      else if (a === 'novo-on' || a === 'novo-off') { fecharMenu(); window.__marcarVersaoNova(uid, a === 'novo-on'); }
       else if (a === 'espelhar') { fecharMenu(); window.__espelharPermissoes(uid); }
       else if (a === 'revogar') { fecharMenu(); window.__revokeUser(uid); }
       else if (a === 'excluir') { fecharMenu(); const u = ucUsuario(uid) || {}; window.__deleteUser(b, uid, u.displayName || u.email || ''); }
@@ -6217,6 +6223,17 @@
     db.collection('users').doc(uid).update(marcar ? { contaTeste: true } : { contaTeste: firebase.firestore.FieldValue.delete(), espelhoDeUid: firebase.firestore.FieldValue.delete(), espelhoDeNome: firebase.firestore.FieldValue.delete() })
       // conta de teste não é colaborador: sai do organograma (que alimenta as contagens de pessoas)
       .then(function(){ if (marcar) return db.collection('organograma').doc(uid).delete(); })
+      .catch(function(err){ alert('Não foi possível salvar: ' + err.message); });
+  };
+  // versão nova (/novo/) liberada por pessoa, antes da troca para todos: users.versaoNova (só o admin grava, pelas regras de users)
+  window.__marcarVersaoNova = function(uid, liberar){
+    const u = (ultimosUsuarios || []).find(function(x){ return x.uid === uid; }) || {};
+    const nome = u.displayName || u.email || 'esta pessoa';
+    if (liberar && !confirm('Liberar a versão nova do portal para ' + nome + '?\n\nNo portal atual aparece para ela o botão "Versão nova (teste)" no menu do perfil, e o endereço /novo/ passa a abrir. As abas e permissões continuam as mesmas; dá para voltar ao portal atual pelo mesmo menu.')) return;
+    if (!liberar && !confirm('Tirar ' + nome + ' da versão nova? Ela volta a usar só o portal atual.')) return;
+    db.collection('users').doc(uid).update(liberar
+      ? { versaoNova: true, versaoNovaPor: currentProfile.uid, versaoNovaEm: firebase.firestore.FieldValue.serverTimestamp() }
+      : { versaoNova: firebase.firestore.FieldValue.delete(), versaoNovaPor: firebase.firestore.FieldValue.delete(), versaoNovaEm: firebase.firestore.FieldValue.delete() })
       .catch(function(err){ alert('Não foi possível salvar: ' + err.message); });
   };
   window.__espelharPermissoes = function(testeUid){
@@ -7174,7 +7191,7 @@
 <script src="assets/glass/abas.js?v=4"></script>
 <script src="assets/glass/ponte.js?v=11"></script>
 <script src="assets/recorte-foto.js?v=2"></script>
-<script src="assets/layout-visao-geral.js?v=15"></script>
+<script src="assets/layout-visao-geral.js?v=16"></script>
 <script src="assets/layout-menu.js?v=26"></script>
 <script src="assets/proto/proto.js?v=5"></script>
 <script src="assets/proto/detalhes.js?v=1"></script>

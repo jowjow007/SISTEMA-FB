@@ -359,8 +359,9 @@
       var db = firebase.firestore();
       db.collection('users').doc(user.uid).get().then(function (d) {
         var perfil = d.exists ? d.data() : {};
-        // versão nova publicada em /novo/: só o administrador; os demais voltam ao portal de sempre
-        if (/\/novo\//.test(location.pathname) && perfil.role !== 'admin') { location.replace('/'); return; }
+        // versão nova publicada em /novo/: o administrador e quem ele liberou (Administração › Usuários › ⋯ › Liberar a versão nova);
+        // os demais voltam ao portal de sempre
+        if (/\/novo\//.test(location.pathname) && perfil.versaoNova !== true && perfil.role !== 'admin') { location.replace('/'); return; }
         if (perfil.role === 'cliente' || perfil.role === 'conselheiro' || perfil.role === 'sindico') return;   // clientes: tela de sempre
         carregar(db, user, perfil);
         if (D.aplicar) D.aplicar();

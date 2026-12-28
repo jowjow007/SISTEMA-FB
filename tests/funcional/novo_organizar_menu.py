@@ -287,7 +287,7 @@ def main():
         import re as _re
         def sem_trava(route):
             r = route.fetch(); corpo = r.text()
-            corpo = corpo.replace("if (/\\/novo\\//.test(location.pathname) && perfil.role !== 'admin') { location.replace('/'); return; }", "", 1)
+            corpo = corpo.replace("if (/\\/novo\\//.test(location.pathname) && perfil.versaoNova !== true && perfil.role !== 'admin') { location.replace('/'); return; }", "", 1)
             corpo = corpo.replace("if (/\\/novo\\//.test(location.pathname)) {", "if (false) {", 1)
             route.fulfill(response=r, body=corpo)
         ctx2 = b.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block')
