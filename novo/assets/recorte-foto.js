@@ -4,6 +4,9 @@
    quadriculado é o que vai aparecer; o que fica de fora aparece escurecido. Dá para arrastar, tocar num ponto para ele ir
    para o centro, usar as setinhas (ou as do teclado) e o zoom. "Usar esta foto" devolve a imagem quadrada já recortada.
    Uso: FBRecorteFoto.abrir(arquivo, { lado: 220, qualidade: 0.82 }).then(function (dataUrl) { ... })  // null = cancelou
+   28/12/2026 (v430): também abre a foto que já está salva (arquivo = endereço data:image/...) para mudar o corte. O zoom vai um
+   pouco abaixo do mínimo (a foto fica menor que o quadrado e a borda é preenchida com a própria foto desfocada). Com
+   { inteira: true } devolve { foto, inteira }: "inteira" é a foto toda, reduzida, guardada para poder mudar o corte depois.
    ================================================================================================ */
 (function () {
   'use strict';
@@ -24,6 +27,7 @@
     + '.rf-palco{position:relative;width:100%;aspect-ratio:1/1;border-radius:16px;overflow:hidden;background:#0d0e12;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;}'
     + '.rf-palco.arrastando{cursor:grabbing;}'
     + '.rf-palco img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none;will-change:transform;}'
+    + '.rf-palco .rf-borda{position:absolute;inset:-10%;background-size:cover;background-position:center;filter:blur(16px);}'
     + '.rf-palco.suave img{transition:transform 320ms cubic-bezier(.22,1,.36,1);}'
     + '.rf-quadro{position:absolute;left:12%;top:12%;width:76%;height:76%;border-radius:4px;box-shadow:0 0 0 9999px rgba(8,9,12,.62);outline:1.5px solid rgba(255,255,255,.95);pointer-events:none;'
     + 'background-image:linear-gradient(rgba(255,255,255,.5),rgba(255,255,255,.5)),linear-gradient(rgba(255,255,255,.5),rgba(255,255,255,.5)),linear-gradient(90deg,rgba(255,255,255,.5),rgba(255,255,255,.5)),linear-gradient(90deg,rgba(255,255,255,.5),rgba(255,255,255,.5));'
@@ -54,7 +58,9 @@
   }
   function carregar(arquivo) {
     return new Promise(function (ok, erro) {
-      var url = URL.createObjectURL(arquivo), img = new Image();
+      var texto = typeof arquivo === 'string';
+      if (texto && !/^(data:image\/|blob:)/.test(arquivo)) { erro(new Error('Não consegui abrir essa imagem.')); return; }
+      var url = texto ? arquivo : URL.createObjectURL(arquivo), img = new Image();
       img.onload = function () { ok({ img: img, url: url }); };
       img.onerror = function () { URL.revokeObjectURL(url); erro(new Error('Não consegui abrir essa imagem.')); };
       img.src = url;
@@ -74,7 +80,7 @@
         veu.innerHTML = '<div class="rf-caixa" role="dialog" aria-modal="true" aria-labelledby="rf-tit" aria-describedby="rf-sub">'
           + '<div class="rf-cab"><div><h2 id="rf-tit">Ajustar a foto</h2><p id="rf-sub">O quadrado é o que vai aparecer; o escurecido fica de fora. Arraste a foto, toque num ponto para trazê-lo ao centro ou use as setas e o zoom.</p></div>'
           + '<button type="button" class="rf-x" aria-label="Cancelar">×</button></div>'
-          + '<div class="rf-palco" tabindex="0" aria-label="Foto: arraste, toque para centralizar, setas do teclado movem, + e − aproximam"><img alt=""><div class="rf-quadro"></div><div class="rf-dica">Arraste ou toque para centralizar</div></div>'
+          + '<div class="rf-palco" tabindex="0" aria-label="Foto: arraste, toque para centralizar, setas do teclado movem, + e − aproximam"><div class="rf-borda"></div><img alt=""><div class="rf-quadro"></div><div class="rf-dica">Arraste ou toque para centralizar</div></div>'
           + '<div class="rf-controles"><div class="rf-setas" role="group" aria-label="Mover a foto">'
           + '<span></span>' + B('Mover para cima', '▲', ' data-m="0,-1"') + '<span></span>'
           + B('Mover para a esquerda', '◀', ' data-m="-1,0"') + B('Centralizar', '●', ' class="rf-c" data-m="c"') + B('Mover para a direita', '▶', ' data-m="1,0"')
@@ -85,7 +91,7 @@
         document.body.appendChild(veu);
         var palco = veu.querySelector('.rf-palco'), el = palco.querySelector('img'), quadro = palco.querySelector('.rf-quadro'), faixa = veu.querySelector('.rf-zoom input');
         var prev = veu.querySelector('.rf-prev canvas'), pctx = prev.getContext('2d'), dica = palco.querySelector('.rf-dica');
-        el.src = r.url;
+        el.src = r.url; palco.querySelector('.rf-borda').style.backgroundImage = 'url("' + r.url + '")';
         var origem = document.activeElement;
         // estado: ponto da foto que fica no centro do quadrado (cx, cy) e escala (s, em px da tela por px da foto)
         var S = { cx: W / 2, cy: H / 2, s: 1, sMin: 1, sMax: 4 };
@@ -98,8 +104,9 @@
           var m = medidas(), meio = m.c / (2 * S.s);
           S.s = Math.max(S.sMin, Math.min(S.sMax, S.s));
           meio = m.c / (2 * S.s);
-          S.cx = Math.max(meio, Math.min(W - meio, S.cx));
-          S.cy = Math.max(meio, Math.min(H - meio, S.cy));
+          // foto maior que o quadrado: não deixa sobrar borda; menor: anda só dentro dele
+          S.cx = Math.max(Math.min(meio, W - meio), Math.min(Math.max(meio, W - meio), S.cx));
+          S.cy = Math.max(Math.min(meio, H - meio), Math.min(Math.max(meio, H - meio), S.cy));
         }
         function desenhar(suave) {
           limitar();
@@ -110,11 +117,20 @@
           faixa.value = String(Math.round((Math.log(S.s / S.sMin) / Math.log(S.sMax / S.sMin)) * 100) || 0);
           var meio = m.c / (2 * S.s);
           pctx.clearRect(0, 0, 128, 128);
-          try { pctx.drawImage(img, S.cx - meio, S.cy - meio, meio * 2, meio * 2, 0, 0, 128, 128); } catch (e) {}
+          try { pintar(pctx, 128, meio); } catch (e) {}
+        }
+        // desenha o quadrado escolhido num canvas de "l" px; se a foto não cobre tudo, a borda é a própria foto desfocada
+        function pintar(cx, l, meio) {
+          var sx = S.cx - meio, sy = S.cy - meio, k = l / (meio * 2);
+          if (sx < -0.5 || sy < -0.5 || sx + meio * 2 > W + 0.5 || sy + meio * 2 > H + 0.5) {
+            var c = Math.min(W, H); cx.save(); cx.filter = 'blur(' + Math.max(4, l / 14) + 'px)';
+            cx.drawImage(img, (W - c) / 2, (H - c) / 2, c, c, -l * 0.1, -l * 0.1, l * 1.2, l * 1.2); cx.restore();
+          }
+          cx.drawImage(img, -sx * k, -sy * k, W * k, H * k);
         }
         function iniciar() {
           var m = medidas();
-          S.sMin = m.c / Math.min(W, H); S.sMax = S.sMin * 5; S.s = S.sMin; S.cx = W / 2; S.cy = H / 2;
+          S.s0 = m.c / Math.min(W, H); S.sMin = S.s0 * 0.6; S.sMax = S.s0 * 5; S.s = S.s0; S.cx = W / 2; S.cy = H / 2;
           desenhar(false);
         }
         function zoomPara(novo, suave) { S.s = novo; desenhar(suave); }
@@ -148,7 +164,7 @@
         faixa.addEventListener('input', function () { zoomPara(S.sMin * Math.pow(S.sMax / S.sMin, (+faixa.value || 0) / 100), false); });
         veu.querySelector('.rf-setas').addEventListener('click', function (ev) {
           var b = ev.target.closest('button[data-m]'); if (!b) return;
-          if (b.dataset.m === 'c') { S.cx = W / 2; S.cy = H / 2; S.s = S.sMin; desenhar(true); return; }
+          if (b.dataset.m === 'c') { S.cx = W / 2; S.cy = H / 2; S.s = S.s0; desenhar(true); return; }
           var v = b.dataset.m.split(','); mover(+v[0], +v[1], true);
         });
         veu.querySelector('.rf-zoom').addEventListener('click', function (ev) { var b = ev.target.closest('button[data-z]'); if (b) zoomPara(S.s * (+b.dataset.z > 0 ? 1.2 : 1 / 1.2), true); });
@@ -157,7 +173,7 @@
           if (fechado) return; fechado = true;
           document.removeEventListener('keydown', tecla, true); window.removeEventListener('resize', aoRedimensionar);
           veu.classList.remove('aberto');
-          setTimeout(function () { veu.remove(); URL.revokeObjectURL(r.url); }, 200);
+          setTimeout(function () { veu.remove(); if (typeof arquivo !== 'string') URL.revokeObjectURL(r.url); }, 200);
           if (origem && origem.focus && document.contains(origem)) try { origem.focus(); } catch (e) {}
           fim(res);
         }
@@ -165,8 +181,12 @@
           var m = medidas(), meio = m.c / (2 * S.s), cv = document.createElement('canvas'); cv.width = lado; cv.height = lado;
           var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, lado, lado);
           cx.imageSmoothingQuality = 'high';
-          cx.drawImage(img, S.cx - meio, S.cy - meio, meio * 2, meio * 2, 0, 0, lado, lado);
-          fechar(cv.toDataURL('image/jpeg', qualidade));
+          pintar(cx, lado, meio);
+          var foto = cv.toDataURL('image/jpeg', qualidade);
+          if (!op.inteira) { fechar(foto); return; }
+          var red = Math.min(1, 480 / Math.max(W, H)), ci = document.createElement('canvas'); ci.width = Math.round(W * red); ci.height = Math.round(H * red);
+          var xi = ci.getContext('2d'); xi.fillStyle = '#fff'; xi.fillRect(0, 0, ci.width, ci.height); xi.imageSmoothingQuality = 'high'; xi.drawImage(img, 0, 0, ci.width, ci.height);
+          fechar({ foto: foto, inteira: ci.toDataURL('image/jpeg', 0.72) });
         }
         function tecla(ev) {
           if (ev.key === 'Escape') { ev.preventDefault(); fechar(null); return; }
@@ -181,16 +201,19 @@
           if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomPara(S.s * 1.2, true); }
           if (ev.key === '-') { ev.preventDefault(); zoomPara(S.s / 1.2, true); }
         }
-        function aoRedimensionar() { var m = medidas(), razao = S.s / S.sMin; S.sMin = m.c / Math.min(W, H); S.sMax = S.sMin * 5; S.s = S.sMin * razao; desenhar(false); }
+        function aoRedimensionar() { var m = medidas(), razao = S.s / S.s0; S.s0 = m.c / Math.min(W, H); S.sMin = S.s0 * 0.6; S.sMax = S.s0 * 5; S.s = S.s0 * razao; desenhar(false); }
         document.addEventListener('keydown', tecla, true); window.addEventListener('resize', aoRedimensionar);
         veu.querySelector('.rf-x').addEventListener('click', function () { fechar(null); });
         veu.querySelector('.rf-cancelar').addEventListener('click', function () { fechar(null); });
         veu.querySelector('.rf-usar').addEventListener('click', usar);
         veu.addEventListener('click', function (ev) { if (ev.target === veu) fechar(null); });
         requestAnimationFrame(function () { iniciar(); veu.classList.add('aberto'); try { veu.querySelector('.rf-usar').focus(); } catch (e) {} });
-        window.__fbRecorteEstado = function () { return { cx: S.cx, cy: S.cy, s: S.s, sMin: S.sMin, W: W, H: H }; };   // usado só pelos testes
+        window.__fbRecorteEstado = function () { return { cx: S.cx, cy: S.cy, s: S.s, sMin: S.s0, W: W, H: H }; };   // usado só pelos testes
       });
     });
   }
-  window.FBRecorteFoto = { abrir: abrir };
+  // marca da foto pequena: a "foto toda" guardada só vale enquanto a foto pequena for a mesma (outra tela pode ter trocado)
+  function marca(foto) { return foto ? foto.length + ':' + foto.slice(-40) : ''; }
+  window.FBRecorteFoto = { abrir: abrir, marca: marca,
+    inteiraDe: function (perfil) { return perfil && perfil.fotoInteira && perfil.fotoInteiraDe === marca(perfil.photoBase64) ? perfil.fotoInteira : null; } };
 })();

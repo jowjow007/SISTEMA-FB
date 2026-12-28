@@ -6,6 +6,7 @@ import {createMediaUI,createRecorder,ACCEPT,fileType,fmtSize} from './midia-ui.j
 import {createHistoryUI} from './historico-ui.js';
 import {createIaUI} from './ia-ui.js';
 import {createAtendimentosUI} from './atendimentos-ui.js';
+import {createMensagensUI} from './mensagens-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const SVGNS='http://www.w3.org/2000/svg';
@@ -39,7 +40,7 @@ let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[]
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
 // Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
-let limite=100,keepScroll=null,hist=null,ia=null,atend=null,editSector=null;
+let limite=100,keepScroll=null,hist=null,ia=null,atend=null,editSector=null,msgs=null,corrigindo=null;
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
@@ -64,7 +65,25 @@ function initials(n){
  return parts.length===1?parts[0].slice(0,2).toUpperCase():(parts[0][0]+parts.at(-1)[0]).toUpperCase();
 }
 function tone(seed){let h=0;for(const ch of String(seed))h=(h*31+ch.charCodeAt(0))>>>0;return 'tom'+(h%6);}
-function avatar(target,name){target.textContent=initials(name);target.className='avatar '+tone(name);}
+function avatar(target,name,c){target.textContent=initials(name);target.className='avatar '+tone(name);target.style.backgroundImage='';foto(target,c);}
+// Foto do contato, colocada pela equipe (a API oficial do WhatsApp só entrega o nome). A lista manda só a versão; a imagem
+// é buscada uma vez por contato e fica na memória.
+const fotos=new Map();
+function foto(target,c){
+ if(!c?.foto){delete target.dataset.foto;return;}
+ const k=c.contact_id+':'+c.foto;target.dataset.foto=k;
+ const por=d=>{if(target.dataset.foto!==k)return;target.textContent='';target.classList.add('com-foto');target.style.backgroundImage='url("'+d+'")';};
+ let f=fotos.get(k);if(typeof f==='string'){por(f);return;}
+ if(!f){f=api('/api/conversations/'+c.id+'/foto').then(r=>{fotos.set(k,r.data);return r.data;});fotos.set(k,f);f.catch(()=>setTimeout(()=>fotos.delete(k),30000));}
+ f.then(por).catch(()=>{});
+}
+async function mudarFoto(origem,ajustar){
+ const c=detail?.conversation,id=selected;if(!c||!origem||!window.FBRecorteFoto)return;
+ try{
+  const d=await window.FBRecorteFoto.abrir(origem,{lado:200,qualidade:ajustar?.9:.84});if(!d||id!==selected)return;
+  await api('/api/conversations/'+id+'/foto',{foto:d});setStatus('Foto do contato salva.');await refresh();
+ }catch(e){setStatus(e.message,true);}
+}
 function phoneBr(p){
  const d=String(p||'').replace(/\D/g,'');
  if(d.length===13&&d.startsWith('55'))return '+55 ('+d.slice(2,4)+') '+d.slice(4,9)+'-'+d.slice(9);
@@ -120,7 +139,7 @@ function renderTabs(){
 function preview(c){const p=c.last_body||(c.last_kind&&c.last_kind!=='text'?'📎 '+(KIND[c.last_kind]||'Anexo'):'Sem mensagens');return p.replace(/\s+/g,' ');}
 function card(c){
  const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';
- const av=el('span');avatar(av,c.name||c.phone);
+ const av=el('span');avatar(av,c.name||c.phone,c);
  const body=el('div','cartao-corpo'),line=el('div','cartao-linha'),chips=el('div','cartao-selos');
  line.append(el('span','cartao-nome',c.name||phoneBr(c.phone)),el('span','cartao-hora',shortTime(c.last_at||c.updated_at)));
  if(c.simulated)chips.append(selo('teste','Teste','cel'));
@@ -165,32 +184,32 @@ function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderLis
 
 // ---------- conversa ----------
 function deselect(){
- selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
+ selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();pararCorrecao();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
 }
 async function select(id){
  if(id===selected){$('inbox').classList.add('com-conversa');return;}
- selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();$('body').value='';autoGrow();setMode('mensagem',false);
+ selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();pararCorrecao();$('body').value='';autoGrow();setMode('mensagem',false);
  const c=items.find(x=>x.id===id);if(c)c.unread=0;
  $('inbox').classList.add('com-conversa');$('vazio').hidden=true;$('conv').hidden=false;
- avatar($('convAvatar'),c?.name||'');$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
+ avatar($('convAvatar'),c?.name||'',c);$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
  $('mensagens').replaceChildren(el('div','lista-vazia','Carregando conversa…'));$('mensagens').dataset.conv='';
  renderList();sac?.select(id);
  try{await refreshThread();}catch(e){setStatus(e.message,true);}
 }
 function renderThread(data){
  detail=data;const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
- avatar($('convAvatar'),c.name||c.phone);$('convNome').textContent=c.name||phoneBr(c.phone);
+ avatar($('convAvatar'),c.name||c.phone,c);$('convNome').textContent=c.name||phoneBr(c.phone);
  const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));$('convSelos').replaceChildren(...selos);
- $('convSub').textContent=phoneBr(c.phone)+(c.assigned_uid?' · Responsável: '+(mine?'você':c.assigned_name):' · Sem responsável');
+ $('convSub').textContent=phoneBr(c.phone)+(c.assigned_uid?' · Responsável: '+(mine?'você':c.assigned_name):' · Sem responsável')+(data.chamado?' · Chamado '+data.chamado.numero+(data.chamado.aberto?'':' (encerrado)'):'');$('convSub').title=$('convSub').textContent;
  const s=$('convSetor');
  if(document.activeElement!==s){s.replaceChildren(new Option('Sem setor',''),...meta.departments.map(d=>new Option('Setor: '+d.name,d.id)));s.value=c.department_id||'';}
  s.disabled=busy||(other&&!me.manager);
- const p=$('puxar');p.className=mine?'acao-clara':'acao-escura';p.replaceChildren(icon(mine?'pessoa':'mao'),el('span','',mine?'Soltar conversa':'Puxar para mim'));
+ const p=$('puxar');p.className=mine?'acao-clara':'acao-escura';p.replaceChildren(icon(mine?'pessoa':'mao'),el('span','',mine?'Soltar conversa':'Puxar para mim'));p.setAttribute('aria-label',mine?'Soltar conversa':'Puxar para mim');
  p.title=mine?'Devolve a conversa para a fila':other?'Está com '+c.assigned_name+': puxar tira dela(e) e passa para você':'Fica com você';p.disabled=busy;
  const r=$('convResp');r.hidden=!me.manager;
  if(me.manager&&document.activeElement!==r){r.replaceChildren(new Option('Sem responsável',''),...meta.team.map(m=>new Option(m.name,m.uid)));r.value=c.assigned_uid||'';}
  r.disabled=busy;
- const done=c.status==='resolved',rv=$('resolver');rv.className=done?'acao-ambar':'acao-verde';rv.replaceChildren(icon(done?'reabrir':'ok'),el('span','',done?'Reabrir':'Resolver'));rv.disabled=busy||(other&&!me.manager);
+ const done=c.status==='resolved',rv=$('resolver');rv.className=done?'acao-ambar':'acao-verde';rv.replaceChildren(icon(done?'reabrir':'ok'),el('span','',done?'Reabrir':'Encerrar'));rv.setAttribute('aria-label',done?'Reabrir':'Encerrar');rv.title=done?'Começa um novo chamado com este contato':'Encerra o chamado'+(data.chamado?' '+data.chamado.numero:'')+' e guarda no Histórico';rv.disabled=busy||(other&&!me.manager);
  renderTimeline(data);renderComposer();renderDrawer();
  sac?.canOperate(!done);
 }
@@ -202,15 +221,18 @@ function renderTimeline(data){
   const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
   const m=it.m;
   if(it.n){const w=el('div','nota'),b=el('div','nota-caixa'),top=el('div','nota-topo'),l=el('span');l.append(icon('nota'),'Nota interna · '+(data.people[m.author_uid]||'Equipe')+' (não enviada ao cliente)');top.append(l,el('span','',clock(m.created_at)));b.append(top,el('p','',m.body));w.append(b);nodes.push(w);continue;}
-  const inn=m.direction==='in',old=m.status==='historico',bot=!inn&&m.author_uid==='ia',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')+(bot?' ia':'')),b=el('div','bolha');
+  const inn=m.direction==='in',old=m.status==='historico',bot=!inn&&m.author_uid==='ia',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')+(bot?' ia':'')+(m.hidden?' apagada':'')),b=el('div','bolha');
   if(!inn){const a=el('div','bolha-autor');a.append(icon(bot?'brilho':'pessoa'),old?'Celular antigo':data.people[m.author_uid]||(bot?'Assistente virtual':'Equipe'));b.append(a);}
+  if(m.forwarded&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('encaminhar'),'Encaminhada');b.append(f);}
+  if(m.corrects&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('lapis'),'Correção de uma mensagem anterior');b.append(f);}
+  if(m.hidden)b.append(el('div','bolha-texto','Mensagem apagada por '+(m.hidden.by===me.uid?'você':data.people[m.hidden.by]||'alguém da equipe')+(inn?'':' · no celular do cliente ela continua')));
   if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
   if(old)foot.append(el('span','','· celular antigo'));
   else if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
   if(!inn&&m.status==='failed'&&m.error_code)b.append(el('div','bolha-erro',metaErro(m.error_code)));
-  b.append(foot);w.append(b);nodes.push(w);
+  b.append(foot);const mais=msgs.botao(m);if(mais)b.append(mais);w.append(b);nodes.push(w);
  }
  if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));
  if(data.more)nodes.unshift(limite>=1000?el('div','dia','Mostrando as 1.000 mensagens mais recentes'):button('Ver mensagens anteriores',()=>{
@@ -236,15 +258,23 @@ function renderComposer(){
  if(anexo){$('anexoNome').textContent=anexo.file.name;$('anexoInfo').textContent=fmtSize(anexo.file.size)+(anexo.kind==='audio'?' · áudio não leva legenda':' · o texto abaixo vai como legenda');}
  if(anexo&&mode==='mensagem'){$('body').placeholder=anexo.kind==='audio'?'Áudio não leva legenda no WhatsApp':'Legenda do anexo (opcional)';$('sendLabel').textContent='Enviar anexo';}
  $('sendNow').disabled=busy||blocked||recording||!($('body').value.trim()||(anexo&&mode==='mensagem'));
+ $('corrigeBarra').hidden=!corrigindo||mode!=='mensagem';if(corrigindo&&mode==='mensagem'){$('corrigeTexto').textContent=corrigindo.texto;$('sendLabel').textContent='Enviar correção';$('btnAnexo').disabled=$('btnVoz').disabled=true;}
  $('sendHint').hidden=!blocked||!detail;$('sendHintText').textContent=rep.reason||'';$('sendHintPull').hidden=!rep.pull;
 }
+function pararCorrecao(){corrigindo=null;if($('corrigeBarra'))$('corrigeBarra').hidden=true;}
+function comecarCorrecao(m,texto){anexo=null;$('arquivo').value='';corrigindo={id:m.id,texto};$('body').value=texto;setMode('mensagem');autoGrow();renderComposer();const b=$('body');b.setSelectionRange(b.value.length,b.value.length);}
 function setMode(m,focus=true){mode=m;closePicker();renderBar();if(detail)renderComposer();if(focus)$('body').focus();}
 function renderDrawer(){
  if(!detail)return;const c=detail.conversation;
- const head=el('div','contato-cab'),av=el('span'),t=el('div');avatar(av,c.name||c.phone);t.append(el('strong','',c.name||phoneBr(c.phone)),el('span','',phoneBr(c.phone)));head.append(av,t);
+ const head=el('div','contato-cab'),av=el('span'),t=el('div');avatar(av,c.name||c.phone,c);t.append(el('strong','',c.name||phoneBr(c.phone)),el('span','',phoneBr(c.phone)));head.append(av,t);
+ const fa=el('div','foto-acoes'),mini=(rot,fn)=>{const b=button(rot,fn);b.className='btn-borda pequeno';return b;};
+ fa.append(mini(c.foto?'Trocar foto':'Colocar foto',()=>$('fotoArquivo').click()));
+ if(c.foto){const k=c.contact_id+':'+c.foto;fa.append(mini('Ajustar corte',async()=>{try{mudarFoto(await fotos.get(k),true);}catch(e){setStatus(e.message,true);}}),
+  mini('Tirar foto',async()=>{if(!confirm('Tirar a foto deste contato?'))return;try{await api('/api/conversations/'+selected+'/foto',{foto:null});await refresh();}catch(e){setStatus(e.message,true);}}));}
+ else fa.append(el('small','suave','O WhatsApp oficial não entrega a foto do contato; dá para colocar uma aqui.'));
  const dl=el('div','contato-dados'),row=(k,v)=>{const r=el('div');r.append(el('b','',k),el('span','',v));return r;};
- dl.append(row('Cliente',c.client_id?'Vinculado':'Sem cliente vinculado'),row('Setor',dept(c.department_id)?.name||'Sem setor'),row('Responsável',c.assigned_uid?(c.assigned_uid===me.uid?'Você':c.assigned_name):'Sem responsável'),row('Situação',{open:'Aberta',waiting:'Na fila',resolved:'Resolvida'}[c.status]||c.status),row('Última mensagem do cliente',c.last_inbound?new Date(c.last_inbound).toLocaleString('pt-BR'):'—'));
- $('details').replaceChildren(head,dl);
+ dl.append(row('Cliente',c.client_id?'Vinculado':'Sem cliente vinculado'),row('Setor',dept(c.department_id)?.name||'Sem setor'),row('Responsável',c.assigned_uid?(c.assigned_uid===me.uid?'Você':c.assigned_name):'Sem responsável'),row('Situação',{open:'Aberta',waiting:'Na fila',resolved:'Encerrada'}[c.status]||c.status),row('Chamado',detail.chamado?detail.chamado.numero+(detail.chamado.aberto?'':' (encerrado)'):'—'),row('Última mensagem do cliente',c.last_inbound?new Date(c.last_inbound).toLocaleString('pt-BR'):'—'));
+ $('details').replaceChildren(head,fa,dl);
  const owner=c.assigned_uid===me.uid||me.role==='admin';
  $('generate').hidden=!detail.canGenerate;$('generate').disabled=busy||c.status==='resolved'||!owner;
  const ap=$('approval');ap.replaceChildren();
@@ -312,8 +342,9 @@ async function submit(){
  if(!body||busy||!selected)return;
  if(mode==='mensagem'&&!detail?.reply?.canReply){setStatus(detail?.reply?.reason||'Não é possível responder agora.',true);return;}
  const id=selected,ver=selEpoch,original=$('body').value,nota=mode==='nota';
- const ok=nota?await mutate('notes',{body},'Nota interna salva.'):await mutate('messages',{body,requestId:crypto.randomUUID()});
- if(ok&&!nota)setStatus(ok.state==='simulated'?'Resposta registrada no simulador (não sai do sistema).':'Mensagem enviada ao WhatsApp.');
+ const ok=nota?await mutate('notes',{body},'Nota interna salva.'):await mutate('messages',{body,requestId:crypto.randomUUID(),...(corrigindo?{corrige:corrigindo.id}:{})});
+ if(ok&&!nota)setStatus(ok.state==='simulated'?'Resposta registrada no simulador (não sai do sistema).':corrigindo?'Correção enviada ao WhatsApp.':'Mensagem enviada ao WhatsApp.');
+ if(ok&&!nota&&id===selected)pararCorrecao();
  if(ok&&id===selected&&ver===selEpoch&&$('body').value===original){$('body').value='';autoGrow();renderBar();if(detail)renderComposer();}
 }
 function autoGrow(){const t=$('body');t.style.height='auto';t.style.height=Math.min(180,Math.max(44,t.scrollHeight+2))+'px';}
@@ -470,7 +501,7 @@ async function runLab(){
 
 // ---------- ciclo ----------
 function clear(){
- sac?.clear();
+ sac?.clear();msgs?.fechar();fotos.clear();
  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
  for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
  epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
@@ -512,7 +543,7 @@ function bind(){
  $('sendHintPull').addEventListener('click',()=>mutate('assign',{},'A conversa está com você.'));
  $('convSetor').addEventListener('change',e=>mutate('sector',{department:e.target.value},'Setor atualizado.'));
  $('convResp').addEventListener('change',e=>mutate('handover',{uid:e.target.value},'Responsável atualizado.'));
- $('resolver').addEventListener('click',async()=>{if(!detail)return;const done=detail.conversation.status==='resolved';const r=await mutate('status',{status:done?'open':'resolved'},done?'Conversa reaberta.':'Conversa marcada como resolvida.');if(r&&r.protocolo)setStatus('Atendimento encerrado · protocolo '+r.protocolo+'. Fica no Histórico.');});
+ $('resolver').addEventListener('click',async()=>{if(!detail)return;const done=detail.conversation.status==='resolved';const r=await mutate('status',{status:done?'open':'resolved'},done?'Conversa reaberta.':'Conversa encerrada.');if(r&&r.protocolo)setStatus('Atendimento encerrado · chamado '+r.protocolo+'. Fica no Histórico.');});
  $('modoMsg').addEventListener('click',()=>setMode('mensagem'));$('modoNota').addEventListener('click',()=>setMode('nota'));
  $('assinaturaTroca').addEventListener('click',async()=>{try{const r=await api('/api/wa/settings',{sign:!meta.sign});meta.sign=r.sign;renderComposer();setStatus(r.sign?'As mensagens voltam a sair com o nome de quem responde.':'As mensagens passam a sair sem o nome.');}catch(e){setStatus(e.message,true);}});
  $('composer').addEventListener('submit',e=>{e.preventDefault();submit();});
@@ -529,6 +560,8 @@ function bind(){
  $('arquivo').addEventListener('change',e=>{chooseFile(e.target.files[0]);e.target.value='';});
  $('anexoTirar').addEventListener('click',()=>{anexo=null;if(detail)renderComposer();$('body').focus();});
  $('btnVoz').addEventListener('click',startVoice);
+ $('corrigeTirar').addEventListener('click',()=>{pararCorrecao();$('body').value='';autoGrow();renderComposer();$('body').focus();});
+ $('fotoArquivo').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)mudarFoto(f,false);});
  $('vozEnviar').addEventListener('click',()=>finishVoice(true));
  $('vozCancelar').addEventListener('click',()=>finishVoice(false));
  $('seletorFechar').addEventListener('click',closePicker);
@@ -641,7 +674,8 @@ async function start(){
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
   atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
-  bind();hist.bind();ia.bind();atend.bind();navBind();numBind();menuBind();
+  msgs=createMensagensUI({$,el,icon,api,setStatus,phoneBr,initials,tone,foto,getMe:()=>me,getDetail:()=>detail,corrigir:comecarCorrecao,atualizar:refresh});
+  bind();msgs.bind();hist.bind();ia.bind();atend.bind();navBind();numBind();menuBind();
   $('novoContato').addEventListener('click',novoContatoAbrir);$('miNumeros').addEventListener('click',()=>openNumbers());$('miTestar').addEventListener('click',()=>openSimulator());$('setorAtivo').addEventListener('click',()=>{sector='todos';renderAll();});$('ncForm').addEventListener('submit',novoContatoSalvar);
   // FB SAC sozinho numa guia do navegador (tela grande): o botão só aparece dentro do portal
   const sozinho=window.top===window;document.documentElement.classList.toggle('sozinho',sozinho);$('abrirGuia').hidden=sozinho;

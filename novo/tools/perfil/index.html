@@ -75,7 +75,8 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
       <div class="photo-actions">
         <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:6px;">Foto<span class="obrig">*</span></label>
         <input type="file" id="photo-input" accept="image/*">
-        <p class="hint">A foto é usada em tamanho pequeno e circular — recorte automático no centro.</p>
+        <button type="button" class="btn" id="foto-corte" hidden style="width:auto;padding:8px 14px;font-size:.8rem;margin-top:8px;">Ajustar corte da foto atual</button>
+        <p class="hint" id="foto-dica">A foto aparece pequena e redonda. Você escolhe o corte e, depois, pode mudar em "Ajustar corte da foto atual".</p>
       </div>
     </div>
     <div class="field">
@@ -171,7 +172,7 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
-<script src="../../assets/recorte-foto.js?v=2"></script>
+<script src="../../assets/recorte-foto.js?v=3"></script>
 <script>
 (function(){
   "use strict";
@@ -213,6 +214,7 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
   let currentUid = null;
   let novaFotoDataUrl = null;
   let fotoJaExistente = false;
+  let fotoInteira = null, fotoAtual = null;   // 28/12/2026 (v430): foto toda (para mudar o corte depois) e a que está salva
 
   function resizeImageToDataUrl(file, maxDim, quality){
     return new Promise(function(resolve, reject){
@@ -242,13 +244,27 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
     const file = els.photoInput.files[0];
     if (!file) return;
     // 27/12/2026 (v424): a pessoa escolhe o recorte (quadro quadriculado); sem o recorte disponível, corta pelo meio como antes
-    const recorte = window.FBRecorteFoto ? window.FBRecorteFoto.abrir(file, { lado: 220, qualidade: 0.82 }) : resizeImageToDataUrl(file, 220, 0.82);
-    recorte.then(function(dataUrl){
+    const recorte = window.FBRecorteFoto ? window.FBRecorteFoto.abrir(file, { lado: 220, qualidade: 0.82, inteira: true }) : resizeImageToDataUrl(file, 220, 0.82).then(function(d){ return { foto: d, inteira: null }; });
+    recorte.then(function(r){
       els.photoInput.value = '';
-      if (!dataUrl) return;
-      novaFotoDataUrl = dataUrl;
-      els.photoPreview.style.backgroundImage = 'url(' + dataUrl + ')';
+      if (!r) return;
+      novaFotoDataUrl = r.foto; fotoInteira = r.inteira;
+      els.photoPreview.style.backgroundImage = 'url(' + r.foto + ')';
+      document.getElementById('foto-corte').hidden = !window.FBRecorteFoto;
+      avisarSalvar();
     });
+  });
+  function avisarSalvar(){ document.getElementById('foto-dica').textContent = 'Toque em "Salvar perfil", no fim da página, para a foto valer.'; }
+  // mudar só o corte da foto que já está salva (sem escolher outro arquivo)
+  document.getElementById('foto-corte').addEventListener('click', function(){
+    const base = fotoInteira || novaFotoDataUrl || fotoAtual;
+    if (!base || !window.FBRecorteFoto) return;
+    window.FBRecorteFoto.abrir(base, { lado: 220, qualidade: 0.88 }).then(function(foto){
+      if (!foto) return;
+      novaFotoDataUrl = foto;
+      els.photoPreview.style.backgroundImage = 'url(' + foto + ')';
+      avisarSalvar();
+    }).catch(function(e){ alert(e.message); });
   });
 
   // ---------- Máscaras de campo (CPF, telefone, letras/números apenas) ----------
@@ -330,6 +346,8 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
         if (p.photoBase64) {
           els.photoPreview.style.backgroundImage = 'url(' + p.photoBase64 + ')';
           fotoJaExistente = true;
+          fotoAtual = p.photoBase64; fotoInteira = window.FBRecorteFoto ? window.FBRecorteFoto.inteiraDe(p) : null;
+          document.getElementById('foto-corte').hidden = !window.FBRecorteFoto;
         }
       }
       if (userDoc.exists) {
@@ -445,7 +463,7 @@ main{max-width:480px;margin:0 auto;padding:24px 20px 60px}
       nacionalidade: document.getElementById('nacionalidade-input').value.trim().toLowerCase(),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
-    if (novaFotoDataUrl) dados.photoBase64 = novaFotoDataUrl;
+    if (novaFotoDataUrl) { dados.photoBase64 = novaFotoDataUrl; dados.fotoInteira = fotoInteira || ''; dados.fotoInteiraDe = window.FBRecorteFoto ? window.FBRecorteFoto.marca(novaFotoDataUrl) : ''; }
 
     const dadosCadastrais = {
       cpf: cpf,

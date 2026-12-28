@@ -86,19 +86,20 @@ def main():
             # Senhas (Gestão) só aparece depois que a Gestão confirma as senhas liberadas (no emulador ela demora a carregar)
             try: F.esperar(pa, "!!document.querySelector('#gl-cab-ext [role=tab][title=\"Senhas\"]')", 40000)
             except Exception: pass
-            secoes = ['Senhas', 'Segurança', 'Computadores', 'Intimações (DJEN)', 'Assinaturas (ZapSign)', 'Integrações e sistemas']
+            secoes = ['Senhas', 'Segurança', 'Computadores']
             try: F.esperar(pa, "(() => { const t = Array.from(document.querySelectorAll('#gl-cab-ext [role=tab]')).map(b => b.title); return %s.every(s => t.includes(s)); })()" % repr(secoes).replace("'", '"'), 20000)
             except Exception: pass
             c = pa.evaluate(CAB)
-            caso('Administração: a pílula tem as 6 seções que levam a outra ferramenta', all(s in c['pil'] for s in secoes), c['pil'])
+            caso('Administração: a pílula tem as seções que levam a outra ferramenta', all(s in c['pil'] for s in secoes), c['pil'])
+            caso('v430: Intimações, ZapSign, Integrações e sistemas e WhatsApp saíram da Administração', not any(x in c['pil'] for x in ['Intimações (DJEN)', 'Assinaturas (ZapSign)', 'Integrações e sistemas', 'WhatsApp']) and 'Cobrança e valor-hora' in c['pil'], c['pil'])
+            caso('v430: as ferramentas continuam no portal (Agenda, ZapSign e Sistemas)', pa.evaluate("['agenda-teste','zapsign-teste','sistemas'].every(f => window.__fbPortal.abas().some(a => (a.url || '').indexOf('tools/' + f + '/') >= 0))"))
             seps = pa.evaluate("Array.from(document.querySelectorAll('#gl-cab-ext .gl-pil-sep')).map(s => { const r = s.getBoundingClientRect(), cs = getComputedStyle(s); return [Math.round(r.width), cs.backgroundColor]; })")
             caso('Administração: os traços entre os blocos da pílula são traços finos (1 px, visíveis), não vãos largos', len(seps) >= 2 and all(w <= 2 and 'rgba(0, 0, 0, 0)' not in bg for w, bg in seps), seps)
             topo_pil = c['pilTopo']
             foto(pa, 'adm-00-administracao', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 260})
 
             # ---------- 2. cada seção abre e a pílula continua
-            esperado = {'Senhas': 'gestao', 'Segurança': 'admin-seguranca', 'Computadores': 'monitor-pcs', 'Intimações (DJEN)': 'agenda-teste',
-                        'Assinaturas (ZapSign)': 'zapsign-teste', 'Integrações e sistemas': 'sistemas'}
+            esperado = {'Senhas': 'gestao', 'Segurança': 'admin-seguranca', 'Computadores': 'monitor-pcs'}
             for i, s in enumerate(secoes):
                 c = pilula(pa, s)
                 ok = (c['pasta'] == esperado[s] and c['tit'] == 'Administração' and s in c['cam'] and c['ativo'] == s and c['nomeAtivo'] == s
@@ -109,10 +110,6 @@ def main():
                 if s == 'Senhas':
                     caso('Senhas: a área Configurações da lateral não abre sozinha (Administração é que fica acesa)', not pa.evaluate("(() => { const a = document.querySelector('#vg-menu .rt-area[data-area=\"config\"]'); return !!a && a.classList.contains('aberta'); })()"), '')
                     caso('Senhas: os botões da própria seção (Senhas diversas / restritas) na linha embaixo do título', 'Senhas diversas' in c['e2'] and c['e2Topo'] > c['titBase'], c)
-                if s == 'Intimações (DJEN)':
-                    caso('Intimações: sem as abas da Agenda no cabeçalho (Clientes, Processos...)', 'Clientes' not in c['e2'] and 'Processos' not in c['e2'], c)
-                if s == 'Integrações e sistemas':
-                    caso('Integrações: aberta pela Administração não ocupa a tela toda (o cabeçalho com a pílula continua)', c['cabVis'] and not c['telaCheia'], c)
                 foto(pa, 'adm-%02d-%s' % (i + 1, esperado[s]), clip={'x': 0, 'y': 0, 'width': 1440, 'height': 420})
 
             # ---------- 3. voltar para uma seção da própria página da Administração
@@ -125,10 +122,10 @@ def main():
             caso('Organizar menu na pílula (estando em Segurança) abre o organizador na Administração', c2['pasta'] == '__admin__' and c2['ativo'] == 'Organizar menu' and org, c2)
 
             # ---------- 4. teclado: setas andam pelas seções também fora da página da Administração
-            c = pilula(pa, 'Computadores')
+            c = pilula(pa, 'Segurança')
             pa.focus('#gl-cab-ext [role=tab].active'); pa.keyboard.press('ArrowRight'); pa.wait_for_timeout(2800)
             c = pa.evaluate(CAB)
-            caso('teclado: seta para a direita em Computadores vai para a seção seguinte, com a pílula', c['ativo'] == 'Intimações (DJEN)' and c['pasta'] == 'agenda-teste' and c['tit'] == 'Administração', c)
+            caso('teclado: seta para a direita em Segurança vai para a seção seguinte, com a pílula', c['ativo'] == 'Computadores' and c['pasta'] == 'monitor-pcs' and c['tit'] == 'Administração', c)
 
             # ---------- 5. sair da Administração pela lateral
             c = pilula(pa, 'Segurança')
@@ -147,8 +144,8 @@ def main():
             # ---------- 6. tema claro
             pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)
             pa.evaluate("(() => { if (document.documentElement.getAttribute('data-theme') !== 'light') window.__fbTrocarTema(); })()"); pa.wait_for_timeout(800)
-            c = pilula(pa, 'Assinaturas (ZapSign)')
-            caso('tema claro: Assinaturas pela Administração com a pílula acesa', c['ativo'] == 'Assinaturas (ZapSign)' and c['tit'] == 'Administração', c)
+            c = pilula(pa, 'Computadores')
+            caso('tema claro: Computadores pela Administração com a pílula acesa', c['ativo'] == 'Computadores' and c['tit'] == 'Administração', c)
             foto(pa, 'adm-07-assinaturas-claro', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 420})
 
             caso('sem erros de script na página', not erros, erros[:5])

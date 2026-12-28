@@ -190,16 +190,12 @@
     { sel: '[data-vg-pasta="gestao"][data-vg-dest="senhas"]', rot: 'Senhas', ic: 'key-round' },
     { pasta: 'admin-seguranca', rot: 'Segurança', ic: 'shield-check' },
     { pasta: 'monitor-pcs', rot: 'Computadores', ic: 'monitor' },
-    { sep: 1 },
-    { sel: '[data-vg-pasta="agenda-teste"][data-vg-dest="publicacoes"]', rot: 'Intimações (DJEN)', ic: 'gavel', semAbas: 1 },   // sem as abas da Agenda no cabeçalho
-    { pasta: 'zapsign-teste', rot: 'Assinaturas (ZapSign)', ic: 'file-signature' },
-    { pasta: 'sistemas', rot: 'Integrações e sistemas', ic: 'external-link' },
+    // 28/12/2026 (v430): Intimações (DJEN), ZapSign, Integrações e sistemas e WhatsApp saíram daqui; as ferramentas continuam no menu
     // do Rito, ainda sem equivalente no portal: o menu fica pronto e avisa que falta configurar
     { sep: 1 },
     { pend: 'cobranca', rot: 'Cobrança e valor-hora', ic: 'wallet', ajuda: 'Categorias profissionais, tabelas de honorários e arredondamento das horas.' },
     { pend: 'radar', rot: 'Radar e urgência', ic: 'bell', ajuda: 'Quando cada pendência vira média, alta ou crítica.' },
     { pend: 'pje', rot: 'Tribunais (PJe)', ic: 'landmark', ajuda: 'Acesso aos tribunais para intimações e protocolo.' },
-    { pend: 'whatsapp', rot: 'WhatsApp', ic: 'message-square-text', ajuda: 'Número do escritório, setores, respostas e lembretes.' },
     { pend: 'meta', rot: 'Instagram e anúncios', ic: 'megaphone', ajuda: 'Contatos vindos do Instagram e dos anúncios da Meta.' },
     { pend: 'site', rot: 'Site do escritório', ic: 'globe', ajuda: 'Textos, fotos e contatos da página do escritório.' },
     { pend: 'tokens', rot: 'Tokens de API', ic: 'key-round', ajuda: 'Chaves para outros sistemas lerem e escreverem no portal.' },

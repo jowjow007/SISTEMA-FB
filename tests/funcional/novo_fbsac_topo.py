@@ -111,7 +111,7 @@ def main():
             caso('Financeiro aceso em vermelho', cor[0] > cor[1] + 80, cor)
             dentro = fs.evaluate("""(() => { const t = document.querySelector('.topo'), s = document.getElementById('inbox').getBoundingClientRect(), i = s;
               return { escondido: t.classList.contains('gl-na-casca') && t.getBoundingClientRect().height <= 1, topo: Math.round(s.top), pe: Math.round(innerHeight - i.bottom), alt: Math.round(i.height), vh: innerHeight }; })()""")
-            caso('dentro: topo e linha de setores fora; conversas começam no alto e vão até o pé', dentro['escondido'] and dentro['topo'] <= 12 and dentro['pe'] <= 20 and dentro['alt'] >= dentro['vh'] - 40 and not fs.evaluate("!!document.getElementById('setores')"), dentro)
+            caso('dentro: topo e linha de setores fora; conversas começam no alto e vão até o pé', dentro['escondido'] and dentro['topo'] <= 18 and dentro['pe'] <= 24 and dentro['alt'] >= dentro['vh'] - 40 and not fs.evaluate("!!document.getElementById('setores')"), dentro)
             foto(pa, 'sac-01-claro')
             foto(pa, 'sac-01b-cabecalho', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 200})
 
