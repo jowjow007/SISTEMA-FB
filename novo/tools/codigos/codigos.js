@@ -2,7 +2,7 @@
   'use strict';
   // Worker do Cloudflare que guarda as chaves (ver worker.js nesta pasta e a seção 19 do README-SETUP.md)
   var SERVIDOR = 'https://portal-fb-codigos.jowjow07.workers.dev';
-  var MOSTRAR = 60 * 1000;
+  var MOSTRAR = 60 * 1000, ESPERA = 15 * 1000;   // sem resposta em 15 s: avisa, em vez de ficar carregando
   var $ = function(id){ return document.getElementById(id); };
   var esc = function(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var hora = function(ms){ return new Date(ms).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); };
@@ -15,7 +15,7 @@
     var r, d;
     try {
       var tk = await eu.getIdToken(!!renovar);
-      r = await fetch(SERVIDOR + rota, { method: corpo ? 'POST' : 'GET', cache: 'no-store',
+      r = await fetch(SERVIDOR + rota, { method: corpo ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(ESPERA),
         headers: Object.assign({ Authorization: 'Bearer ' + tk }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined });
       d = await r.json();
     } catch (e) { throw new Error('Sem conexão com o servidor dos códigos. Se for urgente, use o celular do escritório.'); }
@@ -101,6 +101,10 @@
     b.textContent = a ? 'Copiar' : 'Ver código'; b.classList.toggle('primary', !!a); b.classList.toggle('secondary', !a);
     c.querySelector('.tempo').style.visibility = a ? '' : 'hidden';
     if (!a) c.querySelector('.nota').textContent = '';
+    // a barra corre por animação, sem mexer em atributos: o cabeçalho do portal observa a página e seria acordado à toa
+    var i = c.querySelector('.tempo i'), falta = a ? Math.max(0, a.ate - Date.now()) : 0;
+    i.getAnimations().forEach(function(x){ x.cancel(); });
+    if (a) i.animate([{ transform: 'scaleX(' + Math.min(1, falta / a.periodo) + ')' }, { transform: 'scaleX(0)' }], { duration: falta, fill: 'forwards' });
   }
   function avisar(id, txt){ var c = card(id); if (c) c.querySelector('.nota').textContent = txt; }
   async function buscar(id, novo){
@@ -129,8 +133,8 @@
       if (agora >= a.some) { delete abertos[id]; pintarCard(id); return; }
       if (agora >= a.ate) { if (!a.indo) { a.indo = true; buscar(id, false); } return; }
       var c = card(id); if (!c) return;
-      c.querySelector('.tempo i').style.transform = 'scaleX(' + Math.min(1, (a.ate - agora) / a.periodo) + ')';
-      c.querySelector('.tempo').classList.toggle('fim', a.ate - agora < 6000);
+      var t = c.querySelector('.tempo'), fim = a.ate - agora < 6000;
+      if (t.classList.contains('fim') !== fim) t.classList.toggle('fim', fim);
     });
   }
   setInterval(tique, 250);
@@ -144,18 +148,29 @@
   function pintarAcesso(d){
     if (!livreAte) return;
     $('t-acesso').innerHTML = !d.sistemas.length ? '<tbody><tr><td class="vazio">Nenhum sistema cadastrado.</td></tr></tbody>' :
-      '<thead><tr><th scope="col">Sistema</th>' + d.pessoas.map(function(p){ return '<th scope="col">' + esc(p.nome) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' +
+      '<thead><tr><th scope="col">Sistema</th>' + d.pessoas.map(function(p){ return '<th scope="col">' + esc(p.nome) + '<label class="todos"><input type="checkbox" data-p="' + esc(p.uid) + '" data-todos aria-label="' + esc(p.nome + ': todos os sistemas') + '">Todos</label></th>'; }).join('') + '<th></th></tr></thead><tbody>' +
       d.sistemas.map(function(s){
         return '<tr data-s="' + esc(s.id) + '"><td>' + esc(s.nome) + '<small>' + esc(s.titular) + '</small></td>' + d.pessoas.map(function(p){
           return '<td><label><input type="checkbox" data-p="' + esc(p.uid) + '"' + (s.quem.indexOf(p.uid) >= 0 ? ' checked' : '') + ' aria-label="' + esc(p.nome + ': ' + s.nome + ', ' + s.titular) + '"></label></td>';
         }).join('') + '<td class="acoes-l"><button type="button" class="btn secondary" data-editar aria-label="' + esc('Editar ' + s.nome + ', ' + s.titular) + '">Editar</button></td></tr>';
       }).join('') + '</tbody>';
+    $('sem-gente').hidden = d.pessoas.length > 0;
+    d.pessoas.forEach(function(p){ marcarTodos(p.uid); });
+  }
+  function daPessoa(uid){ return Array.from($('t-acesso').querySelectorAll('input')).filter(function(i){ return i.dataset.p === uid; }); }
+  // "Todos" acompanha a coluna: marcado, vazio ou traço quando só parte está liberada
+  function marcarTodos(uid){
+    var l = daPessoa(uid), t = l.shift(), n = l.filter(function(i){ return i.checked; }).length; if (!t) return;
+    t.checked = !!n && n === l.length; t.indeterminate = n > 0 && n < l.length;
   }
   $('t-acesso').addEventListener('change', async function(e){
-    var i = e.target, sim = i.checked; i.disabled = true; $('geral').textContent = '';
-    try { await api('/admin/acesso', { id: i.closest('tr').dataset.s, uid: i.dataset.p, sim: sim }); }
-    catch (x) { i.checked = !sim; $('geral').textContent = 'Não mudou: ' + x.message; }
-    i.disabled = false;
+    var i = e.target, uid = i.dataset.p, sim = i.checked, tudo = 'todos' in i.dataset, col = daPessoa(uid);
+    col.forEach(function(x){ x.disabled = true; }); $('geral').textContent = '';   // uma mudança por pessoa de cada vez
+    try {
+      await api('/admin/acesso', tudo ? { todos: true, uid: uid, sim: sim } : { id: i.closest('tr').dataset.s, uid: uid, sim: sim });
+      if (tudo) col.forEach(function(x){ x.checked = sim; });
+    } catch (x) { if (!tudo) i.checked = !sim; $('geral').textContent = 'Não mudou: ' + x.message; }
+    marcarTodos(uid); col.forEach(function(x){ x.disabled = false; });
   });
   var ACAO = { pegou:'Pegou o código', liberou:'Liberou para', retirou:'Retirou de', cadastrou:'Cadastrou', renomeou:'Renomeou', excluiu:'Excluiu' };
   function pintarRegistro(l){
@@ -255,9 +270,13 @@
     catch (x) { $('i-erro').textContent = x.message; $('n-salvar').disabled = false; }
   });
 
+  var semLogin = 'Não consegui carregar a página. Recarregue. Se for urgente, use o celular do escritório.';
+  if (typeof firebase === 'undefined') return fora(semLogin);
   if (typeof firebaseConfig === 'undefined') return fora('Configuração do portal ausente.');
   firebase.initializeApp(firebaseConfig);
+  var demora = setTimeout(function(){ fora(semLogin); }, ESPERA);
   firebase.auth().onAuthStateChanged(function(u){
+    clearTimeout(demora);
     if (u && eu && u.uid === eu.uid) { eu = u; return; }
     trancarTela(); eu = u;
     if (u) carregar(); else fora('Entre no portal para ver os códigos.');

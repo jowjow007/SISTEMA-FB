@@ -1440,7 +1440,7 @@ Mostra os códigos de 6 dígitos dos sistemas sem o celular do escritório. As c
 3. **Ligar o banco:** no Worker, Settings › Bindings › Add › D1 database, nome da variável `DB`, banco `portal-fb-codigos`.
 4. **Chave de criptografia:** no PowerShell, rode a linha abaixo. Ela cria a chave e a deixa copiada, sem mostrar na tela. Depois, em Settings › Variables and Secrets › Add › tipo **Secret**, nome `CODIGOS_CHAVE`, cole e salve. Não guarde a chave em outro lugar. Se ela se perder, basta ler os QR Codes do celular de novo.
    `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard`
-5. **Aba:** Administração › Abas › nova aba "Códigos de acesso", url `tools/codigos/index.html`. Libere a aba para quem vai usar e, dentro dela, marque os sistemas de cada pessoa em "Quem tem acesso".
+5. **Aba:** Administração › Abas › nova aba "Códigos de acesso", url `tools/codigos/index.html`. Libere a aba para quem vai usar: a pessoa já recebe todos os sistemas (inclusive os futuros). As exceções são desmarcadas em "Quem tem acesso". Tirar a aba corta o acesso.
 6. **Cadastrar:** Adicionar sistema › Ler QR Code (Google Authenticator › Transferir contas › Exportar contas). Deixe de fora o e-mail Google principal, o Firebase e os bancos. Mantenha as contas no celular, que é a reserva.
 
 - A senha do portal abre a página por 4 horas, só naquele login. Cliente, síndico, conselheiro e conta bloqueada são recusados pelo Worker.

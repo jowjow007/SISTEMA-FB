@@ -71,6 +71,8 @@
     },
     // Assinaturas Digitais (27/12/2026): testar a conexão e a situação (ok ou não) à frente do título
     'zapsign-teste': { acoes: '#bt-plano', estado: '#st-conexao', naLinha: true, comDesativado: true },
+    // Códigos de acesso (27/12/2026): seções na pílula igual à chave do tema e os botões da página, à frente do título
+    'codigos': { estilo: 'pilula', naLinha: true, abas: ['#abas > button'], acoes: '#trancar, #novo' },
     'conferencia-emails': { abas: ['#abas > button'], ocultar: '#topo' },
     'agenda-teste': { abas: ['#subnav > button'] },
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
@@ -144,7 +146,8 @@
     'conferencia': 'mail-check', 'lancamento do mes': 'calendar-clock', 'pessoas e cargos': 'users', 'cargos e percentuais': 'percent',
     'resumo': 'file-text', 'provas': 'paperclip', 'alegacoes do morador': 'message-square-text', 'decisao': 'gavel',
     'dados': 'info', 'fatos e fundamentos': 'scale', 'arquivos': 'paperclip', 'decisao e ementa': 'gavel',
-    'usuarios': 'users', 'abas': 'panels-top-left'
+    'usuarios': 'users', 'abas': 'panels-top-left',
+    'codigos': 'key-round', 'quem tem acesso': 'user-check', 'registro': 'history'
   };
   function chaveAba(t) {
     return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[—–]/g, '-').replace(/×/g, 'x')

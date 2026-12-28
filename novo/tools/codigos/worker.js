@@ -12,7 +12,8 @@
 //   FIREBASE_PROJECT_ID (texto, opcional) — padrão sistema-fb-4cce5.
 //
 // Quem entra: conta ativa da equipe (admin, gestor, membro). Cliente, síndico e conselheiro são recusados aqui,
-// mesmo que alguém os marque. Toda rota, menos /estado e /trancar, exige a senha do portal confirmada na própria página
+// mesmo que recebam a aba. Fora o admin, é preciso ter a aba da página (tools/codigos) no cadastro: quem tem a aba pega
+// todos os sistemas, menos os que o admin desmarcar em "Quem tem acesso". Toda rota, menos /estado e /trancar, exige a senha do portal confirmada na própria página
 // (vale 4 horas, só para aquele login).
 //
 // Rotas (todas exigem "Authorization: Bearer <ID token do Firebase>"):
@@ -20,7 +21,7 @@
 //   POST /liberar         -> abre por 4 h; exige login ou senha confirmados há menos de 5 min
 //   POST /trancar         -> fecha
 //   POST /codigo {id}     -> { codigo, restam, periodo } e anota no registro
-//   Só admin: GET /admin/acessos · GET /admin/registro · POST /admin/acesso {id, uid, sim}
+//   Só admin: GET /admin/acessos · GET /admin/registro · POST /admin/acesso {id, uid, sim} ou {todos:true, uid, sim}
 //             POST /admin/sistemas {itens:[{nome, titular, segredo, algoritmo, digitos, periodo}]}
 //             POST /admin/editar {id, nome, titular} · POST /admin/excluir {id}
 // ============================================================
@@ -30,13 +31,15 @@ const HORAS_LIBERADO = 4;
 const SENHA_RECENTE_S = 5 * 60;
 const REPETICAO_MS = 70 * 1000;      // a troca automática de um código já aberto (1 min na tela) não repete a linha no registro
 const MAX_REGISTRO = 300;
+const DIAS_USO = 90;                 // a lista vem com os mais usados primeiro (pela pessoa; no empate, pelo escritório)
 const MAX_ITENS = 50;
 const EQUIPE = ['admin', 'gestor', 'membro'];
 const ALGORITMOS = { SHA1: 'SHA-1', SHA256: 'SHA-256', SHA512: 'SHA-512' };
 
 const TABELAS = [
   'CREATE TABLE IF NOT EXISTS sistemas (id TEXT PRIMARY KEY, nome TEXT NOT NULL, titular TEXT NOT NULL, iv TEXT NOT NULL, chave TEXT NOT NULL, algoritmo TEXT NOT NULL, digitos INTEGER NOT NULL, periodo INTEGER NOT NULL, criado INTEGER NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS acessos (sistema TEXT NOT NULL, uid TEXT NOT NULL, PRIMARY KEY (sistema, uid))',
+  // quem tem a aba pega tudo; cada linha aqui inverte isso. sistema '*' = para esta pessoa o padrão é não pegar (vale para os futuros)
+  'CREATE TABLE IF NOT EXISTS excecoes (sistema TEXT NOT NULL, uid TEXT NOT NULL, PRIMARY KEY (sistema, uid))',
   'CREATE TABLE IF NOT EXISTS sessoes (uid TEXT NOT NULL, login INTEGER NOT NULL, ate INTEGER NOT NULL, PRIMARY KEY (uid, login))',
   'CREATE TABLE IF NOT EXISTS registro (n INTEGER PRIMARY KEY AUTOINCREMENT, em INTEGER NOT NULL, uid TEXT NOT NULL, quem TEXT NOT NULL, acao TEXT NOT NULL, sistema TEXT NOT NULL, nome TEXT NOT NULL, titular TEXT NOT NULL, detalhe TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS registro_repetido ON registro (uid, sistema, acao, em)'
@@ -97,11 +100,20 @@ function usuario(uid, f) {
   const t = function (k) { return (f[k] && f[k].stringValue) || ''; };
   const abas = (f.tabs && f.tabs.arrayValue && f.tabs.arrayValue.values) || [];
   const papel = t('role');
-  return { uid: uid, nome: t('displayName') || t('email') || 'Sem nome', papel: papel,
+  return { uid: uid, nome: t('displayName') || t('email') || 'Sem nome', papel: papel, abas: abas.map(function (v) { return v.stringValue; }),
     // mesma regra do isEquipe() do Firestore: ativo, da equipe e com alguma aba (ou admin)
     equipe: t('acesso') === 'ativo' && EQUIPE.includes(papel) && (papel === 'admin' || abas.length > 0) };
 }
+// ids das abas do portal que abrem esta página (o id é criado pelo portal; o que identifica é o endereço)
+async function abasDaPagina(q) {
+  const r = await fetch(urlDocs(q, 'tabs') + '?pageSize=300&mask.fieldPaths=url', { headers: { Authorization: 'Bearer ' + q.idToken } });
+  if (!r.ok) throw erro('Não consegui conferir as abas agora. Tente de novo.', 503);
+  return ((await r.json()).documents || []).filter(function (d) { return /(^|\/)tools\/codigos\//.test((d.fields && d.fields.url && d.fields.url.stringValue) || ''); })
+    .map(function (d) { return d.name.split('/').pop(); });
+}
+function temAba(u, ids) { return u.abas.some(function (a) { return ids.includes(a); }); }
 async function listarEquipe(q) {
+  const ids = await abasDaPagina(q);
   const gente = [];
   let pagina = '';
   do {
@@ -114,7 +126,7 @@ async function listarEquipe(q) {
     (d.documents || []).forEach(function (x) { gente.push(usuario(x.name.split('/').pop(), x.fields || {})); });
     pagina = d.nextPageToken || '';
   } while (pagina);
-  return gente.filter(function (u) { return u.equipe && u.papel !== 'admin'; })
+  return gente.filter(function (u) { return u.equipe && u.papel !== 'admin' && temAba(u, ids); })
     .map(function (u) { return { uid: u.uid, nome: u.nome }; })
     .sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
 }
@@ -127,6 +139,7 @@ async function identificar(request, env) {
   catch (e) { throw erro('Sessão inválida. Recarregue o portal e tente de novo.', 401); }
   const u = await lerUsuario(q, p.sub);
   if (!u || !u.equipe) throw erro('Página só para a equipe do escritório.', 403, 'fora');
+  if (u.papel !== 'admin' && !temAba(u, await abasDaPagina(q))) throw erro('Esta página não está liberada para você. Peça ao administrador.', 403, 'fora');
   return Object.assign(q, u, { admin: u.papel === 'admin', login: Number(p.auth_time) || 0 });
 }
 
@@ -198,11 +211,13 @@ function texto(v, nome) {
 }
 
 // ---------------------------------------------------------------- rotas
+async function excecoes(db, uid) { return (await todos(db, 'SELECT sistema FROM excecoes WHERE uid = ?', uid)).map(function (x) { return x.sistema; }); }
+function liberado(ex, id) { return ex.includes('*') === ex.includes(id); }
 async function estado(db, q) {
   const r = await restam(db, q);
-  const base = 'SELECT s.id, s.nome, s.titular FROM sistemas s ';
-  const lista = !r ? [] : q.admin ? await todos(db, base + 'ORDER BY s.nome, s.titular')
-    : await todos(db, base + 'JOIN acessos a ON a.sistema = s.id WHERE a.uid = ? ORDER BY s.nome, s.titular', q.uid);
+  let lista = !r ? [] : await todos(db, "SELECT s.id, s.nome, s.titular FROM sistemas s LEFT JOIN registro r ON r.sistema = s.id AND r.acao = 'pegou' AND r.em > ? " +
+    'GROUP BY s.id ORDER BY SUM(r.uid = ?) DESC, COUNT(r.n) DESC, s.nome, s.titular', Date.now() - DIAS_USO * 86400000, q.uid);
+  if (lista.length && !q.admin) { const ex = await excecoes(db, q.uid); lista = lista.filter(function (s) { return liberado(ex, s.id); }); }
   return { admin: q.admin, restam: r, sistemas: lista };
 }
 async function liberar(db, q) {
@@ -216,7 +231,7 @@ async function liberar(db, q) {
 }
 async function codigo(db, env, q, corpo) {
   const s = await db.prepare('SELECT * FROM sistemas WHERE id = ?').bind(String(corpo.id || '')).first();
-  const pode = s && (q.admin || await db.prepare('SELECT 1 AS ok FROM acessos WHERE sistema = ? AND uid = ?').bind(s.id, q.uid).first());
+  const pode = s && (q.admin || liberado(await excecoes(db, q.uid), s.id));
   if (!pode) throw erro('Você não tem acesso a este código.', 403);
   const bytes = await abrir(env, s);
   // anota ANTES de entregar: sem registro, sem código
@@ -227,20 +242,22 @@ async function codigo(db, env, q, corpo) {
 }
 async function acessos(db, q) {
   const s = await todos(db, 'SELECT id, nome, titular FROM sistemas ORDER BY nome, titular');
-  const a = await todos(db, 'SELECT sistema, uid FROM acessos');
-  s.forEach(function (x) { x.quem = a.filter(function (y) { return y.sistema === x.id; }).map(function (y) { return y.uid; }); });
-  return { sistemas: s, pessoas: await listarEquipe(q) };
+  const a = await todos(db, 'SELECT sistema, uid FROM excecoes'), gente = await listarEquipe(q), ex = {};
+  a.forEach(function (y) { (ex[y.uid] = ex[y.uid] || []).push(y.sistema); });
+  s.forEach(function (x) { x.quem = gente.filter(function (p) { return liberado(ex[p.uid] || [], x.id); }).map(function (p) { return p.uid; }); });
+  return { sistemas: s, pessoas: gente };
 }
 async function mudarAcesso(db, q, corpo) {
-  const s = await sistema(db, corpo.id), uid = String(corpo.uid || '');
+  const tudo = corpo.todos === true, uid = String(corpo.uid || ''), sim = corpo.sim === true;
+  const s = tudo ? { id: '*', nome: 'Todos os sistemas', titular: '' } : await sistema(db, corpo.id);
   if (!uid) throw erro('Escolha a pessoa.');
   const alvo = await lerUsuario(q, uid);
-  if (corpo.sim === true) {
-    if (!alvo || !alvo.equipe) throw erro('Só pessoas ativas da equipe podem receber códigos.');
-    await db.batch([db.prepare('INSERT OR IGNORE INTO acessos (sistema, uid) VALUES (?, ?)').bind(s.id, uid), anotar(db, q, 'liberou', s, alvo.nome)]);
-  } else {
-    await db.batch([db.prepare('DELETE FROM acessos WHERE sistema = ? AND uid = ?').bind(s.id, uid), anotar(db, q, 'retirou', s, alvo ? alvo.nome : 'conta excluída')]);
-  }
+  if (sim && (!alvo || !alvo.equipe || !temAba(alvo, await abasDaPagina(q)))) throw erro('Libere antes a aba desta página para a pessoa, em Administração › Usuários.');
+  const por = db.prepare('INSERT OR IGNORE INTO excecoes (sistema, uid) VALUES (?, ?)').bind(s.id, uid);
+  const lote = [];
+  if (tudo) { lote.push(db.prepare('DELETE FROM excecoes WHERE uid = ?').bind(uid)); if (!sim) lote.push(por); }
+  else lote.push(sim === !(await excecoes(db, uid)).includes('*') ? db.prepare('DELETE FROM excecoes WHERE sistema = ? AND uid = ?').bind(s.id, uid) : por);
+  await db.batch(lote.concat(anotar(db, q, sim ? 'liberou' : 'retirou', s, alvo ? alvo.nome : 'conta excluída')));
   return { ok: true };
 }
 async function incluir(db, env, q, corpo) {
@@ -266,7 +283,7 @@ async function editar(db, q, corpo) {
 }
 async function excluir(db, q, corpo) {
   const s = await sistema(db, corpo.id);
-  await db.batch([db.prepare('DELETE FROM acessos WHERE sistema = ?').bind(s.id), db.prepare('DELETE FROM sistemas WHERE id = ?').bind(s.id), anotar(db, q, 'excluiu', s)]);
+  await db.batch([db.prepare('DELETE FROM excecoes WHERE sistema = ?').bind(s.id), db.prepare('DELETE FROM sistemas WHERE id = ?').bind(s.id), anotar(db, q, 'excluiu', s)]);
   return { ok: true };
 }
 
