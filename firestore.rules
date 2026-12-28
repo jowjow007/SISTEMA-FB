@@ -1077,6 +1077,25 @@ service cloud.firestore {
                     && request.resource.data.em == request.time;
       allow delete: if false;
     }
+    // Arquivo do condomínio (28/12/2026): tudo o que a caixa já recebeu e enviou, gravado só pelo robô (conta de serviço).
+    // Lê o dono e quem estiver em emailsArquivoAcesso/{caixa}.leitores (lista que o robô grava a partir da configuração).
+    // Ninguém grava nada pelo portal.
+    function leitorArquivo(caixa) {
+      return isDonoConferencia()
+          || (isAtivo() && request.auth.token.email in get(/databases/$(database)/documents/emailsArquivoAcesso/$(caixa)).data.get('leitores', []));
+    }
+    match /emailsArquivoAcesso/{caixa} {
+      allow read: if leitorArquivo(caixa);
+      allow write: if false;
+    }
+    match /emailsArquivo/{caixa}/msgs/{id} {
+      allow read: if leitorArquivo(caixa);
+      allow write: if false;
+    }
+    match /emailsArquivo/{caixa}/textos/{id} {
+      allow read: if leitorArquivo(caixa);
+      allow write: if false;
+    }
     // Contratos é área restrita: só quem tem a aba (liberada pelo admin com senha) lê e gera contratos.
     // A mesma coleção guarda o histórico do Criador de Documentos (procuração, recibo...), com tipos próprios:
     // esses a equipe toda usa (a consulta do Criador filtra por esses tipos).

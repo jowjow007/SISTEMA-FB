@@ -572,6 +572,46 @@ async function main() {
     await caso(G, 'dono NÃO grava perfil inexistente', () => assertFails(db(DONO).doc('financeiroAcesso/u-outro').set({ nome: 'O', email: 'outro@exemplo.test', perfil: 'dono', ativo: true, empresas: ['*'], atualizadoEm: ts.serverTimestamp(), atualizadoPor: DONO.uid })));
   }
 
+  G = '18. Arquivo do condomínio (28/12/2026: o dono e os leitores da lista lêem; ninguém grava pelo portal)';
+  {
+    const DONO = { uid: 'u-dono-arq', email: 'jonathan@fonsecaebraga.com.br' };
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await d.doc('users/u-dono-arq').set({ email: DONO.email, displayName: 'Dono', role: 'admin', tabs: [], acesso: 'ativo' });
+      await d.doc('emailsArquivoAcesso/condominio').set({ leitores: ['membro@exemplo.test', 'deslig@exemplo.test'], total: 2 });
+      await d.doc('emailsArquivo/condominio/msgs/7200000000000-abc').set({ assunto: 'Fictício', palavras: ['ficticio'], threadId: 't1' });
+      await d.doc('emailsArquivo/condominio/textos/7200000000000-abc').set({ texto: 'Texto fictício' });
+      await d.doc('emailsArquivo/juridico/msgs/7200000000000-def').set({ assunto: 'Outra caixa' });
+    });
+    const msgs = (p, c) => db(p).collection('emailsArquivo').doc(c || 'condominio').collection('msgs');
+    await caso(G, 'leitor da lista lê a situação, a lista e o texto', async () => {
+      await assertSucceeds(db(P.membro).doc('emailsArquivoAcesso/condominio').get());
+      await assertSucceeds(msgs(P.membro).orderBy('__name__').limit(50).get());
+      await assertSucceeds(msgs(P.membro).where('palavras', 'array-contains', 'ficticio').limit(50).get());
+      await assertSucceeds(msgs(P.membro).where('threadId', '==', 't1').get());
+      await assertSucceeds(db(P.membro).doc('emailsArquivo/condominio/textos/7200000000000-abc').get());
+    });
+    await caso(G, 'dono lê', () => assertSucceeds(msgs(DONO).limit(10).get()));
+    await caso(G, 'leitor do condomínio NÃO lê outra caixa', () => assertFails(msgs(P.membro, 'juridico').limit(10).get()));
+    await caso(G, 'membro fora da lista NÃO lê (nem a situação, nem a lista, nem o texto)', async () => {
+      await assertFails(db(P.outro).doc('emailsArquivoAcesso/condominio').get());
+      await assertFails(msgs(P.outro).limit(10).get());
+      await assertFails(db(P.outro).doc('emailsArquivo/condominio/textos/7200000000000-abc').get());
+    });
+    await caso(G, 'admin comum (fora da lista) NÃO lê', () => assertFails(msgs(P.admin).limit(10).get()));
+    await caso(G, 'desligado que ficou na lista NÃO lê', () => assertFails(msgs(P.desligado).limit(10).get()));
+    await caso(G, 'cliente e anônimo NÃO lêem', async () => {
+      await assertFails(msgs(P.cliente).limit(10).get());
+      await assertFails(anon().collection('emailsArquivo').doc('condominio').collection('msgs').limit(10).get());
+    });
+    await caso(G, 'ninguém grava pelo portal (nem o dono): lista, texto e quem lê', async () => {
+      await assertFails(db(DONO).doc('emailsArquivo/condominio/msgs/x').set({ assunto: 'x' }));
+      await assertFails(db(P.membro).doc('emailsArquivo/condominio/textos/7200000000000-abc').update({ texto: 'mudado' }));
+      await assertFails(db(P.membro).doc('emailsArquivoAcesso/condominio').update({ leitores: ['membro@exemplo.test', 'outro@exemplo.test'] }));
+      await assertFails(db(DONO).doc('emailsArquivoAcesso/condominio').delete());
+    });
+  }
+
   await env.cleanup();
   let falhas = 0, grupoAtual = '';
   for (const [st, grupo, nome] of resultados) {

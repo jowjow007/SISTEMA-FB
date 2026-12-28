@@ -212,8 +212,8 @@ def main():
                   const pol = p.querySelector('.gl-pil-pol'), at = bs.find(b => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('ativo'));
                   const rp = pol && pol.getBoundingClientRect(), ra = at && at.getBoundingClientRect();
                   return { nomes: bs.map(b => b.textContent.trim()), ativo: at ? at.textContent.trim() : '', polSobre: !!rp && !!ra && Math.abs(rp.left - ra.left) < 6 && Math.abs(rp.width - ra.width) < 6 }; })()""")
-                # 28/12/2026: na pílula ficam ☰ (só ícone), Respostas rápidas, Histórico e Agora; nada aceso com a caixa de conversas
-                caso('FB SAC: seções numa pílula no título (☰, Respostas rápidas, Histórico, Agora)', ok_p and pil and pil['nomes'][:4] == ['', 'Respostas rápidas', 'Histórico', 'Agora'] and pil['ativo'] == '', pil)
+                # 28/12/2026: na pílula ficam Respostas rápidas, Histórico, Agora e o ☰ (só ícone, por último); nada aceso com a caixa de conversas
+                caso('FB SAC: seções numa pílula no título (Respostas rápidas, Histórico, Agora, ☰)', ok_p and pil and pil['nomes'][:4] == ['Respostas rápidas', 'Histórico', 'Agora', ''] and pil['ativo'] == '', pil)
                 lt = pa.evaluate(LINHA_TITULO)
                 caso('FB SAC: pílula à frente do título', bool(lt) and lt['junto'] and lt['dy'] <= 14, lt)
                 fs = quadro(pa, 'fb-sac')

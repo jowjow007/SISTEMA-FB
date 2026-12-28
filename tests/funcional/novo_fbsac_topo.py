@@ -59,7 +59,7 @@ CAB = """(() => { const q = s => document.querySelector(s), r = e => e.getBoundi
   const tabs = pil ? Array.from(pil.querySelectorAll('[role=tab]')) : [];
   const meio = x => (x.top + x.bottom) / 2;
   return { nomes: tabs.map(b => b.textContent.trim() || ('[' + b.getAttribute('aria-label') + ']')), ativo: (tabs.find(b => b.classList.contains('active')) || {}).textContent,
-    menu: tabs[0] ? [tabs[0].getAttribute('aria-haspopup'), tabs[0].getAttribute('aria-expanded'), !!tabs[0].querySelector('svg')] : null,
+    menu: (mb => mb ? [mb.getAttribute('aria-haspopup'), mb.getAttribute('aria-expanded'), !!mb.querySelector('svg')] : null)(tabs.find(t => t.hasAttribute('data-menu'))),
     num: num ? Array.from(num.querySelectorAll('[role=tab]')).map(b => b.textContent.trim() + (b.classList.contains('active') ? '*' : '')) : null,
     sub: sub ? [sub.textContent, sub.dataset.st, parseFloat(getComputedStyle(sub).fontSize), Math.round(r(sub).top - r(h1).bottom), Math.round(r(sub).left - r(h1).left)] : null,
     linha: !!(pil && num && mais) && [pil, num, mais].every(x => Math.abs(meio(r(x)) - meio(r(h1))) < 8),
@@ -101,7 +101,7 @@ def main():
             F.esperar(fs, "!document.getElementById('app').hidden && !!document.querySelector('.cartao')", 25000)
             F.esperar(pa, "!!document.querySelector('#gl-cab .gl-ext-mais') && !!document.getElementById('gl-cab-sub')", 10000); pa.wait_for_timeout(900)
             c = pa.evaluate(CAB)
-            caso('pílula: só ☰, Respostas rápidas, Histórico e Agora (nada aceso com a caixa de conversas)', c['nomes'] == ['[Mais opções]', 'Respostas rápidas', 'Histórico', 'Agora'] and not c['ativo'], c)
+            caso('pílula: Respostas rápidas, Histórico, Agora e o ☰ por último (nada aceso com a caixa de conversas)', c['nomes'] == ['Respostas rápidas', 'Histórico', 'Agora', '[Mais opções]'] and not c['ativo'], c)
             caso('☰ só com o ícone e anunciado como menu', c['menu'] == ['menu', 'false', True], c['menu'])
             caso('"Conectado · API oficial da Meta" pequeno, logo embaixo do título', c['sub'] and c['sub'][0] == 'Conectado · API oficial da Meta' and c['sub'][1] == 'ok' and c['sub'][2] <= 11.5 and 0 <= c['sub'][3] <= 10 and abs(c['sub'][4]) <= 2, c['sub'])
             caso('Financeiro | Atendimento e o + na mesma linha do título', c['linha'] and c['num'] == ['Financeiro*', 'Atendimento'], c)
@@ -109,9 +109,9 @@ def main():
             caso('+ redondo e vermelho', c['redondo'] and c['redondo'][0] == c['redondo'][1] and c['redondo'][2] == 'rgb(217, 45, 58)', c['redondo'])
             cor = pa.evaluate(RGB + "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active'))")
             caso('Financeiro aceso em vermelho', cor[0] > cor[1] + 80, cor)
-            dentro = fs.evaluate("""(() => { const t = document.querySelector('.topo'), s = document.getElementById('setores').getBoundingClientRect(), i = document.getElementById('inbox').getBoundingClientRect();
+            dentro = fs.evaluate("""(() => { const t = document.querySelector('.topo'), s = document.getElementById('inbox').getBoundingClientRect(), i = s;
               return { escondido: t.classList.contains('gl-na-casca') && t.getBoundingClientRect().height <= 1, topo: Math.round(s.top), pe: Math.round(innerHeight - i.bottom), alt: Math.round(i.height), vh: innerHeight }; })()""")
-            caso('dentro: topo da página escondido; conversas começam no alto e vão até o pé', dentro['escondido'] and dentro['topo'] <= 20 and dentro['pe'] <= 20 and dentro['alt'] >= dentro['vh'] - 130, dentro)
+            caso('dentro: topo e linha de setores fora; conversas começam no alto e vão até o pé', dentro['escondido'] and dentro['topo'] <= 12 and dentro['pe'] <= 20 and dentro['alt'] >= dentro['vh'] - 40 and not fs.evaluate("!!document.getElementById('setores')"), dentro)
             foto(pa, 'sac-01-claro')
             foto(pa, 'sac-01b-cabecalho', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 200})
 
@@ -130,13 +130,37 @@ def main():
             pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(450)
             m = pa.evaluate("""(() => { const m = document.getElementById('gl-menu-ext'), r = m.getBoundingClientRect(), b = document.querySelector('#gl-cab [data-menu]').getBoundingClientRect();
               return { aberto: !m.hidden && m.classList.contains('aberto'), exp: document.querySelector('#gl-cab [data-menu]').getAttribute('aria-expanded'), abaixo: r.top >= b.bottom && r.top - b.bottom <= 12 && Math.abs(r.left - b.left) <= 10,
-                itens: Array.from(m.querySelectorAll('[data-mi]')).map(x => x.textContent.trim()), icones: Array.from(m.querySelectorAll('[data-mi]')).every(x => !!x.querySelector('svg')), seps: m.querySelectorAll('.gl-menu-sep').length, foco: (document.activeElement.textContent || '').trim() }; })()""")
+                itens: Array.from(m.querySelectorAll('[data-mi]')).map(x => x.querySelector('.gl-menu-rot').textContent.trim()), icones: Array.from(m.querySelectorAll('[data-mi]')).every(x => !!x.querySelector('svg')), seps: m.querySelectorAll('.gl-menu-sep').length,
+                foco: ((document.activeElement.querySelector && document.activeElement.querySelector('.gl-menu-rot')) || {}).textContent, grupo: Array.from(m.querySelectorAll('.gl-menu-grupo')).map(x => x.textContent),
+                todos: (() => { const t = m.querySelector('[data-mi]'); return [t.getAttribute('role'), t.getAttribute('aria-checked'), getComputedStyle(t.querySelector('.gl-menu-marca')).visibility, (t.querySelector('.gl-menu-qtd') || {}).textContent]; })(),
+                pontos: Array.from(m.querySelectorAll('.gl-menu-ponto')).map(x => getComputedStyle(x).backgroundColor), fim: r.bottom <= innerHeight }; })()""")
             caso('☰ abre o menu embaixo dele (aria-expanded)', m['aberto'] and m['exp'] == 'true' and m['abaixo'], m)
-            caso('menu: os mesmos itens da página, com ícone e separador (sem "Sair" no portal)', [x for x in m['itens'] if x != 'Operações'] == ['WhatsApp (conversas)', 'Painel gerencial', 'Laboratório de IA', 'Mudar meu nome nas mensagens', 'Atualizar', 'Abrir sozinho em outra guia'] and m['icones'] and m['seps'] == 1 and m['foco'] == 'WhatsApp (conversas)', m)
+            caso('menu: setores no alto (título, Todos marcado com a quantidade, bolinha da cor de cada um)', m['grupo'] == ['Setores'] and m['todos'][:3] == ['menuitemradio', 'true', 'visible'] and (m['todos'][3] or '').isdigit() and len(m['pontos']) == 5 and len(set(m['pontos'][1:])) == 4 and m['fim'], m)
+            caso('menu: setores, Novo setor; WhatsApp, Painel, Laboratório; Números, Testar atendimento, Avisos; nome, Atualizar, outra guia (sem "Sair")',
+                 [x for x in m['itens'] if x != 'Avisos aos clientes'] == ['Todos os setores', 'Condominial', 'Contencioso', 'Empresarial', 'Recepção', 'Novo setor', 'WhatsApp (conversas)', 'Painel gerencial', 'Laboratório de IA', 'Números', 'Testar atendimento', 'Mudar meu nome nas mensagens', 'Atualizar', 'Abrir sozinho em outra guia']
+                 and 'Operações' not in m['itens'] and m['icones'] and m['seps'] == 3 and m['foco'] == 'Todos os setores', m)
             foto(pa, 'sac-03-menu', clip={'x': 0, 'y': 0, 'width': 1000, 'height': 520})
-            pa.keyboard.press('ArrowDown'); f1 = pa.evaluate("document.activeElement.textContent.trim()"); pa.keyboard.press('End'); f2 = pa.evaluate("document.activeElement.textContent.trim()")
+            pa.keyboard.press('ArrowDown'); f1 = pa.evaluate("document.activeElement.querySelector('.gl-menu-rot').textContent.trim()"); pa.keyboard.press('End'); f2 = pa.evaluate("document.activeElement.querySelector('.gl-menu-rot').textContent.trim()")
             pa.keyboard.press('Escape'); pa.wait_for_timeout(350)
-            caso('menu: setas andam; Esc fecha e devolve o foco ao ☰', f1 == 'Painel gerencial' and f2 == 'Abrir sozinho em outra guia' and pa.evaluate("document.getElementById('gl-menu-ext').hidden && document.activeElement.hasAttribute('data-menu') && document.activeElement.getAttribute('aria-expanded') === 'false'"), [f1, f2])
+            caso('menu: setas andam; Esc fecha e devolve o foco ao ☰', f1 == 'Condominial' and f2 == 'Abrir sozinho em outra guia' and pa.evaluate("document.getElementById('gl-menu-ext').hidden && document.activeElement.hasAttribute('data-menu') && document.activeElement.getAttribute('aria-expanded') === 'false'"), [f1, f2])
+            # setor escolhido pelo menu do portal filtra a lista da página e aparece marcado
+            pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350)
+            pa.evaluate("Array.from(document.querySelectorAll('#gl-menu-ext [data-mi]')).find(x => x.querySelector('.gl-menu-rot').textContent === 'Condominial').click()")
+            ok = F.esperar(fs, "!document.getElementById('setorAtivo').hidden", 6000); pa.wait_for_timeout(400)
+            st = fs.evaluate("({ chip: document.getElementById('setorAtivo').textContent, setores: Array.from(document.querySelectorAll('.cartao .selo.setor')).map(x => x.textContent) })")
+            caso('menu → Condominial: a lista mostra só esse setor e o chip "Setor: Condominial"', ok and st['chip'] == 'Setor: Condominial' and st['setores'] and all(x == 'Condominial' for x in st['setores']) and pa.evaluate("document.getElementById('gl-menu-ext').hidden"), st)
+            foto(pa, 'sac-03b-filtrando')
+            pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350)
+            mk = pa.evaluate("Array.from(document.querySelectorAll('#gl-menu-ext [aria-checked=true] .gl-menu-rot')).map(x => x.textContent).concat(Array.from(document.querySelectorAll('#gl-menu-ext [data-mi] .gl-menu-rot')).map(x => x.textContent).filter(x => x.startsWith('Editar')))")
+            caso('menu: Condominial marcado e "Editar o setor Condominial" (admin)', mk == ['Condominial', 'Editar o setor Condominial'], mk)
+            pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
+            fs.click('#setorAtivo'); pa.wait_for_timeout(500)
+            caso('chip da página volta para todos os setores', fs.evaluate("document.getElementById('setorAtivo').hidden"))
+            for rot, dlg in (('Números', 'numeros'), ('Testar atendimento', 'simulador')):
+                pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350)
+                pa.evaluate("r => Array.from(document.querySelectorAll('#gl-menu-ext [data-mi]')).find(x => x.querySelector('.gl-menu-rot').textContent === r).click()", rot)
+                caso('menu → ' + rot + ' abre a janela na página', F.esperar(fs, "document.getElementById('" + dlg + "').open", 6000))
+                fs.evaluate("document.getElementById('" + dlg + "').close()"); pa.wait_for_timeout(300)
             pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350); pa.mouse.click(1300, 700); pa.wait_for_timeout(400)
             caso('menu: clique dentro da página fecha', pa.evaluate("document.getElementById('gl-menu-ext').hidden"))
             pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350)
@@ -166,7 +190,8 @@ def main():
             caso('escuro: Financeiro vermelho claro e "Conectado" verde claro (legíveis)', esc['tema'] != 'light' and esc['fin'][0] > 200 and esc['fin'][0] > esc['fin'][1] + 60 and esc['sub'][1] > 180, esc)
             pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(400)
             fm = pa.evaluate("getComputedStyle(document.getElementById('gl-menu-ext')).backgroundColor")
-            caso('escuro: menu escuro', fm == 'rgb(29, 29, 33)', fm)
+            mc = pa.evaluate(RGB + "(document.querySelector('#gl-menu-ext [aria-checked=true] .gl-menu-marca'))")
+            caso('escuro: menu escuro e o ✓ legível', fm == 'rgb(29, 29, 33)' and mc[0] > 200, [fm, mc])
             foto(pa, 'sac-05-escuro-menu')
             pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
             foto(pa, 'sac-06-escuro')
@@ -182,8 +207,13 @@ def main():
 
             # ---------- 7. celular
             pa.set_viewport_size({'width': 390, 'height': 844}); pa.wait_for_timeout(1500)
-            cel = pa.evaluate("({ lado: document.documentElement.scrollWidth <= innerWidth + 1, mais: (() => { const m = document.querySelector('#gl-cab .gl-ext-mais'); if (!m) return false; const r = m.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })() })")
-            caso('celular: sem rolagem para o lado e com o + na tela', cel == {'lado': True, 'mais': True}, cel)
+            cel = pa.evaluate("""({ lado: document.documentElement.scrollWidth <= innerWidth + 1, mais: (() => { const m = document.querySelector('#gl-cab .gl-ext-mais'); if (!m) return false; const r = m.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })(),
+              pilula: (() => { const t = Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula:not(.gl-ext-num) > [role=tab]')), r = t.map(x => x.getBoundingClientRect()); return t.length === 4 && r.every(x => Math.abs(x.top - r[0].top) < 3 && x.right <= innerWidth) && t[3].hasAttribute('data-menu'); })() })""")
+            caso('celular: sem rolagem para o lado, + na tela e a pílula numa linha com o ☰ no fim', cel == {'lado': True, 'mais': True, 'pilula': True}, cel)
+            pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(450)
+            cm = pa.evaluate("(() => { const r = document.getElementById('gl-menu-ext').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()")
+            caso('celular: menu cabe na tela', cm)
+            foto(pa, 'sac-07b-celular-menu'); pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
             foto(pa, 'sac-07-celular')
             pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(600)
 

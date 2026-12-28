@@ -91,21 +91,27 @@ const dept=id=>meta?.departments.find(d=>d.id===id);
 // ---------- lista ----------
 function inSector(c){return sector==='todos'||c.department_id===sector;}
 function inView(c,v=view){return v==='aguardando'?open(c)&&!c.assigned_uid:v==='minhas'?open(c)&&c.assigned_uid===me.uid:v==='abertas'?open(c):!open(c);}
+// 28/12/2026 (pedido dele): a linha de setores saiu da tela para a caixa de conversas subir. Os setores ficam no menu ☰
+// (o marcado é o que está filtrando), junto com Números, Testar atendimento e Avisos aos clientes; filtrando um setor,
+// o chip no alto da lista mostra qual é e volta para todos.
 function renderSectors(){
- const nodes=[],chip=(cls,label,fn)=>{const b=el('button','chip '+cls);b.type='button';if(label)b.append(label);b.addEventListener('click',fn);return b;};
- nodes.push(chip(sector==='todos'?'ativo':'','Todos os setores ('+items.filter(open).length+')',()=>{sector='todos';renderAll();}));
- for(const d of meta.departments){
-  const b=chip(sector===d.id?'ativo':'','',()=>{sector=d.id;renderAll();}),dot=el('span','ponto');dot.style.background=d.color;
-  b.append(dot,d.name,el('span','qtd',String(items.filter(c=>open(c)&&c.department_id===d.id).length)));
-  if(me.role==='admin'){const g=el('span','chip-grupo'),lp=el('button','chip-lapis');lp.type='button';lp.title='Editar o setor '+d.name;lp.setAttribute('aria-label','Editar o setor '+d.name);lp.append(icon('lapis'));lp.addEventListener('click',()=>toggleNewSector(d));g.append(b,lp);nodes.push(g);}
-  else nodes.push(b);
+ if(sector!=='todos'&&!dept(sector))sector='todos';
+ const ligado=numeroLigado(numero),nodes=[];
+ const radio=(rot,qtd,cor,on,fn)=>{const b=el('button');b.type='button';b.dataset.mi='';b.dataset.glRot=rot;b.setAttribute('role','menuitemradio');b.setAttribute('aria-checked',on?'true':'false');
+  const p=el('span','ponto'+(cor?'':' todos'));if(cor)p.style.background=cor;b.dataset.ponto=cor||'todos';
+  b.append(p,el('span','mi-rot',rot),el('span','qtd',String(qtd)),icon('certo','marca'));b.addEventListener('click',fn);return b;};
+ const acao=(ico,rot,fn)=>{const b=el('button');b.type='button';b.dataset.mi='';b.setAttribute('role','menuitem');b.append(icon(ico),rot);b.addEventListener('click',fn);return b;};
+ if(ligado){
+  nodes.push(el('div','menu-rot','Setores'));
+  const todos=radio('Todos os setores',items.filter(open).length,'',sector==='todos',()=>{sector='todos';renderAll();});todos.dataset.grupo='Setores';nodes.push(todos);
+  for(const d of meta.departments)nodes.push(radio(d.name,items.filter(c=>open(c)&&c.department_id===d.id).length,d.color,sector===d.id,()=>{sector=d.id;renderAll();}));
+  if(me.role==='admin'){const d=dept(sector);if(d)nodes.push(acao('lapis','Editar o setor '+d.name,()=>toggleNewSector(d)));nodes.push(acao('mais','Novo setor',()=>toggleNewSector()));}
  }
- if(me.role==='admin'){const b=chip('tracejado','',()=>toggleNewSector());b.append(icon('mais'),'Novo setor');nodes.push(b);}
- const right=el('div','setores-dir');
- const nb=chip('','',openNumbers);nb.append(icon('phone'),'Números'+(meta.numbers.length>1?' ('+meta.numbers.length+')':''));right.append(nb);
- if(meta.simulator){const sb=chip('escuro','',openSimulator);sb.append(icon('cel'),'Testar atendimento');right.append(sb);}
- if(!$('openOps').hidden){const ab=chip('','',()=>$('openOps').click());ab.append(icon('sino'),'Avisos aos clientes');right.append(ab);}
- nodes.push(right);$('setores').replaceChildren(...nodes);
+ $('menuSetores').replaceChildren(...nodes);
+ $('miNumeros').replaceChildren(icon('phone'),'Números'+(meta.numbers.length>1?' ('+meta.numbers.length+')':''));
+ $('miTestar').hidden=!meta.simulator;
+ const d=ligado?dept(sector):null,sa=$('setorAtivo');sa.hidden=!d;sa.replaceChildren();
+ if(d){const p=el('span','ponto');p.style.background=d.color;sa.append(p,el('span','','Setor: '+d.name),icon('x'));sa.title='Mostrar todos os setores';sa.setAttribute('aria-label','Filtrando o setor '+d.name+'. Mostrar todos os setores');}
 }
 function renderTabs(){
  const base=items.filter(inSector);
@@ -150,7 +156,7 @@ function numPolegar(){const n=$('numeroSac'),p=n&&n.querySelector('.seg-pol'),a=
 function renderNumero(){
  for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');if(on)$('numeroSac').dataset.cor=b.dataset.cor||'';}
  const fora=!numeroLigado(numero);
- $('numeroFora').hidden=!fora;$('inbox').hidden=fora;$('setores').hidden=fora;
+ $('numeroFora').hidden=!fora;$('inbox').hidden=fora;if(me&&meta)renderSectors();
  if(fora&&selected)deselect();
  numPolegar();if(meta)renderConnection();
 }
@@ -468,7 +474,7 @@ function clear(){
  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
  for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
  epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
- for(const id of ['conversas','mensagens','details','approval','setores','abas'])$(id).replaceChildren();
+ for(const id of ['conversas','mensagens','details','approval','menuSetores','abas','setorAtivo'])$(id).replaceChildren();$('setorAtivo').hidden=true;$('miTestar').hidden=true;
  $('conv').hidden=true;$('vazio').hidden=false;$('gaveta').hidden=true;$('novoSetor').hidden=true;$('body').value='';$('busca').value='';
  $('app').hidden=true;$('login').hidden=false;
 }
@@ -549,7 +555,8 @@ function bind(){
 // Seções no alto (27/12/2026): o menu lateral virou uma pílula à frente do título. Cada botão abre a sua janela;
 // o botão aceso acompanha a janela aberta (fechou: volta para WhatsApp). No portal novo a pílula aparece no título da página.
 // 28/12/2026: na pílula ficam Respostas rápidas, Histórico e Agora; WhatsApp, Painel gerencial, Operações e Laboratório de IA
-// foram para o menu de três tracinhos, que fica aceso enquanto uma dessas janelas está aberta.
+// foram para o menu de três tracinhos, que fica aceso enquanto uma dessas janelas está aberta. Ainda no 28/12 o ☰ passou para o fim
+// da pílula e Operações virou "Avisos aos clientes" no menu (era o mesmo botão da linha de setores, que saiu).
 const NAV_DLG={openQuickMgr:'gerenciarRespostas',openHistAt:'histAt',openAgora:'agoraDlg',openReport:'sacReport',openOps:'opsDialog',openLab:'aiLab'};
 const NAV_MENU=new Set(['openReport','openOps','openLab']);
 function navPolegar(){const n=$('navSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo:not([hidden])');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
@@ -561,8 +568,8 @@ let menuTimer=0;
 function menuAbrir(on,foco){
  const m=$('menuSac'),bt=$('menuSacBt'),aberto=!m.hidden&&!m.classList.contains('saindo');if(on===aberto)return;clearTimeout(menuTimer);
  if(on){
-  const r=bt.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8||r.left))+'px';m.style.top=(r.bottom+8)+'px';
-  m.classList.remove('saindo');m.hidden=false;const r2=m.getBoundingClientRect();if(r2.right>innerWidth-8)m.style.left=Math.max(8,innerWidth-r2.width-8)+'px';
+  const r=bt.getBoundingClientRect();m.style.maxHeight=Math.max(180,innerHeight-r.bottom-16)+'px';m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8||r.left))+'px';m.style.top=(r.bottom+8)+'px';
+  m.classList.remove('saindo');m.hidden=false;const w=m.offsetWidth;if(parseFloat(m.style.left)+w>innerWidth-8)m.style.left=Math.max(8,innerWidth-w-8)+'px';
   void m.offsetWidth;m.classList.add('aberto');bt.setAttribute('aria-expanded','true');if(foco!==false){const f=menuItens()[0];if(f)f.focus();}
  }else{
   m.classList.remove('aberto');m.classList.add('saindo');bt.setAttribute('aria-expanded','false');
@@ -635,7 +642,7 @@ async function start(){
   ia=createIaUI({$,api,setStatus});
   atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
   bind();hist.bind();ia.bind();atend.bind();navBind();numBind();menuBind();
-  $('novoContato').addEventListener('click',novoContatoAbrir);$('ncForm').addEventListener('submit',novoContatoSalvar);
+  $('novoContato').addEventListener('click',novoContatoAbrir);$('miNumeros').addEventListener('click',()=>openNumbers());$('miTestar').addEventListener('click',()=>openSimulator());$('setorAtivo').addEventListener('click',()=>{sector='todos';renderAll();});$('ncForm').addEventListener('submit',novoContatoSalvar);
   // FB SAC sozinho numa guia do navegador (tela grande): o botão só aparece dentro do portal
   const sozinho=window.top===window;document.documentElement.classList.toggle('sozinho',sozinho);$('abrirGuia').hidden=sozinho;
   $('abrirGuia').addEventListener('click',()=>{const w=window.open(location.href,'_blank');if(w){try{w.opener=null;}catch{}}else setStatus('O navegador bloqueou a nova guia. Permita janelas deste site e tente de novo.',true);});

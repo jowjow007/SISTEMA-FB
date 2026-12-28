@@ -369,6 +369,27 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
   .cob-rolagem{overflow-x:auto;}
   .alerta-cob{display:none;background:rgba(220,60,60,.12);border:1px solid var(--red-bright);color:var(--paper);border-radius:10px;padding:9px 13px;margin-bottom:12px;font-size:.84rem;}
   .alerta-cob b{color:var(--red-bright);} .alerta-cob button{margin-left:8px;}
+  /* Arquivo do condomínio (28/12/2026): tudo o que condominio@ recebeu e enviou, só leitura */
+  .arq-situ{background:var(--panel-2);border:1px solid var(--line-strong);border-radius:12px;padding:11px 14px;margin-bottom:12px;font-size:.82rem;line-height:1.55;}
+  .arq-situ b{color:var(--paper);} .arq-situ .dica{color:var(--muted);font-size:.76rem;display:block;margin-top:2px;}
+  .mail.arq{border-left-color:#93650f!important;grid-template-columns:1fr auto;cursor:default;}
+  .mail.arq.arq-enviado{border-left-color:#2e7d4f!important;}
+  .mail.arq.arq-auto{opacity:.72;}
+  .mail.arq .caixa.arq-t-rec{background:#93650f!important;} .mail.arq .caixa.arq-t-env{background:#2e7d4f!important;} .mail.arq .caixa.arq-t-aut{background:#5b6068!important;}
+  .mail.arq .arq-lado{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;gap:6px;align-items:flex-end;justify-content:center;}
+  .mail.arq .arq-quando{font-size:.72rem;color:var(--muted);white-space:nowrap;}
+  .mail.arq .clipe{font-size:.72rem;color:var(--muted);white-space:nowrap;}
+  .arq-corpo{grid-column:1/-1;border-top:1px dashed var(--line-strong);margin-top:6px;padding-top:10px;display:flex;flex-direction:column;gap:10px;min-width:0;}
+  .arq-cab{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:.78rem;}
+  .arq-cab dt{color:var(--muted);font-weight:700;} .arq-cab dd{margin:0;word-break:break-word;}
+  .arq-corpo .bolha{background:var(--panel-2);border:1px solid var(--line-strong);}
+  .arq-texto{max-height:480px;overflow:auto;}
+  .arq-anexos{font-size:.78rem;display:flex;flex-direction:column;gap:3px;}
+  .arq-anexos .dica{color:var(--muted);font-size:.72rem;}
+  .arq-conversa{display:flex;flex-direction:column;gap:8px;border-left:2px solid var(--line-strong);padding-left:10px;}
+  .arq-conversa .bolha.arq-b-env{border-left:3px solid #2e7d4f;} .arq-conversa .bolha.arq-b-rec{border-left:3px solid #93650f;}
+  .arq-conversa .bolha.atual{box-shadow:inset 0 0 0 1px #93650f;}
+  @media (max-width:700px){.mail.arq{grid-template-columns:1fr}.mail.arq .arq-lado{grid-row:auto;grid-column:1;flex-direction:row;justify-content:space-between;align-items:center}}
 </style>
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=40">
 <script src="../../assets/ds-teste.js?v=38" defer></script>
@@ -385,6 +406,7 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
     <button type="button" data-aba="rel" data-so-dono>Relatório</button>
     <button type="button" data-aba="desc" data-so-dono>Descartados</button>
     <button type="button" data-aba="cob" data-so-dono>Cobertura</button>
+    <button type="button" data-aba="arq" id="aba-arq" style="display:none">Arquivo do condomínio</button>
   </nav>
 </header>
 
@@ -428,6 +450,23 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
       </table></div>
       <div class="rodape-cob">O robô conta de hora em hora todos os e-mails da caixa jonathan@ (inclusive os que chegam por condominio@ e juridico@) e diz para onde foi cada um. <b>Sem destino</b> deveria ser sempre 0: se aparecer algum, o e-mail chegou e não entrou em lugar nenhum — abra a lista e use Procurar.</div>
     </div>
+  </section>
+
+  <!-- ===== Arquivo do condomínio (quem o robô libera + o dono): tudo o que condominio@ recebeu e enviou, só leitura ===== -->
+  <section class="painel" id="painel-arq">
+    <div class="arq-situ" id="arq-situ">Carregando…</div>
+    <div class="filtros">
+      <input class="busca grande" id="arq-q" placeholder="🔎 Buscar por palavra: assunto, remetente, destinatário, anexo ou texto…" autocomplete="off" aria-label="Buscar no arquivo do condomínio">
+      <select id="arq-sentido" aria-label="Recebidos ou enviados">
+        <option value="">Recebidos e enviados</option>
+        <option value="recebido">Só recebidos</option>
+        <option value="enviado">Só enviados</option>
+      </select>
+      <label class="chk-excl"><input type="checkbox" id="arq-auto" checked> Esconder automáticos</label>
+    </div>
+    <div class="resumo" id="arq-resumo"></div>
+    <div class="lista" id="arq-lista"></div>
+    <button type="button" class="bt mais" id="arq-mais" hidden>Carregar mais</button>
   </section>
 
   <!-- ===== Descartados (só o dono): e-mails que o robô deixou fora da conferência, com o motivo ===== -->
@@ -1424,12 +1463,204 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
     w.document.open(); w.document.write(html); w.document.close();
   }
 
+  // ---------- Arquivo do condomínio: tudo o que condominio@ recebeu e enviou (só leitura; quem grava é o robô) ----------
+  // Lista do mais novo para o mais antigo (o id do documento já vem nessa ordem). A busca é por palavra inteira:
+  // o robô guarda as palavras (sem acento, minúsculas) do assunto, remetente, destinatários, anexos e texto.
+  const ARQ_CX = 'condominio', ARQ_PAGINA = 60, ARQ_MIN_VISIVEIS = 20, ARQ_MAX_PAGINAS = 6;
+  let arqAcesso = null, arqPode = false, arqIniciado = false, arqCarregando = false, arqErro = '';
+  let arqItens = [], arqUltimo = null, arqFim = false, arqVez = 0, arqPalavras = [];
+  let arqAberto = {}, arqTextos = {}, arqConversas = {};
+  function arqCol(){ return db.collection('emailsArquivo').doc(ARQ_CX).collection('msgs'); }
+  function arqPalavrasDe(q){
+    const vistas = {};
+    return norm(q).split(/[^a-z0-9@._-]+/).map(function(w){ return w.replace(/^[._@-]+|[._@-]+$/g, ''); })
+      .filter(function(w){ if (w.length < 3 || vistas[w]) return false; vistas[w] = 1; return true; });
+  }
+  function arqVerAcesso(){
+    db.collection('emailsArquivoAcesso').doc(ARQ_CX).onSnapshot(function(d){
+      arqAcesso = d.exists ? d.data() : null;
+      arqPode = eu.dono || !!(arqAcesso && (arqAcesso.leitores || []).indexOf(eu.email) >= 0);
+      $('aba-arq').style.display = arqPode ? '' : 'none';
+      renderArqSitu();
+    }, function(){
+      arqPode = eu.dono;
+      $('aba-arq').style.display = arqPode ? '' : 'none';
+      renderArqSitu();
+    });
+  }
+  function renderArqSitu(){
+    const a = arqAcesso, el = $('arq-situ');
+    if (!el) return;
+    if (!a) { el.innerHTML = 'O robô ainda não começou a guardar os e-mails de <b>condominio@fonsecaebraga.com.br</b>.'; return; }
+    const total = +a.total || 0, antigo = data(a.maisAntigo), ate = data(a.ate), em = data(a.atualizadoEm);
+    el.innerHTML = '<b>' + total.toLocaleString('pt-BR') + '</b> e-mail' + (total === 1 ? '' : 's') + ' de <b>' + escapeHtml(a.endereco || 'condominio@fonsecaebraga.com.br') + '</b> guardado' + (total === 1 ? '' : 's') +
+      (antigo ? ', desde ' + antigo.toLocaleDateString('pt-BR') : '') + '. ' +
+      (a.concluido ? 'Todos os antigos já foram trazidos; os novos entram sozinhos a cada conferência.'
+                   : 'O robô ainda está trazendo os antigos' + (ate ? ' (já chegou a ' + ate.toLocaleDateString('pt-BR') + ')' : '') + '; a lista vai crescendo sozinha.') +
+      (em ? ' Atualizado ' + escapeHtml(quando(em)) + '.' : '') +
+      '<span class="dica">Só leitura: aqui não se responde nem se apaga nada. Os arquivos anexos ficam no Gmail; aqui aparece o nome deles.</span>';
+  }
+  function arqPassa(m){
+    if ($('arq-sentido').value && m.sentido !== $('arq-sentido').value) return false;
+    if ($('arq-auto').checked && m.auto) return false;
+    if (arqPalavras.length < 2) return true;
+    const pal = m.palavras || [], txt = norm([m.assunto, m.deNome, m.deEmail, m.para, m.cc, m.trecho].join(' '));
+    return arqPalavras.every(function(w){ return pal.indexOf(w) >= 0 || txt.indexOf(w) >= 0; });
+  }
+  // Busca a próxima página; com filtros, segue buscando (até ARQ_MAX_PAGINAS) para mostrar pelo menos ARQ_MIN_VISIVEIS novos.
+  function arqCarregar(reiniciar){
+    if (reiniciar) { arqVez++; arqItens = []; arqUltimo = null; arqFim = false; arqErro = ''; arqCarregando = false; }
+    if (arqCarregando || arqFim) return;
+    const vez = arqVez, palavra = arqPalavras.slice().sort(function(a, b){ return b.length - a.length; })[0];
+    const base = palavra ? arqCol().where('palavras', 'array-contains', palavra)
+                         : arqCol().orderBy(firebase.firestore.FieldPath.documentId());
+    let paginas = 0, novos = 0;
+    arqCarregando = true; renderArq();
+    const passo = function(){
+      let q = base.limit(ARQ_PAGINA);
+      if (arqUltimo) q = q.startAfter(arqUltimo);
+      return q.get().then(function(snap){
+        if (vez !== arqVez) return;
+        paginas++;
+        snap.docs.forEach(function(d){
+          const m = Object.assign({ id: d.id }, d.data());
+          arqItens.push(m);
+          if (arqPassa(m)) novos++;
+        });
+        if (snap.docs.length) arqUltimo = snap.docs[snap.docs.length - 1];
+        if (snap.docs.length < ARQ_PAGINA) arqFim = true;
+        if (!arqFim && novos < ARQ_MIN_VISIVEIS && paginas < ARQ_MAX_PAGINAS) return passo();
+      });
+    };
+    passo().catch(function(err){ if (vez === arqVez) arqErro = err.message; })
+      .then(function(){ if (vez === arqVez) { arqCarregando = false; renderArq(); } });
+  }
+  function arqCurto(s, n){ s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function arqTamanho(b){ b = +b || 0; return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; }
+  function arqTexto(id){
+    if (arqTextos[id] !== undefined) return;
+    arqTextos[id] = null;
+    db.collection('emailsArquivo').doc(ARQ_CX).collection('textos').doc(id).get().then(function(d){
+      arqTextos[id] = d.exists ? String(d.data().texto || '') : '';
+    }).catch(function(err){ arqTextos[id] = { erro: err.message }; }).then(renderArq);
+  }
+  function arqTextoHtml(id){
+    const t = arqTextos[id];
+    if (t === undefined || t === null) return '<i>Carregando o texto…</i>';
+    if (t && t.erro) return '<i>Não foi possível abrir o texto: ' + escapeHtml(t.erro) + '</i>';
+    return t ? escapeHtml(t) : '<i>(sem texto)</i>';
+  }
+  function arqConversa(m){
+    if (!m.threadId || arqConversas[m.threadId]) return;
+    arqConversas[m.threadId] = { carregando: true, itens: [] };
+    arqCol().where('threadId', '==', m.threadId).limit(50).get().then(function(snap){
+      const itens = snap.docs.map(function(d){ return Object.assign({ id: d.id }, d.data()); })
+        .sort(function(a, b){ return (data(a.data) || 0) - (data(b.data) || 0); });
+      arqConversas[m.threadId] = { itens: itens };
+      itens.forEach(function(x){ arqTexto(x.id); });
+    }).catch(function(err){ arqConversas[m.threadId] = { erro: err.message, itens: [] }; }).then(renderArq);
+  }
+  function arqCorpo(m){
+    const c = m.threadId ? arqConversas[m.threadId] : null;
+    let h = '<div class="arq-corpo">' +
+      '<dl class="arq-cab"><dt>De</dt><dd>' + escapeHtml(m.deNome ? m.deNome + ' <' + m.deEmail + '>' : m.deEmail) + '</dd>' +
+      '<dt>Para</dt><dd>' + escapeHtml(m.para || '—') + '</dd>' +
+      (m.cc ? '<dt>Cc</dt><dd>' + escapeHtml(m.cc) + '</dd>' : '') +
+      '<dt>Data</dt><dd>' + escapeHtml(dataHora(data(m.data))) + '</dd></dl>';
+    if (c && !c.carregando && !c.erro && c.itens.length) {
+      h += '<div class="arq-conversa" aria-label="Conversa inteira">' + c.itens.map(function(x){
+        const env = x.sentido === 'enviado';
+        return '<div class="bolha ' + (env ? 'arq-b-env' : 'arq-b-rec') + (x.id === m.id ? ' atual' : '') + '"><div class="rot">' + (env ? 'Enviado' : 'Recebido') + ' · ' +
+          escapeHtml(dataHora(data(x.data))) + ' · ' + escapeHtml(x.deNome || x.deEmail) + '</div>' + arqTextoHtml(x.id) + '</div>';
+      }).join('') + '</div>';
+    } else {
+      h += '<div class="bolha arq-texto">' + arqTextoHtml(m.id) + '</div>';
+    }
+    if ((m.anexos || []).length) {
+      h += '<div class="arq-anexos">' + m.anexos.map(function(a){
+        return '<span>📎 ' + escapeHtml(a.nome) + (a.tamanho ? ' <span class="dica">(' + arqTamanho(a.tamanho) + ')</span>' : '') + '</span>';
+      }).join('') + '<span class="dica">O arquivo fica no Gmail da caixa condominio@; aqui aparece só o nome.</span></div>';
+    }
+    if (m.threadId && !(c && !c.carregando && !c.erro && c.itens.length)) {
+      h += '<div class="bts" style="justify-content:flex-start">' + (c && c.carregando ? '<span class="dica">Carregando a conversa…</span>'
+        : c && c.erro ? '<span class="dica">Não foi possível abrir a conversa: ' + escapeHtml(c.erro) + '</span>'
+        : '<button type="button" class="bt" data-arq-conversa="' + escapeHtml(m.id) + '">Ver a conversa inteira</button>') + '</div>';
+    } else if (c && c.itens.length === 1) {
+      h += '<div class="dica" style="font-size:.74rem;color:var(--muted)">Esta conversa tem só este e-mail no arquivo.</div>';
+    }
+    return h + '</div>';
+  }
+  function renderArq(){
+    renderArqSitu();
+    const lista = $('arq-lista'), vis = arqItens.filter(arqPassa), q = arqPalavras.join(' ');
+    const marcaQ = arqPalavras.length ? arqPalavras.slice().sort(function(a, b){ return b.length - a.length; })[0] : '';
+    const ajuste = $('arq-q').value.trim() && !arqPalavras.length;
+    if (ajuste) {
+      $('arq-resumo').textContent = '';
+      lista.innerHTML = '<div class="vazio">Digite pelo menos uma palavra inteira com 3 letras ou mais.</div>';
+      $('arq-mais').hidden = true;
+      return;
+    }
+    $('arq-resumo').textContent = arqErro ? '' : (arqCarregando && !vis.length ? 'Carregando…' :
+      vis.length + (arqFim ? '' : '+') + ' e-mail' + (vis.length === 1 ? '' : 's') + (q ? ' com “' + q + '”' : '') + (arqFim ? '' : ' (do mais novo para o mais antigo)'));
+    if (arqErro) lista.innerHTML = '<div class="vazio">Não foi possível abrir o arquivo: ' + escapeHtml(arqErro) + '</div>';
+    else if (!vis.length && !arqCarregando) lista.innerHTML = '<div class="vazio">' + (q ? 'Nenhum e-mail com essas palavras.' : 'Nenhum e-mail no arquivo ainda.') + '</div>';
+    else lista.innerHTML = vis.map(function(m){
+      const env = m.sentido === 'enviado', ab = !!arqAberto[m.id], n = (m.anexos || []).length;
+      const quem = env ? 'Para <b>' + escapeHtml(arqCurto(m.para, 90)) + '</b>'
+                       : 'De <b>' + escapeHtml(m.deNome || m.deEmail) + '</b>' + (m.deNome && m.deEmail ? ' &lt;' + escapeHtml(m.deEmail) + '&gt;' : '');
+      return '<div class="mail arq ' + (env ? 'arq-enviado' : 'arq-recebido') + (m.auto ? ' arq-auto' : '') + '" data-arq="' + escapeHtml(m.id) + '">' +
+        '<div class="linha1"><span class="caixa ' + (env ? 'arq-t-env">Enviado' : 'arq-t-rec">Recebido') + '</span>' + (m.auto ? '<span class="caixa arq-t-aut">Automático</span>' : '') +
+        '<span class="assunto">' + marca(m.assunto || '(sem assunto)', marcaQ) + '</span></div>' +
+        '<div class="de">' + quem + '</div>' +
+        (ab ? '' : '<div class="trecho">' + marca(m.trecho || '', marcaQ) + '</div>') +
+        '<div class="arq-lado"><span class="arq-quando">' + escapeHtml(quando(data(m.data))) + (n ? ' · <span class="clipe" title="' + n + ' anexo' + (n === 1 ? '' : 's') + '">📎 ' + n + '</span>' : '') + '</span>' +
+        '<button type="button" class="bt" data-arq-abrir="' + escapeHtml(m.id) + '" aria-expanded="' + ab + '">' + (ab ? 'Fechar' : 'Abrir') + '</button></div>' +
+        (ab ? arqCorpo(m) : '') + '</div>';
+    }).join('') + (arqCarregando && vis.length ? '<div class="resumo">Carregando…</div>' : '');
+    $('arq-mais').hidden = arqFim || arqCarregando || !!arqErro;
+  }
+  function arqIniciar(){
+    if (arqIniciado) return;
+    arqIniciado = true;
+    let t = null;
+    $('arq-q').addEventListener('input', function(){
+      clearTimeout(t);
+      t = setTimeout(function(){
+        const novas = arqPalavrasDe($('arq-q').value);
+        if (novas.join(' ') === arqPalavras.join(' ')) { renderArq(); return; }
+        arqPalavras = novas;
+        if (!novas.length && $('arq-q').value.trim()) { arqVez++; arqItens = []; arqCarregando = false; renderArq(); return; }
+        arqCarregar(true);
+      }, 400);
+    });
+    const refiltrar = function(){ arqCarregar(true); };
+    $('arq-sentido').addEventListener('change', refiltrar);
+    $('arq-auto').addEventListener('change', refiltrar);
+    $('arq-mais').addEventListener('click', function(){ arqCarregar(false); });
+    $('arq-lista').addEventListener('click', function(ev){
+      const b = ev.target.closest('[data-arq-abrir],[data-arq-conversa]');
+      if (!b) return;
+      if (b.dataset.arqAbrir) {
+        const id = b.dataset.arqAbrir;
+        arqAberto[id] = !arqAberto[id];
+        if (arqAberto[id]) arqTexto(id);
+        renderArq();
+      } else {
+        const m = arqItens.find(function(x){ return x.id === b.dataset.arqConversa; });
+        if (m) { arqConversa(m); renderArq(); }
+      }
+    });
+    arqCarregar(true);
+  }
+
   // ---------- abas e repintura ----------
   function abrirAba(a){
     abaAtual = a;
     if (a === 'rel') carregarLogoRel();
     if (a === 'desc') carregarDescartes();
-    ['conf', 'env', 'hist', 'rel', 'desc', 'cob'].forEach(function(x){ $('painel-' + x).classList.toggle('ativo', x === a); });
+    if (a === 'arq') arqIniciar();
+    ['conf', 'env', 'hist', 'rel', 'desc', 'cob', 'arq'].forEach(function(x){ $('painel-' + x).classList.toggle('ativo', x === a); });
     document.querySelectorAll('[data-aba]').forEach(function(b){ b.classList.toggle('ativa', b.dataset.aba === a); });
     repintar();
   }
@@ -1439,6 +1670,7 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
     else if (abaAtual === 'hist') renderHist();
     else if (abaAtual === 'desc') renderDesc();
     else if (abaAtual === 'cob') { renderCob(); renderBusca(); }
+    else if (abaAtual === 'arq') renderArq();
     else renderRel();
   }
 
@@ -1953,6 +2185,7 @@ html.gl-embutido main{max-width:none!important;margin:0!important;padding:16px 2
     $('topo').classList.add('com-abas');
     $('abas').style.display = 'flex';
     if (!eu.dono) document.querySelectorAll('[data-so-dono]').forEach(function(b){ b.style.display = 'none'; });
+    arqVerAcesso();
     // Enviados: os que eu enviei (admin: todos); e os que recebi, para mostrar quem enviou e o recado
     (eu.admin ? db.collection('emailsConferenciaEnvios') : db.collection('emailsConferenciaEnvios').where('porEmail', '==', eu.email))
       .onSnapshot(function(snap){

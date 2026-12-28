@@ -19,9 +19,13 @@
 // 7) Procurar e-mail (10/12/2026): o dono cola o link do Gmail no portal; o robô diz onde o e-mail está e por quê
 //    (emailsConferenciaBuscas/{id}).
 // Desde 10/12/2026 os e-mails enviados por colegas do escritório (@fonsecaebraga.com.br) também entram.
+// 8) Condomínio com o Dr. Divino (28/12/2026): ele é o responsável pelos novos (a Dra. Yasmin saiu da caixa; as respostas
+//    dela ainda contam e o que ela mandar para a caixa entra já fechado) e lê no portal o Arquivo do condomínio:
+//    tudo o que o condominio@ já recebeu e enviou, desde o início (emailsArquivo).
 //
 // Funções para rodar pelo editor: testarAcessos (não grava nada), conferirAgora, instalarAgendamento,
-// incluirCoResponsaveisNosParados (uma vez, depois de pôr alguém em coResponsaveis de uma caixa).
+// incluirCoResponsaveisNosParados (uma vez, depois de pôr alguém em coResponsaveis de uma caixa),
+// passarCondominioParaDivino (uma vez, 28/12/2026) e arquivarTudo (uma vez: depois continua sozinho até acabar).
 
 var CONFIG = {
   projetoFirestore: 'sistema-fb-4cce5',
@@ -31,9 +35,10 @@ var CONFIG = {
   // e guarda as outras em "tambemEm" — no portal ele aparece nas duas listas, avisando quem mais está no e-mail.
   caixas: [
     // coResponsaveis: também veem e podem marcar os e-mails desta caixa (piloto do jurídico com a Dra. Micaela, 19/11/2026;
-    // condomínio com o Divino, 02/12/2026)
-    { id: 'condominio', endereco: 'condominio@fonsecaebraga.com.br', responsavel: 'yasmin@fonsecaebraga.com.br',
-      coResponsaveis: ['divino@fonsecaebraga.com.br'] },
+    // condomínio com o Divino, 02/12/2026). antigos: quem cuidava da caixa antes — a resposta dela ainda conta e o que
+    // ela mandar para a caixa entra já fechado. 28/12/2026: o condomínio passou a ser só do Dr. Divino.
+    { id: 'condominio', endereco: 'condominio@fonsecaebraga.com.br', responsavel: 'divino@fonsecaebraga.com.br',
+      coResponsaveis: [], antigos: ['yasmin@fonsecaebraga.com.br'] },
     { id: 'juridico',   endereco: 'juridico@fonsecaebraga.com.br',   responsavel: 'avsoares@fonsecaebraga.com.br',
       coResponsaveis: ['micaela@fonsecaebraga.com.br'] },
     { id: 'meu',        endereco: 'jonathan@fonsecaebraga.com.br',   responsavel: 'jonathan@fonsecaebraga.com.br' }
@@ -49,6 +54,8 @@ var CONFIG = {
   // (ou o botão "Marcar respondido" no portal).
   caixasLiberadas: ['jonathan@fonsecaebraga.com.br', 'yasmin@fonsecaebraga.com.br', 'avsoares@fonsecaebraga.com.br',
                     'micaela@fonsecaebraga.com.br', 'divino@fonsecaebraga.com.br'],
+  // Arquivo (28/12/2026): além do dono, quem lê no portal tudo o que esta caixa já recebeu e enviou.
+  arquivo: { caixa: 'condominio', leitores: ['divino@fonsecaebraga.com.br'] },
   diasNovos: 7,        // e-mails recebidos nos últimos N dias entram na conferência
   diasAcompanhar: 30,  // por quanto tempo se continua procurando a resposta
   // As abas do Gmail (Social, Atualizações…) NÃO entram no filtro: nesta caixa elas recebem e-mails de verdade.
@@ -79,6 +86,9 @@ var RESGATES = 'emailsConferenciaResgates';
 var COBERTURA = 'emailsConferenciaCobertura';
 var BUSCAS = 'emailsConferenciaBuscas';
 var LIMITE_TEXTO = 3000;
+var ARQUIVO = 'emailsArquivo';
+var ARQ_ACESSO = 'emailsArquivoAcesso';
+var LIMITE_TEXTO_ARQUIVO = 30000;
 var CABECALHOS = ['From', 'To', 'Cc', 'Subject', 'Message-ID', 'Auto-Submitted', 'Precedence',
                   'List-Unsubscribe', 'List-Id', 'X-Autoreply', 'X-Autorespond'];
 
@@ -136,6 +146,7 @@ function conferirAgora() {
     resumo.pendentes = r.pendentes;
     resumo.textos = completarTextos();
     try { resumo.semDestino = conferirCobertura(); } catch (e6) { Logger.log('Falha na cobertura: ' + e6); resumo.erroCobertura = String(e6).slice(0, 300); }
+    try { resumo.arquivados = arquivarNovos(); } catch (e7) { Logger.log('Falha no arquivo: ' + e7); resumo.erroArquivo = String(e7).slice(0, 300); }
   } catch (e) {
     resumo.erro = String(e && e.message || e).slice(0, 500);
     throw e;
@@ -163,6 +174,37 @@ function incluirCoResponsaveisNosParados() {
     nomes.push((d.recebidoEm ? Utilities.formatDate(new Date(d.recebidoEm), 'America/Sao_Paulo', 'dd/MM/yyyy') : '') + ' · ' + (d.deNome || d.deEmail || '') + ' · ' + (d.assunto || ''));
   });
   Logger.log('✓ ' + feitos + ' e-mail(s) parado(s) passaram a ter os corresponsáveis da caixa.');
+  nomes.forEach(function(n) { Logger.log('  ' + n); });
+  return feitos;
+}
+
+// Uma vez (28/12/2026): os e-mails do condomínio ainda em aberto com a Dra. Yasmin passam para o Dr. Divino, e ela sai
+// da lista de quem divide os do condomínio em aberto. Não mexe nos respondidos, nos ignorados nem nos que alguém
+// enviou pelo portal para outra pessoa. Pode rodar mais de uma vez.
+function passarCondominioParaDivino() {
+  return transferirCaixa('condominio', 'yasmin@fonsecaebraga.com.br', 'divino@fonsecaebraga.com.br');
+}
+function transferirCaixa(caixa, de, para) {
+  var feitos = 0, nomes = [];
+  consultar(filtroCampo('status', 'EQUAL', 'pendente')).forEach(function(d) {
+    if (d.caixa !== caixa) return;
+    var dados = {};
+    if (d.responsavelEmail === de) {
+      dados.responsavelEmail = para;
+      dados.responsavelNome = CONFIG.nomes[para] || para;
+      dados.atribuidoPor = 'robô da conferência';
+      dados.atribuidoEm = new Date();
+    }
+    var resp = dados.responsavelEmail || d.responsavelEmail, co = d.coResponsaveis || [], coNomes = d.coResponsaveisNomes || [];
+    var co2 = [], coNomes2 = [];
+    co.forEach(function(u, i) { if (u !== de && u !== resp) { co2.push(u); coNomes2.push(coNomes[i] || CONFIG.nomes[u] || u); } });
+    if (co2.length !== co.length) { dados.coResponsaveis = co2; dados.coResponsaveisNomes = coNomes2; }
+    if (!Object.keys(dados).length) return;
+    atualizar(COLECAO, d._id, dados);
+    feitos++;
+    nomes.push((d.recebidoEm ? Utilities.formatDate(new Date(d.recebidoEm), 'America/Sao_Paulo', 'dd/MM/yyyy') : '') + ' · ' + (d.deNome || d.deEmail || '') + ' · ' + (d.assunto || ''));
+  });
+  Logger.log('✓ ' + feitos + ' e-mail(s) em aberto da caixa ' + caixa + ' passaram de ' + de + ' para ' + para + '.');
   nomes.forEach(function(n) { Logger.log('  ' + n); });
   return feitos;
 }
@@ -245,7 +287,7 @@ function documentoConferencia(m, c) {
     };
     // Quem cuida da caixa mandou o e-mail para ela mesma (ex.: a Dra. Yasmin copiando condominio@ no que envia):
     // entra na conferência, mas já fechado — não há o que responder.
-    if (c.de.email === resp || co.indexOf(c.de.email) >= 0) {
+    if (c.de.email === resp || co.indexOf(c.de.email) >= 0 || (c.caixa.antigos || []).indexOf(c.de.email) >= 0) {
       doc.status = 'ignorado';
       doc.ignoradoPor = 'robô da conferência';
       doc.ignoradoEm = new Date();
@@ -305,7 +347,7 @@ function acharResposta(d) {
   if (achou) { achou.usuario = CONFIG.caixaPrincipal; return achou; }
   if (!d.messageId) return null;
   var padrao = [];
-  CONFIG.caixas.forEach(function(cx) { if (cx.id === d.caixa) padrao = padrao.concat([cx.responsavel], cx.coResponsaveis || []); });
+  CONFIG.caixas.forEach(function(cx) { if (cx.id === d.caixa) padrao = padrao.concat([cx.responsavel], cx.coResponsaveis || [], cx.antigos || []); });
   var outros = [d.responsavelEmail].concat(d.coResponsaveis || [], padrao).filter(function(u, i, a) {
     return u && u !== CONFIG.caixaPrincipal && a.indexOf(u) === i && CONFIG.caixasLiberadas.indexOf(u) >= 0;
   });
@@ -599,6 +641,214 @@ function atenderBuscas() {
 }
 
 // ======================================================================
+// Arquivo do condomínio (28/12/2026): tudo o que o condominio@ já recebeu e enviou, desde o início, guardado para
+// leitura no portal (aba "Arquivo do condomínio" da Conferência). Só leitura: ninguém muda nada por lá.
+// Quem lê: o dono e CONFIG.arquivo.leitores (o robô grava a lista em emailsArquivoAcesso/{caixa}; as regras consultam).
+//   emailsArquivo/{caixa}/msgs/{id}   — data, sentido (recebido/enviado), de, para, cc, assunto, trecho, anexos, palavras
+//   emailsArquivo/{caixa}/textos/{id} — o texto inteiro (até 30 mil caracteres)
+// id = (9000000000000 − data em ms, com 13 dígitos) + '-' + id do Gmail: em ordem de id, o mais novo vem primeiro.
+// arquivarTudo(): rodar pelo editor UMA vez. Ele guarda o que der em ~4 min e se reagenda a cada 30 min, semana por
+// semana, do mais novo ao mais antigo, até antes do Gmail existir; aí apaga o próprio acionador. Depois disso, cada
+// conferirAgora guarda os novos dos últimos 3 dias. O que já está guardado nunca é regravado.
+// ======================================================================
+
+var ARQ_PISO = 1080777600;   // 01/04/2004 (início do Gmail): mais antigo do que isso não há o que procurar
+var ARQ_SEMANA = 7 * 86400;
+var ARQ_RODADA_MS = 240000;   // tempo de cada rodada do arquivarTudo (o Apps Script corta em 6 min)
+
+function arqCaixa() {
+  return CONFIG.caixas.filter(function(c) { return c.id === CONFIG.arquivo.caixa; })[0];
+}
+function arqBusca() {
+  var e = arqCaixa().endereco;
+  return '{to:' + e + ' cc:' + e + ' bcc:' + e + ' from:' + e + ' deliveredto:' + e + '} -in:chats -in:drafts';
+}
+function idArquivo(ms, gmailId) {
+  var n = String(9000000000000 - ms);
+  while (n.length < 13) n = '0' + n;
+  return n + '-' + gmailId;
+}
+
+function arquivarTudo() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ARQ_CONCLUIDO')) {
+    apagarAcionador('arquivarTudo');
+    Logger.log('O arquivo já está completo (desde ' + props.getProperty('ARQ_CONCLUIDO') + '). Os novos entram a cada conferirAgora.');
+    return;
+  }
+  var trava = LockService.getScriptLock();
+  if (!trava.tryLock(2000)) { Logger.log('Outra rodada do arquivo ainda está trabalhando.'); return; }
+  try {
+    var agora = Math.floor(Date.now() / 1000);
+    if (!props.getProperty('ARQ_INICIO')) {
+      props.setProperty('ARQ_INICIO', String(agora));
+      props.setProperty('ARQ_FIM', String(agora + 60));
+      props.setProperty('ARQ_PASSO', String(ARQ_SEMANA));
+      props.setProperty('ARQ_TOTAL', '0');
+    }
+    // ~4 min a cada 30 min = ~3 h/dia de execução, abaixo do limite diário do Apps Script (6 h/dia no Workspace),
+    // para sobrar folga à conferência de hora em hora
+    var ate = Date.now() + ARQ_RODADA_MS, feitos = 0, acabou = false;
+    while (Date.now() < ate) {
+      var fim = +props.getProperty('ARQ_FIM'), passo = +props.getProperty('ARQ_PASSO') || ARQ_SEMANA;
+      if (fim <= ARQ_PISO) { acabou = true; break; }
+      var ini = Math.max(ARQ_PISO, fim - passo);
+      var r = arquivarJanela(ini, fim, ate);
+      feitos += r.feitos;
+      if (!r.completa) break;
+      // semana sem nada: a próxima janela dobra (até 1 ano); com e-mails, volta a ser de uma semana
+      props.setProperty('ARQ_FIM', String(ini));
+      props.setProperty('ARQ_PASSO', String(r.total ? ARQ_SEMANA : Math.min(passo * 2, 365 * 86400)));
+    }
+    var total = (+props.getProperty('ARQ_TOTAL') || 0) + feitos;
+    props.setProperty('ARQ_TOTAL', String(total));
+    if (acabou) {
+      props.setProperty('ARQ_CONCLUIDO', new Date().toISOString());
+      apagarAcionador('arquivarTudo');
+    } else if (!temAcionador('arquivarTudo')) {
+      ScriptApp.newTrigger('arquivarTudo').timeBased().everyMinutes(30).create();
+    }
+    var antigo = +props.getProperty('ARQ_MAIS_ANTIGO');
+    gravarAcessoArquivo({ concluido: acabou, total: total, ate: new Date(Math.max(ARQ_PISO, +props.getProperty('ARQ_FIM')) * 1000),
+                          maisAntigo: antigo ? new Date(antigo) : null });
+    Logger.log('Arquivo: ' + feitos + ' e-mail(s) guardados nesta rodada; ' + total + ' no total; ' +
+      (acabou ? 'COMPLETO.' : 'já chegou a ' + Utilities.formatDate(new Date(+props.getProperty('ARQ_FIM') * 1000), 'America/Sao_Paulo', 'dd/MM/yyyy') + ' (continua em 30 min).'));
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+// Chamado de hora em hora pelo conferirAgora, depois que o arquivo começou: guarda os e-mails dos últimos 3 dias.
+function arquivarNovos() {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('ARQ_INICIO')) return 0;
+  var agora = Math.floor(Date.now() / 1000);
+  var r = arquivarJanela(agora - 3 * 86400, agora + 60, Date.now() + 90000);
+  if (r.feitos) props.setProperty('ARQ_TOTAL', String((+props.getProperty('ARQ_TOTAL') || 0) + r.feitos));
+  gravarAcessoArquivo({ total: +props.getProperty('ARQ_TOTAL') || 0 });
+  return r.feitos;
+}
+
+// Guarda os e-mails da caixa entre ini e fim (segundos), pulando os já guardados. Se o tempo acabar no meio,
+// devolve completa: false (a mesma janela é retomada na rodada seguinte).
+function arquivarJanela(ini, fim, ate) {
+  var ids = listarIds(arqBusca() + ' after:' + (ini - 1) + ' before:' + (fim + 1));
+  if (!ids.length) return { completa: true, feitos: 0, total: 0 };
+  var ja = idsJaArquivados(ini - 1, fim + 1);
+  var faltam = ids.filter(function(id) { return !ja[id]; });
+  var feitos = 0;
+  for (var i = 0; i < faltam.length; i += 50) {
+    if (Date.now() > ate) return { completa: false, feitos: feitos, total: ids.length };
+    feitos += arquivarMensagens(faltam.slice(i, i + 50));
+  }
+  return { completa: true, feitos: feitos, total: ids.length };
+}
+
+// Ids do Gmail já guardados entre ini e fim (segundos): busca pela faixa de ids (que seguem a data), só o campo gmailId.
+function idsJaArquivados(ini, fim) {
+  var cx = arqCaixa().id;
+  var base = 'projects/' + CONFIG.projetoFirestore + '/databases/(default)/documents/' + ARQUIVO + '/' + cx + '/msgs/';
+  var q = { structuredQuery: {
+    from: [{ collectionId: 'msgs' }],
+    select: { fields: [{ fieldPath: 'gmailId' }] },
+    where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: base + idArquivo(fim * 1000, '') } } },
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN_OR_EQUAL', value: { referenceValue: base + idArquivo(ini * 1000, '~') } } }
+    ] } }
+  } };
+  var r = fs('post', '/' + ARQUIVO + '/' + cx + ':runQuery', q);
+  if (r.codigo !== 200) throw new Error('Firestore (arquivo): ' + r.codigo + ' ' + r.corpo.slice(0, 300));
+  var ja = {};
+  JSON.parse(r.corpo).forEach(function(x) {
+    if (x.document) { var f = x.document.fields || {}; ja[f.gmailId ? f.gmailId.stringValue : x.document.name.split('-').pop()] = true; }
+  });
+  return ja;
+}
+
+// Lê cada e-mail inteiro uma vez e grava o texto e depois o cabeçalho (o cabeçalho marca o e-mail como guardado).
+function arquivarMensagens(ids) {
+  var cx = arqCaixa().id, msgs = [], textos = [], props = PropertiesService.getScriptProperties();
+  var antigo = +props.getProperty('ARQ_MAIS_ANTIGO') || Infinity;
+  lerMensagens(CONFIG.caixaPrincipal, ids, 'full').forEach(function(m) {
+    var id = idArquivo(m.internalDate, m.id);
+    if (m.internalDate < antigo) antigo = m.internalDate;
+    var texto = textoCompleto(m.payload) || limparTrecho(m.snippet);
+    msgs.push({ id: id, dados: docArquivo(m, texto) });
+    textos.push({ id: id, dados: { texto: texto, gmailId: m.id } });
+  });
+  criarVarios(ARQUIVO + '/' + cx + '/textos', textos, 40);
+  var n = criarVarios(ARQUIVO + '/' + cx + '/msgs', msgs);
+  if (antigo < Infinity) props.setProperty('ARQ_MAIS_ANTIGO', String(antigo));
+  return n;
+}
+
+function docArquivo(m, texto) {
+  var de = separarRemetente(m.h['from']), e = arqCaixa().endereco;
+  var enviado = (m.rotulos || []).indexOf('SENT') >= 0 || de.email === e;
+  var anexos = [];
+  (function andar(p) {
+    if (!p) return;
+    if (p.filename && anexos.length < 30) anexos.push({ nome: String(p.filename).slice(0, 200), tamanho: +(p.body && p.body.size) || 0 });
+    (p.parts || []).forEach(andar);
+  })(m.payload);
+  var assunto = (m.h['subject'] || '(sem assunto)').slice(0, 300), trecho = limparTrecho(m.snippet);
+  return {
+    data: new Date(m.internalDate), gmailId: m.id, threadId: m.threadId || '',
+    sentido: enviado ? 'enviado' : 'recebido',
+    deNome: de.nome.slice(0, 150), deEmail: de.email.slice(0, 150),
+    para: (m.h['to'] || '').slice(0, 1000), cc: (m.h['cc'] || '').slice(0, 1000),
+    assunto: assunto, trecho: trecho, anexos: anexos,
+    auto: !enviado && !!automatico(m.h, de.email),
+    // cabeçalhos primeiro (sempre cabem), depois os nomes dos anexos e o texto (já com a senha escondida)
+    palavras: palavrasBusca([assunto, de.nome, de.email, m.h['to'], m.h['cc'], trecho,
+                             anexos.map(function(a) { return a.nome; }).join(' '), texto || ''].join(' ')),
+    arquivadoEm: new Date()
+  };
+}
+
+// Palavras para a busca do portal: minúsculas, sem acento, 3+ letras; e-mails também em partes (nome, domínio).
+// Até LIMITE_PALAVRAS por e-mail (o que passar disso no fim de um texto longo fica fora da busca).
+// O portal normaliza o que a pessoa digita do mesmo jeito.
+var LIMITE_PALAVRAS = 300;
+var ACENTOS = { 'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
+                'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ñ': 'n' };
+function palavrasBusca(s) {
+  var vistas = {}, lista = [];
+  var por = function(w) { if (w.length >= 3 && w.length <= 60 && !vistas[w] && lista.length < LIMITE_PALAVRAS) { vistas[w] = 1; lista.push(w); } };
+  String(s || '').toLowerCase().replace(/[áàâãäéèêëíìîïóòôõöúùûüçñ]/g, function(c) { return ACENTOS[c]; })
+    .split(/[^a-z0-9@._-]+/).forEach(function(w) {
+      w = w.replace(/^[._@-]+|[._@-]+$/g, '');
+      if (!w) return;
+      por(w);
+      if (/[@._-]/.test(w)) w.split(/[@._-]+/).forEach(por);
+    });
+  return lista;
+}
+
+// Texto inteiro do e-mail (com o histórico citado e o encaminhado), só escondendo o que vier depois de "senha:".
+function textoCompleto(payload) {
+  var p = partesTexto(payload);
+  var t = p.plano.length ? p.plano.join('\n') : htmlParaTexto(p.html.join('\n'), true);
+  t = String(t || '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  t = t.replace(/((?:senha|password|token)\s*[:=]\s*)\S+/gi, '$1•••');
+  return t.length > LIMITE_TEXTO_ARQUIVO ? t.slice(0, LIMITE_TEXTO_ARQUIVO) + '…' : t;
+}
+
+// Grava (mescla) quem lê o arquivo e a situação dele, para o portal.
+function gravarAcessoArquivo(dados) {
+  var d = { leitores: CONFIG.arquivo.leitores, endereco: arqCaixa().endereco, atualizadoEm: new Date() };
+  Object.keys(dados || {}).forEach(function(k) { d[k] = dados[k]; });
+  mesclar(ARQ_ACESSO, CONFIG.arquivo.caixa, d);
+}
+
+function temAcionador(funcao) {
+  return ScriptApp.getProjectTriggers().some(function(t) { return t.getHandlerFunction() === funcao; });
+}
+function apagarAcionador(funcao) {
+  ScriptApp.getProjectTriggers().forEach(function(t) { if (t.getHandlerFunction() === funcao) ScriptApp.deleteTrigger(t); });
+}
+
+// ======================================================================
 // Utilidades
 // ======================================================================
 
@@ -628,6 +878,10 @@ function limparTrecho(s) {
 
 // Texto legível de uma mensagem: prefere text/plain, cai para o HTML sem tags; ignora anexos.
 function textoDaMensagem(payload) {
+  var p = partesTexto(payload);
+  return limparCorpo(p.plano.length ? p.plano.join('\n') : htmlParaTexto(p.html.join('\n')));
+}
+function partesTexto(payload) {
   var plano = [], html = [];
   (function andar(p) {
     if (!p || p.filename) return;
@@ -638,7 +892,7 @@ function textoDaMensagem(payload) {
     }
     (p.parts || []).forEach(andar);
   })(payload);
-  return limparCorpo(plano.length ? plano.join('\n') : htmlParaTexto(html.join('\n')));
+  return { plano: plano, html: html };
 }
 
 function decodificarParte(p) {
@@ -650,11 +904,11 @@ function decodificarParte(p) {
   try { return Utilities.newBlob(bytes).getDataAsString(cs); } catch (e) { return Utilities.newBlob(bytes).getDataAsString(); }
 }
 
-function htmlParaTexto(h) {
-  return String(h || '')
-    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<div[^>]*class="?gmail_quote[\s\S]*$/i, '')
-    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, '')
+// completo (arquivo): mantém o histórico citado.
+function htmlParaTexto(h, completo) {
+  h = String(h || '').replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '');
+  if (!completo) h = h.replace(/<div[^>]*class="?gmail_quote[\s\S]*$/i, '').replace(/<blockquote[\s\S]*?<\/blockquote>/gi, '');
+  return h
     .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|li|h\d)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
@@ -787,11 +1041,11 @@ function consultar(onde, limite, colecao) {
 
 // Cria em lotes, só os que ainda não existem (nunca sobrescreve o responsável trocado no portal).
 // Devolve quantos foram criados.
-function criarVarios(colecao, itens) {
-  var criados = 0;
+function criarVarios(colecao, itens, porVez) {
+  var criados = 0, n = porVez || 200;
   var prefixo = 'projects/' + CONFIG.projetoFirestore + '/databases/(default)/documents/' + colecao + '/';
-  for (var i = 0; i < itens.length; i += 200) {
-    var writes = itens.slice(i, i + 200).map(function(it) {
+  for (var i = 0; i < itens.length; i += n) {
+    var writes = itens.slice(i, i + n).map(function(it) {
       return { update: { name: prefixo + it.id, fields: campos(it.dados).fields }, currentDocument: { exists: false } };
     });
     var r = fs('post', ':batchWrite', { writes: writes });

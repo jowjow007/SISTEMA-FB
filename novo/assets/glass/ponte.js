@@ -65,6 +65,8 @@
     },
     // FB SAC (27/12/2026): o menu da tela (WhatsApp, Respostas rápidas, Painel gerencial, Operações, Laboratório de IA) à frente do
     // título, na pílula igual à chave do tema; cada botão é o da própria tela (abre a mesma janela, com as mesmas permissões)
+    // 28/12/2026 (2): o ☰ foi para o fim da pílula e o menu ganhou os setores (com bolinha, quantidade e ✓), Números,
+    // Testar atendimento e Avisos aos clientes; a linha de setores saiu da página.
     // 28/12/2026: o topo inteiro da página sobe para o cabeçalho do portal (a caixa de conversas começa logo abaixo do título):
     // ☰ (abre aqui fora o mesmo menu da página), Respostas rápidas, Histórico e Agora na pílula; Financeiro | Atendimento e o +
     // (novo contato) colados à direita; a situação da conexão pequena embaixo do título
@@ -410,11 +412,21 @@
       var b = botao(); itens = (E.itens && E.itens.menu) || []; if (!b || !itens.length) return;
       if (!el) { el = document.createElement('div'); el.id = 'gl-menu-ext'; el.className = 'gl-menu-ext'; el.setAttribute('role', 'menu'); el.hidden = true; document.body.appendChild(el); ligar(); }
       el.setAttribute('aria-label', b.getAttribute('aria-label') || 'Mais opções');
+      // 28/12/2026 (2): itens de escolha (setores do FB SAC) vêm com a bolinha da cor, a quantidade e o ✓ do que está marcado;
+      // data-grupo põe o título do grupo antes do item. O menu rola por dentro quando não cabe embaixo do botão.
       el.innerHTML = itens.map(function (x, i) {
-        return (i && x.hasAttribute('data-sep') ? '<span class="gl-menu-sep" role="separator"></span>' : '') + '<button type="button" role="menuitem" data-mi="' + i + '">' + icDoQuadro(x) + '<span>' + esc(rotulo(x)) + '</span></button>';
+        var radio = x.getAttribute('role') === 'menuitemradio', marcado = x.getAttribute('aria-checked') === 'true';
+        var ponto = x.getAttribute('data-ponto'), grupo = x.getAttribute('data-grupo'), qtd = x.querySelector('.qtd');
+        var ic = ponto ? '<span class="gl-menu-ponto' + (ponto === 'todos' ? ' todos' : '') + '"' + (/^#[0-9a-f]{3,8}$/i.test(ponto) ? ' style="background:' + ponto + '"' : '') + '></span>' : icDoQuadro(x);
+        return (i && x.hasAttribute('data-sep') ? '<span class="gl-menu-sep" role="separator"></span>' : '') +
+          (grupo ? '<div class="gl-menu-grupo" aria-hidden="true">' + esc(grupo) + '</div>' : '') +
+          '<button type="button" role="' + (radio ? 'menuitemradio" aria-checked="' + marcado : 'menuitem') + '" data-mi="' + i + '">' + ic + '<span class="gl-menu-rot">' + esc(rotulo(x)) + '</span>' +
+          (qtd ? '<span class="gl-menu-qtd">' + esc(qtd.textContent) + '</span>' : '') +
+          (radio ? '<svg class="gl-menu-marca" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : '') + '</button>';
       }).join('');
       clearTimeout(timer); el.classList.remove('saindo'); el.hidden = false;
       var r = b.getBoundingClientRect();
+      el.style.maxHeight = Math.max(180, window.innerHeight - r.bottom - 16) + 'px';
       el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - el.offsetWidth - 8)) + 'px'; el.style.top = (r.bottom + 8) + 'px';
       void el.offsetWidth; el.classList.add('aberto'); b.setAttribute('aria-expanded', 'true');
       var f = el.querySelector('[data-mi]'); if (f) f.focus();
