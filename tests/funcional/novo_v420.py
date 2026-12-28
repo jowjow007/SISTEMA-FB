@@ -220,21 +220,21 @@ def main():
 
             # ---------- 4. Administração: seções numa pílula compacta à frente do título
             pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1000)
-            F.esperar(pa, "!!document.querySelector('#gl-cab .gl-ext-pilula.gl-pil-compacta')", 8000)
+            F.esperar(pa, "!!document.querySelector('#gl-cab .gl-ext-pilula.gl-pil-larga')", 8000)
             pa.evaluate("Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula button[role=tab]')).find(b => /^Usu/.test(b.title)).click()"); pa.wait_for_timeout(900)
-            pil = pa.evaluate("""(() => { const p = document.querySelector('#gl-cab .gl-ext-pilula.gl-pil-compacta'); if (!p) return null; const bs = Array.from(p.querySelectorAll('button[role=tab]'));
+            pil = pa.evaluate("""(() => { const p = document.querySelector('#gl-cab .gl-ext-pilula.gl-pil-larga'); if (!p) return null; const bs = Array.from(p.querySelectorAll('button[role=tab]'));
               const at = bs.find(b => b.getAttribute('aria-selected') === 'true'); const w = b => Math.round(b.querySelector('span').getBoundingClientRect().width);
               const pol = p.querySelector('.gl-pil-pol').getBoundingClientRect(), ra = at && at.getBoundingClientRect();
               const orig = Array.from(document.querySelectorAll('#admin-view .admin-subtabs > button')).filter(b => getComputedStyle(b).display !== 'none' || true);
-              return { n: bs.length, ativo: at ? at.title : '', larguraAtivo: at ? w(at) : 0, outrosSemNome: bs.filter(b => b !== at).every(b => w(b) <= 1), titulos: bs.every(b => !!b.title && !!b.getAttribute('aria-label')),
+              return { n: bs.length, ativo: at ? at.title : '', larguraAtivo: at ? w(at) : 0, todosComNome: bs.every(b => w(b) > 20), titulos: bs.every(b => !!b.title && !!b.getAttribute('aria-label')),
                 seps: p.querySelectorAll('.gl-pil-sep').length, polSobre: !!ra && Math.abs(pol.left - ra.left) < 6 && Math.abs(pol.width - ra.width) < 6,
                 barra: (() => { const x = document.querySelector('#admin-view .rt-config-barra'), r = x.getBoundingClientRect(); return getComputedStyle(x).visibility === 'hidden' && getComputedStyle(x).position === 'absolute' && r.width <= 1 && r.height <= 1 ? 'escondida' : 'visivel:' + Math.round(r.width) + 'x' + Math.round(r.height); })(), larg: Math.round(p.getBoundingClientRect().width) }; })()""")
-            caso('Administração: pílula compacta no título (só ícones; a seção aberta mostra o nome)', bool(pil) and pil['n'] >= 10 and pil['larguraAtivo'] > 20 and pil['outrosSemNome'] and pil['titulos'], pil)
+            caso('Administração: todas as seções com ícone e nome (v433)', bool(pil) and pil['n'] >= 10 and pil['larguraAtivo'] > 20 and pil['todosComNome'] and pil['titulos'], pil)
             caso('Administração: separadores entre os blocos e polegar na seção aberta', bool(pil) and pil['seps'] >= 2 and pil['polSobre'], pil)
             caso('Administração: a barra antiga de botões some (fica só a pílula)', bool(pil) and pil['barra'] == 'escondida' and pil['ativo'].startswith('Usu'), pil)
             lt = pa.evaluate("""(() => { const t = document.getElementById('gl-cab-tit'), e = document.querySelector('#gl-cab .gl-cab-ext'); if (!t || !e) return null;
-              const a = t.getBoundingClientRect(), b = e.getBoundingClientRect(); return { dy: Math.round(Math.abs((b.top + b.height / 2) - (a.top + a.height / 2))), depois: Math.round(b.left - a.right), cabe: b.right <= window.innerWidth }; })()""")
-            caso('Administração: pílula à frente do título, na mesma linha, sem passar da tela', bool(lt) and lt['dy'] <= 14 and lt['depois'] >= 0 and lt['cabe'], lt)
+              const a = t.getBoundingClientRect(), b = e.getBoundingClientRect(); return { embaixo: Math.round(b.top - a.bottom), cabe: b.right <= window.innerWidth }; })()""")
+            caso('Administração: seções numa faixa embaixo do título, sem passar da tela (v433)', bool(lt) and 0 <= lt['embaixo'] <= 40 and lt['cabe'], lt)
             foto(pa, 'v420-04-admin', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 220})
             pa.evaluate("Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula button[role=tab]')).find(b => /^Abas$/.test(b.title)).click()"); pa.wait_for_timeout(900)
             tro = pa.evaluate("""(() => { const p = document.querySelector('#gl-cab .gl-ext-pilula'); const at = p && p.querySelector('button[aria-selected=true]');

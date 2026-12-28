@@ -40,7 +40,7 @@ CAB = """(() => {
     tit: tit.textContent, cam: document.getElementById('gl-cab-cam').textContent,
     pasta: ativa === '__admin__' ? '__admin__' : (t ? ((/tools\\/([^/]+)\\//.exec(t.url || '') || [])[1] || '') : ''),
     pil: pil.map(b => b.title), ativo: at ? at.title : '', nomeAtivo: at ? at.innerText.trim() : '',
-    polSobre: !!(at && pol && Math.abs(pol.getBoundingClientRect().left - at.getBoundingClientRect().left) < 6 && getComputedStyle(pol).opacity !== '0'),
+    polSobre: !!(at && pol && Math.abs(pol.getBoundingClientRect().left - at.getBoundingClientRect().left) < 6 && Math.abs(pol.getBoundingClientRect().top - at.getBoundingClientRect().top) < 4 && getComputedStyle(pol).opacity !== '0'),
     pilTopo: pil.length ? Math.round(pil[0].getBoundingClientRect().top) : -1, titTopo: Math.round(tit.getBoundingClientRect().top), titBase: Math.round(tit.getBoundingClientRect().bottom),
     e2: e2 && v(e2) ? e2.innerText.replace(/\\s+/g, ' ').trim() : '', e2Topo: e2 && v(e2) ? Math.round(e2.getBoundingClientRect().top) : -1,
     admLateral: !!adm && adm.classList.contains('active'), outros: outros.map(b => b.innerText.trim()),
@@ -94,7 +94,13 @@ def main():
             caso('v430: Intimações, ZapSign, Integrações e sistemas e WhatsApp saíram da Administração', not any(x in c['pil'] for x in ['Intimações (DJEN)', 'Assinaturas (ZapSign)', 'Integrações e sistemas', 'WhatsApp']) and 'Cobrança e valor-hora' in c['pil'], c['pil'])
             caso('v430: as ferramentas continuam no portal (Agenda, ZapSign e Sistemas)', pa.evaluate("['agenda-teste','zapsign-teste','sistemas'].every(f => window.__fbPortal.abas().some(a => (a.url || '').indexOf('tools/' + f + '/') >= 0))"))
             seps = pa.evaluate("Array.from(document.querySelectorAll('#gl-cab-ext .gl-pil-sep')).map(s => { const r = s.getBoundingClientRect(), cs = getComputedStyle(s); return [Math.round(r.width), cs.backgroundColor]; })")
-            caso('Administração: os traços entre os blocos da pílula são traços finos (1 px, visíveis), não vãos largos', len(seps) >= 2 and all(w <= 2 and 'rgba(0, 0, 0, 0)' not in bg for w, bg in seps), seps)
+            caso('Administração: os traços entre os blocos da pílula são traços finos (1 px, visíveis), não vãos largos', len(seps) >= 2 and all(w <= 2 and 'rgba(0, 0, 0, 0)' not in bg for w, bg in seps[:-1]), seps)
+            for larg in (1280, 1440, 1920):
+                pa.set_viewport_size({'width': larg, 'height': 900}); pa.wait_for_timeout(700)
+                n = pa.evaluate("""(() => { const f = document.querySelector('#gl-cab-ext .gl-pil-larga'), r = f.getBoundingClientRect(), t = Array.from(f.querySelectorAll('[role=tab]')).map(b => { const q = b.getBoundingClientRect(), s = b.querySelector('span'); return { nome: s.textContent, ok: s.getBoundingClientRect().width > 20 && s.scrollWidth <= s.clientWidth + 1 || getComputedStyle(s).display === 'inline', ic: !!b.querySelector('svg'), topo: Math.round(q.top), dentro: q.right <= r.right + 1 && q.right <= innerWidth }; }); return { t, linhas: new Set(t.map(x => x.topo)).size, rola: document.documentElement.scrollWidth > innerWidth }; })()""")
+                caso('v433: ícone e nome em todas as seções, sem cortar nem rolar para o lado (%d px)' % larg, all(x['ok'] and x['ic'] and x['dentro'] for x in n['t']) and not n['rola'] and n['linhas'] <= 2, n)
+                foto(pa, 'adm-00-larga-%d' % larg)
+            pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(700); c = pa.evaluate(CAB)
             topo_pil = c['pilTopo']
             foto(pa, 'adm-00-administracao', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 260})
 
