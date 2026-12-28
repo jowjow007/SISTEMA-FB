@@ -83,7 +83,7 @@ def main():
             ctx = F.novo_contexto(b)
             F.entrar(ctx, 'chefe@exemplo.test').close()
             po = ctx.new_page(); po.on('dialog', F.aceitar); po.set_viewport_size({'width': 1366, 'height': 900})
-            po.goto(F.BASE + '/tools/arquivos/organizar.html')
+            po.goto(F.BASE + '/novo/tools/arquivos/organizar.html')
             F.esperar(po, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000)
             po.click('#b-ler')
             ok(F.esperar(po, "document.getElementById('passo6').style.display === ''", 20000), 'aparece o passo 6 depois de ler')

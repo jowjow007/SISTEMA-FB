@@ -36,8 +36,9 @@ _get_original = F.Site.do_GET
 
 def do_GET(self):
     caminho = urllib.parse.urlparse(self.path).path
-    if caminho in ('/tools/arquivos/index.html', '/tools/arquivos/', '/tools/arquivos/organizar.html'):
-        html = io.open(os.path.join(F.RAIZ, 'tools', 'arquivos', 'organizar.html' if caminho.endswith('organizar.html') else 'index.html'), encoding='utf-8').read()
+    novo = caminho.startswith('/novo/')
+    if caminho[5 if novo else 0:] in ('/tools/arquivos/index.html', '/tools/arquivos/', '/tools/arquivos/organizar.html'):
+        html = io.open(os.path.join(F.RAIZ, *(['novo'] if novo else []), 'tools', 'arquivos', 'organizar.html' if caminho.endswith('organizar.html') else 'index.html'), encoding='utf-8').read()
         html = html.replace("'https://portal-fb-arquivos.jowjow07.workers.dev'", "'" + WORKER + "'")
         html = F.SDK_RE.sub(r'\1<script src="/__emuladores.js"></script>', html, count=1)
         return self._enviar(html.encode('utf-8'), 'text/html; charset=utf-8')

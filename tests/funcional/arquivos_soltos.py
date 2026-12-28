@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v400: Organizar > 7. Ligar ao processo o que ficou solto nas pastas (pela pasta e pela parte contrária no texto).
+"""v430: Organizar (/novo/) > 7. Colocar a pasta inteira dentro do processo, somando os sinais dos arquivos dela.
 Worker local (wrangler dev) com R2 e D1 simulados; pessoas, clientes, processos e textos fictícios.
 
 Uso (de dentro de tests/):
@@ -17,6 +17,9 @@ def ok(c, m, det=''):
     print(('  OK   ' if c else '  FALHA ') + m + (('  [' + str(det)[:400] + ']') if (det and not c) else ''), flush=True)
     if not c: falhas.append(m)
 
+NA, NB = '50012345620268130702', '50099887720258130702'
+TA, TB = 'autos 5001234-56.2026.8.13.0702', 'autos 5009988-77.2025.8.13.0702'
+
 
 def main():
     estado = tempfile.mkdtemp(prefix='r2-sol-')
@@ -29,9 +32,9 @@ def main():
         F.gravar(f'perfis/{U[k]}', {'displayName': nome})
     F.gravar('agTeste_clientes/c1', {'nome': 'Maria Fictícia da Silva', 'seq': 12})
     F.gravar('agTeste_clientes/c2', {'nome': 'Empresa Exemplo Ltda', 'seq': 13})
-    F.gravar('agTeste_casos/k1', {'tipo': 'processo', 'seq': 5, 'titulo': 'Rescisão de contrato', 'contraria': 'Construtora Fictícia Alfa Ltda', 'clientes': ['c1']})
+    F.gravar('agTeste_casos/k1', {'tipo': 'processo', 'seq': 5, 'numero': NA, 'titulo': 'Rescisão de contrato', 'contraria': 'Construtora Fictícia Alfa Ltda', 'clientes': ['c1']})
     F.gravar('agTeste_casos/k2', {'tipo': 'processo', 'seq': 6, 'titulo': 'Revisional', 'contraria': 'Banco Fictício S/A', 'clientes': ['c1']})
-    F.gravar('agTeste_casos/k3', {'tipo': 'processo', 'seq': 7, 'titulo': 'IPTU', 'contraria': 'Município de Uberlândia', 'clientes': ['c1']})
+    F.gravar('agTeste_casos/k3', {'tipo': 'processo', 'seq': 7, 'numero': NB, 'titulo': 'IPTU', 'contraria': 'Município de Uberlândia', 'clientes': ['c1']})
     F.gravar('agTeste_casos/k4', {'tipo': 'processo', 'seq': 8, 'titulo': 'Cobrança', 'contraria': 'Construtora Fictícia Alfa', 'clientes': ['c2']})
 
     srv = F.subir_site()
@@ -39,27 +42,44 @@ def main():
     try:
         tok = {k: A.id_token(f'{k}@exemplo.test') for k in ('chefe', 'ana')}
 
-        def arq(i, cli, texto, pasta='', caso=''):
+        def arq(i, cli, texto, pasta='', caso='', veio=None):
             k = 'c/%s/%s/outros/20261201-1000%02d-abcde%d-%s' % (cli, caso or 'geral', i, i % 10, 'doc%d.pdf' % i)
             rr = A.w('POST', '/enviar?k=' + urllib.parse.quote(k), tok['chefe'], data=b'%PDF-1.4 ficticio ' + str(i).encode(), headers={'Content-Type': 'application/pdf'}); assert rr.ok, rr.text
             F.gravar('arquivos/f%d' % i, {'chave': k, 'nome': 'doc%d.pdf' % i, 'tamanho': 20, 'tipo': 'application/pdf', 'clienteId': cli, 'clienteNome': 'x', 'casoId': caso, 'casoTitulo': '',
                      'categoria': 'outros', 'obs': '', 'enviadoPor': U['chefe'], 'enviadoPorNome': 'Chefe Fictício', 'enviadoEm': {'__ts__': '2026-12-01T13:00:00Z'},
                      'excluido': False, 'origem': 'portal', 'pasta': pasta})
+            if veio is not None: F.gravar('arquivos/f%d' % i, dict(F.ler('arquivos/f%d' % i), origem='drive', obs='Do Drive: CLIENTE/%s/doc%d.pdf' % (veio, i), enviadoEm={'__ts__': '2026-12-01T13:00:00Z'}))
             if texto is not None:
                 rr = A.w('POST', '/textos/gravar', tok['chefe'], json={'id': 'f%d' % i, 'k': k, 'nome': 'doc%d.pdf' % i, 'texto': texto}); assert rr.ok, rr.text
 
-        arq(1, 'c1', 'Peticao inicial.', 'Ação Alfa', caso='k1')
-        arq(2, 'c1', 'Contestacao.', 'Ação Alfa', caso='k1')
-        arq(3, 'c1', None, 'Ação Alfa')                                                       # sem texto: só a pasta (forte)
-        arq(4, 'c1', 'Foto do imovel.', 'Ação Alfa/Fotos')                                     # subpasta: pasta de cima (forte)
-        arq(5, 'c1', 'RG da cliente.', 'Documentos')                                          # pasta genérica (conferir)
-        arq(6, 'c1', 'Procuracao.', 'Documentos', caso='k1')
-        arq(7, 'c1', 'Contrato com a CONSTRUTORA FICTICIA ALFA LTDA assinado.', '')           # texto cita a parte (forte)
-        arq(8, 'c1', 'Extrato do Banco Ficticio S.A. do mes.', '')                            # banco: conferir
-        arq(9, 'c1', 'Residente no municipio de Uberlandia.', '')                             # órgão público: não usa
-        arq(10, 'c1', 'Boleto do Banco Ficticio.', 'Ação Alfa')                               # pasta k1 x texto k2: discordam
-        arq(11, 'c1', 'Construtora Ficticia Alfa e Banco Ficticio no mesmo texto.', '')       # cita os dois: de fora
-        arq(12, 'c2', 'Notificacao a Construtora Ficticia Alfa.', '')                         # outro cliente: vai para o processo dele
+        # Imóvel Centro: 1 já no processo (veio dessa pasta) + 1 cita o nº na subpasta; os outros 2 sem sinal vão junto
+        arq(1, 'c1', 'Contestacao.', 'Imóvel Centro', caso='k1', veio='Imóvel Centro')
+        arq(2, 'c1', None, 'Imóvel Centro')
+        arq(3, 'c1', TA, 'Imóvel Centro/Laudos')
+        arq(4, 'c1', 'Foto.', 'Imóvel Centro/Fotos')
+        # Processos (geral): desce; cada subpasta no seu processo, e a sem sinal fica
+        arq(5, 'c1', TB, 'Processos/Prefeitura')
+        arq(6, 'c1', TB, 'Processos/Prefeitura')
+        arq(7, 'c1', TA, 'Processos/Obra')
+        arq(8, 'c1', 'Contrato com a CONSTRUTORA FICTICIA ALFA LTDA assinado.', 'Processos/Obra')
+        arq(9, 'c1', 'Nada.', 'Processos/Sem sinal')
+        # Reuniões: a pasta tem 8 sinais do k1, mas a subpasta Fiscal tem 2 do k3: desce em vez de levar tudo
+        for q in range(8): arq(20 + q, 'c1', TA, 'Reuniões/Obra nova')
+        arq(28, 'c1', TB, 'Reuniões/Fiscal'); arq(29, 'c1', TB, 'Reuniões/Fiscal')
+        # dividida, sem subpastas
+        arq(10, 'c1', TA, 'Mistura'); arq(11, 'c1', TB, 'Mistura'); arq(12, 'c1', 'Nada.', 'Mistura')
+        # geral: conferir
+        arq(13, 'c1', TA, 'Documentos'); arq(14, 'c1', TA, 'Documentos')
+        # só banco: conferir; órgão público no texto: sem sinal; solto sem pasta: não entra
+        arq(15, 'c1', 'Extrato do Banco Ficticio.', 'Extras'); arq(16, 'c1', 'Extrato do Banco Ficticio.', 'Extras')
+        arq(17, 'c1', 'Residente no municipio de Uberlandia.', 'Casa')
+        arq(18, 'c1', TA, '')
+        # já dentro de um processo, numa pasta de mesmo nome que não é a mesma: não conta
+        arq(19, 'c1', 'Nada.', 'Laje'); arq(30, 'c1', 'Nada.', 'Laje', caso='k1', veio='Acao/Laje'); arq(31, 'c1', 'Nada.', 'Laje', caso='k1')
+        # outro cliente
+        arq(32, 'c2', 'Notificacao a Construtora Ficticia Alfa.', 'Obra Sul'); arq(33, 'c2', 'Construtora Ficticia Alfa.', 'Obra Sul')
+        # subpasta que virou pasta própria de processo (passo 2) não puxa a vizinha
+        arq(34, 'c1', 'Nada.', '', caso='k1', veio='Chacara/Acao'); arq(35, 'c1', 'Nada.', '', caso='k1', veio='Chacara/Acao'); arq(36, 'c1', 'Nada.', 'Chacara/Outra')
 
         print('\n[Worker]')
         r = A.w('POST', '/textos/termos', tok['ana'], json={'itens': [{'k': 'x', 'frase': 'construtora ficticia alfa', 'clis': ['c1']}]})
@@ -67,7 +87,7 @@ def main():
         r = A.w('POST', '/textos/termos', tok['chefe'], json={'itens': [{'k': 'a', 'frase': 'Construtora Fictícia Alfa', 'clis': ['c1']}, {'k': 'b', 'frase': 'construtora ficticia alfa', 'clis': ['c2']},
                                                                     {'k': 'c', 'frase': 'abc', 'clis': ['c1']}, {'k': 'd', 'frase': 'banco ficticio', 'clis': ['../x']}]})
         it = {x['k']: sorted(x['ids']) for x in r.json().get('itens', [])}
-        ok(it.get('a') == ['f11', 'f7'] and it.get('b') == ['f12'], 'acha a frase sem acento e só nos arquivos do cliente pedido', it)
+        ok(it.get('a') == ['f8'] and it.get('b') == ['f32', 'f33'], 'acha a frase sem acento e só nos arquivos do cliente pedido', it)
         ok(it.get('c') == [] and it.get('d') == [], 'frase curta demais ou cliente inválido: nada', it)
 
         with sync_playwright() as p:
@@ -76,43 +96,56 @@ def main():
             ctx = F.novo_contexto(b)
             F.entrar(ctx, 'chefe@exemplo.test').close()
             po = ctx.new_page(); po.on('dialog', F.aceitar); po.set_viewport_size({'width': 1366, 'height': 900})
-            po.goto(F.BASE + '/tools/arquivos/organizar.html')
+            po.goto(F.BASE + '/novo/tools/arquivos/organizar.html')
             F.esperar(po, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000)
+            if not po.is_visible('#b-ler'):
+                print('PORTAO:', po.url, po.inner_text('body')[:300], F.console[-8:]); raise SystemExit('a página não abriu')
             po.click('#b-ler')
             ok(F.esperar(po, "document.getElementById('passo7').style.display === ''", 20000), 'aparece o passo 7 depois de ler')
             po.click('#b-sol')
             ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('Pronto')", 30000), 'procura e termina', po.inner_text('#log-sol'))
             lg = po.inner_text('#log-sol')
-            ok('4 têm sinal forte' in lg and '2 têm um sinal só para conferir' in lg and '1 têm sinais que discordam' in lg and '1 citam partes contrárias de vários' in lg, 'conta: 4 fortes, 2 para conferir, 1 discorda, 1 cita vários', lg)
-            linhas = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => [t.innerText.replace(/\\s+/g,' '), t.querySelector('.m').checked, t.querySelector('.c').value])")
-            ok(any('Ação Alfa' in l[0] and 'Fotos' not in l[0] and 'forte' in l[0] and l[1] and l[2] == 'k1' and '2 arquivo(s)' in l[0] for l in linhas), 'mesma pasta com 2 no processo: forte, marcada', linhas)
-            ok(any('Ação Alfa/Fotos' in l[0] and l[1] and l[2] == 'k1' and 'a pasta "Ação Alfa"' in l[0] for l in linhas), 'subpasta usa a pasta de cima', linhas)
-            ok(any('Documentos' in l[0] and not l[1] and l[2] == 'k1' and 'genérica' in l[0] for l in linhas), 'pasta genérica: para conferir', linhas)
-            ok(any('direto no cliente' in l[0] and 'Maria' in l[0] and l[1] and l[2] == 'k1' and 'CONSTRUTORA' in l[0].upper() for l in linhas), 'texto cita a parte contrária: forte', linhas)
-            ok(any('Banco' in l[0] and 'extrato' in l[0] and not l[1] and l[2] == 'k2' for l in linhas), 'parte contrária banco: para conferir', linhas)
-            ok(any('escolha' in l[0] and not l[1] and l[2] == '' for l in linhas), 'pasta e texto discordam: para escolher', linhas)
-            ok(any('Empresa' in l[0] and l[1] and l[2] == 'k4' for l in linhas), 'na Empresa vai para o processo da Empresa', linhas)
-            ok(not any('doc9.pdf' in l[0] for l in linhas), 'Município (órgão público) não é usado como sinal', linhas)
-            if A.FOTOS: po.screenshot(path=os.path.join(A.FOTOS, 'arq-10-soltos.png'), full_page=True)
+            ok('Atenção' not in lg, 'usou o número e a parte contrária', lg)
+            L = {l[0]: l[1:] for l in po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => [t.children[1].innerText + '|' + t.querySelector('.pasta b').innerText, t.children[3].innerText, t.querySelector('.m').checked, t.querySelector('.c').value, t.children[5].innerText, t.querySelector('.pasta').innerText])")}
+            M = 'Maria Fictícia da Silva|'
+            def eh(pasta, qt, marc, caso, txt, cli=M):
+                l = L.get(cli + pasta); return bool(l) and l[0] == str(qt) and l[1] == marc and l[2] == caso and txt in l[3]
+            ok(eh('Imóvel Centro', 3, True, 'k1', 'Prc-5: 2 sinais') and '2 subpastas' in L[M + 'Imóvel Centro'][4], 'pasta inteira numa linha só, com as subpastas, soma os sinais', L)
+            ok(M + 'Processos' not in L and eh('Processos/Prefeitura', 2, True, 'k3', 'número') and eh('Processos/Obra', 2, True, 'k1', 'parte contrária'), 'pasta geral: cada subpasta vai para o seu processo', L)
+            ok(M + 'Processos/Sem sinal' not in L and M + 'Casa' not in L, 'pasta sem sinal (ou só com órgão público) fica de fora', L)
+            ok(M + 'Reuniões' not in L and eh('Reuniões/Obra nova', 8, True, 'k1', '8 sinais') and eh('Reuniões/Fiscal', 2, True, 'k3', '2 sinais'), '80% num processo não arrasta a subpasta de outro', L)
+            ok(eh('Mistura', 3, False, '', 'escolha'), 'dividida: para escolher', L)
+            ok(eh('Documentos', 2, False, 'k1', 'pasta geral') and eh('Extras', 2, False, 'k2', 'só banco'), 'geral e só banco: para conferir', L)
+            ok(M + 'Laje' not in L and M + 'Chacara' not in L and M + 'Chacara/Outra' not in L, 'pasta de dentro do processo e vizinha já levada não contam', L)
+            ok(eh('Obra Sul', 2, True, 'k4', '2 sinais', 'Empresa Exemplo Ltda|') and len(L) == 9, 'outro cliente vai para o processo dele; 9 linhas', L)
+            if A.FOTOS: po.screenshot(path=os.path.join(A.FOTOS, 'arq-10-pastas.png'), full_page=True)
             po.select_option('#f-sol-tipo', 'escolha')
-            ok(po.evaluate("document.querySelectorAll('#sol-linhas tr').length") == 1, 'filtro "Sinais que discordam"')
+            ok(po.evaluate("document.querySelectorAll('#sol-linhas tr').length") == 1, 'filtro "Divididas"')
+            po.select_option('#sol-linhas .c', 'k3')
+            ok(po.is_checked('#sol-linhas .m') and '7 pastas marcadas' in po.inner_text('#conta-sol'), 'escolher o processo marca a pasta', po.inner_text('#conta-sol'))
             po.select_option('#f-sol-tipo', '')
+            antes = {i: F.ler('arquivos/f%d' % i) for i in range(1, 37)}
             po.click('#b-sol-aplicar')
-            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('4 arquivos ligados')", 20000), 'liga os 4 marcados', po.inner_text('#log-sol'))
-            f = {i: F.ler('arquivos/f%d' % i) for i in range(1, 13)}
-            ok(f[3].get('casoId') == 'k1' and f[3].get('pasta') == 'Ação Alfa' and f[4].get('casoId') == 'k1' and f[4].get('pasta') == 'Ação Alfa/Fotos', 'f3/f4 no processo, mantendo a pasta', [f[3], f[4]])
-            ok(f[7].get('casoId') == 'k1' and f[12].get('casoId') == 'k4' and 'Prc-8' in f[12].get('casoTitulo', ''), 'f7 no processo da Maria, f12 no da Empresa')
-            ok(all(not f[i].get('casoId') for i in (5, 8, 9, 10, 11)), 'os desmarcados e os sem sinal não mudam')
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('22 arquivos entraram')", 20000), 'coloca as 7 pastas (22 arquivos)', po.inner_text('#log-sol'))
+            f = {i: F.ler('arquivos/f%d' % i) for i in range(1, 37)}
+            ok(all(f[i]['casoId'] == 'k1' for i in (2, 3, 4, 7, 8, *range(20, 28))) and all(f[i]['casoId'] == 'k3' for i in (5, 6, 10, 11, 12, 28, 29)) and f[32]['casoId'] == f[33]['casoId'] == 'k4', 'todos os arquivos da pasta entram, com e sem sinal')
+            ok(all(f[i]['pasta'] == antes[i]['pasta'] for i in f) and 'Prc-8' in f[32]['casoTitulo'], 'mantém o nome da pasta e as subpastas')
+            ok(all(f[i] == antes[i] for i in (1, 9, 13, 14, 15, 16, 17, 18, 19, 30, 31, 34, 35, 36)), 'o resto não muda (nem o que já estava em processo, nem arquivo sem pasta)')
 
             print('\n[Desfazer]')
             po.click('#b-desfazer')
             def volta():
                 for _ in range(25):
-                    if all(F.ler('arquivos/f%d' % i).get('casoId') == '' for i in (3, 4, 7, 12)): return True
+                    if all(F.ler('arquivos/f%d' % i).get('casoId') == '' for i in (2, 5, 12, 27, 33)): return True
                     po.wait_for_timeout(1000)
                 return False
-            ok(volta(), 'desfazer volta os 4 para fora do processo')
-            ok(F.ler('arquivos/f1').get('casoId') == 'k1', 'e não mexe no que já estava no processo')
+            ok(volta(), 'desfazer tira as pastas do processo')
+            ok(F.ler('arquivos/f1').get('casoId') == 'k1', 'e não mexe no que já estava')
+            po.wait_for_timeout(1500); F.esperar(po, "!document.getElementById('b-ler').disabled", 15000)
+            po.click('#b-ler'); po.wait_for_timeout(300); F.esperar(po, "!document.getElementById('b-ler').disabled", 20000)
+            po.click('#b-sol'); F.esperar(po, "document.getElementById('log-sol').innerText.includes('Pronto.')", 30000)
+            q = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => t.children[1].innerText[0] + t.querySelector('.c').options.length)")
+            ok(sorted(q) == ['E2'] + ['M4'] * 8, 'reler e procurar de novo: mesmas 9 linhas, processos sem repetir', q)
             ctx.close(); b.close()
     finally:
         A.parar(proc)

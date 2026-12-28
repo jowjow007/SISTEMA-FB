@@ -1447,3 +1447,5 @@ Mostra os códigos de 6 dígitos dos sistemas sem o celular do escritório. As c
 - O registro guarda quem pegou cada código e as mudanças do administrador, nunca o código. Se o registro falhar, o código não é entregue.
 - Nenhuma regra nova no Firestore. Leitor de QR: jsQR 1.4.0 (Apache-2.0), em `vendor/`.
 - Testes: `node tests/worker-codigos/worker.test.mjs` e `tests/funcional/novo_codigos.py`.
+
+- v430 (/novo/ › Organizar › 7): passa a tratar a **pasta inteira** do cliente, não arquivo solto. Soma os sinais dos arquivos (já no processo, número e parte contrária no texto, nome da pasta); 2+ sinais e 80% no mesmo processo = marcada; pasta dividida ou geral desce para as subpastas. Usa as rotas do worker v400 (/textos/numeros e /textos/termos). Testes em portas próprias: AUTH_PORTA/FS_PORTA + `--config firebase-outra-porta.json`.

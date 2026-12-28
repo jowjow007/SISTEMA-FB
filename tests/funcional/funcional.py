@@ -20,7 +20,8 @@ RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROJ = 'demo-portal-func'
 BUCKET = PROJ + '.appspot.com'
-AUTH = 'http://127.0.0.1:9099'
+AUTH_PORTA = os.environ.get('AUTH_PORTA', '9099')
+AUTH = 'http://127.0.0.1:' + AUTH_PORTA
 FS_PORTA = os.environ.get('FS_PORTA', '8080')   # outra porta se a 8080 estiver ocupada (rodar com --config de firebase.json com a mesma porta)
 FS = 'http://127.0.0.1:' + FS_PORTA
 ST = 'http://127.0.0.1:9199'
@@ -92,7 +93,7 @@ class Site(http.server.SimpleHTTPRequestHandler):
             js = re.sub(r'const GEMINI_WORKER_URL = "[^"]*"', 'const GEMINI_WORKER_URL = "' + BASE + '/__worker"', js)
             return self._enviar(js.encode('utf-8'), 'application/javascript')
         if caminho == '/__emuladores.js':
-            return self._enviar(io.open(os.path.join(AQUI, 'emuladores.js'), 'rb').read().replace(b'8080', FS_PORTA.encode()), 'application/javascript')
+            return self._enviar(io.open(os.path.join(AQUI, 'emuladores.js'), 'rb').read().replace(b'8080', FS_PORTA.encode()).replace(b'9099', AUTH_PORTA.encode()), 'application/javascript')
         if caminho.endswith('/'):
             caminho += 'index.html'
         if caminho.endswith('.html'):
