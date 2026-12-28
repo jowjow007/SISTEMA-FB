@@ -87,6 +87,19 @@ def main():
         for q in range(8): arq(40 + q, 'c1', CF if q < 2 else 'Nada.', 'Tratativas')
         arq(48, 'c1', TA, "DRP'S"); arq(49, 'c1', TA, "DRP'S")
 
+        # v434: advogado do escritório no campo "contrária", o próprio cliente, a administradora; nº sem o "8."; poucos sinais numa pasta grande
+        for q in range(4):
+            F.gravar('agTeste_clientes/z%d' % q, {'nome': 'Pessoa Inventada %d' % q, 'seq': 50 + q})
+            F.gravar('agTeste_casos/kz%d' % q, {'tipo': 'processo', 'seq': 50 + q, 'titulo': 'Teste', 'contraria': 'Doutor Advogado Inventado, Parte Imaginaria %s' % 'ABCD'[q], 'clientes': ['z%d' % q]})
+        F.gravar('agTeste_clientes/c3', {'nome': 'Carlos Imaginário Souza', 'seq': 14})
+        F.gravar('agTeste_casos/k5', {'tipo': 'processo', 'seq': 9, 'titulo': 'Um', 'contraria': 'Doutor Advogado Inventado, Padaria Inexistente Ltda', 'clientes': ['c3']})
+        F.gravar('agTeste_casos/k6', {'tipo': 'processo', 'seq': 10, 'titulo': 'Dois', 'contraria': 'CARLOS IMAGINARIO SOUZA', 'clientes': ['c3']})
+        F.gravar('agTeste_casos/k7', {'tipo': 'processo', 'seq': 11, 'titulo': 'Tres', 'contraria': 'BR CONDOS', 'clientes': ['c3']})
+        for q, (tx, pa) in enumerate([('Doutor Advogado Inventado.', 'Contrato novo'), ('Carlos Imaginario Souza.', 'Cartorio'), ('Administradora BR Condos.', 'Cobrancas'), ('Padaria Inexistente.', 'Pao')]):
+            arq(50 + q * 2, 'c3', tx, pa); arq(51 + q * 2, 'c3', tx, pa)
+        arq(58, 'c1', TA, 'Alimentos - 5012213-87.2018.13.0702'); arq(59, 'c1', TA, 'Alimentos - 5012213-87.2018.13.0702')
+        for q in range(16): arq(60 + q, 'c1', TA if q < 2 else 'Nada.', 'Galpao')
+
         print('\n[Worker]')
         r = A.w('POST', '/textos/termos', tok['ana'], json={'itens': [{'k': 'x', 'frase': 'construtora ficticia alfa', 'clis': ['c1']}]})
         ok(r.status_code == 403, 'membro não usa a procura por frase (só o administrador)', r.text)
@@ -123,21 +136,25 @@ def main():
             ok(eh('Mistura', 3, False, '', 'escolha'), 'dividida: para escolher', L)
             ok(eh('Documentos', 2, False, 'k1', 'pasta geral') and eh('Extras', 2, False, 'k2', 'só banco'), 'geral e só banco: para conferir', L)
             ok(M + 'Laje' not in L and M + 'Chacara' not in L and M + 'Chacara/Outra' not in L, 'pasta de dentro do processo e vizinha já levada não contam', L)
-            ok(eh('Obra Sul', 2, True, 'k4', '2 sinais', 'Empresa Exemplo Ltda|') and len(L) == 12, 'outro cliente vai para o processo dele; 12 linhas', L)
+            ok(eh('Obra Sul', 2, True, 'k4', '2 sinais', 'Empresa Exemplo Ltda|') and len(L) == 15, 'outro cliente vai para o processo dele; 15 linhas', L)
             ok(eh('Execucao - 0281927.05.2015.8.09.0017', 2, False, '', '0281927-05.2015.8.09.0017'), 'nº de outro processo no nome da pasta: não sugere nem marca', L)
             ok(eh('Tratativas', 8, False, 'k1', 'mesmas partes') and eh("DRP'S", 2, False, 'k1', 'pasta geral'), 'só a parte contrária em poucos arquivos, e pasta de declarações: conferir', L)
+            C = 'Carlos Imaginário Souza|'
+            ok(eh('Pao', 2, True, 'k5', 'parte contrária', C) and not any(k.startswith(C) and k != C + 'Pao' for k in L), 'advogado do escritório, o próprio cliente e a administradora não são sinal; vale a parte de verdade', L)
+            ok(eh('Alimentos - 5012213-87.2018.13.0702', 2, False, '', '5012213-87.2018.8.13.0702'), 'nº sem o "8." no nome da pasta também é conferido', L)
+            ok(eh('Galpao', 16, False, 'k1', 'poucos sinais'), '2 sinais em 16 arquivos: conferir', L)
             with po.expect_download() as dl: po.click('#b-sol-lista')
             csv = open(dl.value.path(), encoding='utf-8-sig', newline='').read().split('\r\n')
-            ok(len(csv) == 13 and csv[0].startswith('Linha;Marcada;Situação;Cliente;Pasta') and any(';sim;forte;Maria Fictícia da Silva;Imóvel Centro;3;2;' in x for x in csv), 'baixa a lista completa', csv[:3])
+            ok(len(csv) == 16 and csv[0].startswith('Linha;Marcada;Situação;Cliente;Pasta') and any(';sim;forte;Maria Fictícia da Silva;Imóvel Centro;3;2;' in x for x in csv), 'baixa a lista completa', csv[:3])
             if A.FOTOS: po.screenshot(path=os.path.join(A.FOTOS, 'arq-10-pastas.png'), full_page=True)
             po.select_option('#f-sol-tipo', 'escolha')
             ok(po.evaluate("document.querySelectorAll('#sol-linhas tr').length") == 1, 'filtro "Divididas"')
             po.select_option('#sol-linhas .c', 'k3')
-            ok(po.is_checked('#sol-linhas .m') and '7 pastas marcadas' in po.inner_text('#conta-sol'), 'escolher o processo marca a pasta', po.inner_text('#conta-sol'))
+            ok(po.is_checked('#sol-linhas .m') and '8 pastas marcadas' in po.inner_text('#conta-sol'), 'escolher o processo marca a pasta', po.inner_text('#conta-sol'))
             po.select_option('#f-sol-tipo', '')
             antes = {i: F.ler('arquivos/f%d' % i) for i in range(1, 37)}
             po.click('#b-sol-aplicar')
-            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('22 arquivos entraram')", 20000), 'coloca as 7 pastas (22 arquivos)', po.inner_text('#log-sol'))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('24 arquivos entraram')", 20000), 'coloca as 8 pastas (24 arquivos)', po.inner_text('#log-sol'))
             f = {i: F.ler('arquivos/f%d' % i) for i in range(1, 37)}
             ok(all(f[i]['casoId'] == 'k1' for i in (2, 3, 4, 7, 8, *range(20, 28))) and all(f[i]['casoId'] == 'k3' for i in (5, 6, 10, 11, 12, 28, 29)) and f[32]['casoId'] == f[33]['casoId'] == 'k4', 'todos os arquivos da pasta entram, com e sem sinal')
             ok(all(f[i]['pasta'] == antes[i]['pasta'] for i in f) and 'Prc-8' in f[32]['casoTitulo'], 'mantém o nome da pasta e as subpastas')
@@ -156,7 +173,7 @@ def main():
             po.click('#b-ler'); po.wait_for_timeout(300); F.esperar(po, "!document.getElementById('b-ler').disabled", 20000)
             po.click('#b-sol'); F.esperar(po, "document.getElementById('log-sol').innerText.includes('Pronto.')", 30000)
             q = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => t.children[1].innerText[0] + t.querySelector('.c').options.length)")
-            ok(sorted(q) == ['E2'] + ['M4'] * 11, 'reler e procurar de novo: mesmas 12 linhas, processos sem repetir', q)
+            ok(sorted(q) == ['C4', 'E2'] + ['M4'] * 13, 'reler e procurar de novo: mesmas 15 linhas, processos sem repetir', q)
             ctx.close(); b.close()
     finally:
         A.parar(proc)

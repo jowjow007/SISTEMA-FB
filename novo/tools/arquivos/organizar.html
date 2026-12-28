@@ -888,14 +888,39 @@
   let SOLG = [];
   const PASTA_GENERICA = /^(\d+[\s.\-_)]*)?(documentos?|docs?|pessoais|procurac|declarac|peticoes|peticao|decisoes|decisao|intimac|financeiro|outros|outras|diversos|provas|protocolad|contratos?|comprovantes?|geral|arquivos?|digitaliz|scan|novos?|novas?|antigos?|downloads?|fotos?|imagens?|audios?|videos?|whats|e-?mails?|correspondencias?|notificac|recibos?|boletos?|notas?|drps?\b|drp.s|dhf|hipossuf|assinad|assinatur|certid|modelos?|minutas?|preparo|custas|guias?)/;
   const RE_CNJ = /\d{7}\D{0,2}\d{2}\D{0,2}\d{4}\D{0,2}\d\D{0,2}\d{2}\D{0,2}\d{4}(?!\d)/g;
+  const RE_CNJ_CURTO = /\d{7}-\d{2}\.\d{4}\.\d{2}\.\d{4}(?!\d)/g;   // digitado sem o "8." da Justiça estadual
   const PASTA_GERAL = /^(\d+[\s.\-_)]*)?(processos?|juridico|acoes|casos?|judicial|judiciais|extrajudicial|civel|civeis|trabalhista|trabalhistas|criminal|tributario|administrativo|clientes?|pastas?|[\d\s.\-_]*)$/;
   function pastaGenerica(nome){ const x = norm(nome).trim(); return PASTA_GENERICA.test(x) || PASTA_GERAL.test(x); }
   const PARTE_PUBLICA = /\b(municipio|estado|uniao|fazenda|inss|instituto nacional|ministerio|receita|prefeitura|justica|tribunal|juiz|juizo|delegacia|policia|detran|procuradoria|defensoria)\b/;
   const PARTE_BANCO = /\b(banco|caixa|bradesco|itau|santander|nubank|cooperativa|sicoob|sicredi|financeira|credito|financiamento|cartao|cartoes|seguradora|seguros?)\b/;
   const PARTE_VAZIA = new Set(['ltda', 'me', 'epp', 'eireli', 'sa', 's', 'a', 'cia', 'e', 'outros', 'outro', 'de', 'da', 'do', 'das', 'dos', 'cnpj', 'cpf']);
   // nome da parte contrária pronto para procurar no texto (sem Ltda, S/A, CNPJ…); '' quando não serve
+  // v434: o campo "contrária" também traz os advogados do escritório, o próprio cliente e a administradora do condomínio: não são sinal
+  const PARTE_EMPRESA = /\b(ltda|eireli|s\/?a|me|epp|cia|condominio|residencial|edificio|banco|empreendimentos?|construtora|engenharia|comercio|servicos|associacao|cooperativa|companhia)\b/;
+  const PARTE_NOSSA = /\b(advogad[oa]s?|advocacia|br ?condos)\b/;
+  let PARTE_REPETIDA = new Set();
+  function nomesContraria(k){ return String(k.contraria || '').replace(/\([^)]*\)?/g, ' ').split(/\s+e\s+outr\w*|[,;]/).map(function(p){ return norm(p).replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
+  // pessoa que aparece como "contrária" de 4 ou mais clientes diferentes é advogado cadastrado no campo, não a outra parte
+  function acharRepetidas(){
+    const q = {};
+    Object.keys(CASOS).forEach(function(id){ nomesContraria(CASOS[id]).forEach(function(p){
+      if (PARTE_EMPRESA.test(p) || PARTE_PUBLICA.test(p) || PARTE_BANCO.test(p)) return;
+      const st = q[p] || (q[p] = new Set()); (CASOS[id].clientes || []).forEach(function(c){ st.add(c); });
+    }); });
+    PARTE_REPETIDA = new Set(Object.keys(q).filter(function(p){ return q[p].size >= 4; }));
+  }
   function fraseParte(k){
-    const t = norm(String(k.contraria || '').split(/\s+e\s+outr|[,;(]/)[0]).replace(/\d[\d.\/-]{6,}/g, ' ');
+    const donos = (k.clientes || []).map(function(c){ return fraseNome(nomeCli(c)); }).filter(Boolean);
+    const l = nomesContraria(k);
+    for (let i = 0; i < l.length; i++) {
+      if (PARTE_REPETIDA.has(l[i]) || PARTE_NOSSA.test(l[i])) continue;
+      const f = fraseNome(l[i]);
+      if (f && donos.indexOf(f) < 0) return f;
+    }
+    return '';
+  }
+  function fraseNome(nome){
+    const t = norm(nome).replace(/\d[\d.\/-]{6,}/g, ' ');
     let ws = t.split(/[^a-z0-9]+/).filter(Boolean);
     while (ws.length && PARTE_VAZIA.has(ws[ws.length - 1])) ws.pop();
     while (ws.length && PARTE_VAZIA.has(ws[0])) ws.shift();
@@ -943,6 +968,7 @@
     soltos.forEach(function(a){ const st = clisDe[a.clienteId] || (clisDe[a.clienteId] = new Set()), sg = segChave(a); if (idOk(sg)) st.add(sg); });
 
     // a) texto: nº do processo
+    acharRepetidas();
     const porNum = {}, citaNum = {}, citaParte = {}, avisos = [];
     Object.keys(clisDe).forEach(function(cli){ CASOS_DO_CLI[cli].forEach(function(caso){
       const d = soDig(CASOS[caso].numero); if (d.length === 20 && idOk(caso)) (porNum[d] = porNum[d] || new Set()).add(caso);
@@ -1011,10 +1037,10 @@
     const linha = function(x, ids, r, soDiretos){
       const gen = pastaGenerica(x.nome), t = r.top;
       // nº de processo escrito no caminho da pasta: tem de ser o do processo sugerido
-      const nums = (x.path.match(RE_CNJ) || []).map(soDig), doCaso = soDig((CASOS[t.caso] || {}).numero);
+      const nums = (x.path.match(RE_CNJ) || []).map(soDig).concat((x.path.match(RE_CNJ_CURTO) || []).map(function(s){ s = soDig(s); return s.slice(0, 13) + '8' + s.slice(13); })), doCaso = soDig((CASOS[t.caso] || {}).numero);
       const outroNum = nums.length && nums.indexOf(doCaso) < 0 ? fmtCnj(nums[nums.length - 1]) : '';
       const soParte = Object.keys(t.como).every(function(k){ return k === 'parte'; }) && t.n < ids.length / 2;   // as mesmas partes podem ter outro processo
-      const poucos = t.n < 2 && !t.certo, raso = !t.certo && t.n < ids.length * 0.05;
+      const poucos = t.n < 2 && !t.certo, raso = !t.certo && (t.n < ids.length * 0.05 || (t.n < 10 && t.n < ids.length * 0.15));
       const tipo = outroNum ? 'conferir' : !r.domina ? 'escolha' : (gen || poucos || raso || r.soBanco || soParte) ? 'conferir' : 'forte';
       const obs = tipo !== 'conferir' ? '' : outroNum ? 'o nome da pasta tem o nº ' + outroNum + ', que não é o do processo dos sinais' : soParte ? 'só a parte contrária, em menos da metade dos arquivos: pode ser outro processo com as mesmas partes' : gen ? 'pasta geral' : r.soBanco ? 'só banco ou financeira: pode ser um extrato' : poucos ? 'um sinal só' : 'poucos sinais para o tamanho da pasta';
       const partes = r.lista.slice(0, 4).map(function(c){ return (codCaso(CASOS[c.caso]) || curtoCaso(c.caso)) + ': ' + n(c.n) + (c.n === 1 ? ' sinal' : ' sinais') + ' (' + Object.keys(c.como).map(function(k){ return k === 'nome' ? COMO.nome : n(c.como[k]) + ' ' + COMO[k]; }).join(', ') + ')'; });
