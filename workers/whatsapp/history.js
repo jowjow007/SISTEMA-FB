@@ -12,7 +12,10 @@ const KINDS=new Set(['text','image','sticker','audio','video','document','contac
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 const PHONE=/^\d{10,15}$/, KEY=/^[\w.-]{1,100}$/;
 const FIRST=Date.UTC(2009,0,1);
-export const histId=(phone,k)=>'hist-'+phone+'-'+k;
+// Segundo número (28/12/2026): enquanto o de Atendimento não está na API oficial, o histórico dele entra com esta
+// identificação, separado do Financeiro e só para leitura. Ao ligar a API, estas conversas passam para o ID da Meta.
+export const ATENDIMENTO='atendimento';
+export const histId=(phone,k,numero)=>(numero===ATENDIMENTO?'hist-at-':'hist-')+phone+'-'+k;
 const response=(value,status=200)=>({status,value}), error=(message,status=400)=>response({error:message},status);
 const clean=v=>String(v).replace(/[<>\p{Cc}]/gu,' ').replace(/\s+/g,' ').trim();
 
@@ -32,6 +35,8 @@ export async function ensureHistory(db){
 
 // Confere um lote vindo da tela. Devolve {chats} limpo ou {error}.
 export function readLote(b,at=now()){
+ if(b?.numero!==undefined&&!['cobranca',ATENDIMENTO].includes(b.numero))return {error:'Número do lote inválido'};
+ const numero=b?.numero===ATENDIMENTO?ATENDIMENTO:'cobranca';
  if(!Array.isArray(b?.chats)||!b.chats.length||b.chats.length>200)return {error:'Lote inválido'};
  const chats=[],seen=new Set();let total=0;
  for(const c of b.chats){
@@ -44,7 +49,7 @@ export function readLote(b,at=now()){
    if(!Number.isSafeInteger(m.t)||m.t<FIRST||m.t>at+86400000)return {error:'Data inválida no lote'};
    const body=typeof m.body==='string'?m.body.slice(0,16000):'';
    if(m.kind==='text'&&!body.trim())continue;
-   const id=histId(c.phone,m.k);if(seen.has(id))continue;seen.add(id);
+   const id=histId(c.phone,m.k,numero);if(seen.has(id))continue;seen.add(id);
    const file=m.file&&typeof m.file==='object'&&FILE_KINDS.has(m.kind)?{name:safeName(m.file.name)||null}:null;
    messages.push({id,k:m.k,d:m.d,t:m.t,kind:m.kind,body,file});
   }
@@ -52,15 +57,15 @@ export function readLote(b,at=now()){
   if(messages.length)chats.push({phone:c.phone,name,messages});
  }
  if(total>1000)return {error:'Lote grande demais'};
- return {chats};
+ return {chats,numero};
 }
 
 // Grava um lote. Cinco comandos numa transação só (json_each), qualquer que seja o tamanho do lote.
-export async function importLote(db,env,u,chats){
+export async function importLote(db,env,u,chats,numero='cobranca'){
  await ensureHistory(db);
- const number=env.META_PHONE_NUMBER_ID,t=now();
+ const at=numero===ATENDIMENTO,number=at?ATENDIMENTO:env.META_PHONE_NUMBER_ID,t=now();
  const heads=chats.map(c=>({phone:c.phone,name:c.name,cid:uuid(),vid:uuid(),until:Math.max(...c.messages.map(m=>m.t))}));
- const rows=chats.flatMap(c=>c.messages.map(m=>({id:m.id,pid:'hist.'+c.phone+'.'+m.k,phone:c.phone,d:m.d,kind:m.kind,body:m.body,t:m.t})));
+ const rows=chats.flatMap(c=>c.messages.map(m=>({id:m.id,pid:(at?'hist.at.':'hist.')+c.phone+'.'+m.k,phone:c.phone,d:m.d,kind:m.kind,body:m.body,t:m.t})));
  const files=chats.flatMap(c=>c.messages.filter(m=>m.file).map(m=>m.id));
  const before=(await stmt(db,'SELECT count(*) AS n FROM json_each(?) j JOIN wa_messages m ON m.id=json_extract(j.value,\'$.id\')',JSON.stringify(rows)).first()).n;
  await db.batch([
@@ -124,7 +129,10 @@ export async function resumo(db){
   (SELECT count(*) FROM wa_messages WHERE status='historico') AS mensagens,
   (SELECT count(*) FROM wa_media WHERE origin='historico') AS arquivos,
   (SELECT coalesce(sum(size),0) FROM wa_media WHERE origin='historico') AS bytes`).first();
- return r;
+ return {...r,atendimento:await conversasAtendimento(db)};
+}
+export async function conversasAtendimento(db){
+ return Number((await stmt(db,'SELECT count(*) AS n FROM wa_conversations WHERE phone_number_id=?',ATENDIMENTO).first())?.n||0);
 }
 
 export async function historyApi(req,env,u,p){
@@ -138,7 +146,7 @@ export async function historyApi(req,env,u,p){
   let b;try{b=JSON.parse(raw);}catch{return error('JSON inválido');}
   const r=readLote(b);if(r.error)return error(r.error);
   if(!r.chats.length)return response({conversas:0,mensagens:0,novas:0,jaExistiam:0,faltam:[]});
-  return response(await importLote(db,env,u,r.chats));
+  return response(await importLote(db,env,u,r.chats,r.numero));
  }
  const f=p.match(/^\/api\/historico\/arquivo\/(hist-[\w.-]{1,130})$/);
  if(f&&req.method==='POST'){

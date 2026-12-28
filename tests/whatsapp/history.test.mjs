@@ -119,7 +119,7 @@ test('Histórico: arquivo guardado no R2 do FB SAC, uma vez só, entregue só a 
   await h.expect('admin','historico/arquivo/'+histId('5534900000001','K1'),{raw:pdf,type:'application/pdf',headers:info},404);
   await h.expect('admin','historico/arquivo/'+histId('5534900000002','K4'),{raw:new Uint8Array(0),type:'image/jpeg',headers:info},400);
   const s=await h.expect('admin','historico');
-  assert.deepEqual({...s},{conversas:2,mensagens:4,arquivos:2,bytes:pdf.byteLength+8});
+  assert.deepEqual({...s},{conversas:2,mensagens:4,arquivos:2,bytes:pdf.byteLength+8,atendimento:0});
  }finally{h.restore();}
 });
 
@@ -189,4 +189,55 @@ test('Arquivo grande: vai direto do pedido para o R2 (caminho da Cloudflare) e a
   assert.match(r.error,/incompleto/);
   assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media WHERE message_id=?').get(id2).n,0);
  }finally{h.restore();delete globalThis.FixedLengthStream;}
+});
+
+test('Atendimento (segundo número): histórico separado do Financeiro, só leitura, sem misturar nem duplicar',async()=>{
+ const h=setup();
+ try{
+  const lote={numero:'atendimento',chats:pacote(h.now)};
+  const cob=await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});assert.equal(cob.novas,4);
+  // mesmo contato e mesmos IDs de mensagem nos dois celulares: entram nos dois, cada um na sua conversa
+  const r=await h.expect('admin','historico/lote',{body:lote});assert.equal(r.novas,4);
+  assert.ok(r.faltam.every(x=>x.startsWith('hist-at-')));
+  assert.equal((await h.expect('admin','historico/lote',{body:lote})).novas,0);
+  assert.equal(h.sql.prepare("SELECT count(*) n FROM wa_conversations WHERE phone_number_id='atendimento' AND status='resolved' AND last_inbound IS NULL").get().n,2);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_contacts').get().n,2);
+  await h.expect('admin','historico/lote',{body:{...lote,numero:'outro'}},400);
+  await h.expect('agent','historico/lote',{body:lote},403);
+  // listas separadas (sem o parâmetro = Financeiro, como a tela antiga pede)
+  const l=async q=>(await h.expect('agent','wa/list?q=5534900000001'+q)).items.map(x=>x.phone_number_id);
+  assert.deepEqual(await l(''),[number]);assert.deepEqual(await l('&numero=cobranca'),[number]);assert.deepEqual(await l('&numero=atendimento'),['atendimento']);
+  await h.expect('agent','wa/list?numero=x',{},400);
+  const meta=await h.expect('agent','wa/meta');assert.equal(meta.numbers[0].id,'principal');
+  assert.equal(meta.numbers[1].id,'atendimento');assert.equal(meta.numbers[1].historico,2);assert.equal(meta.numbers[1].connected,false);
+  assert.equal((await h.expect('admin','historico')).atendimento,2);
+  // só leitura: não responde, não reabre, não puxa; nota interna pode; arquivo entra pelo mesmo caminho
+  const id=h.sql.prepare("SELECT c.id FROM wa_conversations c JOIN wa_contacts t ON t.id=c.contact_id WHERE c.phone_number_id='atendimento' AND t.phone='5534900000001'").get().id;
+  const d=await h.expect('admin','conversations/'+id);assert.equal(d.messages.length,2);assert.equal(d.reply.canReply,false);assert.match(d.reply.reason,/Atendimento ainda não está ligado/);
+  for(const [a,b] of [['status',{status:'open'}],['assign',{}],['handover',{uid:'agent'}],['transfer',{department:'recepcao'}]])await h.expect('admin','conversations/'+id+'/'+a,{body:b},409);
+  const env=await h.req('admin','conversations/'+id+'/messages',{body:{body:'Olá',requestId:'11111111-1111-4111-8111-111111111111'}});assert.ok(env.status>=400);
+  await h.expect('admin','conversations/'+id+'/notes',{body:{body:'Nota fictícia'}});
+  const pdf=new TextEncoder().encode('%PDF-1.4 ficticio');
+  await h.expect('admin','historico/arquivo/'+histId('5534900000001','K2','atendimento'),{raw:pdf,type:'application/pdf',headers:{'X-Anexo':encodeURIComponent('{"name":"b.pdf"}')}});
+  assert.ok(h.store.has('hist/'+id+'/'+histId('5534900000001','K2','atendimento')));
+  assert.equal((await h.expect('agent','wa/pendentes')).conversas,1);
+  assert.equal((await h.expect('admin','agora')).fila.length,1);
+  assert.equal(h.state.unexpected,0);
+ }finally{h.restore();}
+});
+
+test('Radar: quem espera resposta e desde quando; falha e assistente que passou para a equipe não contam como resposta',async()=>{
+ const h=setup();
+ try{
+  await h.expect('agent','wa/meta');const t0=h.now-60000,esp=async()=>(await h.expect('agent','wa/esperando')).items;
+  let l=await esp();assert.equal(l.length,1);assert.equal(l[0].id,'a');assert.equal(l[0].desde,t0);assert.equal(l[0].nome,'Perfil Fictício');assert.ok(!('phone' in l[0]));
+  const out=h.sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at,status,author_uid) VALUES (?,'a',?,'out','text','x',?,?,?)");
+  out.run('o1','wamid.o1',t0+1000,'failed','agent');assert.equal((await esp()).length,1);
+  out.run('o2','wamid.o2',t0+2000,'sent','ia');assert.equal((await esp()).length,0);
+  h.sql.prepare("INSERT INTO wa_ai_runs VALUES ('r1','a','sent',1,?)").run(t0+2000);assert.equal((await esp())[0].desde,t0);
+  out.run('o3','wamid.o3',t0+3000,'read','agent');assert.equal((await esp()).length,0);
+  // histórico importado não vira espera; encerrada também não
+  await h.expect('admin','historico/lote',{body:{numero:'atendimento',chats:pacote(h.now)}});assert.equal((await esp()).length,0);
+  h.sql.prepare("DELETE FROM wa_messages WHERE id='o3'").run();h.sql.prepare("UPDATE wa_conversations SET status='resolved' WHERE id='a'").run();assert.equal((await esp()).length,0);
+ }finally{h.restore();}
 });

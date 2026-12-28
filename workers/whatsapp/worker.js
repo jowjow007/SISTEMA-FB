@@ -8,7 +8,7 @@ import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
-import {historyApi} from './history.js';
+import {historyApi,ATENDIMENTO} from './history.js';
 import {protocolosApi,closeProtocol,touchPresence,numerarAbertos,chamadoDe} from './protocolos.js';
 import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,getPhoto,loadMessage} from './acoes.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
@@ -201,6 +201,7 @@ export default {
     }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
+    if(c.phone_number_id===ATENDIMENTO&&['assign','handover','release','transfer','status','generate'].includes(action))return respond({error:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'},409);
     if(action==='assign')return (r=>respond(r.value,r.status))(await pull(db,u,c));
     if(action==='sector')return (r=>respond(r.value,r.status))(await changeSector(db,u,c,b.department));
     if(action==='handover')return (r=>respond(r.value,r.status))(await handOver(db,u,c,b.uid));

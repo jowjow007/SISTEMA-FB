@@ -1,6 +1,6 @@
 // Importar as conversas do celular antigo (administração). Lê, no próprio navegador, a pasta
-// "WHATSAPP FINANCEIRO - CONVERSAS" (pacote _importacao/historico.json, gerado no computador do
-// escritório) e manda ao servidor do FB SAC em lotes; depois sobe só os arquivos que ainda faltam.
+// "… - CONVERSAS" (pacote _importacao/historico.json, gerado no computador do escritório; o próprio
+// pacote diz de qual número é: Financeiro ou Atendimento) e manda ao servidor do FB SAC em lotes; depois sobe só os arquivos que ainda faltam.
 // Pode parar e rodar de novo: o servidor não repete o que já entrou. Nada vai para os clientes.
 const LOTE_BYTES=350000,LOTE_MSGS=300,PARALELO=3;
 const fmt=n=>Number(n||0).toLocaleString('pt-BR');
@@ -26,7 +26,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
  const show=t=>{$('histTexto').textContent=t;};
  async function resumo(){
   try{const r=await api('/api/historico');
-   $('histJa').textContent=r.mensagens?'Já no sistema: '+fmt(r.conversas)+' conversas, '+fmt(r.mensagens)+' mensagens e '+fmt(r.arquivos)+' arquivos ('+mb(r.bytes)+').':'Nada importado ainda.';
+   $('histJa').textContent=r.mensagens?'Já no sistema: '+fmt(r.conversas)+' conversas, '+fmt(r.mensagens)+' mensagens e '+fmt(r.arquivos)+' arquivos ('+mb(r.bytes)+')'+(r.atendimento?', sendo '+fmt(r.atendimento)+(r.atendimento===1?' conversa':' conversas')+' do Atendimento':'')+'.':'Nada importado ainda.';
   }catch(e){$('histJa').textContent=e.message;}
  }
  function open(){
@@ -43,21 +43,24 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
  async function run(fileList){
   const files=[...fileList];
   const pkg=files.find(f=>/(^|\/)_importacao\/historico\.json$/.test(f.webkitRelativePath||''));
-  if(!pkg)throw new Error('Não achei o pacote (_importacao/historico.json) nessa pasta. Escolha a pasta "WHATSAPP FINANCEIRO - CONVERSAS".');
+  if(!pkg)throw new Error('Não achei o pacote (_importacao/historico.json) nessa pasta. Escolha a pasta que termina em "- CONVERSAS".');
   const base=pkg.webkitRelativePath.replace(/_importacao\/historico\.json$/,'');
   const byPath=new Map(files.map(f=>[f.webkitRelativePath,f]));
   let data;try{data=JSON.parse(await pkg.text());}catch{throw new Error('O pacote do histórico está corrompido.');}
   if(data?.versao!==1||!Array.isArray(data.chats))throw new Error('Pacote do histórico em formato desconhecido.');
+  if(data.numero!==undefined&&!['cobranca','atendimento'].includes(data.numero))throw new Error('O pacote não diz de qual número é.');
+  const numero=data.numero||'cobranca',rot=numero==='atendimento'?'Atendimento':'Financeiro',pre=numero==='atendimento'?'hist-at-':'hist-';
+  if(!confirm('Importar as conversas para o número '+rot+'?'))return {cancelado:true};
   const fileOf=new Map();let totalMsgs=0;
-  for(const c of data.chats)for(const m of c.messages||[]){totalMsgs++;if(m.file)fileOf.set('hist-'+c.phone+'-'+m.k,{...m.file,f:byPath.get(base+m.file.path)});}
+  for(const c of data.chats)for(const m of c.messages||[]){totalMsgs++;if(m.file)fileOf.set(pre+c.phone+'-'+m.k,{...m.file,f:byPath.get(base+m.file.path)});}
   const batches=lotes(data.chats);
   let sent=0,novas=0,faltam=[];
   for(const b of batches){
    if(stopping)return {parado:true};
-   const r=await api('/api/historico/lote',{origem:String(data.origem||'').slice(0,200),chats:b});
+   const r=await api('/api/historico/lote',{origem:String(data.origem||'').slice(0,200),numero,chats:b});
    sent+=b.reduce((n,c)=>n+c.messages.length,0);novas+=r.novas;faltam.push(...r.faltam);
    $('histBarra').value=sent/totalMsgs*0.15;
-   show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+'…');
+   show(rot+' · Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+'…');
   }
   const queue=faltam.filter(id=>fileOf.get(id)?.f),semArquivo=faltam.length-queue.length;
   const totalBytes=queue.reduce((n,id)=>n+(fileOf.get(id).f.size||0),0);
@@ -82,6 +85,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
   $('histProgresso').hidden=false;$('histBarra').value=0;show('Lendo a pasta…');
   try{
    const r=await run(fileList);
+   if(r.cancelado){show('Nada foi importado.');return;}
    if(r.parado)show('Parado. Rode de novo quando quiser: o que já entrou não se repete.');
    else show('Pronto. '+fmt(r.novas)+' mensagens novas no sistema (de '+fmt(r.totalMsgs)+' no backup) e '+fmt(r.arquivos)+' arquivos guardados.'
     +(r.falhas?' '+fmt(r.falhas)+(r.falhas===1?' arquivo falhou':' arquivos falharam')+' ('+r.motivos.slice(0,3).join('; ')+'). Rode de novo para tentar outra vez.':'')

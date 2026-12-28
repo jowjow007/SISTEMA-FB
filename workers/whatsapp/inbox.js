@@ -8,7 +8,7 @@ import {ensureSac} from './sac.js';
 import {allowedTest} from './send.js';
 import {withinWindow} from './meta.js';
 import {ensureMedia} from './media.js';
-import {ensureHistory} from './history.js';
+import {ATENDIMENTO,conversasAtendimento,ensureHistory} from './history.js';
 import {ensureActions} from './acoes.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 export const manager=u=>['admin','supervisor'].includes(u.role);
@@ -83,6 +83,7 @@ const audit=(db,u,action,id)=>stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',
 // Why the person cannot answer right now (empty = can answer). The server re-checks on send.
 export async function replyState(db,env,u,c){
  const sim=c.phone_number_id===SIMULATOR;
+ if(c.phone_number_id===ATENDIMENTO)return {canReply:false,reason:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'};
  if(c.status==='resolved')return {canReply:false,reason:'Reabra a conversa para responder.'};
  if(c.assigned_uid&&c.assigned_uid!==u.uid&&u.role!=='admin')return {canReply:false,reason:'Está com '+await teamName(db,c.assigned_uid)+'. Puxe para você para responder.',pull:true};
  if(sim)return env.STAGE==='homologacao'&&u.role==='admin'?{canReply:true,reason:'',simulated:true}:{canReply:false,reason:'Conversa de teste do simulador.'};
@@ -183,7 +184,8 @@ export async function inboxApi(req,env,u){
   const sending=env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN;
   return response({me:{uid:u.uid,role:u.role,name:me?.name||u.name,manager:manager(u)},departments,team,sign:await signing(db),colors:SECTOR_COLORS,
    simulator:env.STAGE==='homologacao'&&u.role==='admin',
-   numbers:[{id:'principal',name:'Principal',provider:'API oficial da Meta',connected:!!env.META_PHONE_NUMBER_ID,sending}]});
+   numbers:[{id:'principal',name:'Principal',provider:'API oficial da Meta',connected:!!env.META_PHONE_NUMBER_ID,sending},
+    {id:ATENDIMENTO,name:'Atendimento',provider:'Será ligado à API oficial depois',connected:false,sending:false,historico:await conversasAtendimento(db)}]});
  }
  // Contagem leve para o numerozinho da aba FB SAC na lateral do portal: conversas em aberto (dentro do que a
  // pessoa vê) com mensagem do cliente ainda não lida por ela. Não marca presença nem leitura.
@@ -196,9 +198,21 @@ export async function inboxApi(req,env,u){
    WHERE `+scope(u)+` AND c.status<>'resolved') WHERE n>0`,u.uid,...scopeArgs(u)).first();
   return response({conversas:Number(r?.conversas||0),mensagens:Number(r?.mensagens||0)});
  }
+ // Radar do portal (28/12/2026): conversas em aberto em que o cliente escreveu por último e desde quando ele espera. Resposta
+ // que não saiu não conta; a da assistente virtual também não, quando ela passou a conversa para a equipe. Só o que a pessoa vê.
+ if(p==='/api/wa/esperando'&&req.method==='GET'){
+  const rows=(await stmt(db,`SELECT * FROM (SELECT c.id,ct.name AS nome,d.name AS setor,tm.name AS responsavel,
+    (SELECT min(m.created_at) FROM wa_messages m WHERE m.conversation_id=c.id AND m.direction='in' AND coalesce(m.status,'')<>'historico' AND m.created_at>coalesce(
+     (SELECT max(o.created_at) FROM wa_messages o WHERE o.conversation_id=c.id AND o.direction='out' AND coalesce(o.status,'')<>'failed'
+      AND NOT (coalesce(o.author_uid,'')='ia' AND EXISTS(SELECT 1 FROM wa_ai_runs r WHERE r.conversation_id=c.id AND r.handoff=1))),0)) AS desde
+   FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_departments d ON d.id=c.department_id LEFT JOIN wa_team tm ON tm.uid=c.assigned_uid
+   WHERE `+scope(u)+` AND c.status<>'resolved' AND c.phone_number_id NOT IN (?,?)) WHERE desde IS NOT NULL ORDER BY desde LIMIT 200`,...scopeArgs(u),SIMULATOR,ATENDIMENTO).all()).results;
+  return response({items:rows});
+ }
  if(p==='/api/wa/list'&&req.method==='GET'){
   const q=(url.searchParams.get('q')||'').trim(),tag=(url.searchParams.get('tag')||'').trim();
   if(q.length>100||tag.length>40)return error('Filtro inválido');
+  const numero=url.searchParams.get('numero')||'cobranca';if(!['cobranca',ATENDIMENTO].includes(numero))return error('Filtro inválido');
   const rows=(await stmt(db,`SELECT c.id,c.contact_id,c.status,c.department_id,c.assigned_uid,c.ai_paused,c.last_inbound,c.updated_at,c.phone_number_id,
     ct.name,ct.phone,ct.client_id,tm.name AS assigned_name,coalesce(p.priority,'normal') AS priority,
     CASE WHEN lx.hidden_at IS NULL THEN lm.body ELSE 'Mensagem apagada' END AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at,
@@ -212,7 +226,7 @@ export async function inboxApi(req,env,u){
    LEFT JOIN wa_messages lm ON lm.id=(SELECT y.id FROM wa_messages y WHERE y.conversation_id=c.id ORDER BY y.created_at DESC,y.id DESC LIMIT 1)
    LEFT JOIN wa_msg_meta lx ON lx.message_id=lm.id
    LEFT JOIN wa_contact_photo ph ON ph.contact_id=c.contact_id
-   WHERE `+scope(u)+` AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM wa_msg_meta z WHERE z.message_id=m.id AND z.hidden_at IS NOT NULL)))
+   WHERE `+scope(u)+` AND c.phone_number_id`+(numero===ATENDIMENTO?'=':'<>')+`'`+ATENDIMENTO+`' AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM wa_msg_meta z WHERE z.message_id=m.id AND z.hidden_at IS NOT NULL)))
    AND (?='' OR EXISTS(SELECT 1 FROM wa_sac_tag t WHERE t.conversation_id=c.id AND t.label=?))
    AND (c.status<>'resolved' OR c.updated_at>? OR ?<>'' OR ?<>'')
    ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 200`,u.uid,...scopeArgs(u),q,q,q,q,tag,tag,now()-RESOLVED_DAYS*86400000,q,tag).all()).results;
