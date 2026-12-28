@@ -619,6 +619,7 @@ function historico(chave, fazerConsulta, depois){
   return h;
 }
 function ouvirConfig(){
+  db.collection('configPortal').doc('tribunais').onSnapshot(function(d){ if (d.exists){ aplicarTribunais(d.data()); agendarRender(); } }, function(){});
   db.collection('agTeste_config').doc('geral').onSnapshot(function(d){
     var c = d.exists ? d.data() : {};
     DESLIG = Array.isArray(c.desligados) ? c.desligados : []; ALIAS = {}; DESLIG.forEach(function(d){ (d.ids || []).concat(d.id).forEach(function(i){ ALIAS[i] = d; }); });
@@ -677,6 +678,14 @@ function casoPorNumero(n){ var d = soDig(n); if (!d) return null; return ix().ca
 
 // ---------- DJEN: consulta pública, direto do navegador ----------
 var DJEN_OABS = [['163443', 'MG']];
+// 28/12/2026: a lista de OABs e o site de cada tribunal vêm de Administração › Tribunais (configPortal/tribunais); sem configuração vale a OAB acima
+var TRIB_LINKS = {tjmg:'https://pje.tjmg.jus.br/pje/login.seam', trt3:'https://pje.trt3.jus.br/primeirograu/login.seam', trf6:'https://eproc1g.trf6.jus.br/eproc/', trf1:'https://pje1g.trf1.jus.br/pje/login.seam', tjsp:'https://esaj.tjsp.jus.br/esaj/portal.do'};
+function aplicarTribunais(c){
+  var o = (Array.isArray(c.oabs) ? c.oabs : []).filter(function(x){ return x && /^\d{1,7}$/.test(x.num) && /^[A-Z]{2}$/.test(x.uf); }).map(function(x){ return [x.num, x.uf]; });
+  if (o.length) DJEN_OABS = o;
+  Object.keys(c.links || {}).forEach(function(k){ if (/^https:\/\/[^\s"'<>]+$/.test(c.links[k] || '')) TRIB_LINKS[k] = c.links[k]; });
+}
+function linkTribunal(sigla){ var u = TRIB_LINKS[String(sigla || '').toLowerCase()]; return u ? '<a class="btn sec mini" id="k-cnj-site" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">Abrir o site do ' + esc(sigla) + '</a>' : ''; }
 function limparHtml(t){ var d = new DOMParser().parseFromString('<div>' + String(t || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n') + '</div>', 'text/html'); return (d.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); }
 function sincronizarDjen(){ buscarDjen(); }
 // O DJEN (comunicaapi.pje.jus.br) responde "500" com frequência e volta em seguida: repete sozinho
@@ -700,7 +709,7 @@ function buscarDjen(){
   if (perfil() === 'estagiario') return toast('Seu perfil só consulta as publicações.');
   var ini0 = D.djenAtualizadoEm ? mais(-3, D.djenAtualizadoEm.slice(0, 10)) : mais(-30);
   var f = modal('<div class="m-topo"><h2>Buscar no DJEN</h2><div class="m-icos"><button id="dj-x">' + ic('x', 19) + '</button></div></div>' +
-    '<p class="aviso">OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/(\d{3})(\d{3})$/, '$1.$2') + '/' + o[1]; }).join(', ') + '. Publicações já trazidas não se repetem.</p>' +
+    '<p class="aviso">OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/\B(?=(\d{3})+$)/g, '.') + '/' + o[1]; }).join(', ') + '. Publicações já trazidas não se repetem.</p>' +
     '<div class="form" style="margin-top:12px;"><div><label>De</label><input type="date" id="dj-ini" value="' + ini0 + '"></div><div><label>Até</label><input type="date" id="dj-fim" value="' + HOJE + '"></div></div>' +
     '<div class="aviso" id="dj-st"></div><div class="form-acoes"><button class="btn sec" id="dj-c">Cancelar</button><button class="btn" id="dj-ok">Buscar</button></div>', 'neutro');
   $('#dj-x', f).onclick = $('#dj-c', f).onclick = function(){ f.remove(); };
@@ -1854,7 +1863,7 @@ function htmlCnj(k){
   if (st.erro) return '<p class="aviso">' + esc(st.erro) + '</p>' + btn;
   var j = st.dados;
   var rodape = '<p class="sutil" style="font-size:.75rem;margin-top:10px;">Fonte: DataJud, a base pública do CNJ. Costuma atrasar alguns dias e mostra só o nome de cada andamento, não o texto da decisão. Para o texto, veja Publicações ou o processo no tribunal.</p>';
-  if (!j.encontrado) return '<div class="aviso">O CNJ não encontrou este número no DataJud (' + esc(j.tribunal) + '). Processos muito novos, em segredo de justiça ou de sistemas que ainda não mandam dados ao CNJ podem não aparecer. Confira também se o número do cadastro está certo.</div>' + btn + rodape;
+  if (!j.encontrado) return '<div class="aviso">O CNJ não encontrou este número no DataJud (' + esc(j.tribunal) + '). Processos muito novos, em segredo de justiça ou de sistemas que ainda não mandam dados ao CNJ podem não aparecer. Confira também se o número do cadastro está certo.</div>' + btn + ' ' + linkTribunal(j.tribunal) + rodape;
   var movs = j.movimentos || [];
   var cab = '<div class="cm" style="background:transparent;padding:0 0 8px;margin:0;">' +
     '<div><b>' + esc(j.classe || 'Processo') + '</b>' + (j.grau ? ' · ' + esc(j.grau) : '') + ' · ' + esc(j.tribunal) + '</div>' +
@@ -1870,7 +1879,7 @@ function htmlCnj(k){
       return '<div class="cm"' + (m.novo ? ' style="border-left:3px solid var(--red-bright);"' : '') + '><div class="q"><span><b>' + djQuando(m.data) + '</b>' + (m.grau && (j.graus || []).length > 1 ? ' · ' + esc(m.grau) : '') + '</span>' +
         (m.novo ? '<span class="pill nova">NOVO</span>' : '') + '</div><div>' + esc(m.nome) + (m.compl ? ' <span class="sutil">· ' + esc(m.compl) + '</span>' : '') + '</div></div>';
     }).join('') + (movs.length > st.lim ? '<button class="btn sec mini" id="k-cnj-mais">Mostrar mais (' + (movs.length - st.lim).toLocaleString('pt-BR') + ')</button> ' : '');
-  return cab + lista + '<div style="margin-top:8px;">' + btn + '</div>' + rodape;
+  return cab + lista + '<div style="margin-top:8px;">' + btn + ' ' + linkTribunal(j.tribunal) + '</div>' + rodape;
 }
 function formCaso(k, pre){
   var novo = !k; k = k || Object.assign({tipo:'processo', titulo:'', clientes:[], contraria:'', contrariaIds:[], numero:'', tribunal:'', orgao:'', sistema:'', distribuicao:'', area:'Cível', fase:'Inicial', responsavel:EU, status:'ativo', valor:'', obs:'', etiquetas:[]}, pre || {});
@@ -2205,7 +2214,7 @@ function renderPublicacoes(){
     '<button class="btn sec" id="pb-conf">Conferir com o Astrea</button><button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
     '<div class="pb-cont"><div><b>' + c.novaHoje + '</b><span>Não tratadas de hoje</span></div><div><b class="az">' + c.tratHoje + '</b><span>Tratadas hoje</span></div><div><b class="vm">' + c.descHoje + '</b><span>Descartadas hoje</span></div>' +
       '<div><b class="am">' + c.nova + '</b><span>Não tratadas</span></div>' + graf + '</div>' +
-    (D.djenAtualizadoEm ? '<p class="aviso" style="margin:0 0 12px;">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/(\d{3})(\d{3})$/, '$1.$2') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
+    (D.djenAtualizadoEm ? '<p class="aviso" style="margin:0 0 12px;">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/\B(?=(\d{3})+$)/g, '.') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
     '<div class="filtros"><input class="busca-in" id="pb-busca" placeholder="Digite o processo ou termo pesquisado" value="' + esc(F_PUB.busca) + '">' +
       '<button class="dd" id="pb-uf">' + (uf ? 'Estado: ' + uf : 'Estados') + ' <i class="car"></i></button><button class="dd" id="pb-status">' + rotSt + ' <i class="car"></i></button></div>' +
     '<p class="sutil" style="margin:-8px 0 8px;font-size:.8rem;">Mostrando ' + lista.length + ' publicaç' + (lista.length === 1 ? 'ão' : 'ões') + '</p>' +

@@ -194,8 +194,8 @@
     // do Rito, ainda sem equivalente no portal: o menu fica pronto e avisa que falta configurar
     { sep: 1 },
     { pend: 'cobranca', rot: 'Cobrança e valor-hora', ic: 'wallet', ajuda: 'Categorias profissionais, tabelas de honorários e arredondamento das horas.' },
-    { pend: 'radar', rot: 'Radar e urgência', ic: 'bell', ajuda: 'Quando cada pendência vira média, alta ou crítica.' },
-    { pend: 'pje', rot: 'Tribunais (PJe)', ic: 'landmark', ajuda: 'Acesso aos tribunais para intimações e protocolo.' },
+    { pend: 'radar', tela: 'radar', rot: 'Radar e urgência', ic: 'bell', ajuda: 'Quando cada pendência vira média, alta ou crítica.' },
+    { pend: 'pje', tela: 'tribunais', rot: 'Tribunais (PJe)', ic: 'landmark', ajuda: 'OABs acompanhadas no Diário, consulta ao CNJ e o site de cada tribunal.' },
     { pend: 'meta', rot: 'Instagram e anúncios', ic: 'megaphone', ajuda: 'Contatos vindos do Instagram e dos anúncios da Meta.' },
     { pend: 'site', rot: 'Site do escritório', ic: 'globe', ajuda: 'Textos, fotos e contatos da página do escritório.' },
     { pend: 'tokens', rot: 'Tokens de API', ic: 'key-round', ajuda: 'Chaves para outros sistemas lerem e escreverem no portal.' },
@@ -223,7 +223,7 @@
       if (it.sub) { b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); mostrarOrganizar(false); }); if (b.classList.contains('active')) marcarSub(b, it); }
       else if (it.abrir) b.addEventListener('click', it.abrir);
       else if (it.org) { b.id = 'rt-adm-org-bt'; b.addEventListener('click', function () { marcarSub(b, it); mostrarPendente(null); mostrarOrganizar(true); }); }
-      else if (it.pend) { b.classList.add('rt-pend'); b.addEventListener('click', function () { marcarSub(b, it); mostrarOrganizar(false); mostrarPendente(it); }); }
+      else if (it.pend) { if (!it.tela) b.classList.add('rt-pend'); b.addEventListener('click', function () { marcarSub(b, it); mostrarOrganizar(false); mostrarPendente(it); }); }
       // 28/12/2026: a seção abre "dentro" da Administração (layout-menu.js __fbAdmCtx): a pílula continua no cabeçalho
       else { b.dataset.rtIr = '1'; b.addEventListener('click', function () { var m = botaoMenu(it); if (!m) return; if (window.__fbAdmCtx) window.__fbAdmCtx.abrir(m, { rot: it.rot, botao: b, semAbas: !!it.semAbas }); else m.click(); }); b._rt = it; }
       bar.appendChild(b);
@@ -236,6 +236,10 @@
         else if (e.dataset.rtDisp) { delete e.dataset.rtDisp; } });
       if (!it) { cx.hidden = true; return; }
       cx.hidden = false;
+      // seções já configuradas (28/12/2026): cada uma desenha a própria tela (window.FBAdmTelas)
+      var telaDe = it.tela && window.FBAdmTelas && window.FBAdmTelas[it.tela]; cx.className = telaDe ? 'rdr' : 'rt-adm-pend';
+      if (telaDe) { telaDe(cx); return; }
+      cx._rdr = (cx._rdr || 0) + 1;
       cx.innerHTML = '<div class="rt-adm-pend-ic">' + IC(it.ic) + '</div><h3></h3><p class="rt-adm-pend-txt"></p><p class="rt-adm-pend-aviso">Ainda não está configurado no portal.</p>';
       cx.querySelector('h3').textContent = it.rot; cx.querySelector('.rt-adm-pend-txt').textContent = it.ajuda;
     }

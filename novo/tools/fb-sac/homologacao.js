@@ -35,7 +35,7 @@ const EXEMPLOS=['Oi, como está o andamento do meu processo?','Recebi uma notifi
 
 let settings,auth,firebase,sac;
 let me=null,meta=null,items=[],selected=null,detail=null;
-let view='abertas',sector='todos',mode='mensagem',busy=false,polling=false,epoch=0,selEpoch=0,newColor=null,searchTimer=null;
+let view='abertas',sector='todos',mode='mensagem',busy=false,polling=false,denovo=false,epoch=0,selEpoch=0,newColor=null,searchTimer=null;
 let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[];
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
@@ -155,7 +155,7 @@ function card(c){
 function renderList(){
  const list=items.filter(c=>inSector(c)&&inView(c));
  if(!list.length){
-  const v=el('div','lista-vazia');v.append(icon('caixa'),el('div','',$('busca').value.trim()?'Nenhuma conversa com essa busca.':'Nenhuma conversa nesta fila.'));
+  const v=el('div','lista-vazia');v.append(icon('caixa'),el('div','',$('busca').value.trim()?'Nenhuma conversa com essa busca.':numero==='atendimento'&&!numeroLigado(numero)?'Nada nos últimos 45 dias. Busque pelo nome, número ou assunto para ver as mais antigas.':'Nenhuma conversa nesta fila.'));
   if(meta.simulator){const b=el('button','chip');b.type='button';b.append(icon('cel'),'Simular mensagem de cliente');b.addEventListener('click',openSimulator);v.append(b);}
   $('conversas').replaceChildren(v);return;
  }
@@ -163,7 +163,7 @@ function renderList(){
 }
 function renderConnection(){
  const n=meta.numbers[0],p=$('conexao');
- if(numero==='atendimento'){p.className='pill-conexao alerta';p.dataset.st='espera';p.textContent='Atendimento · ainda no Digisac';return;}
+ if(numero==='atendimento'&&!numeroLigado(numero)){p.className='pill-conexao alerta';p.dataset.st='espera';p.textContent=numeroAberto(numero)?'Atendimento · só histórico':'Atendimento · ainda no Digisac';return;}
  p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');p.dataset.st=n?.connected&&n.sending?'ok':'erro';
  p.textContent=!n?.connected?'WhatsApp desconectado':n.sending?'Conectado · API oficial da Meta':'Conectado · envio desativado';
 }
@@ -171,15 +171,22 @@ function renderConnection(){
 // ainda não foi ligado: mostra o aviso no lugar da caixa. Quando o servidor mandar o número de atendimento ligado, ele abre aqui.
 let numero=(()=>{try{return localStorage.getItem('fbsac-numero')==='atendimento'?'atendimento':'cobranca';}catch{return 'cobranca';}})();
 const numeroLigado=id=>id==='cobranca'||!!meta?.numbers.find(n=>n.id===id&&n.connected);
+// com o histórico do celular já importado, o Atendimento abre para consulta mesmo antes de ligar a API
+const numeroAberto=id=>numeroLigado(id)||!!meta?.numbers.find(n=>n.id===id&&n.historico>0);
 function numPolegar(){const n=$('numeroSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
 function renderNumero(){
  for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');if(on)$('numeroSac').dataset.cor=b.dataset.cor||'';}
- const fora=!numeroLigado(numero);
+ const fora=!numeroAberto(numero);
  $('numeroFora').hidden=!fora;$('inbox').hidden=fora;if(me&&meta)renderSectors();
  if(fora&&selected)deselect();
  numPolegar();if(meta)renderConnection();
 }
-function trocarNumero(id){if(id!=='cobranca'&&id!=='atendimento')return;numero=id;try{localStorage.setItem('fbsac-numero',id);}catch{}renderNumero();}
+function trocarNumero(id){
+ if((id!=='cobranca'&&id!=='atendimento')||id===numero)return;
+ numero=id;try{localStorage.setItem('fbsac-numero',id);}catch{}
+ if(selected)deselect();items=[];view=numeroLigado(id)?'abertas':'resolvidas';sector='todos';renderNumero();renderAll();
+ if(me&&meta&&numeroAberto(id))refresh().catch(e=>setStatus(e.message,true));
+}
 function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderList();}
 
 // ---------- conversa ----------
@@ -209,7 +216,8 @@ function renderThread(data){
  const r=$('convResp');r.hidden=!me.manager;
  if(me.manager&&document.activeElement!==r){r.replaceChildren(new Option('Sem responsável',''),...meta.team.map(m=>new Option(m.name,m.uid)));r.value=c.assigned_uid||'';}
  r.disabled=busy;
- const done=c.status==='resolved',rv=$('resolver');rv.className=done?'acao-ambar':'acao-verde';rv.replaceChildren(icon(done?'reabrir':'ok'),el('span','',done?'Reabrir':'Encerrar'));rv.setAttribute('aria-label',done?'Reabrir':'Encerrar');rv.title=done?'Começa um novo chamado com este contato':'Encerra o chamado'+(data.chamado?' '+data.chamado.numero:'')+' e guarda no Histórico';rv.disabled=busy||(other&&!me.manager);
+ const soHist=c.phone_number_id==='atendimento'&&!numeroLigado('atendimento');p.hidden=soHist;if(soHist)r.hidden=true;
+ const done=c.status==='resolved',rv=$('resolver');rv.hidden=soHist;rv.className=done?'acao-ambar':'acao-verde';rv.replaceChildren(icon(done?'reabrir':'ok'),el('span','',done?'Reabrir':'Encerrar'));rv.setAttribute('aria-label',done?'Reabrir':'Encerrar');rv.title=done?'Começa um novo chamado com este contato':'Encerra o chamado'+(data.chamado?' '+data.chamado.numero:'')+' e guarda no Histórico';rv.disabled=busy||(other&&!me.manager);
  renderTimeline(data);renderComposer();renderDrawer();
  sac?.canOperate(!done);
 }
@@ -437,8 +445,8 @@ function toggleNewSector(d){
 function openNumbers(){
  const box=$('numLista');box.replaceChildren();
  // o primeiro número do servidor é o de cobrança; o de atendimento (Digisac) aparece como "ainda não ligado"
- const nums=meta.numbers.map((n,i)=>i===0&&n.id==='principal'?{...n,name:'Cobrança'}:n);
- if(!nums.some(n=>n.id==='atendimento'))nums.push({id:'atendimento',name:'Atendimento',provider:'Hoje no Digisac; será ligado à API oficial depois',connected:false,sending:false,futuro:true});
+ const nums=meta.numbers.map((n,i)=>i===0&&n.id==='principal'?{...n,name:'Financeiro'}:n);
+ for(const n of nums)if(n.id==='atendimento'&&!n.connected){n.futuro=true;n.provider=n.historico?n.historico.toLocaleString('pt-BR')+' conversas do celular para consulta; será ligado à API oficial depois':'Hoje no Digisac; será ligado à API oficial depois';}
  for(const n of nums){const r=el('div','num-linha'),t=el('div');t.append(el('b','',n.name),el('small','',n.provider));r.append(t,n.futuro?selo('teste','Ainda não ligado'):selo(n.connected&&n.sending?'verde':'alta',!n.connected?'Desconectado':n.sending?'Envio habilitado':'Só recebimento'));box.append(r);}
  if(meta.simulator){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Simulador'),el('small','','Para testar o atendimento sem sair do sistema'));r.append(t,selo('teste','Só administração'));box.append(r);}
  if(me.role==='admin'&&meta.numbers[0]?.connected){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Conversas do celular antigo'),el('small','','Traz o backup do WhatsApp antigo para o histórico de cada contato'));
@@ -515,18 +523,18 @@ async function refreshThread(){
  catch(err){if(e===epoch&&ver===selEpoch&&id===selected){if([403,404].includes(err.status))deselect();throw err;}}
 }
 async function refresh(){
- if(!me||polling)return;polling=true;const e=epoch;
+ if(!me)return;if(polling){denovo=true;return;}polling=true;denovo=false;const e=epoch,num=numero;
  try{
-  const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40)});
-  const r=await api('/api/wa/list?'+q);if(e!==epoch)return;
+  const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40),numero:num});
+  const r=await api('/api/wa/list?'+q);if(e!==epoch||num!==numero)return;
   items=r.items;if(selected){const c=items.find(x=>x.id===selected);if(c)c.unread=0;}
   renderAll();await refreshThread();
  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}
- finally{polling=false;}
+ finally{polling=false;if(num!==numero&&denovo&&e===epoch)refresh().catch(x=>setStatus(x.message,true));}
 }
 // No portal a aba continua aberta, escondida, quando a pessoa vai para outra página: só atualiza quando está na tela.
 function naTela(){if(document.hidden)return false;try{const f=window.frameElement;return !f||getComputedStyle(f).visibility!=='hidden'&&f.getClientRects().length>0;}catch{return true;}}
-async function loadMeta(){meta=await api('/api/wa/meta');me={...me,name:meta.me.name,manager:meta.me.manager};renderMe();renderConnection();}
+async function loadMeta(){meta=await api('/api/wa/meta');me={...me,name:meta.me.name,manager:meta.me.manager};renderMe();renderNumero();if(numero==='atendimento'&&!numeroLigado(numero)&&view==='abertas')view='resolvidas';}
 function bind(){
  $('loginForm').addEventListener('submit',async ev=>{ev.preventDefault();const pass=$('password').value;$('password').value='';try{await firebase.signInWithEmailAndPassword(auth,$('email').value,pass);}catch{setStatus('Não foi possível entrar no ambiente de teste.',true);}});
  $('logout').addEventListener('click',()=>firebase.signOut(auth));
@@ -671,7 +679,7 @@ async function start(){
   }
   sac=createSacUI({api,el,button,setStatus,refresh,getCurrent:()=>({selected,me,epoch,selectionEpoch:selEpoch})});
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
-  hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
+  hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>loadMeta().then(()=>{renderNumero();return refresh();}).catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
   atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
   msgs=createMensagensUI({$,el,icon,api,setStatus,phoneBr,initials,tone,foto,getMe:()=>me,getDetail:()=>detail,corrigir:comecarCorrecao,atualizar:refresh});

@@ -131,9 +131,16 @@
     var q = db.collection('emailsConferencia');
     q = D.eu.role === 'admin' ? q.where('recebidoEm', '>=', new Date(Date.now() - 30 * 864e5)) : q.where('responsavelEmail', '==', D.eu.email);
     q.get().then(function (s) {
-      var pend = 0, resp = 0; s.forEach(function (x) { var st = x.data().status; if (st === 'pendente') pend++; else if (st === 'respondido') resp++; });
-      D.emails = { pend: pend, resp: resp, total: pend + resp };
+      var pend = 0, resp = 0, lista = []; s.forEach(function (x) { var m = x.data(), st = m.status, em = m.recebidoEm && m.recebidoEm.toDate ? m.recebidoEm.toDate().getTime() : 0; if (st === 'pendente') { pend++; if (em) lista.push({ tit: String(m.assunto || ''), de: String(m.deNome || ''), em: em }); } else if (st === 'respondido') resp++; });
+      D.emails = { pend: pend, resp: resp, total: pend + resp, lista: lista };
     }).catch(function () { D.emails = { semAcesso: true }; }).then(desenhar);
+    // radar (28/12/2026, assets/radar.js): limites do administrador e, para quem tem o FB SAC, os clientes esperando
+    if (window.FBRadar) {
+      FBRadar.ler().then(function (c) { D.radarCfg = c; desenhar(); }).catch(function () { D.radarCfg = null; });
+      var esperar = function () { FBRadar.clientes().then(function (l) { D.radarSac = l; }).catch(function () {}).then(desenhar); };
+      setTimeout(esperar, 5000); setInterval(function () { if (!document.hidden) esperar(); }, 300000);
+      window.FBRadarMudou = function (c) { D.radarCfg = c; desenhar(); };
+    }
     db.collection('emailsConferenciaMeta').doc('ultima').get().then(function (d) { D.emailsMeta = d.exists ? d.data() : {}; }).catch(function () { D.emailsMeta = {}; }).then(desenhar);
     db.collection('tarefasEnviadas').where('destinatarioUid', '==', user.uid).get().then(function (s) {
       s.forEach(function (x) { var t = x.data(); if (t.status === 'pendente' || t.status === 'reprovada') tarefas.push(t); });
@@ -145,6 +152,22 @@
       D.comunicados = (window.COMUNICADOS_FB || []).filter(function (c) { return c.data <= hojeISO; }).sort(function (a, b) { return b.data.localeCompare(a.data); });
       D.comunicadosPend = D.comunicados.filter(function (c) { return !vistos[c.id]; }).length;
     }).catch(function () { D.comunicados = []; D.comunicadosPend = 0; }).then(desenhar);
+  }
+
+  // o que o Radar usa do que já foi lido aqui: prazos fatais (administrador: todos; os demais: só os seus) e e-mails sem resposta
+  window.FBRadarFontes = function () {
+    var a = D.agenda, e = D.emails, h = dia(new Date());
+    return { prazos: a && a.itens ? a.itens.filter(function (x) { return x.fatal && x.d != null && (x.minha || D.eu.role === 'admin'); }).map(function (x) { return { tit: x.tit, resp: x.resp, dias: x.d - h }; }) : null,
+      semPrazos: !!(a && !a.itens), base: a && a.id ? a.id.split('-').reverse().join('/') : '', emails: e && e.lista ? e.lista : null, semEmails: !!(e && e.semAcesso) };
+  };
+  function quadroRadar() {
+    if (!window.FBRadar || !D.radarCfg) return '';
+    var f = window.FBRadarFontes(), l = FBRadar.avaliar(D.radarCfg, { prazos: f.prazos, emails: f.emails, clientes: D.radarSac }), c = FBRadar.contar(l), PASTA = { prazo: ['clock', 'agenda|controle juridico'], cliente: ['messages-square', 'fb ?sac'], email: ['mail', 'conferencia'] };
+    if (!l.length && !(f.prazos || f.emails)) return '';
+    return '<section class="pt-card" id="vg-radar"><style>' + FBRadar.SELO + '#vg-radar .rdr-cont{display:flex;gap:6px;flex-wrap:wrap;margin:0 18px 10px}#vg-radar .pt-li .rdr-selo{margin-left:auto}</style><div class="pt-card-cab"><h2>Radar</h2></div>'
+      + (l.length ? '<div class="rdr-cont">' + ['critica', 'alta', 'media'].filter(function (n) { return c[n]; }).map(function (n) { return '<span class="rdr-selo ' + n + '">' + FBRadar.ROT[n] + ': ' + c[n] + '</span>'; }).join('') + '</div><div class="pt-lista">'
+        + l.slice(0, 5).map(function (x) { var p = PASTA[x.tipo] || ['circle-alert', '']; return '<button type="button" class="pt-li" data-vg-abrir="' + p[1] + '"><span class="pt-li-ic">' + L(p[0]) + '</span><span class="pt-li-t"><b>' + esc(x.tit) + '</b><small>' + esc(x.meta) + '</small></span><span class="rdr-selo ' + x.nivel + '">' + FBRadar.ROT[x.nivel] + '</span></button>'; }).join('') + '</div>'
+        : '<div class="pt-vazio">Nada urgente agora.</div>') + '</section>';
   }
 
   // ---------------------------------------------------------------- painel
@@ -286,6 +309,7 @@
       + '<div class="pt-chips" role="group" aria-label="Filtro">' + [['todas', 'Todas'], ['minhas', 'Minhas'], ['fatal', 'Prazo fatal']].map(function (f) { return '<button type="button" class="pt-chip-bt' + (D.filtro === f[0] ? ' on' : '') + '" aria-pressed="' + (D.filtro === f[0]) + '" data-vg-filtro="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>' + barras
       + (r ? '<div class="pt-resumo"><div><b>' + r.venc + '</b><span>com data vencida</span></div><div><b>' + r.hoje + '</b><span>para hoje</span></div><div><b>' + r.sete + '</b><span>próximos 7 dias</span></div><div><b>' + r.fatal7 + '</b><span>prazos fatais em 7 dias</span></div></div>' : '') + '</section>';
     h += '</div><div class="pt-col">';
+    h += quadroRadar();
     // comunicados
     var coms = (D.comunicados || []).slice(0, 3);
     h += '<section class="pt-card"><div class="pt-card-cab"><h2>Comunicados</h2>' + (D.comunicadosPend ? '<span class="pt-badge">' + D.comunicadosPend + '</span>' : '') + '<button type="button" class="pt-link" data-vg-abrir="__comunicados">Ver todos</button></div>'

@@ -137,7 +137,7 @@ def main():
             caso('☰ abre o menu embaixo dele (aria-expanded)', m['aberto'] and m['exp'] == 'true' and m['abaixo'], m)
             caso('menu: setores no alto (título, Todos marcado com a quantidade, bolinha da cor de cada um)', m['grupo'] == ['Setores'] and m['todos'][:3] == ['menuitemradio', 'true', 'visible'] and (m['todos'][3] or '').isdigit() and len(m['pontos']) == 5 and len(set(m['pontos'][1:])) == 4 and m['fim'], m)
             caso('menu: setores, Novo setor; WhatsApp, Painel, Laboratório; Números, Testar atendimento, Avisos; nome, Atualizar, outra guia (sem "Sair")',
-                 [x for x in m['itens'] if x != 'Avisos aos clientes'] == ['Todos os setores', 'Condominial', 'Contencioso', 'Empresarial', 'Recepção', 'Novo setor', 'WhatsApp (conversas)', 'Painel gerencial', 'Laboratório de IA', 'Números', 'Testar atendimento', 'Mudar meu nome nas mensagens', 'Atualizar', 'Abrir sozinho em outra guia']
+                 [x for x in m['itens'] if x != 'Avisos aos clientes'] == ['Todos os setores', 'Condominial', 'Contencioso', 'Empresarial', 'Recepção', 'Novo setor', 'WhatsApp (conversas)', 'Painel gerencial', 'Laboratório de IA', 'Números (2)', 'Testar atendimento', 'Mudar meu nome nas mensagens', 'Atualizar', 'Abrir sozinho em outra guia']
                  and 'Operações' not in m['itens'] and m['icones'] and m['seps'] == 3 and m['foco'] == 'Todos os setores', m)
             foto(pa, 'sac-03-menu', clip={'x': 0, 'y': 0, 'width': 1000, 'height': 520})
             pa.keyboard.press('ArrowDown'); f1 = pa.evaluate("document.activeElement.querySelector('.gl-menu-rot').textContent.trim()"); pa.keyboard.press('End'); f2 = pa.evaluate("document.activeElement.querySelector('.gl-menu-rot').textContent.trim()")
@@ -156,7 +156,7 @@ def main():
             pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
             fs.click('#setorAtivo'); pa.wait_for_timeout(500)
             caso('chip da página volta para todos os setores', fs.evaluate("document.getElementById('setorAtivo').hidden"))
-            for rot, dlg in (('Números', 'numeros'), ('Testar atendimento', 'simulador')):
+            for rot, dlg in (('Números (2)', 'numeros'), ('Testar atendimento', 'simulador')):
                 pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(350)
                 pa.evaluate("r => Array.from(document.querySelectorAll('#gl-menu-ext [data-mi]')).find(x => x.querySelector('.gl-menu-rot').textContent === r).click()", rot)
                 caso('menu → ' + rot + ' abre a janela na página', F.esperar(fs, "document.getElementById('" + dlg + "').open", 6000))
