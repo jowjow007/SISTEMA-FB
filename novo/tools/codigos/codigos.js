@@ -27,11 +27,14 @@
   }
 
   // ---------------------------------------------------------------- abrir e trancar
+  // o cabeçalho do portal lembra os botões das partes; só saem de lá quando cada botão está escondido, não a faixa
+  function mostrarPartes(sim){ ['codigos','acesso','registro'].forEach(function(x){ $('aba-' + x).hidden = !sim; }); }
   function receber(d){
     admin = d.admin; livreAte = d.restam ? Date.now() + d.restam : 0; sistemas = d.sistemas;
     $('fora').hidden = true; $('app').hidden = false;
     $('abas').hidden = !admin; $('novo').hidden = !admin;
     if (!livreAte) return trancarTela();
+    mostrarPartes(admin);
     $('tranca').hidden = true; $('aberto').hidden = false; $('geral').textContent = '';
     $('livre').textContent = 'Liberado até ' + hora(livreAte);
   }
@@ -39,7 +42,7 @@
     livreAte = 0; abertos = {}; sistemas = [];
     ['grade','t-acesso','t-registro'].forEach(function(x){ $(x).innerHTML = ''; });
     fecharNovo(); if ($('d-editar').open) $('d-editar').close();
-    $('aberto').hidden = true; $('tranca').hidden = false;
+    mostrarPartes(false); $('aberto').hidden = true; $('tranca').hidden = false;
   }
   async function carregar(){
     try { receber(await api('/estado')); if (livreAte) irPara('codigos'); }

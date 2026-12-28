@@ -36,6 +36,8 @@ def main():
         with sync_playwright() as p:
             U = V.NF.preparar()
             F.gravar('tabs/codigos-teste', {'label': 'Códigos de acesso', 'url': 'tools/codigos/index.html', 'order': 99})
+            for k in ('admin', 'membro', 'cliente'):   # versão nova liberada por pessoa (users.versaoNova)
+                d = F.ler('users/' + U[k]); d['versaoNova'] = True; F.gravar('users/' + U[k], d)
             for k in ('admin', 'membro'):
                 d = F.ler('users/' + U[k]); d['tabs'] = (d.get('tabs') or []) + ['codigos-teste']; F.gravar('users/' + U[k], d)
             b = p.chromium.launch(args=F.ARGS_NAVEGADOR + ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + os.path.join(W, 'qr-ficticio.mjpeg')])
@@ -78,10 +80,8 @@ def main():
             caso('código certo na tela', cod in certo, [cod, certo]); c.locator('.btn').click(); pg.wait_for_timeout(400)
             caso('copiar', q.evaluate('navigator.clipboard.readText()').isdigit() and 'Copiado' in c.locator('.nota').inner_text(), c.locator('.nota').inner_text()); foto(pg, 's3-codigos')
             visto = time.time()   # as esperas abaixo correm enquanto as outras contas são testadas
-            def sem_trava(r):   # até a troca de 28/12 o /novo/ devolve quem não é admin ao portal atual
-                x = r.fetch(); r.fulfill(response=x, body=x.text().replace("d.data().role !== 'admin'", 'false'))
             def conta(email):
-                x = b.new_context(viewport={'width': 390, 'height': 800}, service_workers='block'); ligar(x); x.route('**/novo/assets/ds-teste.js*', sem_trava)
+                x = b.new_context(viewport={'width': 390, 'height': 800}, service_workers='block'); ligar(x)
                 m = F.entrar(x, email); m.goto(F.BASE + PAG); return m
             cl = conta('cliente@exemplo.test'); cl.wait_for_timeout(3000); caso('cliente recusado pelo servidor', not cl.is_visible('#app') and 'só para a equipe' in cl.inner_text('#fora'), cl.inner_text('#fora')); foto(cl, 's7-cliente')
             pg.wait_for_timeout(max(0, 31000 - (time.time() - visto) * 1000)); n = c.locator('.cod').inner_text().replace(' ', ''); caso('troca sozinho em 30 s', n.isdigit() and n != cod, [cod, n])
@@ -92,6 +92,12 @@ def main():
             pg.wait_for_timeout(max(0, 62000 - (time.time() - visto) * 1000)); caso('some depois de 1 minuto', q.locator('.cod:not(.oculto)').count() == 0)
             secao('Registro'); q.wait_for_selector('#t-registro tbody tr:nth-child(5)'); t = q.inner_text('#t-registro'); foto(pg, 's5-registro')
             caso('registro: pegou (1 vez cada pessoa), cadastrou, liberou, renomeou, excluiu', t.count('Pegou') == 2 and all(x in t for x in ('Cadastrou', 'Liberou para', 'Renomeou', 'Excluiu')) and cod not in t.replace(' ', ''), t)
+            botoes = lambda: pg.evaluate("[...document.querySelectorAll('#gl-cab-ext button')].filter(b => b.offsetParent).map(b => b.innerText.trim())")
+            secao('Códigos'); q.wait_for_selector('.card')   # Bloquear agora fica na parte Códigos
+            acao('Bloquear agora'); q.wait_for_selector('#tranca:visible'); pg.wait_for_timeout(2500); d = botoes(); foto(pg, 's10-bloqueado')
+            caso('bloqueada: os botões saem do cabeçalho', d == [], d)
+            liberar(q); q.wait_for_selector('.card'); pg.wait_for_timeout(1500); d = botoes()
+            caso('liberada de novo: os botões voltam', d == ['Códigos', 'Quem tem acesso', 'Registro', 'Bloquear agora', 'Adicionar sistema'], d)
             secao('Códigos'); foto(pg, 's8-uso'); pg.set_viewport_size({'width': 390, 'height': 800}); pg.wait_for_timeout(900); foto(pg, 's9-portal-celular')
             caso('portal no celular: botões à vista e sem rolagem lateral', pg.locator(topo + '.gl-ext-pilula').is_visible() and pg.evaluate('document.documentElement.scrollWidth <= innerWidth'))
             fora_do_ar[0] = True; m.reload(); achou = F.esperar(m, "document.getElementById('fora-txt').textContent.includes('celular do escritório')", 20000); caso('servidor fora do ar: manda usar o celular', achou, [m.url, m.inner_text('body')[:200]])
