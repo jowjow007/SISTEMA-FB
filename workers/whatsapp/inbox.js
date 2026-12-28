@@ -9,6 +9,7 @@ import {allowedTest} from './send.js';
 import {withinWindow} from './meta.js';
 import {ensureMedia} from './media.js';
 import {ensureHistory} from './history.js';
+import {ensureActions} from './acoes.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 export const manager=u=>['admin','supervisor'].includes(u.role);
 const response=(value,status=200)=>({status,value}), error=(message,status=400)=>response({error:message},status);
@@ -36,6 +37,7 @@ export async function ensureInbox(db){
  await ensureSac(db);
  await ensureMedia(db);
  await ensureHistory(db);
+ await ensureActions(db);
  await db.batch([
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_team (uid TEXT PRIMARY KEY, name TEXT NOT NULL, custom INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)'),
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_reads (uid TEXT NOT NULL, conversation_id TEXT NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY(uid,conversation_id))'),
@@ -197,9 +199,10 @@ export async function inboxApi(req,env,u){
  if(p==='/api/wa/list'&&req.method==='GET'){
   const q=(url.searchParams.get('q')||'').trim(),tag=(url.searchParams.get('tag')||'').trim();
   if(q.length>100||tag.length>40)return error('Filtro inválido');
-  const rows=(await stmt(db,`SELECT c.id,c.status,c.department_id,c.assigned_uid,c.ai_paused,c.last_inbound,c.updated_at,c.phone_number_id,
+  const rows=(await stmt(db,`SELECT c.id,c.contact_id,c.status,c.department_id,c.assigned_uid,c.ai_paused,c.last_inbound,c.updated_at,c.phone_number_id,
     ct.name,ct.phone,ct.client_id,tm.name AS assigned_name,coalesce(p.priority,'normal') AS priority,
-    lm.body AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at,
+    CASE WHEN lx.hidden_at IS NULL THEN lm.body ELSE 'Mensagem apagada' END AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at,
+    ph.updated_at AS foto,
     (SELECT count(*) FROM wa_messages x WHERE x.conversation_id=c.id AND x.direction='in' AND x.created_at>max(coalesce(r.read_at,0),coalesce(h.until,0))) AS unread
    FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
    LEFT JOIN wa_team tm ON tm.uid=c.assigned_uid
@@ -207,7 +210,9 @@ export async function inboxApi(req,env,u){
    LEFT JOIN wa_reads r ON r.conversation_id=c.id AND r.uid=?
    LEFT JOIN wa_hist h ON h.conversation_id=c.id
    LEFT JOIN wa_messages lm ON lm.id=(SELECT y.id FROM wa_messages y WHERE y.conversation_id=c.id ORDER BY y.created_at DESC,y.id DESC LIMIT 1)
-   WHERE `+scope(u)+` AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0))
+   LEFT JOIN wa_msg_meta lx ON lx.message_id=lm.id
+   LEFT JOIN wa_contact_photo ph ON ph.contact_id=c.contact_id
+   WHERE `+scope(u)+` AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM wa_msg_meta z WHERE z.message_id=m.id AND z.hidden_at IS NOT NULL)))
    AND (?='' OR EXISTS(SELECT 1 FROM wa_sac_tag t WHERE t.conversation_id=c.id AND t.label=?))
    AND (c.status<>'resolved' OR c.updated_at>? OR ?<>'' OR ?<>'')
    ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 200`,u.uid,...scopeArgs(u),q,q,q,q,tag,tag,now()-RESOLVED_DAYS*86400000,q,tag).all()).results;

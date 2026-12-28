@@ -7,11 +7,11 @@ function render(){
  const c=active(s),term=$('search').value.toLowerCase(),dept=$('dept').value;
  const metrics=[['Abertos',s.conversations.filter(x=>x.status!=='resolved').length],['Aguardando',s.conversations.filter(x=>x.status==='waiting').length],['Revisão',s.conversations.filter(x=>x.draft?.state==='draft').length]];
  $('metrics').replaceChildren(...metrics.map(([label,count])=>{const x=el('div','metric');x.append(el('b','',count),el('span','',label));return x;}));
- $('filters').replaceChildren(...[['all','Todos'],['mine','Meus'],['waiting','Fila'],['resolved','Resolvidos']].map(([key,label])=>button(label,()=>{s.filter=key;render();},s.filter===key?'active':'')));
+ $('filters').replaceChildren(...[['all','Todos'],['mine','Meus'],['waiting','Fila'],['resolved','Encerrados']].map(([key,label])=>button(label,()=>{s.filter=key;render();},s.filter===key?'active':'')));
  const list=s.conversations.filter(x=>(!dept||dept===x.department)&&(s.filter==='all'||s.filter==='mine'&&x.assigned===s.operator||s.filter==='waiting'&&x.status==='waiting'||s.filter==='resolved'&&x.status==='resolved')&&(!term||(x.name+' '+x.messages.map(m=>m.body).join(' ')).toLowerCase().includes(term)));
  $('inbox').replaceChildren(...list.map(x=>{const b=button('',()=>{s.selected=x.id;x.unread=0;render();},'contact'+(x.id===s.selected?' active':''));const txt=el('span');txt.append(el('span','',x.name),el('span','preview',x.messages.at(-1)?.body||''));b.append(el('span','avatar',x.name.slice(0,2).toUpperCase()),txt,el('span',x.unread?'count':'',x.unread||''));return b;}));
  const head=$('threadHead');head.replaceChildren(el('div','avatar',c.name.slice(0,2).toUpperCase()));
- const name=el('div');name.append(el('h2','',c.name),el('p','muted',c.department+' · '+(c.status==='resolved'?'Resolvido':c.assigned?'Em atendimento':'Sem responsável')));head.append(name);
+ const name=el('div');name.append(el('h2','',c.name),el('p','muted',c.department+' · '+(c.status==='resolved'?'Encerrado':c.assigned?'Em atendimento':'Sem responsável')));head.append(name);
  head.append(button(c.assigned===s.operator?'Soltar':'Assumir',()=>{if(c.assigned===s.operator){c.assigned=null;c.status='waiting';}else take(c,s.operator);render();},'right'));
  const tl=$('timeline');tl.replaceChildren(...c.messages.map(m=>{const b=el('div','bubble '+m.direction,m.body);b.append(el('small','',m.direction==='note'?'Nota privada · '+m.time:m.time));return b;}));tl.scrollTop=tl.scrollHeight;
  $('details').replaceChildren(detail('Cliente',c.name),detail('Responsável',c.assigned==='agent'?'Atendente de teste':c.assigned==='reviewer'?'Advogado revisor':'Não atribuído'),detail('IA','Pausada (modo de teste)'));

@@ -52,8 +52,9 @@ export function readMeta(payload, expectedNumber) {
   }
   return result;
 }
-export function textPayload(phone, body) {
+// replyTo: ID (wamid) da mensagem que esta responde; aparece citada no celular do cliente.
+export function textPayload(phone, body, replyTo) {
   if (!/^\d{10,15}$/.test(phone) || !body.trim() || body.length>4096) throw new Error('Mensagem inválida');
-  return {messaging_product:'whatsapp',recipient_type:'individual',to:phone,type:'text',text:{preview_url:false,body}};
+  return {messaging_product:'whatsapp',recipient_type:'individual',to:phone,...(typeof replyTo==='string'&&replyTo.startsWith('wamid.')?{context:{message_id:replyTo}}:{}),type:'text',text:{preview_url:false,body}};
 }
 export function withinWindow(lastInbound, now=Date.now()) {return Number.isFinite(lastInbound)&&lastInbound<=now&&now-lastInbound<86400000;}

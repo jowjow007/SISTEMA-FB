@@ -9,7 +9,8 @@ import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
 import {historyApi} from './history.js';
-import {protocolosApi,closeProtocol,touchPresence} from './protocolos.js';
+import {protocolosApi,closeProtocol,touchPresence,numerarAbertos,chamadoDe} from './protocolos.js';
+import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,getPhoto,loadMessage} from './acoes.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
@@ -68,6 +69,8 @@ async function processEvent(env,eventId){
   const media=[];
   for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){
     await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);
+    // Número do chamado já na primeira mensagem (a lista também numera; falha aqui não atrapalha o recebimento).
+    try{await numerarAbertos(env.DB);}catch{}
     // Assistente virtual: só agenda a conferência (fila com atraso). Falha aqui não atrapalha o recebimento.
     try{await scheduleAuto(env,m.id);}catch{}
   }
@@ -128,16 +131,17 @@ export default {
       const conv=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone=? AND c.phone_number_id=?','sim:'+digits,SIMULATOR).first();
       await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id,ia});
     }
-    if(p==='/api/atendimentos'||p==='/api/agora'){if(p==='/api/agora')await touchPresence(db,u);const {status,value}=await protocolosApi(req,env,u,p);return respond(value,status);}
+    if(p==='/api/atendimentos'||p==='/api/atendimentos/chamado'||p==='/api/agora'){if(p==='/api/agora')await touchPresence(db,u);const {status,value}=await protocolosApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/wa/ia'){const {status,value}=await aiApi(req,env,u);return respond(value,status);}
-    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);if(p==='/api/wa/list')await touchPresence(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
+    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);if(p==='/api/wa/list'){await touchPresence(db,u);await numerarAbertos(db);}const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
     const file=p.match(/^\/api\/conversations\/([\w-]+)\/anexo(?:\/([\w.-]+))?$/);
     if(file){
       const c=await conversation(db,u,file[1]);if(!c)return respond({error:'Conversa não encontrada'},404);
+      if(req.method==='GET'&&file[2]&&(await loadMessage(db,c.id,file[2]))?.hidden_at)return respond({error:'Mensagem apagada'},404);
       if(req.method==='GET'&&file[2])return await serveMedia(env,c,file[2],origin);
       if(req.method!=='POST'||file[2])return respond({error:'Método não permitido'},405);
       // File bytes in the body; small metadata (name, caption, request id) in the X-Anexo header, never in the URL.
@@ -150,6 +154,32 @@ export default {
       const result=c.phone_number_id===SIMULATOR?await simulatedMedia(db,env,u,c,input):await sendMedia(db,env,u,c,input);
       const {status,...value}=result;return respond(value,status);
     }
+    // foto do contato colocada pela equipe (a Meta não entrega a do WhatsApp)
+    const ft=p.match(/^\/api\/conversations\/([\w-]+)\/foto$/);
+    if(ft){
+      const c=await conversation(db,u,ft[1]);if(!c)return respond({error:'Conversa não encontrada'},404);
+      if(req.method==='GET'){const r=await getPhoto(db,c);return respond(r.value,r.status);}
+      if(req.method!=='POST')return respond({error:'Método não permitido'},405);
+      const raw=await req.text();if(raw.length>62000)return respond({error:'Foto grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}
+      if(!b||typeof b!=='object'||!('foto' in b))return respond({error:'Foto inválida'},400);
+      const r=await setPhoto(db,u,c,b.foto);return respond(r.value,r.status);
+    }
+    // ações numa mensagem: apagar da nossa tela, desfazer e encaminhar para outra conversa
+    const am=p.match(/^\/api\/conversations\/([\w-]+)\/mensagem\/([\w.:=+-]{1,200})\/(apagar|desfazer|encaminhar)$/);
+    if(am){
+      if(req.method!=='POST')return respond({error:'Método não permitido'},405);
+      const c=await conversation(db,u,am[1]);if(!c)return respond({error:'Conversa não encontrada'},404);
+      if(am[3]!=='encaminhar'){const r=await hideMessage(db,u,c,am[2],am[3]==='apagar');return respond(r.value,r.status);}
+      const raw=await req.text();if(raw.length>2000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}
+      const dest=b&&typeof b.para==='string'?await conversation(db,u,b.para):null;if(!dest)return respond({error:'Conversa de destino não encontrada'},404);
+      const st=await replyState(db,env,u,dest);if(!st.canReply)return respond({error:st.reason},409);
+      const prefix=await signaturePrefix(db,u),requestId=String(b.requestId||''),sim=dest.phone_number_id===SIMULATOR;
+      const r=await forwardMessage(db,env,u,c,dest,am[2],{
+        text:async body=>{if(sim){const s=await sendSimulated(db,env,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}return sendDirect(db,env,u,dest,{body,requestId,prefix});},
+        media:input=>(sim?simulatedMedia:sendMedia)(db,env,u,dest,{...input,requestId,prefix})
+      });
+      return respond(r.value,r.status);
+    }
     const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate|sector|handover))?$/);
     if(!m)return respond({error:'Rota não encontrada'},404);
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
@@ -157,15 +187,16 @@ export default {
       await ensureMedia(db);
       // 100 most recent; "Ver mensagens anteriores" asks for more (up to 1000), e.g. the old phone's history.
       const limit=Math.min(1000,Math.max(100,parseInt(url.searchParams.get('limite'),10)||100));
-      const rows=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored
-        FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id WHERE m.conversation_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,limit+1).all()).results;
-      const more=rows.length>limit,messages=rows.slice(0,limit).reverse();
+      const rows=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored,
+        z.hidden_at,z.hidden_by,z.forwarded,z.corrects
+        FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id LEFT JOIN wa_msg_meta z ON z.message_id=m.id WHERE m.conversation_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,limit+1).all()).results;
+      const more=rows.length>limit,messages=rows.slice(0,limit).reverse().map(publicMessage);
       const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
       await markRead(db,u,id);
       const simulated=c.phone_number_id===SIMULATOR;
-      return respond({conversation:{...c,phone:simulated?String(c.phone).replace(/^sim:/,''):c.phone,simulated,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
+      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:simulated?String(c.phone).replace(/^sim:/,''):c.phone,simulated,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
         suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
-        people:await people(db,[...messages.map(x=>x.author_uid),...notes.map(x=>x.author_uid),c.assigned_uid]),
+        people:await people(db,[...messages.map(x=>x.author_uid),...messages.map(x=>x.hidden?.by),...notes.map(x=>x.author_uid),c.assigned_uid]),
         reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
     }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
@@ -175,7 +206,7 @@ export default {
     if(action==='handover')return (r=>respond(r.value,r.status))(await handOver(db,u,c,b.uid));
     if(action==='notes'){const t=text(b.body);if(!t)return respond({error:'Nota inválida'},400);await stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),id,u.uid,t,now()).run();await audit(db,u.uid,'note',id);return respond({ok:true});}
     if(action==='release'||action==='transfer'||action==='status'){
-      // Resolver/Reabrir also works on a conversation without an owner (Rito); release/transfer need the owner or management.
+      // Encerrar/Reabrir also works on a conversation without an owner (Rito); release/transfer need the owner or management.
       if(c.assigned_uid!==u.uid&&!manager(u)&&!(action==='status'&&!c.assigned_uid))return respond({error:'Assuma o atendimento primeiro'},403);
       let sql,args;
       if(action==='release'){sql="UPDATE wa_conversations SET assigned_uid=NULL,ai_paused=1,status='waiting',updated_at=? WHERE id=? AND assigned_uid IS ?";args=[now(),id,c.assigned_uid];}
@@ -206,6 +237,14 @@ export default {
     // Direct reply by the operator; no second-person approval (26/12/2026).
     if(action==='messages'){
       const prefix=await signaturePrefix(db,u);
+      if(b.corrige!==undefined){
+        // correção: nova mensagem respondendo à original (a API da Meta não edita o que já foi enviado)
+        const k=await correctable(db,u,c,b.corrige);if(k.error)return respond({error:k.error},k.status);
+        const novo=text(b.body);if(!novo)return respond({error:'Mensagem inválida'},400);
+        const body='Correção: '+novo;
+        const r=c.phone_number_id===SIMULATOR?await sendSimulated(db,env,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):await sendDirect(db,env,u,c,{body,requestId:b.requestId,prefix,replyTo:k.m.provider_id});
+        const {status,...value}=r;if(value.messageId)await markSent(db,value.messageId,{corrects:k.m.id});return respond(value,status);
+      }
       if(c.phone_number_id===SIMULATOR){const r=await sendSimulated(db,env,u,c,b,prefix);return respond(r.value,r.status);}
       const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId,prefix});const {status,...value}=result;return respond(value,status);
     }

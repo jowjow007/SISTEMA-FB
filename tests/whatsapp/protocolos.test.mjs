@@ -51,17 +51,17 @@ test('Protocolo ao encerrar, Histórico com filtros, "Agora" por atendente e edi
   const dia=new Date(Date.now()-3*3600000).toISOString().slice(0,10).replace(/-/g,'');
   assert.equal(fim.protocolo,dia+'0001');
   const det=await t.expect('agent','conversations/a');
-  assert.ok(det.notes.some(n=>n.body==='Atendimento encerrado · protocolo '+dia+'0001'));
+  assert.ok(det.notes.some(n=>n.body==='Atendimento encerrado · chamado '+dia+'0001'));
   // encerrar de novo (já resolvida) não gera outro protocolo; reabrir e encerrar gera o 0002
   const de2=await t.expect('agent','conversations/a/status',{status:'resolved'});assert.equal(de2.protocolo,undefined);
   await t.expect('agent','conversations/a/status',{status:'open'});
   assert.equal((await t.expect('agent','conversations/a/status',{status:'resolved'})).protocolo,dia+'0002');
   // Histórico: encerrados com atendente, setor, mensagens; abertos (B) só para quem tem acesso ao cliente
   const h=await t.expect('admin','atendimentos?situacao=todos');
-  assert.deepEqual(h.items.filter(x=>x.protocolo).map(x=>x.protocolo).sort(),[dia+'0001',dia+'0002']);
+  assert.deepEqual(h.items.filter(x=>x.situacao==='encerrado').map(x=>x.protocolo).sort(),[dia+'0001',dia+'0002']);
   const p1=h.items.find(x=>x.protocolo===dia+'0001');
   assert.equal(p1.atendente,'Carla Teste');assert.equal(p1.contato,'Contato Fictício A');assert.equal(p1.recebidas,1);assert.equal(p1.enviadas,1);assert.deepEqual(p1.participantesNomes,['Carla Teste']);
-  assert.ok(h.items.some(x=>x.conversa==='b'&&x.situacao==='fila'&&x.protocolo===null));
+  assert.ok(h.items.some(x=>x.conversa==='b'&&x.situacao==='fila'&&x.protocolo===dia+'0003'));
   assert.deepEqual((await t.expect('other','atendimentos')).items.map(x=>x.conversa),['b'],'escopo: Davi não vê o cliente A');
   // filtros: protocolo, número, contato, atendente, situação, período
   assert.equal((await t.expect('admin','atendimentos?protocolo='+dia+'0002')).items.length,1);
@@ -69,7 +69,8 @@ test('Protocolo ao encerrar, Histórico com filtros, "Agora" por atendente e edi
   assert.equal((await t.expect('admin','atendimentos?contato=fict%C3%ADcio%20a&situacao=encerrados')).items.length,2);
   assert.equal((await t.expect('admin','atendimentos?atendente=sup&situacao=encerrados')).items.length,0);
   assert.equal((await t.expect('admin','atendimentos?atendente=agent&participacao=qualquer&situacao=encerrados')).items.length,2);
-  assert.equal((await t.expect('admin','atendimentos?situacao=abertos')).items.every(x=>!x.protocolo),true);
+  assert.equal((await t.expect('admin','atendimentos?situacao=abertos')).items.every(x=>/^\d{12}$/.test(x.protocolo)),true);
+  assert.deepEqual((await t.expect('admin','atendimentos?protocolo='+dia+'0003')).items.map(x=>x.conversa),['b'],'acha o chamado aberto pelo número');
   assert.equal((await t.expect('admin','atendimentos?de=2000-01-01&ate=2000-01-02')).items.length,0);
   await t.expect('admin','atendimentos?de=xx',undefined,400);
   await t.expect('admin','atendimentos?atendente=%3Cx%3E',undefined,400);

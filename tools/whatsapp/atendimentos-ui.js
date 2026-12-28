@@ -1,4 +1,5 @@
-// Histórico de atendimentos (protocolos, filtros como no Digisac, exportação) e "Agora" (cartões por atendente com
+import {pdfChamados} from './pdf-chamado.js';
+// Histórico de atendimentos (chamados, filtros como no Digisac, exportação) e "Agora" (cartões por atendente com
 // os clientes em atendimento). 27/12/2026. Todo conteúdo dinâmico entra por textContent; nada vira HTML.
 const SITUACAO={encerrado:'Encerrado',atendimento:'Em atendimento',fila:'Na fila'};
 const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato'};
@@ -9,7 +10,7 @@ const isoDia=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMont
 // célula de planilha: separador ";" (Excel em português) e sem fórmula escondida (=, +, -, @ no começo)
 export function celulaCsv(v){let s=v==null?'':String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return /[";\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 export function csvAtendimentos(items,phoneBr){
- const cab=['Protocolo','Situação','Contato','Número','Setor','Atendente','Participantes','Aberto em','Encerrado em','Duração','Mensagens recebidas','Mensagens enviadas','Encerrado por'];
+ const cab=['Chamado','Situação','Contato','Número','Setor','Atendente','Participantes','Aberto em','Encerrado em','Duração','Mensagens recebidas','Mensagens enviadas','Encerrado por'];
  const linhas=items.map(x=>[x.protocolo||'',SITUACAO[x.situacao]||x.situacao,x.contato||'',phoneBr(x.numero),x.setor||'',x.atendente||'',(x.participantesNomes||[]).join(', '),
   dataHora(x.aberto),dataHora(x.encerrado),duracao(x.aberto,x.encerrado),x.recebidas??'',x.enviadas??'',x.encerradoPor||'']);
  return '\ufeff'+[cab,...linhas].map(l=>l.map(celulaCsv).join(';')).join('\r\n');
@@ -41,7 +42,7 @@ export function createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,t
   try{
    const r=await api(consulta());ultimos=r.items||[];
    $('haResumo').textContent=ultimos.length?(ultimos.length+(ultimos.length===1?' atendimento':' atendimentos')+(r.mais?' (mostrando os '+r.limite+' primeiros; refine os filtros)':'')):'Nenhum atendimento com esses filtros.';
-   $('haExportar').disabled=!ultimos.length;desenhar();
+   $('haExportar').disabled=$('haPdf').disabled=!ultimos.length;desenhar();
   }catch(e){$('haResumo').textContent='';setStatus(e.message,true);}
   finally{buscando=false;$('haBuscar').disabled=false;}
  }
@@ -49,7 +50,7 @@ export function createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,t
   const alvo=$('haLista');
   if(!ultimos.length){alvo.replaceChildren(el('p','ha-vazio suave','Escolha os filtros e toque em Buscar.'));return;}
   const tab=el('table','ha-tabela'),cab=el('tr');
-  for(const h of ['Protocolo','Situação','Contato','Número','Setor','Atendente','Aberto em','Encerrado em','Duração'])cab.append(el('th','',h));
+  for(const h of ['Chamado','Situação','Contato','Número','Setor','Atendente','Aberto em','Encerrado em','Duração',''])cab.append(el('th','',h));
   const thead=el('thead');thead.append(cab);const tb=el('tbody');
   for(const x of ultimos){
    const tr=el('tr','ha-linha');tr.tabIndex=0;tr.title='Abrir a conversa';
@@ -57,11 +58,25 @@ export function createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,t
    const quem=el('td','ha-contato');quem.append(el('strong','',x.contato||'Sem nome'));if(x.simulado)quem.append(el('small','ha-sim','simulado'));
    const at=el('td');at.append(el('span','',x.atendente||'—'));if((x.participantesNomes||[]).length>1)at.append(el('small','ha-part','com '+x.participantesNomes.filter(n=>n!==x.atendente).join(', ')));
    tr.append(td(x.protocolo||'—','ha-proto'),sit,quem,td(phoneBr(x.numero),'ha-num'),td(x.setor||'—'),at,td(dataHora(x.aberto)),td(dataHora(x.encerrado)||'—'),td(duracao(x.aberto,x.encerrado)||'—'));
+   const pd=el('td','ha-pdf');if(x.protocolo){const b=el('button','btn-borda pequeno');b.type='button';b.title='Baixar o chamado '+x.protocolo+' em PDF';b.setAttribute('aria-label',b.title);b.append(icon('baixar'),'PDF');
+    b.addEventListener('click',async e=>{e.stopPropagation();b.disabled=true;await baixarPdf([x]);b.disabled=false;});b.addEventListener('keydown',e=>e.stopPropagation());pd.append(b);}tr.append(pd);
    const ir=()=>{$('histAt').close();abrir(x.conversa);};
    tr.addEventListener('click',ir);tr.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ir();}});
    tb.append(tr);
   }
   tab.append(thead,tb);const caixa=el('div','ha-rolagem');caixa.append(tab);alvo.replaceChildren(caixa);
+ }
+ const PDF_MAX=60;
+ async function baixarPdf(itens){
+  const l=itens.filter(x=>x.protocolo);if(!l.length)return;
+  if(l.length>PDF_MAX){setStatus('São '+l.length+' chamados. O PDF junta até '+PDF_MAX+' por vez: diminua o período ou use os filtros.',true);return;}
+  try{
+   const todos=[];for(const x of l){if(l.length>1)$('haResumo').textContent='Preparando PDF: '+(todos.length+1)+' de '+l.length+'…';todos.push(await api('/api/atendimentos/chamado?numero='+x.protocolo));}
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pdfChamados(todos,phoneBr)],{type:'application/pdf'}));
+   a.download=l.length===1?'chamado-'+l[0].protocolo+'.pdf':'chamados-fb-sac-'+isoDia(Date.now())+'.pdf';document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+   setStatus(l.length===1?'PDF do chamado '+l[0].protocolo+' baixado.':'PDF com '+l.length+' chamados baixado.');
+  }catch(e){setStatus(e.message,true);}
+  finally{if(l.length>1)$('haResumo').textContent=ultimos.length+' atendimentos';}
  }
  function exportar(){
   if(!ultimos.length)return;
@@ -116,6 +131,7 @@ export function createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,t
   $('haForm').addEventListener('submit',e=>{e.preventDefault();buscar();});
   $('haLimpar').addEventListener('click',()=>{padrao();buscar();});
   $('haExportar').addEventListener('click',exportar);
+  $('haPdf').addEventListener('click',async()=>{$('haPdf').disabled=true;await baixarPdf(ultimos);$('haPdf').disabled=!ultimos.length;});
  }
  return {bind,abrirHistorico,abrirAgora,preencherSelects};
 }

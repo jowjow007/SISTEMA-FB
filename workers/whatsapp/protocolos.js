@@ -1,5 +1,6 @@
-// Protocolo e histórico de atendimentos (27/12/2026). Cada atendimento encerrado ("Resolver") ganha um
-// número de protocolo (AAAAMMDD + sequência do dia, horário de Brasília) e entra no Histórico, que filtra
+// Chamados e histórico de atendimentos (27/12/2026). Desde 28/12/2026 o número do chamado (AAAAMMDD + sequência do dia
+// em que a conversa começou, horário de Brasília) nasce com a conversa e vale até alguém clicar em Encerrar; se o cliente
+// escrever de novo depois disso, começa outro chamado. O encerrado entra no Histórico, que filtra
 // por período, situação, setor, atendente, contato, número e protocolo (como o histórico do Digisac) e
 // pode ser exportado. "Agora" mostra, por atendente, os atendimentos em aberto de cada pessoa da equipe.
 // Tudo respeita o mesmo escopo da caixa de entrada (scope de auth.js). Tabelas criadas aqui, como nos
@@ -21,6 +22,8 @@ export async function ensureProtocols(db){
   stmt(db,'CREATE INDEX IF NOT EXISTS wa_protocols_closed ON wa_protocols(closed_at)'),
   stmt(db,'CREATE INDEX IF NOT EXISTS wa_protocols_conv ON wa_protocols(conversation_id,closed_at)'),
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_protocol_seq (day TEXT PRIMARY KEY, n INTEGER NOT NULL)'),
+  // chamado em andamento de cada conversa aberta (sai daqui quando é encerrado)
+  stmt(db,'CREATE TABLE IF NOT EXISTS wa_protocol_open (conversation_id TEXT PRIMARY KEY, protocol TEXT NOT NULL UNIQUE, opened_at INTEGER NOT NULL)'),
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_presence (uid TEXT PRIMARY KEY, seen_at INTEGER NOT NULL)')
  ]);
  ready=db;
@@ -31,7 +34,30 @@ async function nomes(db,uids){
  const out={};for(const uid of new Set(uids.filter(Boolean))){out[uid]=(await stmt(db,'SELECT name FROM wa_team WHERE uid=?',uid).first())?.name||'Equipe';}
  return out;
 }
-// Chamado quando a conversa passa a "resolvida": grava o protocolo do atendimento que termina agora.
+// Dá número a uma conversa aberta que ainda não tem (idempotente: a primeira gravação vale).
+async function abrirChamado(db,id){
+ const ja=await stmt(db,'SELECT protocol,opened_at FROM wa_protocol_open WHERE conversation_id=?',id).first();if(ja)return ja;
+ const t=now(),desde=(await stmt(db,'SELECT max(closed_at) AS t FROM wa_protocols WHERE conversation_id=?',id).first())?.t||0;
+ const ini=(await stmt(db,"SELECT min(created_at) AS t FROM wa_messages WHERE conversation_id=? AND created_at>? AND coalesce(status,'')<>'historico'",id,desde).first())?.t||t;
+ const dia=diaBrasilia(ini);
+ const seq=await stmt(db,'INSERT INTO wa_protocol_seq(day,n) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET n=n+1 RETURNING n',dia).first();
+ await stmt(db,'INSERT OR IGNORE INTO wa_protocol_open VALUES (?,?,?)',id,dia+String(seq.n).padStart(4,'0'),ini).run();
+ return stmt(db,'SELECT protocol,opened_at FROM wa_protocol_open WHERE conversation_id=?',id).first();
+}
+// Conversas abertas sem número (as que já existiam, as reabertas e as novas). Com id, só aquela conversa.
+export async function numerarAbertos(db,id=null){
+ await ensureProtocols(db);
+ const rows=(await stmt(db,`SELECT c.id FROM wa_conversations c LEFT JOIN wa_protocol_open o ON o.conversation_id=c.id
+  WHERE c.status<>'resolved' AND o.conversation_id IS NULL AND (? IS NULL OR c.id=?) ORDER BY c.updated_at LIMIT 50`,id,id).all()).results;
+ for(const r of rows)await abrirChamado(db,r.id);
+}
+// Número para a tela da conversa: o que está em andamento ou o último encerrado.
+export async function chamadoDe(db,c){
+ await ensureProtocols(db);
+ if(c.status!=='resolved'){await numerarAbertos(db,c.id);const o=await stmt(db,'SELECT protocol FROM wa_protocol_open WHERE conversation_id=?',c.id).first();return o?{numero:o.protocol,aberto:true}:null;}
+ const p=await stmt(db,'SELECT protocol FROM wa_protocols WHERE conversation_id=? ORDER BY closed_at DESC LIMIT 1',c.id).first();return p?{numero:p.protocol,aberto:false}:null;
+}
+// Chamado quando a conversa é encerrada: grava o protocolo do atendimento que termina agora.
 export async function closeProtocol(db,u,c){
  await ensureProtocols(db);
  const t=now();
@@ -45,14 +71,13 @@ export async function closeProtocol(db,u,c){
  const nm=await nomes(db,[...participantes,u.uid]);
  const ct=await stmt(db,'SELECT name,phone FROM wa_contacts WHERE id=?',c.contact_id).first()||{};
  const dep=c.department_id?await stmt(db,'SELECT name FROM wa_departments WHERE id=?',c.department_id).first():null;
- const dia=diaBrasilia(t);
- const seq=await stmt(db,'INSERT INTO wa_protocol_seq(day,n) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET n=n+1 RETURNING n',dia).first();
- const protocolo=dia+String(seq.n).padStart(4,'0');
+ const protocolo=(await abrirChamado(db,c.id)).protocol;
  await db.batch([
   stmt(db,'INSERT INTO wa_protocols VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',protocolo,c.id,ct.name||null,ct.phone||null,c.phone_number_id||null,
    c.department_id||null,dep?.name||null,atendente,nm[atendente]||null,JSON.stringify(participantes),msgs?.ini||desde||c.updated_at||t,t,u.uid,nm[u.uid]||null,
    Number(msgs?.e||0),Number(msgs?.s||0)),
-  stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),c.id,u.uid,'Atendimento encerrado · protocolo '+protocolo,t)
+  stmt(db,'DELETE FROM wa_protocol_open WHERE conversation_id=?',c.id),
+  stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),c.id,u.uid,'Atendimento encerrado · chamado '+protocolo,t)
  ]);
  return protocolo;
 }
@@ -93,23 +118,42 @@ async function encerrados(db,u,f){
 }
 function safeJson(s){try{const v=JSON.parse(s);return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}}
 async function abertos(db,u,f){
- if(f.protocolo)return [];
- const rows=(await stmt(db,`SELECT * FROM (SELECT c.id,c.status,c.assigned_uid,c.department_id,c.phone_number_id,c.updated_at,ct.name,ct.phone,d.name AS dep,tm.name AS att,
+ const rows=(await stmt(db,`SELECT * FROM (SELECT c.id,c.status,c.assigned_uid,c.department_id,c.phone_number_id,c.updated_at,ct.name,ct.phone,d.name AS dep,tm.name AS att,o.protocol,
    coalesce((SELECT min(m.created_at) FROM wa_messages m WHERE m.conversation_id=c.id AND coalesce(m.status,'')<>'historico'
     AND m.created_at>coalesce((SELECT max(x.closed_at) FROM wa_protocols x WHERE x.conversation_id=c.id),0)),c.updated_at) AS ini
   FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_departments d ON d.id=c.department_id LEFT JOIN wa_team tm ON tm.uid=c.assigned_uid
-  WHERE ${scope(u)} AND c.status<>'resolved' AND (?='' OR c.department_id=?)
+  LEFT JOIN wa_protocol_open o ON o.conversation_id=c.id
+  WHERE ${scope(u)} AND c.status<>'resolved' AND (?='' OR instr(coalesce(o.protocol,''),?)>0) AND (?='' OR c.department_id=?)
   AND (?='' OR c.assigned_uid=? OR (?='qualquer' AND EXISTS(SELECT 1 FROM wa_messages y WHERE y.conversation_id=c.id AND y.direction='out' AND y.author_uid=?)))
   AND (?='' OR instr(lower(ct.name),lower(?))>0) AND (?='' OR instr(ct.phone,?)>0)) q
-  WHERE (? IS NULL OR q.ini>=?) AND (? IS NULL OR q.ini<=?) ORDER BY q.ini ${f.ordem==='antigos'?'ASC':'DESC'} LIMIT ?`,...scopeArgs(u),f.setor,f.setor,
+  WHERE (? IS NULL OR q.ini>=?) AND (? IS NULL OR q.ini<=?) ORDER BY q.ini ${f.ordem==='antigos'?'ASC':'DESC'} LIMIT ?`,...scopeArgs(u),f.protocolo,f.protocolo,f.setor,f.setor,
   f.atendente,f.atendente,f.participacao,f.atendente,f.contato,f.contato,f.numero,f.numero,f.de,f.de,f.ate,f.ate,f.limite).all()).results;
- return rows.map(r=>({protocolo:null,situacao:r.assigned_uid?'atendimento':'fila',conversa:r.id,contato:r.name,numero:r.phone,simulado:r.phone_number_id===SIMULATOR,
+ return rows.map(r=>({protocolo:r.protocol||null,situacao:r.assigned_uid?'atendimento':'fila',conversa:r.id,contato:r.name,numero:r.phone,simulado:r.phone_number_id===SIMULATOR,
   setor:r.dep,setorId:r.department_id,atendente:r.att,atendenteUid:r.assigned_uid,participantes:r.assigned_uid?[r.assigned_uid]:[],aberto:r.ini,encerrado:null,encerradoPor:null}));
+}
+// Um chamado inteiro, para o PDF: dados e mensagens do período dele. Notas internas não entram; mensagem apagada vai sem o texto.
+async function chamadoCompleto(db,u,numero){
+ if(!/^\d{12,16}$/.test(numero))return null;
+ const f={de:null,ate:null,tipo:'abertura',setor:'',atendente:'',participacao:'ultimo',contato:'',numero:'',protocolo:numero,ordem:'recentes',limite:50};
+ const x=[...await encerrados(db,u,f),...await abertos(db,u,f)].find(i=>i.protocolo===numero);if(!x)return null;
+ const desde=(await stmt(db,'SELECT max(closed_at) AS t FROM wa_protocols WHERE conversation_id=? AND closed_at<?',x.conversa,x.encerrado||now()+1).first())?.t||0;
+ const rows=(await stmt(db,`SELECT m.direction,m.kind,m.body,m.created_at,m.status,m.author_uid,w.filename,z.hidden_at,z.forwarded FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id
+  LEFT JOIN wa_msg_meta z ON z.message_id=m.id WHERE m.conversation_id=? AND m.created_at>? AND m.created_at<=? AND coalesce(m.status,'')<>'historico'
+  ORDER BY m.created_at,m.id LIMIT 3001`,x.conversa,desde,x.encerrado||now()).all()).results;
+ const nm=await nomes(db,[...x.participantes,...rows.map(r=>r.author_uid).filter(a=>a&&a!=='ia')]);
+ if(x.simulado&&x.numero)x.numero=String(x.numero).replace(/^sim:/,'');
+ return {...x,participantesNomes:x.participantes.map(id=>nm[id]||'Equipe'),cortado:rows.length>3000,mensagens:rows.slice(0,3000).map(r=>({entrada:r.direction==='in',em:r.created_at,
+  autor:r.direction==='in'?null:r.author_uid==='ia'?'Assistente virtual':nm[r.author_uid]||'Equipe',tipo:r.hidden_at?'text':r.kind,texto:r.hidden_at?'':r.body||'',arquivo:r.hidden_at?null:r.filename||null,
+  apagada:!!r.hidden_at,encaminhada:!!r.forwarded,falhou:r.status==='failed'}))};
 }
 export async function protocolosApi(req,env,u,p){
  const db=env.DB,url=new URL(req.url);
  await ensureProtocols(db);
  if(req.method!=='GET')return error('Método não permitido',405);
+ if(p==='/api/atendimentos/chamado'){
+  const x=await chamadoCompleto(db,u,url.searchParams.get('numero')||'');return x?response(x):error('Chamado não encontrado',404);
+ }
+ await numerarAbertos(db);
  if(p==='/api/atendimentos'){
   const f=filtros(url);if(f.erro)return error(f.erro);
   let items=[];
@@ -127,9 +171,10 @@ export async function protocolosApi(req,env,u,p){
   const equipe=(await stmt(db,`SELECT a.uid,a.role,coalesce(tm.name,a.uid) AS name,pr.seen_at FROM wa_access a LEFT JOIN wa_team tm ON tm.uid=a.uid
    LEFT JOIN wa_presence pr ON pr.uid=a.uid WHERE a.active=1 ORDER BY lower(coalesce(tm.name,a.uid))`).all()).results;
   const convs=(await stmt(db,`SELECT c.id,c.status,c.assigned_uid,c.department_id,c.phone_number_id,c.updated_at,ct.name,ct.phone,
-    lm.body AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at
+    CASE WHEN lx.hidden_at IS NULL THEN lm.body ELSE 'Mensagem apagada' END AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at
    FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
    LEFT JOIN wa_messages lm ON lm.id=(SELECT y.id FROM wa_messages y WHERE y.conversation_id=c.id ORDER BY y.created_at DESC,y.id DESC LIMIT 1)
+   LEFT JOIN wa_msg_meta lx ON lx.message_id=lm.id
    WHERE ${scope(u)} AND c.status<>'resolved' ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 500`,...scopeArgs(u)).all()).results
    .map(r=>({id:r.id,contato:r.name,numero:r.phone_number_id===SIMULATOR?String(r.phone).replace(/^sim:/,''):r.phone,setorId:r.department_id,atendenteUid:r.assigned_uid,
     ultima:r.last_body?String(r.last_body).slice(0,140):null,ultimaTipo:r.last_kind,ultimaDir:r.last_dir,ultimaEm:r.last_at||r.updated_at}));

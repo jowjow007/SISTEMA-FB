@@ -95,7 +95,7 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
   const r=await reserve(db,env,u,c,requestId,'text',body);if(r.error)return r;
   const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',r.mid).first();
-  return finish(db,u,r.mid,await post(env,textPayload(r.c.phone,sent.body),fetcher),'test_send');
+  return finish(db,u,r.mid,await post(env,textPayload(r.c.phone,sent.body,input?.replyTo),fetcher),'test_send');
 }
 // Virtual assistant (ai-auto.js): same allowlist, real inbound and 24 h window as a person, plus
 // atomically: nobody took the conversation, the trigger is still the latest client message, nobody from
