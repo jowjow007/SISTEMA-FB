@@ -260,8 +260,10 @@ def main():
                 caso('FB SAC: sem a moldura cinza de dentro e com menos margem', pl['borda'] == '0px' and 'gradient' not in pl['fundo'] and int(float(pl['pad'][:-2])) <= 10, pl)
                 foto(pa, 'v420-06-fbsac')
                 n = fs.evaluate("(() => { const n = document.getElementById('numeroSac'); return n ? Array.from(n.querySelectorAll('button')).map(b => b.textContent.trim() + (b.classList.contains('ativo') ? '*' : '')) : null; })()")
-                caso('FB SAC: botão Cobrança | Atendimento (Cobrança aceso)', n == ['Cobrança*', 'Atendimento'], n)
-                fs.click('#numeroSac button[data-num="atendimento"]'); fs.wait_for_timeout(600)
+                # 28/12/2026: Cobrança passou a se chamar Financeiro
+                caso('FB SAC: botão Financeiro | Atendimento (Financeiro aceso)', n == ['Financeiro*', 'Atendimento'], n)
+                # 28/12/2026: no portal o Financeiro | Atendimento fica no cabeçalho (o topo da página fica escondido)
+                pa.evaluate("document.querySelector('#gl-cab .gl-ext-num [role=tab][data-n=\"1\"]').click()"); fs.wait_for_timeout(900)
                 at = fs.evaluate("({ fora: !document.getElementById('numeroFora').hidden, inbox: !document.getElementById('inbox').hidden, con: document.getElementById('conexao').textContent })")
                 caso('FB SAC: Atendimento mostra "ainda não ligado" no lugar da caixa', at == {'fora': True, 'inbox': False, 'con': 'Atendimento · ainda no Digisac'}, at)
                 foto(pa, 'v420-07-fbsac-atendimento')

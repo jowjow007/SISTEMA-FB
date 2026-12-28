@@ -65,9 +65,17 @@
     },
     // FB SAC (27/12/2026): o menu da tela (WhatsApp, Respostas rápidas, Painel gerencial, Operações, Laboratório de IA) à frente do
     // título, na pílula igual à chave do tema; cada botão é o da própria tela (abre a mesma janela, com as mesmas permissões)
+    // 28/12/2026: o topo inteiro da página sobe para o cabeçalho do portal (a caixa de conversas começa logo abaixo do título):
+    // ☰ (abre aqui fora o mesmo menu da página), Respostas rápidas, Histórico e Agora na pílula; Financeiro | Atendimento e o +
+    // (novo contato) colados à direita; a situação da conexão pequena embaixo do título
     'fb-sac': {
-      estilo: 'pilula', naLinha: true, ocultar: '#navSac',
-      abas: function (d) { return todos(d, '#navSac > button').filter(liberado).map(function (b) { return { el: b, ativo: ativo(b) }; }); }
+      estilo: 'pilula', naLinha: true, ocultar: '.topo', sob: '#conexao', numeros: '#numeroSac > button[data-num]', mais: '#novoContato',
+      menu: function (d) { return todos(d, '#menuSac [data-mi]').filter(function (b) { return !b.hidden && !b.disabled; }); },
+      abas: function (d) {
+        return todos(d, '#navSac > button').filter(liberado).map(function (b) {
+          return b.id === 'menuSacBt' ? { el: b, ativo: ativo(b), soIcone: true, menu: true, so: function () { MENU.alternar(); } } : { el: b, ativo: ativo(b) };
+        });
+      }
     },
     // Assinaturas Digitais (27/12/2026): testar a conexão e a situação (ok ou não) à frente do título
     'zapsign-teste': { acoes: '#bt-plano', estado: '#st-conexao', naLinha: true, comDesativado: true },
@@ -232,7 +240,7 @@
     });
   }
   function ler() {
-    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false, compacta: false };
+    var q = quadroAtivo(); var it = { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: q, estado: null, naLinha: false, pilula: false, compacta: false, sob: null, nums: [], mais: null, menu: null };
     if (!q || !q.cfg) return it;
     var d = q.doc, c = q.cfg;
     if (c.ocultarSempre) todos(d, c.ocultarSempre).forEach(function (x) { x.classList.add('gl-sumir-casca'); });
@@ -255,6 +263,11 @@
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
     it.extras = c.extras || [];
     it.icoAcoes = c.icoAcoes || {};
+    // sob = situação pequena embaixo do título; numeros = segunda pílula à direita; mais = botão redondo à direita; menu = itens do ☰
+    if (c.sob) { var sb = d.querySelector(c.sob); if (sb && (sb.textContent || '').trim()) it.sob = { txt: sb.textContent.trim(), st: sb.getAttribute('data-st') || '' }; }
+    if (c.numeros) it.nums = todos(d, c.numeros).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b), cor: b.getAttribute('data-cor') || '' }; });
+    if (c.mais) { var mx = d.querySelector(c.mais); if (mx && liberado(mx)) it.mais = mx; }
+    if (c.menu) it.menu = c.menu(d);
     return it;
   }
 
@@ -275,7 +288,8 @@
   }
   function sinal(it) {
     return JSON.stringify([it.pilula, it.compacta, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo, !!a.sep]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
-      it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; })]);
+      it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; }),
+      it.sob || 0, (it.nums || []).map(function (a) { return [rotulo(a.el), a.ativo, a.cor]; }), it.mais ? rotulo(it.mais) : 0, it.abas.map(function (a) { return !!a.soIcone; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
   function desenhar(it, cx, st) {
@@ -296,8 +310,9 @@
       h += '<div class="gl-ext-abas' + (it.pilula ? ' gl-ext-pilula' : '') + (it.compacta ? ' gl-pil-compacta' : '') + '" role="tablist" aria-label="Seções desta página">' + (it.pilula ? '<span class="gl-pil-pol" aria-hidden="true"></span>' : '') + it.abas.map(function (a, i) {
         var ic = it.pilula ? (icDoQuadro(a.el) || icAba(a.el, rotulo(a.el))) : icAba(a.el, rotulo(a.el)), r = rotulo(a.el);
         // compacta: o nome fica no title e no aria-label (só a seção aberta mostra o nome na pílula)
-        var nome = it.compacta ? ' title="' + esc(r) + '" aria-label="' + esc(r) + '"' : '';
-        return (a.sep && i ? '<span class="gl-pil-sep" aria-hidden="true"></span>' : '') + '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + (a.pend ? ' gl-pil-pend' : '') + '"' + nome + '>' + ic + '<span>' + esc(r) + '</span></button>';
+        var nome = it.compacta || a.soIcone ? ' title="' + esc(r) + '" aria-label="' + esc(r) + '"' : '';
+        if (a.menu) nome += ' aria-haspopup="menu" aria-expanded="' + MENU.aberto() + '" data-menu="1"';
+        return (a.sep && i ? '<span class="gl-pil-sep" aria-hidden="true"></span>' : '') + '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + (a.pend ? ' gl-pil-pend' : '') + '"' + nome + '>' + ic + (a.soIcone ? '' : '<span>' + esc(r) + '</span>') + '</button>';
       }).join('') + it.extras.map(function (x, i) {
         return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + icAba(null, x.rot) + '<span>' + esc(x.rot) + '</span>' + (x.icone ? IC(x.icone, 'gl-ext-seta') : '') + '</a>';
       }).join('') + '</div>';
@@ -311,6 +326,16 @@
       var ics = { ok: 'circle-check', erro: 'circle-alert', espera: 'loader-circle' };
       h += '<span class="gl-ext-estado" data-st="' + esc(it.estado.st) + '" role="status"' + (it.estado.tit ? ' title="' + esc(it.estado.tit) + '"' : '') + '>' + (ics[it.estado.st] ? IC(ics[it.estado.st]) : '') + '<span>' + esc(it.estado.txt) + '</span></span>';
     }
+    if ((it.nums && it.nums.length > 1) || it.mais) {
+      var nAt = (it.nums || []).filter(function (a) { return a.ativo; })[0];
+      h += '<div class="gl-ext-dir">';
+      if (it.nums && it.nums.length > 1) h += '<div class="gl-ext-abas gl-ext-pilula gl-ext-num" role="tablist" aria-label="Número do WhatsApp" data-cor="' + esc(nAt ? nAt.cor : '') + '"><span class="gl-pil-pol" aria-hidden="true"></span>' + it.nums.map(function (a, i) {
+        return '<button type="button" role="tab" data-n="' + i + '" data-cor="' + esc(a.cor) + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '" title="' + esc(a.el.getAttribute('title') || '') + '">' + icDoQuadro(a.el) + '<span>' + esc(rotulo(a.el)) + '</span></button>';
+      }).join('') + '</div>';
+      if (it.mais) h += '<button type="button" class="gl-ext-mais" data-m="1" title="' + esc(it.mais.getAttribute('title') || rotulo(it.mais)) + '" aria-label="' + esc(it.mais.getAttribute('aria-label') || rotulo(it.mais)) + '">' + IC('plus') + '</button>';
+      h += '</div>';
+    }
+    if (st === E) sobTitulo(it.sob);
     var polAntes = st.pol;
     cx.innerHTML = h;
     cx.classList.toggle('on', !!h);
@@ -327,17 +352,75 @@
   // cabeçalho, parte de onde estava e vai até a nova opção.
   function polegar(de, cx, st) {
     if (cx === undefined) cx = caixa(); st = st || E; if (!cx) return;
-    var ab = cx.querySelector('.gl-ext-pilula'), pol = ab && ab.querySelector('.gl-pil-pol'); if (!pol) { st.pol = null; return; }
-    var at = ab.querySelector('[role=tab].active');
-    if (!at) { pol.style.opacity = '0'; st.pol = null; return; }
-    var alvo = { x: at.offsetLeft, w: at.offsetWidth };
-    var por = function (v) { pol.style.transform = 'translateX(' + v.x + 'px)'; pol.style.width = v.w + 'px'; };
-    pol.style.opacity = '1';
-    if (de && (de.x !== alvo.x || de.w !== alvo.w)) {
-      pol.style.transition = 'none'; por(de); void pol.offsetWidth; pol.style.transition = ''; por(alvo);
-    } else { pol.style.transition = 'none'; por(alvo); void pol.offsetWidth; pol.style.transition = ''; }
-    st.pol = alvo;
+    // 28/12/2026: pode haver mais de uma pílula (FB SAC: seções e Financeiro | Atendimento); cada uma guarda a sua posição
+    var novo = [];
+    Array.prototype.forEach.call(cx.querySelectorAll('.gl-ext-pilula'), function (ab, k) {
+      var pol = ab.querySelector(':scope > .gl-pil-pol'); if (!pol) { novo.push(null); return; }
+      var at = ab.querySelector(':scope > [role=tab].active');
+      if (!at) { pol.style.opacity = '0'; novo.push(null); return; }
+      var alvo = { x: at.offsetLeft, w: at.offsetWidth }, d0 = de && de[k];
+      var por = function (v) { pol.style.transform = 'translateX(' + v.x + 'px)'; pol.style.width = v.w + 'px'; };
+      pol.style.opacity = '1';
+      if (d0 && (d0.x !== alvo.x || d0.w !== alvo.w)) {
+        pol.style.transition = 'none'; por(d0); void pol.offsetWidth; pol.style.transition = ''; por(alvo);
+      } else { pol.style.transition = 'none'; por(alvo); void pol.offsetWidth; pol.style.transition = ''; }
+      novo.push(alvo);
+    });
+    st.pol = novo.length ? novo : null;
   }
+  // situação pequena embaixo do título (FB SAC: "Conectado · API oficial da Meta"), lida da página (texto + data-st)
+  function sobTitulo(s) {
+    var el = $('gl-cab-sub'), cab = $('gl-cab');
+    if (!s || !s.txt) { if (el) el.parentNode.removeChild(el); if (cab) cab.classList.remove('gl-com-sub'); return; }
+    if (!el) { var h1 = $('gl-cab-tit'); if (!h1 || !h1.parentNode) return; el = document.createElement('div'); el.id = 'gl-cab-sub'; el.className = 'gl-cab-sub'; el.setAttribute('role', 'status'); h1.parentNode.insertBefore(el, h1.nextSibling); }
+    el.setAttribute('data-st', s.st); if (el.textContent !== s.txt) el.textContent = s.txt;
+    if (cab) cab.classList.add('gl-com-sub');
+  }
+  // menu de três tracinhos (FB SAC, 28/12/2026): a página tem o próprio menu, escondido junto com o topo dela. Aqui fora ele
+  // abre embaixo do ☰ do cabeçalho com os mesmos itens, e cada item clica o botão real da página (mesmas permissões e janelas).
+  var MENU = (function () {
+    var el = null, itens = [], timer = 0;
+    var botao = function () { return document.querySelector('#gl-cab-ext [data-menu]'); };
+    var aberto = function () { return !!(el && el.classList.contains('aberto')); };
+    function fechar(foco) {
+      if (!aberto()) return;
+      el.classList.remove('aberto'); el.classList.add('saindo');
+      var b = botao(); if (b) b.setAttribute('aria-expanded', 'false');
+      clearTimeout(timer); timer = setTimeout(function () { if (!aberto()) { el.hidden = true; el.classList.remove('saindo'); } }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150);
+      if (foco && b) b.focus();
+    }
+    function ligar() {
+      el.addEventListener('click', function (ev) {
+        var t = ev.target.closest('[data-mi]'); if (!t) return;
+        var x = itens[+t.dataset.mi]; fechar(false); if (x) x.click(); agendar(60); setTimeout(sincronizar, 400);
+      });
+      el.addEventListener('keydown', function (ev) {
+        var l = [].slice.call(el.querySelectorAll('[data-mi]')), i = l.indexOf(document.activeElement), k = ev.key;
+        if (k === 'Escape') { ev.preventDefault(); fechar(true); }
+        else if (k === 'Tab') fechar(false);
+        else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(k) >= 0 && l.length) {
+          ev.preventDefault(); l[k === 'Home' ? 0 : k === 'End' ? l.length - 1 : (i + (k === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus();
+        }
+      });
+      document.addEventListener('pointerdown', function (ev) { if (aberto() && !el.contains(ev.target) && !(ev.target.closest && ev.target.closest('[data-menu]'))) fechar(false); }, true);
+      window.addEventListener('blur', function () { fechar(false); });   // clique dentro da página (outro documento)
+      window.addEventListener('resize', function () { fechar(false); });
+    }
+    function abrir() {
+      var b = botao(); itens = (E.itens && E.itens.menu) || []; if (!b || !itens.length) return;
+      if (!el) { el = document.createElement('div'); el.id = 'gl-menu-ext'; el.className = 'gl-menu-ext'; el.setAttribute('role', 'menu'); el.hidden = true; document.body.appendChild(el); ligar(); }
+      el.setAttribute('aria-label', b.getAttribute('aria-label') || 'Mais opções');
+      el.innerHTML = itens.map(function (x, i) {
+        return (i && x.hasAttribute('data-sep') ? '<span class="gl-menu-sep" role="separator"></span>' : '') + '<button type="button" role="menuitem" data-mi="' + i + '">' + icDoQuadro(x) + '<span>' + esc(rotulo(x)) + '</span></button>';
+      }).join('');
+      clearTimeout(timer); el.classList.remove('saindo'); el.hidden = false;
+      var r = b.getBoundingClientRect();
+      el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - el.offsetWidth - 8)) + 'px'; el.style.top = (r.bottom + 8) + 'px';
+      void el.offsetWidth; el.classList.add('aberto'); b.setAttribute('aria-expanded', 'true');
+      var f = el.querySelector('[data-mi]'); if (f) f.focus();
+    }
+    return { alternar: function () { if (aberto()) fechar(false); else abrir(); }, fechar: fechar, aberto: aberto };
+  })();
   // modelo G: as abas de pasta ficam à direita do título; se não couberem numa linha, espremerem a descrição ou dividirem
   // o espaço com busca e botões,
   // descem para uma linha só delas, embaixo da descrição. Mede sempre a partir da posição à direita (sem vaivém).
@@ -389,6 +472,7 @@
       desenhar(it);
       if ($('gl-cab-ext2')) desenhar(vazio(), caixa2(), E2);
     }
+    if (MENU.aberto() && !(it.menu && it.menu.length && !adm)) MENU.fechar(false);
     // Sistemas ocupa a tela toda; aberto pela Administração, o cabeçalho (com a pílula) continua
     var c = $('content'), tela = !!(q && q.pasta === 'sistemas') && !adm, largo = !!(q && q.pasta === 'fb-sac');
     if (c && c.classList.contains('gl-tela-cheia') !== tela) c.classList.toggle('gl-tela-cheia', tela);
@@ -401,9 +485,11 @@
   document.addEventListener('click', function (ev) {
     var st = estadoDe(ev.target); if (!st) return;
     var it = st.itens; if (!it) return;
-    var t = ev.target.closest('[data-i],[data-a],[data-c]'); if (!t) return;
+    var t = ev.target.closest('[data-i],[data-a],[data-c],[data-n],[data-m]'); if (!t) return;
     if (t.dataset.c != null) { var ic = it.icones[+t.dataset.c]; if (ic) ic.click(); }
     else if (t.dataset.i != null) { var a = it.abas[+t.dataset.i]; if (a) { if (a.so) a.so(); else { if (a.antes) a.antes(); a.el.click(); } } }
+    else if (t.dataset.n != null) { var nb = (it.nums || [])[+t.dataset.n]; if (nb) nb.el.click(); }
+    else if (t.dataset.m != null) { if (it.mais) it.mais.click(); }
     else {
       var b = it.acoes[+t.dataset.a]; if (!b) return;
       if (t.dataset.arquivo) {   // escolher arquivos aqui (o clique é da pessoa) e entregar ao campo real da ferramenta
@@ -436,7 +522,8 @@
     ev.preventDefault();
     var j = k === 'Home' ? 0 : k === 'End' ? tabs.length - 1 : (i + (k === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     tabs[j].click();
-    setTimeout(function () { var n = cont.querySelector('[role=tab][data-i="' + j + '"]'); if (n) n.focus(); }, 200);
+    var chave = tabs[j].hasAttribute('data-n') ? 'data-n' : 'data-i', val = tabs[j].getAttribute(chave);
+    setTimeout(function () { var n = cont.querySelector('[role=tab][' + chave + '="' + val + '"]'); if (n) n.focus(); }, 200);
   }, true);
 
   function iniciar() {

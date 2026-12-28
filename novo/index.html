@@ -1243,9 +1243,9 @@
 <link rel="stylesheet" href="assets/glass/glass.css?v=13">
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
-<link rel="stylesheet" href="assets/rito/rito.css?v=12">
+<link rel="stylesheet" href="assets/rito/rito.css?v=13">
 <link rel="stylesheet" href="assets/rito/lateral.css?v=2">
-<link rel="stylesheet" href="assets/usuarios-cartoes.css?v=2">
+<link rel="stylesheet" href="assets/usuarios-cartoes.css?v=3">
 </head>
 <body>
 
@@ -1507,7 +1507,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v426</span>
+      <span class="version-tag">v427</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -5882,10 +5882,11 @@
   // sistema liga/desliga e fica pendente no cartão até "Salvar" (as mudanças sobrevivem ao redesenho da lista). A gravação é
   // a mesma do "Editar abas": liberar área restrita pede a senha e fica na auditoria; as sub-abas continuam no ajuste fino
   // (menu ⋯ › Sub-abas e áreas restritas).
-  const UC = { busca: '', filtro: 'todos', vista: 'todas', pend: {}, fotos: {}, ligado: false };
+  const UC = { busca: '', filtro: 'todos', vista: 'todas', pend: {}, fotos: {}, ligado: false, abertas: {} };   // abertas: uid|aba com as sub-abas à mostra
   try { if (localStorage.getItem('uc-vista') === 'liberadas') UC.vista = 'liberadas'; } catch(e) {}
   const UC_IC = {
     check: '<path d="M20 6 9 17l-5-5"/>',
+    seta: '<path d="m6 9 6 6 6-6"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     cadeado: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -5928,7 +5929,7 @@
       Object.keys(mud).forEach(function(id){ const i = out.indexOf(id); if (mud[id] && i < 0) out.push(id); if (!mud[id] && i >= 0) out.splice(i, 1); });
       return out;
     };
-    return { tabs: aplica(u.tabs, p.tabs), sist: aplica(u.sistemasExternos, p.sist), n: Object.keys(p.tabs).length + Object.keys(p.sist).length };
+    return { tabs: aplica(u.tabs, p.tabs), sist: aplica(u.sistemasExternos, p.sist), n: Object.keys(p.tabs).length + Object.keys(p.sist).length + Object.keys(p.subs || {}).length };
   }
   // tira do pendente o que já ficou igual ao salvo (ex.: depois de gravar, ou outra pessoa mudou o mesmo)
   function ucLimparPend(u){
@@ -5936,17 +5937,54 @@
     [['tabs', u.tabs || []], ['sist', u.sistemasExternos || []]].forEach(function(x){
       Object.keys(p[x[0]]).forEach(function(id){ if (p[x[0]][id] === (x[1].indexOf(id) !== -1)) delete p[x[0]][id]; });
     });
-    if (!Object.keys(p.tabs).length && !Object.keys(p.sist).length) delete UC.pend[u.uid];
+    Object.keys(p.subs || {}).forEach(function(id){
+      const t = tabsCatalog.find(function(x){ return x.id === id; });
+      if (!t || ucMesmas(p.subs[id], ucSubsSalvas(t, u))) delete p.subs[id];
+    });
+    if (!Object.keys(p.tabs).length && !Object.keys(p.sist).length && !Object.keys(p.subs || {}).length) delete UC.pend[u.uid];
   }
   function ucUsuario(uid){ return (usuariosAdmin || []).find(function(x){ return x.uid === uid; }) || null; }
   function ucAlternar(uid, tipo, id, valor){
     const u = ucUsuario(uid); if (!u) return;
-    const p = UC.pend[uid] = UC.pend[uid] || { tabs: {}, sist: {} };
+    const p = UC.pend[uid] = UC.pend[uid] || { tabs: {}, sist: {}, subs: {} };
     const tem = ((tipo === 'tabs' ? u.tabs : u.sistemasExternos) || []).indexOf(id) !== -1;
     const agora = Object.prototype.hasOwnProperty.call(p[tipo], id) ? p[tipo][id] : tem;
     const novo = valor === undefined ? !agora : !!valor;
     if (novo === tem) delete p[tipo][id]; else p[tipo][id] = novo;
+    // aba tirada: as sub-abas dela somem do cartão (e a escolha não salva delas é descartada)
+    if (tipo === 'tabs' && !novo) { if (p.subs) delete p.subs[id]; delete UC.abertas[uid + '|' + id]; }
     ucLimparPend(u);
+  }
+  // ---- sub-abas no cartão (28/12/2026): ao liberar uma aba que tem sub-abas, elas aparecem logo abaixo para escolher
+  // salvas: sem escolha gravada, todas as comuns (as restritas nunca por padrão) — mesma regra de subabaPermitida
+  function ucSubsSalvas(t, u){
+    const salvas = (u.subtabs || {})[t.id];
+    return (t.subtabs || []).filter(function(s){
+      if (subabaRestrita(t.id, s.id)) return (salvas || []).indexOf(s.id) !== -1;
+      return !salvas || salvas.indexOf(s.id) !== -1;
+    }).map(function(s){ return s.id; });
+  }
+  function ucSubsEfetivas(t, u, p){ const ps = p && p.subs && p.subs[t.id]; return ps ? ps.slice() : ucSubsSalvas(t, u); }
+  function ucMesmas(a, b){ return a.length === b.length && a.every(function(x){ return b.indexOf(x) !== -1; }); }
+  function ucAlternarSub(uid, tabId, subId){
+    const u = ucUsuario(uid), t = tabsCatalog.find(function(x){ return x.id === tabId; });
+    if (!u || !t || !(t.subtabs || []).some(function(s){ return s.id === subId; })) return;
+    const p = UC.pend[uid] = UC.pend[uid] || { tabs: {}, sist: {}, subs: {} }; p.subs = p.subs || {};
+    const atual = ucSubsEfetivas(t, u, p), i = atual.indexOf(subId);
+    if (i >= 0) atual.splice(i, 1); else atual.push(subId);
+    p.subs[tabId] = t.subtabs.map(function(s){ return s.id; }).filter(function(id){ return atual.indexOf(id) !== -1; });   // na ordem do cadastro
+    ucLimparPend(u);
+  }
+  function ucPainelSubs(t, u, p){
+    const ef = ucSubsEfetivas(t, u, p), salvas = ucSubsSalvas(t, u), nome = ucNomeAba(t);
+    return '<div class="uc-subs" data-tab="' + escapeHtml(t.id) + '" role="group" aria-label="Sub-abas de ' + escapeHtml(nome) + '">'
+      + '<div class="uc-subs-cab"><span>Sub-abas de <b>' + escapeHtml(nome) + '</b></span><em>' + ef.length + ' de ' + t.subtabs.length + ' liberadas</em></div><div class="uc-chips">'
+      + t.subtabs.map(function(s){
+        const on = ef.indexOf(s.id) !== -1, mudou = on !== (salvas.indexOf(s.id) !== -1), restr = subabaRestrita(t.id, s.id);
+        const dica = (on ? 'Liberada' : 'Não liberada') + (mudou ? ' (ainda não salvo)' : '') + ' — tocar para ' + (on ? 'tirar' : 'liberar') + (restr ? '. Área restrita: liberar pede a sua senha' : '');
+        return '<button type="button" class="uc-chip uc-subchip ' + (on ? 'on' : 'off') + (mudou ? ' mudou' : '') + (restr ? ' restrita' : '') + '" data-uc="sub" data-id="' + escapeHtml(t.id) + '" data-sub="' + escapeHtml(s.id) + '" aria-pressed="' + on + '" title="' + escapeHtml(dica) + '">'
+          + ucIc(on ? 'check' : 'plus', 'uc-chip-ic') + '<span>' + escapeHtml(s.label || s.id) + '</span>' + (restr ? ucIc('cadeado', 'uc-chip-cad') : '') + '</button>';
+      }).join('') + '</div></div>';
   }
   // foto do perfil (perfis/{uid}); sem foto, iniciais como nos Contatos
   const UC_FOTO_OK = /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+\/=]+$/;
@@ -5980,27 +6018,26 @@
     return '<svg class="uc-anel" viewBox="0 0 36 36" aria-hidden="true"><circle class="fundo" cx="18" cy="18" r="15"/><circle class="valor" cx="18" cy="18" r="15" stroke-dasharray="' + v.toFixed(2) + ' ' + c + '"/></svg>';
   }
   // sub-abas liberadas da aba (sem escolha salva: todas as comuns; as restritas só com liberação explícita)
-  function ucSubabas(t, u){
+  function ucSubabas(t, u, p){
     if (!t.subtabs || !t.subtabs.length) return null;
-    const salvas = (u.subtabs || {})[t.id];
-    const ok = t.subtabs.filter(function(s){
-      if (subabaRestrita(t.id, s.id)) return (salvas || []).indexOf(s.id) !== -1;
-      return !salvas || salvas.indexOf(s.id) !== -1;
-    }).length;
-    return { ok: ok, total: t.subtabs.length };
+    return { ok: ucSubsEfetivas(t, u, p).length, total: t.subtabs.length };
   }
   function ucChipAba(t, u, e, p){
     const on = e.tabs.indexOf(t.id) !== -1, mudou = Object.prototype.hasOwnProperty.call(p.tabs, t.id);
     const restr = abaRestrita(t.id) || !!(AREAS_RESTRITAS[t.id] && AREAS_RESTRITAS[t.id].subabas);
-    const nome = ucNomeAba(t), sub = on ? ucSubabas(t, u) : null;
+    const nome = ucNomeAba(t), sub = on ? ucSubabas(t, u, p) : null;
     let inat = false; try { inat = !!(window.__fbMenuCfg && window.__fbMenuCfg.inativa(ucPasta(t))); } catch(er) {}
     const dica = (on ? 'Liberada' : 'Não liberada') + (mudou ? ' (ainda não salvo)' : '') + ' — tocar para ' + (on ? 'tirar' : 'liberar')
       + (abaRestrita(t.id) ? '. Área restrita: liberar pede a sua senha' : '') + (inat ? '. Aba inativa no menu' : '')
-      + (sub && sub.ok < sub.total ? '. Sub-abas: ' + sub.ok + ' de ' + sub.total : '');
-    return '<button type="button" class="uc-chip ' + (on ? 'on' : 'off') + (mudou ? ' mudou' : '') + (restr ? ' restrita' : '') + (inat ? ' inativa' : '') + '" data-uc="aba" data-id="' + escapeHtml(t.id) + '" aria-pressed="' + on + '" title="' + escapeHtml(dica) + '">'
+      + (sub ? '. Sub-abas: ' + sub.ok + ' de ' + sub.total : '');
+    const chip = '<button type="button" class="uc-chip ' + (on ? 'on' : 'off') + (mudou ? ' mudou' : '') + (restr ? ' restrita' : '') + (inat ? ' inativa' : '') + '" data-uc="aba" data-id="' + escapeHtml(t.id) + '" aria-pressed="' + on + '" title="' + escapeHtml(dica) + '">'
       + ucIc(on ? 'check' : 'plus', 'uc-chip-ic') + '<span>' + escapeHtml(nome) + '</span>'
-      + (sub && sub.ok < sub.total ? '<small>' + sub.ok + '/' + sub.total + '</small>' : '')
       + (abaRestrita(t.id) ? ucIc('cadeado', 'uc-chip-cad') : '') + '</button>';
+    if (!sub) return chip;
+    // aba liberada com sub-abas: botãozinho "3/5 ▾" mostra ou esconde as sub-abas logo abaixo
+    const aberto = !!UC.abertas[u.uid + '|' + t.id], subMudou = !!(p.subs && p.subs[t.id]);
+    return '<span class="uc-par">' + chip + '<button type="button" class="uc-sub-bt' + (subMudou ? ' mudou' : '') + '" data-uc="subs" data-id="' + escapeHtml(t.id) + '" aria-expanded="' + aberto + '" title="'
+      + escapeHtml((aberto ? 'Esconder' : 'Mostrar') + ' as sub-abas de ' + nome + ' (' + sub.ok + ' de ' + sub.total + ' liberadas)') + '">' + sub.ok + '/' + sub.total + ucIc('seta') + '</button></span>';
   }
   function ucCartao(u, grupos){
     ucLimparPend(u);
@@ -6028,7 +6065,9 @@
     const linhas = grupos.map(function(g){
       const abas = soLib ? g.abas.filter(function(t){ return e.tabs.indexOf(t.id) !== -1 || Object.prototype.hasOwnProperty.call(p.tabs, t.id); }) : g.abas;
       if (!abas.length) return '';
-      return '<div class="uc-grupo"><span class="uc-grupo-rot">' + escapeHtml(g.rot) + '</span><div class="uc-chips">' + abas.map(function(t){ return ucChipAba(t, u, e, p); }).join('') + '</div></div>';
+      const paineis = abas.filter(function(t){ return e.tabs.indexOf(t.id) !== -1 && (t.subtabs || []).length && UC.abertas[u.uid + '|' + t.id]; })
+        .map(function(t){ return ucPainelSubs(t, u, p); }).join('');
+      return '<div class="uc-grupo"><span class="uc-grupo-rot">' + escapeHtml(g.rot) + '</span><div class="uc-grupo-corpo"><div class="uc-chips">' + abas.map(function(t){ return ucChipAba(t, u, e, p); }).join('') + '</div>' + paineis + '</div></div>';
     }).join('');
     const sist = cli ? '' : '<div class="uc-sec"><div class="uc-sec-cab"><span>Sistemas</span><em>' + nSist + ' de ' + SISTEMAS_EXTERNOS.length + '</em></div><div class="uc-chips">'
       + SISTEMAS_EXTERNOS.filter(function(s){ return !soLib || e.sist.indexOf(s.id) !== -1 || Object.prototype.hasOwnProperty.call(p.sist, s.id); }).map(function(s){
@@ -6105,7 +6144,7 @@
     const novo = tmp.firstChild, aberto = velho.querySelector('.uc-mais[open]');
     // quem usa o teclado continua no mesmo botão depois do redesenho
     const foco = velho.contains(document.activeElement) ? document.activeElement : null;
-    const chave = foco && foco.dataset && foco.dataset.uc ? '[data-uc="' + foco.dataset.uc + '"]' + (foco.dataset.id ? '[data-id="' + foco.dataset.id + '"]' : '') : '';
+    const chave = foco && foco.dataset && foco.dataset.uc ? '[data-uc="' + foco.dataset.uc + '"]' + (foco.dataset.id ? '[data-id="' + foco.dataset.id + '"]' : '') + (foco.dataset.sub ? '[data-sub="' + foco.dataset.sub + '"]' : '') : '';
     velho.replaceWith(novo);
     if (aberto) { const d = novo.querySelector('.uc-mais'); if (d) d.open = true; }
     if (chave) { const f = novo.querySelector(chave) || novo.querySelector('[data-uc="salvar"]'); if (f) f.focus(); }
@@ -6115,11 +6154,13 @@
     const u = ucUsuario(uid), p = UC.pend[uid]; if (!u || !p) return;
     const card = document.querySelector('#uc-grade .uc-card[data-uid="' + uid + '"]');
     const e = ucEstado(u), nome = u.displayName || u.email || '';
-    const mudouTabs = Object.keys(p.tabs).length > 0, mudouSist = Object.keys(p.sist).length > 0;
-    const antes = areasRestritasDe(u), depois = areasRestritasDe({ tabs: e.tabs, subtabs: u.subtabs || {} });
+    const mudouTabs = Object.keys(p.tabs).length > 0, mudouSist = Object.keys(p.sist).length > 0, mudouSubs = Object.keys(p.subs || {}).length > 0;
+    const novasSubs = Object.assign({}, u.subtabs || {});
+    Object.keys(p.subs || {}).forEach(function(id){ novasSubs[id] = p.subs[id].slice(); });
+    const antes = areasRestritasDe(u), depois = areasRestritasDe({ tabs: e.tabs, subtabs: novasSubs });
     const ganha = depois.filter(function(r){ return antes.indexOf(r) === -1; });
     const perde = antes.filter(function(r){ return depois.indexOf(r) === -1; });
-    const upd = {}; if (mudouTabs) upd.tabs = e.tabs; if (mudouSist) upd.sistemasExternos = e.sist;
+    const upd = {}; if (mudouTabs) upd.tabs = e.tabs; if (mudouSist) upd.sistemasExternos = e.sist; if (mudouSubs) upd.subtabs = novasSubs;
     const erro = function(t){ if (!card) return alert(t); let el = card.querySelector('.uc-erro'); if (!el) { el = document.createElement('p'); el.className = 'uc-erro'; card.appendChild(el); } el.textContent = t; };
     if (card) card.classList.add('salvando');
     (ganha.length ? autorizarAreaRestrita({ pessoa: nome, itens: ganha }) : Promise.resolve()).then(function(){
@@ -6147,7 +6188,16 @@
       const b = ev.target.closest('[data-uc]'); if (!b || !grade.contains(b)) return;
       const card = b.closest('.uc-card'), uid = card && card.dataset.uid, a = b.dataset.uc; if (!uid) return;
       const fecharMenu = function(){ const d = b.closest('.uc-mais'); if (d) d.open = false; };
-      if (a === 'aba' || a === 'sist') { ucAlternar(uid, a === 'aba' ? 'tabs' : 'sist', b.dataset.id); ucRedesenharCartao(uid); }
+      if (a === 'aba' || a === 'sist') {
+        const u0 = ucUsuario(uid), antes = a === 'aba' && u0 ? ucEstado(u0).tabs.indexOf(b.dataset.id) !== -1 : true;
+        ucAlternar(uid, a === 'aba' ? 'tabs' : 'sist', b.dataset.id);
+        // liberou agora uma aba com sub-abas: mostra as sub-abas para escolher
+        const t0 = a === 'aba' && !antes ? tabsCatalog.find(function(x){ return x.id === b.dataset.id; }) : null;
+        if (t0 && (t0.subtabs || []).length && u0 && ucEstado(u0).tabs.indexOf(t0.id) !== -1) UC.abertas[uid + '|' + t0.id] = true;
+        ucRedesenharCartao(uid);
+      }
+      else if (a === 'subs') { const k = uid + '|' + b.dataset.id; if (UC.abertas[k]) delete UC.abertas[k]; else UC.abertas[k] = true; ucRedesenharCartao(uid); }
+      else if (a === 'sub') { ucAlternarSub(uid, b.dataset.id, b.dataset.sub); ucRedesenharCartao(uid); }
       else if (a === 'salvar') ucSalvar(uid);
       else if (a === 'desfazer') { delete UC.pend[uid]; ucRedesenharCartao(uid); }
       else if (a === 'aprovar') window.__aprovarUser(uid);
@@ -7189,7 +7239,7 @@
 <script src="assets/glass/icones.js?v=7"></script>
 <script src="assets/glass/glass.js?v=13"></script>
 <script src="assets/glass/abas.js?v=4"></script>
-<script src="assets/glass/ponte.js?v=12"></script>
+<script src="assets/glass/ponte.js?v=13"></script>
 <script src="assets/recorte-foto.js?v=2"></script>
 <script src="assets/layout-visao-geral.js?v=16"></script>
 <script src="assets/layout-menu.js?v=27"></script>

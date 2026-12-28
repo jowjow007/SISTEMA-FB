@@ -212,28 +212,33 @@ def main():
                   const pol = p.querySelector('.gl-pil-pol'), at = bs.find(b => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('ativo'));
                   const rp = pol && pol.getBoundingClientRect(), ra = at && at.getBoundingClientRect();
                   return { nomes: bs.map(b => b.textContent.trim()), ativo: at ? at.textContent.trim() : '', polSobre: !!rp && !!ra && Math.abs(rp.left - ra.left) < 6 && Math.abs(rp.width - ra.width) < 6 }; })()""")
-                caso('FB SAC: seções numa pílula no título (WhatsApp aceso)', ok_p and pil and pil['nomes'][:3] == ['WhatsApp', 'Respostas rápidas', 'Painel gerencial'] and pil['ativo'] == 'WhatsApp' and pil['polSobre'], pil)
+                # 28/12/2026: na pílula ficam ☰ (só ícone), Respostas rápidas, Histórico e Agora; nada aceso com a caixa de conversas
+                caso('FB SAC: seções numa pílula no título (☰, Respostas rápidas, Histórico, Agora)', ok_p and pil and pil['nomes'][:4] == ['', 'Respostas rápidas', 'Histórico', 'Agora'] and pil['ativo'] == '', pil)
                 lt = pa.evaluate(LINHA_TITULO)
                 caso('FB SAC: pílula à frente do título', bool(lt) and lt['junto'] and lt['dy'] <= 14, lt)
                 fs = quadro(pa, 'fb-sac')
-                caso('FB SAC: sem o menu lateral e com a pílula interna escondida no portal', fs is not None and fs.evaluate("!document.querySelector('.lateral') && document.getElementById('navSac').classList.contains('gl-na-casca') && document.documentElement.classList.contains('em-portal')"))
+                caso('FB SAC: sem o menu lateral e com a pílula interna escondida no portal', fs is not None and fs.evaluate("!document.querySelector('.lateral') && document.querySelector('.topo').classList.contains('gl-na-casca') && document.documentElement.classList.contains('em-portal')"))
                 foto(pa, '07-fbsac')
-                pa.evaluate("Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula button')).find(b => b.textContent.trim() === 'Painel gerencial').click()")
+                pa.evaluate("document.querySelector('#gl-cab [data-menu]').click()"); pa.wait_for_timeout(400)
+                pa.evaluate("Array.from(document.querySelectorAll('#gl-menu-ext [data-mi]')).find(b => b.textContent.trim() === 'Painel gerencial').click()")
                 ok_r = F.esperar(fs, "document.getElementById('sacReport').open", 10000)
                 pa.wait_for_timeout(900)
                 pil2 = pa.evaluate("""(() => { const p = document.querySelector('#gl-cab .gl-ext-pilula'); const bs = Array.from(p.querySelectorAll('button'));
                   const at = bs.find(b => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('ativo')); const rp = p.querySelector('.gl-pil-pol').getBoundingClientRect(), ra = at.getBoundingClientRect();
-                  return { ativo: at.textContent.trim(), polSobre: Math.abs(rp.left - ra.left) < 6 }; })()""")
-                caso('FB SAC: Painel gerencial abre a janela e o polegar vai junto', ok_r and pil2 == {'ativo': 'Painel gerencial', 'polSobre': True}, pil2)
+                  return { ativo: at.getAttribute('aria-label') || at.textContent.trim(), polSobre: Math.abs(rp.left - ra.left) < 6 }; })()""")
+                caso('FB SAC: Painel gerencial (pelo ☰) abre a janela e o polegar vai para o ☰', ok_r and pil2 == {'ativo': 'Mais opções', 'polSobre': True}, pil2)
                 foto(pa, '08-fbsac-painel')
                 pa.evaluate("Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula button')).find(b => b.textContent.trim() === 'Respostas rápidas').click()")
                 ok_q = F.esperar(fs, "document.getElementById('gerenciarRespostas').open && !document.getElementById('sacReport').open", 10000)
                 caso('FB SAC: trocar de seção fecha a janela anterior', ok_q)
-                pa.evaluate("Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula button')).find(b => b.textContent.trim() === 'WhatsApp').click()")
-                ok_w = F.esperar(fs, "!document.getElementById('gerenciarRespostas').open && document.getElementById('navWhats').classList.contains('ativo')", 10000)
-                caso('FB SAC: WhatsApp fecha a janela e volta a ficar aceso', ok_w)
+                pa.evaluate("document.querySelector('#gl-cab [data-menu]').click()"); pa.wait_for_timeout(400)
+                pa.evaluate("Array.from(document.querySelectorAll('#gl-menu-ext [data-mi]')).find(b => b.textContent.trim() === 'WhatsApp (conversas)').click()")
+                ok_w = F.esperar(fs, "!document.getElementById('gerenciarRespostas').open && !document.querySelector('#navSac > button.ativo')", 10000)
+                caso('FB SAC: WhatsApp (pelo ☰) fecha a janela e nada fica aceso', ok_w)
                 vinho = fs.evaluate("(() => { const e = document.querySelector('.chip.ativo, .chip.escuro, .btn-escuro'); return e ? getComputedStyle(e).backgroundColor : ''; })()")
-                caso('FB SAC: botões que eram pretos agora em vinho escuro', vinho == 'rgb(107, 31, 44)', vinho)
+                # no tema escuro do portal (v424) o FB SAC usa o vinho claro do tema escuro
+                escuro = fs.evaluate("document.documentElement.getAttribute('data-tema') === 'escuro'")
+                caso('FB SAC: botões que eram pretos agora em vinho (escuro no claro, claro no escuro)', vinho == ('rgb(200, 48, 60)' if escuro else 'rgb(107, 31, 44)'), [vinho, escuro])
 
             # ---------- 9. organizador: topo como barra, arrastar para os lados
             pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)
