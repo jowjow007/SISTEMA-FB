@@ -11,7 +11,7 @@ import {googleSettingsApi} from './google-settings.js';
 import {historyApi} from './history.js';
 import {protocolosApi,closeProtocol,touchPresence} from './protocolos.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
-import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR} from './inbox.js';
+import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -19,9 +19,14 @@ const text=(v,max=4096)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():n
 async function audit(db,uid,action,id){await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',uuid(),uid,action,id,now()).run();}
 async function conversation(db,u,id){return stmt(db,'SELECT c.*,ct.name,ct.phone,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE c.id=? AND '+scope(u),id,...scopeArgs(u)).first();}
 export async function persistInbound(db,m,phoneNumberId){
-  const id=uuid(),conv=uuid(),at=m.at;
+  const id=uuid(),conv=uuid(),at=m.at,alt=phoneAlt(m.phone);
   // Provider message ID is unique; retries never create duplicate visible messages.
   await db.batch([
+    // Contato cadastrado pelo "+" com o 9 do celular diferente do jeito que o WhatsApp manda (28/12/2026): passa a usar o
+    // número do WhatsApp, para a mensagem cair na conversa que já existe, com o nome que a equipe deu. Só contato sem mensagem.
+    ...(alt?[stmt(db,`UPDATE wa_contacts SET phone=? WHERE phone=? AND NOT EXISTS(SELECT 1 FROM wa_contacts WHERE phone=?)
+      AND NOT EXISTS(SELECT 1 FROM wa_messages WHERE provider_id=?)
+      AND NOT EXISTS(SELECT 1 FROM wa_conversations c JOIN wa_messages x ON x.conversation_id=c.id WHERE c.contact_id=wa_contacts.id)`,m.phone,alt,m.phone,m.id)]:[]),
     stmt(db,'INSERT INTO wa_contacts(id,phone,name) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM wa_messages WHERE provider_id=?) ON CONFLICT(phone) DO NOTHING',id,m.phone,m.name,m.id),
     stmt(db,'INSERT INTO wa_conversations(id,contact_id,phone_number_id,last_inbound,updated_at) SELECT ?,id,?,?,? FROM wa_contacts WHERE phone=? AND NOT EXISTS(SELECT 1 FROM wa_messages WHERE provider_id=?) ON CONFLICT(contact_id,phone_number_id) DO UPDATE SET last_inbound=max(coalesce(last_inbound,0),excluded.last_inbound),updated_at=max(updated_at,excluded.updated_at),status=CASE WHEN EXISTS (SELECT 1 FROM wa_messages WHERE provider_id=?) THEN status ELSE \'open\' END',conv,phoneNumberId,at,at,m.phone,m.id,m.id),
     stmt(db,`UPDATE wa_suggestions SET state='stale' WHERE state IN ('draft','approved') AND NOT EXISTS(SELECT 1 FROM wa_messages WHERE provider_id=?)

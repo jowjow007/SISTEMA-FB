@@ -138,17 +138,17 @@ function renderList(){
 }
 function renderConnection(){
  const n=meta.numbers[0],p=$('conexao');
- if(numero==='atendimento'){p.className='pill-conexao alerta';p.textContent='Atendimento · ainda no Digisac';return;}
- p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');
+ if(numero==='atendimento'){p.className='pill-conexao alerta';p.dataset.st='espera';p.textContent='Atendimento · ainda no Digisac';return;}
+ p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');p.dataset.st=n?.connected&&n.sending?'ok':'erro';
  p.textContent=!n?.connected?'WhatsApp desconectado':n.sending?'Conectado · API oficial da Meta':'Conectado · envio desativado';
 }
-// Número (27/12/2026): Cobrança = o número ligado hoje (o primeiro do servidor); Atendimento = o que hoje está no Digisac e
+// Número (27/12/2026): Cobrança (Financeiro desde 28/12) = o número ligado hoje (o primeiro do servidor); Atendimento = o que hoje está no Digisac e
 // ainda não foi ligado: mostra o aviso no lugar da caixa. Quando o servidor mandar o número de atendimento ligado, ele abre aqui.
 let numero=(()=>{try{return localStorage.getItem('fbsac-numero')==='atendimento'?'atendimento':'cobranca';}catch{return 'cobranca';}})();
 const numeroLigado=id=>id==='cobranca'||!!meta?.numbers.find(n=>n.id===id&&n.connected);
 function numPolegar(){const n=$('numeroSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
 function renderNumero(){
- for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');}
+ for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');if(on)$('numeroSac').dataset.cor=b.dataset.cor||'';}
  const fora=!numeroLigado(numero);
  $('numeroFora').hidden=!fora;$('inbox').hidden=fora;$('setores').hidden=fora;
  if(fora&&selected)deselect();
@@ -408,7 +408,7 @@ function openNumbers(){
   r.append(t,button('Importar',()=>{$('numeros').close();hist.open();}));box.append(r);}
  if(me.role==='admin'){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Assistente virtual (IA)'),el('small','','Responde quando a equipe não responde a tempo'));
   r.append(t,button('Configurar',()=>{$('numeros').close();ia.open();}));box.append(r);}
- box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o do financeiro), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
+ box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o de atendimento), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
  $('numeros').showModal();
 }
 function openSimulator(){
@@ -548,10 +548,54 @@ function bind(){
 }
 // Seções no alto (27/12/2026): o menu lateral virou uma pílula à frente do título. Cada botão abre a sua janela;
 // o botão aceso acompanha a janela aberta (fechou: volta para WhatsApp). No portal novo a pílula aparece no título da página.
-const NAV_DLG={openQuickMgr:'gerenciarRespostas',openReport:'sacReport',openOps:'opsDialog',openLab:'aiLab'};
+// 28/12/2026: na pílula ficam Respostas rápidas, Histórico e Agora; WhatsApp, Painel gerencial, Operações e Laboratório de IA
+// foram para o menu de três tracinhos, que fica aceso enquanto uma dessas janelas está aberta.
+const NAV_DLG={openQuickMgr:'gerenciarRespostas',openHistAt:'histAt',openAgora:'agoraDlg',openReport:'sacReport',openOps:'opsDialog',openLab:'aiLab'};
+const NAV_MENU=new Set(['openReport','openOps','openLab']);
 function navPolegar(){const n=$('navSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo:not([hidden])');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
-function navMarcar(){let at='navWhats';for(const[b,d]of Object.entries(NAV_DLG)){const dl=$(d);if(dl&&dl.open)at=b;}
- for(const b of $('navSac').querySelectorAll(':scope>button')){const on=b.id===at;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');}navPolegar();}
+function navMarcar(){let at='';for(const[b,d]of Object.entries(NAV_DLG)){const dl=$(d);if(dl&&dl.open)at=NAV_MENU.has(b)?'menuSacBt':b;}
+ for(const b of $('navSac').querySelectorAll(':scope>button')){const on=b.id===at;b.classList.toggle('ativo',on);if(b.id!=='menuSacBt')b.setAttribute('aria-pressed',on?'true':'false');}navPolegar();}
+// menu de três tracinhos (28/12/2026): abre embaixo do botão, com Esc, clique fora e setas; escolher um item fecha o menu
+const menuItens=()=>[...$('menuSac').querySelectorAll('[data-mi]')].filter(b=>!b.hidden&&!b.disabled);
+let menuTimer=0;
+function menuAbrir(on,foco){
+ const m=$('menuSac'),bt=$('menuSacBt'),aberto=!m.hidden&&!m.classList.contains('saindo');if(on===aberto)return;clearTimeout(menuTimer);
+ if(on){
+  const r=bt.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8||r.left))+'px';m.style.top=(r.bottom+8)+'px';
+  m.classList.remove('saindo');m.hidden=false;const r2=m.getBoundingClientRect();if(r2.right>innerWidth-8)m.style.left=Math.max(8,innerWidth-r2.width-8)+'px';
+  void m.offsetWidth;m.classList.add('aberto');bt.setAttribute('aria-expanded','true');if(foco!==false){const f=menuItens()[0];if(f)f.focus();}
+ }else{
+  m.classList.remove('aberto');m.classList.add('saindo');bt.setAttribute('aria-expanded','false');
+  menuTimer=setTimeout(()=>{m.hidden=true;m.classList.remove('saindo');},matchMedia('(prefers-reduced-motion:reduce)').matches?0:150);
+  if(foco)bt.focus();
+ }
+}
+function menuBind(){
+ const m=$('menuSac'),bt=$('menuSacBt');
+ bt.addEventListener('click',()=>menuAbrir(m.hidden||m.classList.contains('saindo')));
+ m.addEventListener('click',ev=>{if(ev.target.closest('[data-mi]'))menuAbrir(false);});
+ document.addEventListener('pointerdown',ev=>{if(!m.hidden&&!m.contains(ev.target)&&!bt.contains(ev.target))menuAbrir(false);});
+ m.addEventListener('keydown',ev=>{
+  const l=menuItens(),i=l.indexOf(document.activeElement);
+  if(ev.key==='Escape'){ev.preventDefault();menuAbrir(false,true);}
+  else if(ev.key==='Tab')menuAbrir(false);
+  else if(['ArrowDown','ArrowUp','Home','End'].includes(ev.key)&&l.length){ev.preventDefault();const j=ev.key==='Home'?0:ev.key==='End'?l.length-1:(i+(ev.key==='ArrowDown'?1:-1)+l.length)%l.length;l[j].focus();}
+ });
+ bt.addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();menuAbrir(true);}});
+ addEventListener('resize',()=>menuAbrir(false));
+}
+// + do topo (28/12/2026): cadastra o contato no número do financeiro e abre a conversa
+function novoContatoAbrir(){$('ncNome').value='';$('ncFone').value='';$('ncErro').hidden=true;$('novoContatoDlg').showModal();$('ncNome').focus();}
+async function novoContatoSalvar(ev){
+ ev.preventDefault();const bt=$('ncSalvar');if(bt.disabled)return;bt.disabled=true;$('ncErro').hidden=true;
+ try{
+  const r=await api('/api/wa/contato',{name:$('ncNome').value,phone:$('ncFone').value});
+  $('novoContatoDlg').close();if(numero!=='cobranca')trocarNumero('cobranca');
+  if(view==='minhas'||view==='resolvidas')view='abertas';sector='todos';
+  await refresh().catch(()=>{});await select(r.conversationId);
+  setStatus(r.existing?'Esse número já estava cadastrado: a conversa dele está aberta.':'Contato adicionado. A conversa está aberta.');
+ }catch(e){$('ncErro').textContent=e.message;$('ncErro').hidden=false;}finally{bt.disabled=false;}
+}
 function numBind(){
  $('numeroSac').addEventListener('click',ev=>{const b=ev.target.closest('button[data-num]');if(b)trocarNumero(b.dataset.num);});
  $('voltarCobranca').addEventListener('click',()=>trocarNumero('cobranca'));
@@ -559,8 +603,9 @@ function numBind(){
  renderNumero();
 }
 function navBind(){
- // trocar de seção fecha a janela da seção anterior (uma por vez)
- $('navSac').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;for(const[bt,d]of Object.entries(NAV_DLG)){const dl=$(d);if(bt!==b.id&&dl&&dl.open)dl.close();}},true);
+ // trocar de seção fecha a janela da seção anterior (uma por vez); o ☰ só abre o menu
+ const trocaSecao=ev=>{const b=ev.target.closest('button');if(!b||!(b.id in NAV_DLG||b.id==='navWhats'))return;for(const[bt,d]of Object.entries(NAV_DLG)){const dl=$(d);if(bt!==b.id&&dl&&dl.open)dl.close();}};
+ $('navSac').addEventListener('click',trocaSecao,true);$('menuSac').addEventListener('click',trocaSecao,true);
  $('navWhats').addEventListener('click',navMarcar);
  const mo=new MutationObserver(navMarcar);for(const d of Object.values(NAV_DLG)){const dl=$(d);if(dl)mo.observe(dl,{attributes:true,attributeFilter:['open']});}
  new MutationObserver(navPolegar).observe($('navSac'),{attributes:true,subtree:true,attributeFilter:['hidden']});
@@ -589,7 +634,8 @@ async function start(){
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
   atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
-  bind();hist.bind();ia.bind();atend.bind();navBind();numBind();
+  bind();hist.bind();ia.bind();atend.bind();navBind();numBind();menuBind();
+  $('novoContato').addEventListener('click',novoContatoAbrir);$('ncForm').addEventListener('submit',novoContatoSalvar);
   // FB SAC sozinho numa guia do navegador (tela grande): o botão só aparece dentro do portal
   const sozinho=window.top===window;document.documentElement.classList.toggle('sozinho',sozinho);$('abrirGuia').hidden=sozinho;
   $('abrirGuia').addEventListener('click',()=>{const w=window.open(location.href,'_blank');if(w){try{w.opener=null;}catch{}}else setStatus('O navegador bloqueou a nova guia. Permita janelas deste site e tente de novo.',true);});

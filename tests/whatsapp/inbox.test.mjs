@@ -229,3 +229,42 @@ test('Fila para a equipe toda: contato sem cliente aparece para todos e qualquer
   assert.equal((await t.expect('agent','sac/overview')).totals.reduce((n,x)=>n+x.n,0),1);
  }finally{t.restore();}
 });
+
+test('Novo contato pelo "+": cadastra, abre a conversa vazia, não duplica e junta com o número do WhatsApp sem o 9',async()=>{
+ const num='100000000000001',t=setup({META_PHONE_NUMBER_ID:num});
+ try{
+  for(const uid of ['admin','sup','agent','other'])await t.expect(uid,'me');
+  await t.expect('agent','wa/contato',{name:'',phone:'34 99999-0001'},400);
+  await t.expect('agent','wa/contato',{name:'Contato *Fictício*',phone:'34 99999-0001'},400);
+  await t.expect('agent','wa/contato',{name:'Contato Fictício C',phone:'12345'},400);
+  await t.expect('agent','wa/contato',{name:'Contato Fictício C',phone:'00 99999-0001'},400);
+  const r=await t.expect('agent','wa/contato',{name:'Contato Fictício C',phone:'(34) 99999-0001'});
+  assert.equal(r.existing,false);
+  const row=t.sql.prepare('SELECT ct.phone,ct.name,c.phone_number_id,c.last_inbound,c.status FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE c.id=?').get(r.conversationId);
+  assert.equal(row.phone,'5534999990001');assert.equal(row.name,'Contato Fictício C');assert.equal(row.phone_number_id,num);assert.equal(row.last_inbound,null);assert.equal(row.status,'open');
+  assert.ok(t.sql.prepare("SELECT 1 FROM wa_audit WHERE action='contact_create'").get());
+  // sem cliente: aparece para a equipe toda; responder espera o contato escrever
+  assert.ok((await t.expect('other','wa/list')).items.some(x=>x.id===r.conversationId));
+  assert.equal((await t.expect('agent','conversations/'+r.conversationId)).reply.canReply,false);
+  // de novo, com ou sem o 9: abre a mesma conversa e não troca o nome
+  const again=await t.expect('sup','wa/contato',{name:'Outro Nome',phone:'5534 9999-0001'});
+  assert.equal(again.conversationId,r.conversationId);assert.equal(again.existing,true);
+  assert.equal(t.sql.prepare('SELECT count(*) AS n FROM wa_contacts').get().n,3);
+  assert.equal(t.sql.prepare("SELECT name FROM wa_contacts WHERE phone='5534999990001'").get().name,'Contato Fictício C');
+  // contato ligado a cliente que a pessoa não acessa: não abre
+  t.sql.prepare("UPDATE wa_contacts SET client_id='b' WHERE phone='5534999990001'").run();
+  await t.expect('agent','wa/contato',{name:'Contato Fictício C',phone:'34 99999-0001'},409);
+  t.sql.prepare("UPDATE wa_contacts SET client_id=NULL WHERE phone='5534999990001'").run();
+  // o WhatsApp manda o número sem o 9: a mensagem cai na conversa cadastrada, com o nome dado pela equipe
+  const {persistInbound}=await import('../../workers/whatsapp/worker.js');
+  await persistInbound(t.env.DB,{id:'wamid.c1',phone:'553499990001',name:'Perfil do WhatsApp',kind:'text',body:'Olá, mensagem fictícia',mediaId:null,at:Date.now()},num);
+  const after=t.sql.prepare("SELECT c.id,ct.name FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone='553499990001'").get();
+  assert.equal(after.id,r.conversationId);assert.equal(after.name,'Contato Fictício C');
+  assert.equal(t.sql.prepare('SELECT count(*) AS n FROM wa_conversations').get().n,3);
+  // contato que já conversou não muda de número por causa do 9
+  await persistInbound(t.env.DB,{id:'wamid.c2',phone:'5534999990001',name:'Perfil do WhatsApp',kind:'text',body:'Outra fictícia',mediaId:null,at:Date.now()},num);
+  assert.equal(t.sql.prepare("SELECT count(*) AS n FROM wa_contacts WHERE phone IN ('553499990001','5534999990001')").get().n,2);
+ }finally{t.restore();}
+ const t2=setup({META_PHONE_NUMBER_ID:''});
+ try{await t2.expect('agent','me');await t2.expect('agent','wa/contato',{name:'Contato Fictício D',phone:'34 99999-0002'},503);}finally{t2.restore();}
+});

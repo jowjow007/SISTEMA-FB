@@ -18,6 +18,12 @@ const DEFAULT_COLORS={recepcao:'#5d6068',condominial:'#2f8a62',empresarial:'#8a6
 export const SIMULATOR='simulador';
 // Resolved conversations older than this only show up through the search (keeps the list light).
 export const RESOLVED_DAYS=45;
+// Celular do Brasil com e sem o 9 da frente (28/12/2026): o WhatsApp pode identificar a mesma linha dos dois jeitos.
+export function phoneAlt(p){
+ let m=/^55(\d\d)9([6-9]\d{7})$/.exec(p||'');if(m)return '55'+m[1]+m[2];
+ m=/^55(\d\d)([6-9]\d{7})$/.exec(p||'');if(m)return '55'+m[1]+'9'+m[2];
+ return null;
+}
 const QUICK_DEFAULTS=[
  {shortcut:'recebi',category:'Atendimento',title:'Confirmar recebimento',body:'Olá, {nome}! Recebemos sua mensagem. A equipe do {escritorio} vai verificar e retorna em breve.'},
  {shortcut:'docs',category:'Documentos',title:'Pedir documentos',body:'Para encaminharmos sua solicitação, informe brevemente o assunto e quais documentos possui. Nossa equipe indicará a forma segura de envio.'},
@@ -238,6 +244,24 @@ export async function inboxApi(req,env,u){
    return response({ok:true});
   }
   return error('Ação inválida');
+ }
+ if(p==='/api/wa/contato'){
+  // Botão "+" do topo (28/12/2026): cadastra o contato e abre a conversa (vazia) no número ligado. A primeira mensagem
+  // para quem não escreveu nas últimas 24 h só sai com modelo aprovado pela Meta; até lá a conversa espera o contato escrever.
+  const name=str(b.name,80);let phone=String(b.phone??'').replace(/\D/g,'');
+  if(!name||/[<>*_~\p{Cc}]/u.test(name))return error('Nome: até 80 letras, sem * _ ~ < >.');
+  if(/^\d{10,11}$/.test(phone))phone='55'+phone;
+  if(!/^[1-9]\d{11,14}$/.test(phone)||/^550/.test(phone))return error('WhatsApp: DDD + número, por exemplo 34 99999-8888.');
+  const numero=env.META_PHONE_NUMBER_ID;if(!/^\d+$/.test(numero||''))return error('O número do WhatsApp ainda não está ligado ao sistema.',503);
+  const alt=phoneAlt(phone);
+  let ct=await stmt(db,'SELECT id FROM wa_contacts WHERE phone=? OR phone=? ORDER BY phone=? DESC LIMIT 1',phone,alt||phone,phone).first();
+  const novo=!ct;
+  if(novo){await stmt(db,'INSERT INTO wa_contacts(id,phone,name) VALUES (?,?,?) ON CONFLICT(phone) DO NOTHING',uuid(),phone,name).run();ct=await stmt(db,'SELECT id FROM wa_contacts WHERE phone=?',phone).first();}
+  await stmt(db,'INSERT INTO wa_conversations(id,contact_id,phone_number_id,last_inbound,updated_at) VALUES (?,?,?,NULL,?) ON CONFLICT(contact_id,phone_number_id) DO NOTHING',uuid(),ct.id,numero,now()).run();
+  const c=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE c.contact_id=? AND c.phone_number_id=? AND '+scope(u),ct.id,numero,...scopeArgs(u)).first();
+  if(!c)return error('Esse número já está cadastrado num atendimento que você não acessa.',409);
+  await audit(db,u,novo?'contact_create':'contact_open',c.id).run();
+  return response({conversationId:c.id,existing:!novo});
  }
  if(p==='/api/wa/sectors'){
   if(u.role!=='admin')return error('Só a administração cria ou altera setores.',403);
