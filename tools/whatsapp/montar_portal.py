@@ -15,6 +15,7 @@ REPO = SRC.parent.parent
 MARCA = "Gerado por tools/whatsapp/montar_portal.py (ramo feature/fb-whatsapp-ai). Não editar à mão."
 COPIAR = ("homologacao.js", "homologacao.css", "sac-ui.js", "operations-ui.js", "google-ui.js", "google-connect.js",
           "midia-ui.js", "webm-ogg.js", "historico-ui.js", "ia-ui.js", "atendimentos-ui.js", "portal-boot.js",
+          "tema-escuro.css", "tema-portal.js",
           "inter-tight.woff2", "bricolage-grotesque.woff2", "FONTES-OFL.txt")
 # Mesmos arquivos (versão e integridade) que as outras ferramentas do portal já usam.
 FIREBASE = (
@@ -30,6 +31,10 @@ TROCAS = (
      '<p class="suave">Atendimento do WhatsApp do escritório, com o seu login do portal.</p>'),
     ('  <a href="index.html">Abrir demonstração local</a>\n', ""),
     ('<script type="module" src="homologacao.js"></script>', FIREBASE + '<script type="module" src="homologacao.js"></script>'),
+    # tema escuro só dentro do portal, seguindo a escolha do portal (antes da primeira pintura)
+    ('<link rel="stylesheet" href="homologacao.css"></head>',
+     '<link rel="stylesheet" href="homologacao.css"><link rel="stylesheet" href="tema-escuro.css">'
+     '<script src="tema-portal.js"></script></head>'),
 )
 
 
