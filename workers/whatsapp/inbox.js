@@ -177,6 +177,17 @@ export async function inboxApi(req,env,u){
    simulator:env.STAGE==='homologacao'&&u.role==='admin',
    numbers:[{id:'principal',name:'Principal',provider:'API oficial da Meta',connected:!!env.META_PHONE_NUMBER_ID,sending}]});
  }
+ // Contagem leve para o numerozinho da aba FB SAC na lateral do portal: conversas em aberto (dentro do que a
+ // pessoa vê) com mensagem do cliente ainda não lida por ela. Não marca presença nem leitura.
+ if(p==='/api/wa/pendentes'&&req.method==='GET'){
+  const r=await stmt(db,`SELECT count(*) AS conversas,coalesce(sum(n),0) AS mensagens FROM (SELECT
+    (SELECT count(*) FROM wa_messages x WHERE x.conversation_id=c.id AND x.direction='in' AND x.created_at>max(coalesce(r.read_at,0),coalesce(h.until,0))) AS n
+   FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+   LEFT JOIN wa_reads r ON r.conversation_id=c.id AND r.uid=?
+   LEFT JOIN wa_hist h ON h.conversation_id=c.id
+   WHERE `+scope(u)+` AND c.status<>'resolved') WHERE n>0`,u.uid,...scopeArgs(u)).first();
+  return response({conversas:Number(r?.conversas||0),mensagens:Number(r?.mensagens||0)});
+ }
  if(p==='/api/wa/list'&&req.method==='GET'){
   const q=(url.searchParams.get('q')||'').trim(),tag=(url.searchParams.get('tag')||'').trim();
   if(q.length>100||tag.length>40)return error('Filtro inválido');
@@ -229,9 +240,17 @@ export async function inboxApi(req,env,u){
   return error('Ação inválida');
  }
  if(p==='/api/wa/sectors'){
-  if(u.role!=='admin')return error('Só a administração cria setores.',403);
+  if(u.role!=='admin')return error('Só a administração cria ou altera setores.',403);
   const name=str(b.name,60),color=SECTOR_COLORS.includes(b.color)?b.color:SECTOR_COLORS[0];
   if(!name||/[<>\p{Cc}]/u.test(name))return error('Nome do setor inválido');
+  // editar (27/12/2026): muda nome e cor; o identificador continua o mesmo (conversas e filtros não se perdem)
+  if(b.action==='update'){
+   const d=typeof b.id==='string'&&/^[\w-]{1,64}$/.test(b.id)?await stmt(db,'SELECT id FROM wa_departments WHERE id=?',b.id).first():null;
+   if(!d)return error('Setor não encontrado',404);
+   if(await stmt(db,'SELECT 1 FROM wa_departments WHERE lower(name)=lower(?) AND id<>?',name,d.id).first())return error('Já existe um setor com esse nome.',409);
+   await db.batch([stmt(db,'UPDATE wa_departments SET name=? WHERE id=?',name,d.id),stmt(db,'INSERT OR REPLACE INTO wa_dept_color VALUES (?,?)',d.id,color),audit(db,u,'sector_update',d.id)]);
+   return response({ok:true,id:d.id});
+  }
   const id=slug(name);if(!id)return error('Nome do setor inválido');
   if(await stmt(db,'SELECT 1 FROM wa_departments WHERE id=? OR lower(name)=lower(?)',id,name).first())return error('Já existe um setor com esse nome.',409);
   await db.batch([stmt(db,'INSERT INTO wa_departments(id,name) VALUES (?,?)',id,name),stmt(db,'INSERT OR REPLACE INTO wa_dept_color VALUES (?,?)',id,color),audit(db,u,'sector_create',id)]);

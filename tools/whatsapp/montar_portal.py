@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parent
 REPO = SRC.parent.parent
 MARCA = "Gerado por tools/whatsapp/montar_portal.py (ramo feature/fb-whatsapp-ai). Não editar à mão."
 COPIAR = ("homologacao.js", "homologacao.css", "sac-ui.js", "operations-ui.js", "google-ui.js", "google-connect.js",
-          "midia-ui.js", "webm-ogg.js", "historico-ui.js", "ia-ui.js", "portal-boot.js",
+          "midia-ui.js", "webm-ogg.js", "historico-ui.js", "ia-ui.js", "atendimentos-ui.js", "portal-boot.js",
           "inter-tight.woff2", "bricolage-grotesque.woff2", "FONTES-OFL.txt")
 # Mesmos arquivos (versão e integridade) que as outras ferramentas do portal já usam.
 FIREBASE = (

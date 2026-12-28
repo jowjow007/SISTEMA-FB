@@ -9,6 +9,7 @@ import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
 import {historyApi} from './history.js';
+import {protocolosApi,closeProtocol,touchPresence} from './protocolos.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR} from './inbox.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
@@ -122,9 +123,10 @@ export default {
       const conv=await stmt(db,'SELECT c.id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE ct.phone=? AND c.phone_number_id=?','sim:'+digits,SIMULATOR).first();
       await audit(db,u.uid,'simulated_inbound',conv.id);return respond({conversationId:conv.id,ia});
     }
+    if(p==='/api/atendimentos'||p==='/api/agora'){if(p==='/api/agora')await touchPresence(db,u);const {status,value}=await protocolosApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/wa/ia'){const {status,value}=await aiApi(req,env,u);return respond(value,status);}
-    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
+    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);if(p==='/api/wa/list')await touchPresence(db,u);const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
@@ -179,7 +181,9 @@ export default {
       const result=await stmt(db,sql,...args).run();if(!result.meta.changes)return respond({error:'Atendimento mudou'},409);
       if(action==='release')await releaseNote(db,u,c);
       if(action==='transfer')await stmt(db,'INSERT INTO wa_notes VALUES (?,?,?,?,?)',uuid(),id,u.uid,'Transferida para o setor '+(await stmt(db,'SELECT name FROM wa_departments WHERE id=?',String(b.department)).first()).name+' e devolvida à fila.',now()).run();
-      await audit(db,u.uid,action,id);return respond({ok:true});
+      // atendimento encerrado: número de protocolo e entrada no Histórico (27/12/2026)
+      const protocolo=action==='status'&&b.status==='resolved'&&c.status!=='resolved'?await closeProtocol(db,u,c):null;
+      await audit(db,u.uid,action,id);return respond(protocolo?{ok:true,protocolo}:{ok:true});
     }
     if(action==='generate'){
       if(c.status==='resolved')return respond({error:'Reabra o atendimento antes de gerar'},409);

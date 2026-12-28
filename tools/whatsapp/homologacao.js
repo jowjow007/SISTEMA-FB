@@ -5,6 +5,7 @@ import {createSacUI} from './sac-ui.js';
 import {createMediaUI,createRecorder,ACCEPT,fileType,fmtSize} from './midia-ui.js';
 import {createHistoryUI} from './historico-ui.js';
 import {createIaUI} from './ia-ui.js';
+import {createAtendimentosUI} from './atendimentos-ui.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,body)=>{const e=document.createElement(tag);e.className=cls||'';if(body!==undefined)e.textContent=body;return e;};
 const SVGNS='http://www.w3.org/2000/svg';
@@ -38,7 +39,7 @@ let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[]
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
 // Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
-let limite=100,keepScroll=null,hist=null,ia=null;
+let limite=100,keepScroll=null,hist=null,ia=null,atend=null,editSector=null;
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
@@ -95,9 +96,11 @@ function renderSectors(){
  nodes.push(chip(sector==='todos'?'ativo':'','Todos os setores ('+items.filter(open).length+')',()=>{sector='todos';renderAll();}));
  for(const d of meta.departments){
   const b=chip(sector===d.id?'ativo':'','',()=>{sector=d.id;renderAll();}),dot=el('span','ponto');dot.style.background=d.color;
-  b.append(dot,d.name,el('span','qtd',String(items.filter(c=>open(c)&&c.department_id===d.id).length)));nodes.push(b);
+  b.append(dot,d.name,el('span','qtd',String(items.filter(c=>open(c)&&c.department_id===d.id).length)));
+  if(me.role==='admin'){const g=el('span','chip-grupo'),lp=el('button','chip-lapis');lp.type='button';lp.title='Editar o setor '+d.name;lp.setAttribute('aria-label','Editar o setor '+d.name);lp.append(icon('lapis'));lp.addEventListener('click',()=>toggleNewSector(d));g.append(b,lp);nodes.push(g);}
+  else nodes.push(b);
  }
- if(me.role==='admin'){const b=chip('tracejado','',toggleNewSector);b.append(icon('mais'),'Novo setor');nodes.push(b);}
+ if(me.role==='admin'){const b=chip('tracejado','',()=>toggleNewSector());b.append(icon('mais'),'Novo setor');nodes.push(b);}
  const right=el('div','setores-dir');
  const nb=chip('','',openNumbers);nb.append(icon('phone'),'Números'+(meta.numbers.length>1?' ('+meta.numbers.length+')':''));right.append(nb);
  if(meta.simulator){const sb=chip('escuro','',openSimulator);sb.append(icon('cel'),'Testar atendimento');right.append(sb);}
@@ -384,9 +387,13 @@ function resetQuickForm(){editingQuick=null;$('grFormTitulo').textContent='Nova 
 function editQuick(r){editingQuick=r;$('grFormTitulo').textContent='Editar resposta';$('grCancelar').hidden=false;$('grTituloCampo').value=r.title;$('grAtalho').value=r.shortcut||'';$('grCategoria').value=r.category||'';$('grTexto').value=r.body;$('grEscritorioRot').hidden=true;$('grTituloCampo').focus();}
 
 // ---------- setores, números, simulador, nome ----------
-function toggleNewSector(){
- const f=$('novoSetor');f.hidden=!f.hidden;if(f.hidden)return;
- newColor=meta.colors[0];$('novoSetorNome').value='';$('salvarSetor').disabled=true;
+// sem argumento: novo setor; com o setor: editar nome e cor (27/12/2026)
+function toggleNewSector(d){
+ const f=$('novoSetor'),mesmo=!f.hidden&&(editSector||null)===(d?.id||null);
+ if(mesmo){f.hidden=true;editSector=null;return;}
+ f.hidden=false;editSector=d?d.id:null;
+ newColor=d&&meta.colors.includes(d.color)?d.color:meta.colors[0];$('novoSetorNome').value=d?d.name:'';$('salvarSetor').disabled=!d;
+ $('salvarSetor').textContent=d?'Salvar alterações':'Salvar setor';$('novoSetorNome').setAttribute('aria-label',d?'Novo nome do setor '+d.name:'Nome do novo setor');
  $('novoSetorCores').replaceChildren(...meta.colors.map(c=>{const b=el('button',c===newColor?'ativo':'');b.type='button';b.style.background=c;b.setAttribute('aria-label','Cor '+c);b.addEventListener('click',()=>{newColor=c;for(const x of $('novoSetorCores').children)x.classList.toggle('ativo',x===b);});return b;}));
  $('novoSetorNome').focus();
 }
@@ -493,13 +500,13 @@ function bind(){
  $('tagFilter').addEventListener('change',()=>refresh().catch(e=>setStatus(e.message,true)));
  $('novoSetorNome').addEventListener('input',()=>{$('salvarSetor').disabled=!$('novoSetorNome').value.trim();});
  $('novoSetorNome').addEventListener('keydown',e=>{if(e.key==='Escape')$('novoSetor').hidden=true;});
- $('cancelarSetor').addEventListener('click',()=>{$('novoSetor').hidden=true;});
- $('novoSetor').addEventListener('submit',async e=>{e.preventDefault();$('salvarSetor').disabled=true;try{await api('/api/wa/sectors',{name:$('novoSetorNome').value,color:newColor});$('novoSetor').hidden=true;await loadMeta();renderAll();setStatus('Setor criado.');}catch(err){setStatus(err.message,true);$('salvarSetor').disabled=false;}});
+ $('cancelarSetor').addEventListener('click',()=>{$('novoSetor').hidden=true;editSector=null;});
+ $('novoSetor').addEventListener('submit',async e=>{e.preventDefault();$('salvarSetor').disabled=true;const ed=editSector;try{await api('/api/wa/sectors',ed?{action:'update',id:ed,name:$('novoSetorNome').value,color:newColor}:{name:$('novoSetorNome').value,color:newColor});$('novoSetor').hidden=true;editSector=null;await loadMeta();renderAll();setStatus(ed?'Setor alterado.':'Setor criado.');}catch(err){setStatus(err.message,true);$('salvarSetor').disabled=false;}});
  $('puxar').addEventListener('click',()=>{if(!detail)return;const mine=detail.conversation.assigned_uid===me.uid;mutate(mine?'release':'assign',{},mine?'Conversa devolvida à fila.':'A conversa está com você.');});
  $('sendHintPull').addEventListener('click',()=>mutate('assign',{},'A conversa está com você.'));
  $('convSetor').addEventListener('change',e=>mutate('sector',{department:e.target.value},'Setor atualizado.'));
  $('convResp').addEventListener('change',e=>mutate('handover',{uid:e.target.value},'Responsável atualizado.'));
- $('resolver').addEventListener('click',()=>{if(!detail)return;const done=detail.conversation.status==='resolved';mutate('status',{status:done?'open':'resolved'},done?'Conversa reaberta.':'Conversa marcada como resolvida.');});
+ $('resolver').addEventListener('click',async()=>{if(!detail)return;const done=detail.conversation.status==='resolved';const r=await mutate('status',{status:done?'open':'resolved'},done?'Conversa reaberta.':'Conversa marcada como resolvida.');if(r&&r.protocolo)setStatus('Atendimento encerrado · protocolo '+r.protocolo+'. Fica no Histórico.');});
  $('modoMsg').addEventListener('click',()=>setMode('mensagem'));$('modoNota').addEventListener('click',()=>setMode('nota'));
  $('assinaturaTroca').addEventListener('click',async()=>{try{const r=await api('/api/wa/settings',{sign:!meta.sign});meta.sign=r.sign;renderComposer();setStatus(r.sign?'As mensagens voltam a sair com o nome de quem responde.':'As mensagens passam a sair sem o nome.');}catch(e){setStatus(e.message,true);}});
  $('composer').addEventListener('submit',e=>{e.preventDefault();submit();});
@@ -581,7 +588,11 @@ async function start(){
   media=createMediaUI({apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),el,icon,setStatus});
   hist=createHistoryUI({$,api,apiOrigin:()=>settings.apiOrigin,token:()=>auth.currentUser.getIdToken(),setStatus,onDone:()=>refresh().catch(e=>setStatus(e.message,true))});
   ia=createIaUI({$,api,setStatus});
-  bind();hist.bind();ia.bind();navBind();numBind();
+  atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
+  bind();hist.bind();ia.bind();atend.bind();navBind();numBind();
+  // FB SAC sozinho numa guia do navegador (tela grande): o botão só aparece dentro do portal
+  const sozinho=window.top===window;document.documentElement.classList.toggle('sozinho',sozinho);$('abrirGuia').hidden=sozinho;
+  $('abrirGuia').addEventListener('click',()=>{const w=window.open(location.href,'_blank');if(w){try{w.opener=null;}catch{}}else setStatus('O navegador bloqueou a nova guia. Permita janelas deste site e tente de novo.',true);});
   firebase.onAuthStateChanged(auth,async user=>{
    clear();const e=epoch;if(!user){if(settings.portal)setStatus('Entre no portal para usar o FB SAC.',true);return;}
    try{
