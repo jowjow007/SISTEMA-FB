@@ -17,9 +17,34 @@ export function fileType(file){
 }
 export const fmtSize=n=>!n?'':n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1024))+' KB';
 
+// Visor na própria tela: no app do Windows, abrir um endereço blob: em outra janela vai para o Windows, que não sabe abrir.
+export function createViewer({el,icon,save}){
+ let dlg=null,volta=null,solto=null;
+ function close(){if(!dlg)return;const d=dlg;dlg=null;solto?.();solto=null;d.close();d.remove();if(volta?.isConnected)volta.focus();volta=null;}
+ function open(r,from){
+  close();volta=from||null;
+  const d=dlg=el('dialog','visor'),topo=el('div','visor-topo'),area=el('div','visor-area'),img=r.type!=='application/pdf';
+  d.setAttribute('aria-label',r.name);
+  const bt=(ic,rot,fn)=>{const b=el('button','visor-bt');b.type='button';b.title=rot;b.setAttribute('aria-label',rot);b.append(icon(ic));b.addEventListener('click',fn);return b;};
+  const x=bt('x','Fechar',close);topo.append(el('strong','visor-nome',r.name),bt('baixar','Baixar',()=>save(r)),x);
+  if(img){
+   const i=document.createElement('img');i.src=r.url;i.alt=r.name;i.title='Clique para ampliar';i.draggable=false;
+   i.addEventListener('click',e=>{
+    const b=i.getBoundingClientRect(),fx=(e.clientX-b.left)/b.width,fy=(e.clientY-b.top)/b.height,perto=area.classList.toggle('perto');
+    i.style.width=perto?Math.max(i.naturalWidth,b.width*2)+'px':'';i.title=perto?'Clique para voltar ao tamanho da tela':'Clique para ampliar';
+    if(perto){area.scrollLeft=i.offsetWidth*fx-area.clientWidth/2;area.scrollTop=i.offsetHeight*fy-area.clientHeight/2;}
+   });
+   area.append(i);area.addEventListener('click',e=>{if(e.target===area)close();});
+  }else{const f=document.createElement('iframe');f.src=r.url;f.title=r.name;area.append(f);}
+  d.append(topo,area);d.addEventListener('cancel',e=>{e.preventDefault();close();});
+  document.body.append(d);d.showModal();x.focus();
+ }
+ return {open,close};
+}
+
 export function createMediaUI({apiOrigin,token,el,icon,setStatus}){
  const cache=new Map(),nodes=new Map();
- function clear(){for(const p of cache.values())p.then(r=>URL.revokeObjectURL(r.url)).catch(()=>{});cache.clear();nodes.clear();}
+ function clear(){visor.close();for(const p of cache.values())p.then(r=>URL.revokeObjectURL(r.url)).catch(()=>{});cache.clear();nodes.clear();}
  function load(m){
   if(cache.has(m.id))return cache.get(m.id);
   const p=(async()=>{
@@ -28,11 +53,14 @@ export function createMediaUI({apiOrigin,token,el,icon,setStatus}){
    if(!r.ok){let msg='Arquivo indisponível.';try{msg=(await r.json()).error||msg;}catch{}throw new Error(msg);}
    const blob=await r.blob();let name=m.media_name||'';
    try{name=decodeURIComponent(r.headers.get('X-Nome-Arquivo')||'')||name;}catch{}
+   // foto e áudio chegam sem nome: sem a extensão, o arquivo baixado não abria no computador
+   const ext=Object.keys(EXT).find(k=>EXT[k]===blob.type)||(blob.type==='image/webp'?'webp':'');if(ext&&!/\.[a-z0-9]{2,5}$/i.test(name))name=(name||'anexo')+'.'+ext;
    return {url:URL.createObjectURL(blob),type:blob.type,name:name||'anexo',size:blob.size};
   })();
   cache.set(m.id,p);p.catch(()=>cache.delete(m.id));return p;
  }
  function save(r){const a=document.createElement('a');a.href=r.url;a.download=r.name;document.body.append(a);a.click();a.remove();}
+ const visor=createViewer({el,icon,save});
  // The same element is reused on every refresh (every 5 s), so an audio keeps playing.
  function node(m,inn,label){
   if(!KIND[m.kind]||(!m.media_stored&&!m.media_id)){const at=el('div','anexo');at.append(icon('clipe'),label);return at;}
@@ -42,19 +70,22 @@ export function createMediaUI({apiOrigin,token,el,icon,setStatus}){
    const ph=el('span','midia-carregar');ph.append(icon('clipe'),KIND[m.kind]+' · carregando…');box.append(ph);
    const show=()=>load(m).then(r=>{
     const img=document.createElement('img');img.className='midia-img';img.alt=KIND[m.kind]+(inn?' recebida':' enviada');img.src=r.url;
-    img.title='Clique para abrir em tamanho real';img.addEventListener('click',()=>window.open(r.url,'_blank','noopener'));box.replaceChildren(img);
+    img.title='Clique para abrir a imagem';img.tabIndex=0;img.setAttribute('role','button');
+    img.addEventListener('click',()=>visor.open(r,img));img.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();visor.open(r,img);}});box.replaceChildren(img);
    }).catch(fail);
    const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){io.disconnect();show();}});io.observe(box);
   }else if(m.kind==='audio'||m.kind==='video'){
    const b=el('button','midia-carregar');b.type='button';
    b.append(icon(m.kind==='audio'?'mic':'clipe'),(m.kind==='audio'?'Ouvir áudio':'Ver vídeo')+(m.media_size?' · '+fmtSize(m.media_size):''));
-   b.addEventListener('click',()=>{b.disabled=true;load(m).then(r=>{const p=document.createElement(m.kind);p.controls=true;p.src=r.url;p.className='midia-player';box.replaceChildren(p);p.play().catch(()=>{});}).catch(fail);});
+   b.addEventListener('click',()=>{b.disabled=true;load(m).then(r=>{const p=document.createElement(m.kind);p.controls=true;p.src=r.url;p.className='midia-player';
+    p.addEventListener('error',()=>{const s=el('button','midia-acao','Baixar');s.type='button';s.addEventListener('click',()=>save(r));box.replaceChildren(el('span','midia-erro',(m.kind==='audio'?'Este áudio':'Este vídeo')+' não toca aqui. '),s);},{once:true});
+    box.replaceChildren(p);p.play().catch(()=>{});}).catch(fail);});
    box.append(b);
   }else{
    const card=el('div','midia-doc'),txt=el('div','midia-doc-txt');
    txt.append(el('strong','',m.media_name||'Documento'),el('span','',[fmtSize(m.media_size),inn?'recebido':'enviado'].filter(Boolean).join(' · ')));
    const open=el('button','midia-acao','Abrir'),dl=el('button','midia-acao','Baixar');open.type=dl.type='button';
-   open.addEventListener('click',()=>load(m).then(r=>{if(r.type==='application/pdf'||r.type.startsWith('image/'))window.open(r.url,'_blank','noopener');else save(r);}).catch(e=>setStatus(e.message,true)));
+   open.addEventListener('click',()=>load(m).then(r=>{if(r.type.startsWith('image/')||(r.type==='application/pdf'&&navigator.pdfViewerEnabled!==false))visor.open(r,open);else save(r);}).catch(e=>setStatus(e.message,true)));
    dl.addEventListener('click',()=>load(m).then(save).catch(e=>setStatus(e.message,true)));
    card.append(icon('doc'),txt,open,dl);box.append(card);
   }
@@ -73,8 +104,10 @@ export function createRecorder({onTick}){
   const type=['audio/ogg;codecs=opus','audio/webm;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
   if(!type)throw new Error('Este navegador não grava em Opus. Use o Chrome ou o Edge atualizado.');
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
-  catch{throw new Error('Sem acesso ao microfone. Libere o microfone para este site no navegador.');}
-  ctx=new AudioContext();const src=ctx.createMediaStreamSource(stream),dest=ctx.createMediaStreamDestination();
+  catch(e){throw new Error(e?.name==='NotFoundError'?'Nenhum microfone encontrado neste computador. Ligue um microfone ou fone e tente de novo.'
+   :e?.name==='NotReadableError'?'O microfone está sendo usado por outro programa ou desligado no Windows. Feche o outro programa e tente de novo.'
+   :'Sem acesso ao microfone. Libere o microfone para este site no navegador e nas configurações de privacidade do Windows.');}
+  ctx=new AudioContext();if(ctx.state==='suspended')await ctx.resume().catch(()=>{});const src=ctx.createMediaStreamSource(stream),dest=ctx.createMediaStreamDestination();
   dest.channelCount=1;dest.channelCountMode='explicit';dest.channelInterpretation='speakers';src.connect(dest);
   rec=new MediaRecorder(dest.stream,{mimeType:type,audioBitsPerSecond:24000});chunks=[];cancelled=false;
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};

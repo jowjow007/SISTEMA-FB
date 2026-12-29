@@ -14,7 +14,8 @@ const icon=(name,cls='')=>{const s=document.createElementNS(SVGNS,'svg');s.setAt
 const ESCRITORIO='Fonseca e Braga';
 const ROLE={admin:'Administração',supervisor:'Gestão',agent:'Atendimento',reviewer:'Atendimento'};
 const TABS=[['aguardando','Fila'],['minhas','Meus'],['abertas','Abertas'],['resolvidas','Fim']];
-const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',call:'Ligação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem não suportada',unsupported:'Mensagem não suportada'};
+const KIND={image:'Imagem',video:'Vídeo',audio:'Áudio',document:'Documento',sticker:'Figurinha',location:'Localização',contacts:'Contato',reaction:'Reação',call:'Ligação',interactive:'Resposta de botão',button:'Resposta de botão',unknown:'Mensagem que o WhatsApp não entregou ao sistema',unsupported:'Mensagem que o WhatsApp não entregou ao sistema'};
+const SEM_ENTREGA=new Set(['unknown','unsupported']);
 // Motivos mais comuns de recusa da Meta, em português simples.
 const META_ERRO={
  130497:'A Meta não deixa este número mandar mensagem para clientes deste país. Acontece com o número de teste da Meta; com o número do escritório registrado, isso não deve ocorrer.',
@@ -234,7 +235,8 @@ function renderTimeline(data){
   if(m.forwarded&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('encaminhar'),'Encaminhada');b.append(f);}
   if(m.corrects&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('lapis'),'Correção de uma mensagem anterior');b.append(f);}
   if(m.hidden)b.append(el('div','bolha-texto','Mensagem apagada por '+(m.hidden.by===me.uid?'você':data.people[m.hidden.by]||'alguém da equipe')+(inn?'':' · no celular do cliente ela continua')));
-  if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
+  if(inn&&SEM_ENTREGA.has(m.kind)&&!m.hidden)b.append(el('div','bolha-texto sem-entrega','O WhatsApp não entregou esta mensagem ao sistema (acontece, por exemplo, com foto, vídeo ou áudio de visualização única). Veja no celular ou peça para a pessoa reenviar do jeito normal.'));
+  else if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
   if(old)foot.append(el('span','','· celular antigo'));

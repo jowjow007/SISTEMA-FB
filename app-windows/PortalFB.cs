@@ -821,6 +821,8 @@ namespace PortalFB
 
         static bool DoPortal(Uri u)
         {
+            // arquivo montado pela própria página (blob:https://portal…): é do portal, abre no app; o Windows não sabe abrir "blob"
+            if (u != null && u.Scheme == "blob" && !Uri.TryCreate(u.OriginalString.Substring(5), UriKind.Absolute, out u)) return false;
             return u != null && (u.Host.Equals(Programa.HOST, StringComparison.OrdinalIgnoreCase) || u.Host.Equals("jowjow007.github.io", StringComparison.OrdinalIgnoreCase));
         }
         // login do Google e do Firebase precisam continuar dentro do app (a janelinha devolve o resultado ao portal)
