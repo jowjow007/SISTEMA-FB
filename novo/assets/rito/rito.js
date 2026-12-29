@@ -193,7 +193,7 @@
     // 28/12/2026 (v430): Intimações (DJEN), ZapSign, Integrações e sistemas e WhatsApp saíram daqui; as ferramentas continuam no menu
     // do Rito, ainda sem equivalente no portal: o menu fica pronto e avisa que falta configurar
     { sep: 1 },
-    { pend: 'cobranca', rot: 'Cobrança e valor-hora', ic: 'wallet', ajuda: 'Categorias profissionais, tabelas de honorários e arredondamento das horas.' },
+    { pend: 'cobranca', tela: 'valorhora', rot: 'Cobrança e valor-hora', ic: 'wallet', ajuda: 'Valor da hora de cada advogado, arredondamento e conta rápida. Só administradores veem.' },
     { pend: 'radar', tela: 'radar', rot: 'Radar e urgência', ic: 'bell', ajuda: 'Quando cada pendência vira média, alta ou crítica.' },
     { pend: 'pje', tela: 'tribunais', rot: 'Tribunais (PJe)', ic: 'landmark', ajuda: 'OABs acompanhadas no Diário, consulta ao CNJ e o site de cada tribunal.' },
     { pend: 'meta', rot: 'Instagram e anúncios', ic: 'megaphone', ajuda: 'Contatos vindos do Instagram e dos anúncios da Meta.' },
