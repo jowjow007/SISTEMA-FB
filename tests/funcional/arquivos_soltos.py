@@ -174,6 +174,28 @@ def main():
             po.click('#b-sol'); F.esperar(po, "document.getElementById('log-sol').innerText.includes('Pronto.')", 30000)
             q = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].map(t => t.children[1].innerText[0] + t.querySelector('.c').options.length)")
             ok(sorted(q) == ['C4', 'E2'] + ['M4'] * 13, 'reler e procurar de novo: mesmas 15 linhas, processos sem repetir', q)
+            # v437: lista conferida
+            RK1 = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].find(t => t.querySelector('.c').value === 'k1').querySelector('.ext').innerText")
+            RK4 = po.evaluate("[...document.querySelectorAll('#sol-linhas tr')].find(t => t.querySelector('.c').value === 'k4').querySelector('.ext').innerText")
+            LM = 'Maria Fictícia da Silva'
+            lista = '\ufeffCliente;Pasta;Arquivos;Processo\r\n' + '\r\n'.join([
+                LM + ';Imóvel Centro (só os arquivos fora das subpastas);1;' + RK1,
+                '"' + LM + '";"Processos/Obra";2;"' + RK1 + '"',
+                LM + ';Tratativas;7;' + RK1,          # quantidade diferente
+                LM + ';Galpao;16;Prc-999 · nada',      # processo que não existe
+                'Ninguém;Galpao;16;' + RK1,
+                'Empresa Exemplo Ltda;Obra Sul;2;' + RK4])
+            arqv = lambda t: {'name': 'lista.csv', 'mimeType': 'text/csv', 'buffer': t.encode('utf-8')}
+            po.set_input_files('#sol-conf-arq', arqv('a;b\r\n1;2'))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('não é uma lista conferida')", 5000), 'recusa outro arquivo')
+            po.set_input_files('#sol-conf-arq', arqv(lista))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('3 pastas prontas (5 arquivos), 3 puladas')", 5000), 'lista conferida: 3 prontas, 3 puladas', po.inner_text('#log-sol'))
+            ok('3 pastas marcadas (5 arquivos)' in po.inner_text('#conta-sol') and po.evaluate("document.querySelectorAll('#sol-linhas tr').length") == 3, 'só as pastas da lista aparecem, todas marcadas', po.inner_text('#conta-sol'))
+            po.click('#b-sol-aplicar')
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('5 arquivos entraram')", 20000), 'aplica a lista', po.inner_text('#log-sol'))
+            ok([F.ler('arquivos/f%d' % i)['casoId'] for i in (2, 3, 4, 7, 8, 32, 33, 40, 60)] == ['k1', '', '', 'k1', 'k1', 'k4', 'k4', '', ''], 'só entrou o que está na lista; subpastas de fora ficam')
+            po.set_input_files('#sol-conf-arq', arqv(lista))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('0 pastas prontas (0 arquivos), 3 já estavam no processo, 3 puladas')", 5000), 'abrir de novo não repete', po.inner_text('#log-sol'))
             ctx.close(); b.close()
     finally:
         A.parar(proc)

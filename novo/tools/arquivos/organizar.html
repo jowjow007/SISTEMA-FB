@@ -145,6 +145,7 @@
        A pasta vem marcada quando pelo menos 2 sinais e 80% deles apontam para o mesmo processo. Quando a pasta está dividida entre processos (ou é geral, como "Processos" e "Documentos"), cada subpasta é avaliada separadamente.
        A pasta entra inteira, com as subpastas e o mesmo nome. O que já está em algum processo não muda, e arquivos sem pasta não entram aqui. Dá para desfazer pelo botão no alto.</p>
     <div class="linha"><button class="btn" id="b-sol">Procurar</button>
+      <button class="btn sec" id="b-sol-conf">Abrir lista conferida</button><input type="file" id="sol-conf-arq" accept=".csv" style="display:none">
       <input type="search" id="f-sol" placeholder="Filtrar pelo cliente, processo ou pasta" style="width:280px;display:none">
       <select id="f-sol-tipo" style="display:none"><option value="">Todas</option><option value="forte">Sinal forte</option><option value="conferir">Para conferir</option><option value="escolha">Divididas entre processos</option></select>
       <button class="btn sec" id="b-sol-marcar" style="display:none">Marcar as visíveis</button><button class="btn sec" id="b-sol-desmarcar" style="display:none">Desmarcar as visíveis</button><button class="btn sec" id="b-sol-lista" style="display:none">Baixar a lista</button>
@@ -1070,6 +1071,63 @@
       (avisos.length ? ' Atenção: ' + avisos.join('; ') + '.' : ''));
     pintarSol();
   }
+  // v437: lista já conferida fora da tela (CSV: Cliente;Pasta;Arquivos;Processo). Só entram as pastas dela, sem precisar procurar
+  function lerCsv(t){
+    const linhas = []; let l = [], c = '', asp = false;
+    t = t.replace(/^\ufeff/, '');
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (asp) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else asp = false; } else c += ch; }
+      else if (ch === '"') asp = true;
+      else if (ch === ';') { l.push(c); c = ''; }
+      else if (ch === '\n') { l.push(c.replace(/\r$/, '')); linhas.push(l); l = []; c = ''; }
+      else c += ch;
+    }
+    if (c || l.length) { l.push(c.replace(/\r$/, '')); linhas.push(l); }
+    return linhas;
+  }
+  function usarListaConferida(texto){
+    const igual = function(s){ return String(s || '').replace(/^'(?=[=+@-])/, '').replace(/\s+/g, ' ').trim(); };
+    const linhas = lerCsv(texto), cab = (linhas.shift() || []).map(igual).join(';');
+    if (cab !== 'Cliente;Pasta;Arquivos;Processo') throw new Error('este arquivo não é uma lista conferida');
+    const SO = ' (só os arquivos fora das subpastas)';
+    const cliPorNome = {}; Object.keys(CLI).forEach(function(id){ const k = igual(nomeCli(id)); (cliPorNome[k] = cliPorNome[k] || []).push(id); });
+    const doCli = {}, dentro = {};
+    vivos().forEach(function(a){
+      if (!idOk(a.clienteId)) return;
+      if (a.casoId) { (dentro[a.clienteId] = dentro[a.clienteId] || []).push(a); return; }
+      if (pastaAtual(a)) (doCli[a.clienteId] = doCli[a.clienteId] || []).push(a);
+    });
+    const novas = [], pulou = [], usados = new Set(); let prontas = 0;
+    linhas.forEach(function(l){
+      if (l.length < 4) return;
+      const nome = igual(l[0]), so = igual(l[1]).endsWith(SO.trim()), pasta = so ? igual(l[1]).slice(0, -SO.length) : igual(l[1]), qt = Number(l[2]), proc = igual(l[3]);
+      const na = function(a){ const p = igual(pastaAtual(a).split('/').filter(Boolean).join('/')); return p === pasta || (!so && p.indexOf(pasta + '/') === 0); };
+      const cands = (cliPorNome[nome] || []).map(function(cli){
+        const casos = (CASOS_DO_CLI[cli] || []).filter(function(c){ return igual(rotuloCaso(c)) === proc; });
+        return { cli: cli, caso: casos.length === 1 ? casos[0] : '', arqs: (doCli[cli] || []).filter(function(a){ return na(a) && !usados.has(a.id); }) };
+      });
+      const c = cands.find(function(x){ return x.caso && x.arqs.length === qt; });
+      if (!c) {
+        const feita = cands.some(function(x){ return x.caso && !x.arqs.length && (dentro[x.cli] || []).filter(function(a){ return a.casoId === x.caso && na(a); }).length >= qt; });
+        if (feita) prontas++;
+        else pulou.push(nome + ' › ' + l[1] + ': ' + (!cands.length ? 'cliente não encontrado' : !cands.some(function(x){ return x.caso; }) ? 'processo não encontrado' : 'a pasta mudou (' + cands.map(function(x){ return x.arqs.length; }).join(', ') + ' arquivos, na lista ' + qt + ')'));
+        return;
+      }
+      c.arqs.forEach(function(a){ usados.add(a.id); });
+      novas.push({ cli: c.cli, pasta: pasta, soDiretos: so, caso: c.caso, tipo: 'forte', obs: '', motivo: 'conferida na lista', opcoes: [c.caso], ids: c.arqs.map(function(a){ return a.id; }),
+        nomes: c.arqs.slice(0, 3).map(function(a){ return a.nome; }), subs: 0, marcado: true });
+    });
+    SOLG = novas; $('f-sol').value = ''; $('f-sol-tipo').value = '';
+    pintarSol();
+    logT('log-sol', 'Lista conferida aberta: ' + n(novas.length) + ' pastas prontas (' + n(usados.size) + ' arquivos)' + (prontas ? ', ' + n(prontas) + ' já estavam no processo' : '') + (pulou.length ? ', ' + n(pulou.length) + ' puladas:' : '. Nenhuma pulada.') + (pulou.length ? '\n' + pulou.join('\n') : ''));
+  }
+  $('b-sol-conf').onclick = function(){ if (!rodando) $('sol-conf-arq').click(); };
+  $('sol-conf-arq').onchange = async function(){
+    const f = this.files[0]; this.value = ''; if (!f || rodando) return;
+    $('log-sol').textContent = '';
+    try { usarListaConferida(await f.text()); } catch (e) { logT('log-sol', 'Não foi possível abrir: ' + e.message); }
+  };
   function solVisiveis(){
     const q = norm($('f-sol').value.trim()), f = $('f-sol-tipo').value;
     return SOLG.filter(function(g){
