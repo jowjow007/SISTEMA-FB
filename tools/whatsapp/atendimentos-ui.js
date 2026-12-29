@@ -55,7 +55,7 @@ export function createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,t
   for(const x of ultimos){
    const tr=el('tr','ha-linha');tr.tabIndex=0;tr.title='Abrir a conversa';
    const sit=el('td');sit.append(el('span','ha-sit '+x.situacao,SITUACAO[x.situacao]||x.situacao));
-   const quem=el('td','ha-contato');quem.append(el('strong','',x.contato||'Sem nome'));if(x.simulado)quem.append(el('small','ha-sim','simulado'));if(x.site)quem.append(el('small','ha-sim','site'));
+   const quem=el('td','ha-contato');quem.append(el('strong','',x.contato||'Sem nome'));if(x.simulado)quem.append(el('small','ha-sim','simulado'));if(x.site)quem.append(el('small','ha-sim','site'));if(x.instagram)quem.append(el('small','ha-sim','instagram'));
    const at=el('td');at.append(el('span','',x.atendente||'—'));if((x.participantesNomes||[]).length>1)at.append(el('small','ha-part','com '+x.participantesNomes.filter(n=>n!==x.atendente).join(', ')));
    tr.append(td(x.protocolo||'—','ha-proto'),sit,quem,td(phoneBr(x.numero),'ha-num'),td(x.setor||'—'),at,td(dataHora(x.aberto)),td(dataHora(x.encerrado)||'—'),td(duracao(x.aberto,x.encerrado)||'—'));
    const pd=el('td','ha-pdf');if(x.protocolo){const b=el('button','btn-borda pequeno');b.type='button';b.title='Baixar o chamado '+x.protocolo+' em PDF';b.setAttribute('aria-label',b.title);b.append(icon('baixar'),'PDF');

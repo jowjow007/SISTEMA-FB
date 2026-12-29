@@ -14,12 +14,14 @@ import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,g
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt,shownPhone} from './inbox.js';
 import {siteApi,siteOrigin,sendSite,SITE} from './site.js';
+import {INSTAGRAM,igReceives,sanitizedInstagram,processInstagram,sendInstagram} from './instagram.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const text=(v,max=4096)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():null;
 async function audit(db,uid,action,id){await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',uuid(),uid,action,id,now()).run();}
 async function conversation(db,u,id){return stmt(db,'SELECT c.*,ct.name,ct.phone,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE c.id=? AND '+scope(u),id,...scopeArgs(u)).first();}
+const SO_TEXTO_IG='No Instagram, por enquanto, só texto. Mande o arquivo pelo aplicativo.';
 export async function persistInbound(db,m,phoneNumberId){
   const id=uuid(),conv=uuid(),at=m.at,alt=phoneAlt(m.phone);
   // Provider message ID is unique; retries never create duplicate visible messages.
@@ -39,7 +41,8 @@ export async function persistInbound(db,m,phoneNumberId){
 async function webhook(req,env,url){
   if(req.method==='GET'){
     const q=url.searchParams;
-    return env.META_VERIFY_TOKEN&&q.get('hub.mode')==='subscribe'&&q.get('hub.verify_token')===env.META_VERIFY_TOKEN?new Response(q.get('hub.challenge')||''):new Response('Forbidden',{status:403});
+    const vt=q.get('hub.verify_token');
+    return vt&&q.get('hub.mode')==='subscribe'&&(vt===env.META_VERIFY_TOKEN||vt===env.INSTAGRAM_VERIFY_TOKEN)?new Response(q.get('hub.challenge')||''):new Response('Forbidden',{status:403});
   }
   if(req.method!=='POST')return new Response('Method',{status:405});
   if(!env.META_PHONE_NUMBER_ID)return new Response('Not configured',{status:503});
@@ -47,12 +50,19 @@ async function webhook(req,env,url){
   const raw=await req.arrayBuffer();if(raw.byteLength>3*1024*1024)return new Response('Too large',{status:413});
   if(!await validSignature(env.META_APP_SECRET,raw,req.headers.get('X-Hub-Signature-256')))return new Response('Forbidden',{status:403});
   let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch{return new Response('Bad request',{status:400});}
+  if(payload?.object==='instagram'){
+    if(!igReceives(env))return new Response('Ignored');
+    const ig=sanitizedInstagram(payload,env.INSTAGRAM_ACCOUNT_ID);
+    return ig.messages.length?await storeEvent(env,raw,ig):new Response('Ignored');
+  }
   if(payload?.object!=='whatsapp_business_account')return new Response('Ignored');
   // Never retain events for other business numbers. Open inbox: anyone; otherwise only the test list.
   const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao'||(allowed&&!allowed.size))return new Response('Ignored');
   const sanitized=sanitizedMeta(payload,env.META_PHONE_NUMBER_ID,allowed);
-  if(!sanitized.entry.length)return new Response('Ignored');
+  return sanitized.entry.length?await storeEvent(env,raw,sanitized):new Response('Ignored');
+}
+async function storeEvent(env,raw,sanitized){
   const filtered=JSON.stringify(sanitized);
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('');
   await stmt(env.DB,'INSERT OR IGNORE INTO wa_events(id,payload,received_at) VALUES (?,?,?)',hash,filtered,now()).run();
@@ -66,7 +76,14 @@ async function processEvent(env,eventId){
   // Recheck the current allowlist (or open inbox) on queue retries and older stored events.
   const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao')throw Error('Wrong stage');
-  const payload=sanitizedMeta(JSON.parse(e.payload),env.META_PHONE_NUMBER_ID,allowed);
+  const stored=JSON.parse(e.payload);
+  if(stored?.object==='instagram'){
+    await processInstagram(env,stored,persistInbound);
+    try{await numerarAbertos(env.DB);}catch{}
+    await stmt(env.DB,'UPDATE wa_events SET processed_at=? WHERE id=?',now(),eventId).run();
+    return;
+  }
+  const payload=sanitizedMeta(stored,env.META_PHONE_NUMBER_ID,allowed);
   const media=[];
   for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){
     await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);
@@ -158,6 +175,7 @@ export default {
       const bytes=await req.arrayBuffer();if(bytes.byteLength>26*1048576)return respond({error:'Arquivo grande demais (máximo 25 MB).'},413);
       await ensureMedia(db);
       if(c.phone_number_id===SITE)return respond({error:'No chat do site, por enquanto, só texto.'},409);
+      if(c.phone_number_id===INSTAGRAM)return respond({error:SO_TEXTO_IG},409);
       const input={requestId:String(info.requestId||''),name:info.name,caption:info.caption,voice:info.voice===true,mime:req.headers.get('Content-Type'),bytes,prefix:await signaturePrefix(db,u)};
       const result=c.phone_number_id===SIMULATOR?await simulatedMedia(db,env,u,c,input):await sendMedia(db,env,u,c,input);
       const {status,...value}=result;return respond(value,status);
@@ -181,10 +199,10 @@ export default {
       const raw=await req.text();if(raw.length>2000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}
       const dest=b&&typeof b.para==='string'?await conversation(db,u,b.para):null;if(!dest)return respond({error:'Conversa de destino não encontrada'},404);
       const st=await replyState(db,env,u,dest);if(!st.canReply)return respond({error:st.reason},409);
-      const prefix=await signaturePrefix(db,u),requestId=String(b.requestId||''),sim=dest.phone_number_id===SIMULATOR,site=dest.phone_number_id===SITE;
+      const prefix=await signaturePrefix(db,u),requestId=String(b.requestId||''),sim=dest.phone_number_id===SIMULATOR,site=dest.phone_number_id===SITE,ig=dest.phone_number_id===INSTAGRAM;
       const r=await forwardMessage(db,env,u,c,dest,am[2],{
-        text:async body=>{if(site){const s=await sendSite(db,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}if(sim){const s=await sendSimulated(db,env,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}return sendDirect(db,env,u,dest,{body,requestId,prefix});},
-        media:input=>site?{error:'No chat do site, por enquanto, só texto.',status:409}:(sim?simulatedMedia:sendMedia)(db,env,u,dest,{...input,requestId,prefix})
+        text:async body=>{if(ig)return sendInstagram(db,env,u,dest,{body,requestId},prefix);if(site){const s=await sendSite(db,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}if(sim){const s=await sendSimulated(db,env,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}return sendDirect(db,env,u,dest,{body,requestId,prefix});},
+        media:input=>ig?{error:SO_TEXTO_IG,status:409}:site?{error:'No chat do site, por enquanto, só texto.',status:409}:(sim?simulatedMedia:sendMedia)(db,env,u,dest,{...input,requestId,prefix})
       });
       return respond(r.value,r.status);
     }
@@ -202,7 +220,7 @@ export default {
       const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
       await markRead(db,u,id);
       const simulated=c.phone_number_id===SIMULATOR;
-      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:shownPhone(c.phone_number_id,c.phone),simulated,site:c.phone_number_id===SITE,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
+      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:shownPhone(c.phone_number_id,c.phone),simulated,site:c.phone_number_id===SITE,instagram:c.phone_number_id===INSTAGRAM,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
         suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
         people:await people(db,[...messages.map(x=>x.author_uid),...messages.map(x=>x.hidden?.by),...notes.map(x=>x.author_uid),c.assigned_uid]),
         reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
@@ -251,10 +269,11 @@ export default {
         const k=await correctable(db,u,c,b.corrige);if(k.error)return respond({error:k.error},k.status);
         const novo=text(b.body);if(!novo)return respond({error:'Mensagem inválida'},400);
         const body='Correção: '+novo;
-        const r=c.phone_number_id===SIMULATOR?await sendSimulated(db,env,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):c.phone_number_id===SITE?await sendSite(db,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):await sendDirect(db,env,u,c,{body,requestId:b.requestId,prefix,replyTo:k.m.provider_id});
+        const r=c.phone_number_id===SIMULATOR?await sendSimulated(db,env,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):c.phone_number_id===INSTAGRAM?await sendInstagram(db,env,u,c,{body,requestId:b.requestId},prefix):c.phone_number_id===SITE?await sendSite(db,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):await sendDirect(db,env,u,c,{body,requestId:b.requestId,prefix,replyTo:k.m.provider_id});
         const {status,...value}=r;if(value.messageId)await markSent(db,value.messageId,{corrects:k.m.id});return respond(value,status);
       }
       if(c.phone_number_id===SIMULATOR){const r=await sendSimulated(db,env,u,c,b,prefix);return respond(r.value,r.status);}
+      if(c.phone_number_id===INSTAGRAM){const {status,...value}=await sendInstagram(db,env,u,c,b,prefix);return respond(value,status);}
       if(c.phone_number_id===SITE){const r=await sendSite(db,u,c,b,prefix);return respond(r.value,r.status);}
       const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId,prefix});const {status,...value}=result;return respond(value,status);
     }

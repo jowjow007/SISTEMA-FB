@@ -28,6 +28,8 @@ FIXED = {
     "PORTAL_FIREBASE_PROJECT_ID": "sistema-fb-4cce5",
     "STAGE": "homologacao",
     "META_API_VERSION": "v27.0",
+    # Direct do Instagram (29/12/2026): conta @fonsecaebraga. Só envia com o segredo INSTAGRAM_ACCESS_TOKEN.
+    "INSTAGRAM_ACCOUNT_ID": "17841404559756643",
     "META_SEND_ENABLED": "false",
     "AI_DRAFT_ENABLED": "false",
     "OPENAI_SYNTHETIC_LAB_ENABLED": "false",
@@ -53,6 +55,7 @@ FIXED = {
 PHONE_ID = "1457957514075499"
 WABA_ID = "1483206954002977"
 APP_ID = "2431339657636941"
+IG_SECRETS = ("INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN")
 SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")
 
 
@@ -166,6 +169,15 @@ def main():
         print("Meta preflight verified for the authorized phone, account and app.")
     else:
         print("No Meta access token supplied; sending remains disabled.")
+    # Instagram é opcional: cada segredo entra quando existir; um valor inválido não derruba o WhatsApp, só fica de fora.
+    instagram = {}
+    for name in IG_SECRETS:
+        value = os.getenv(name, "").strip()
+        if value and all(supplied.values()):
+            if len(value) >= 20 and not any(c.isspace() for c in value):
+                instagram[name] = value
+            else:
+                print(f"{name} ignored: at least 20 characters, no spaces.")
     settings = api("GET", f"/workers/scripts/{WORKER}/settings")
     bindings = {b.get("name"): b for b in settings.get("bindings", [])}
     if bindings.get("DB", {}).get("database_id") != DB_ID:
@@ -207,6 +219,8 @@ def main():
     if access:
         # Only a real deploy (not audit/synthetic modes) transfers the credential and enables manual test sending.
         supplied["META_ACCESS_TOKEN"] = access
+        supplied.update(instagram)
+        print("Instagram secrets configured:", ", ".join(sorted(instagram)) or "none")
         FIXED["META_SEND_ENABLED"] = "true"
     media = ensure_bucket("MEDIA" in bindings)
     for name in (DLQ, INBOUND):
