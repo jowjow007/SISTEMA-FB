@@ -14,6 +14,7 @@ import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,g
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
 import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt,shownPhone} from './inbox.js';
 import {siteApi,siteOrigin,sendSite,SITE} from './site.js';
+import {classifica,anotaAviso,igCheck} from './ig-check.js';
 import {INSTAGRAM,igReceives,sanitizedInstagram,processInstagram,sendInstagram} from './instagram.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
@@ -48,11 +49,15 @@ async function webhook(req,env,url){
   if(!env.META_PHONE_NUMBER_ID)return new Response('Not configured',{status:503});
   if(Number(req.headers.get('Content-Length'))>3*1024*1024)return new Response('Too large',{status:413});
   const raw=await req.arrayBuffer();if(raw.byteLength>3*1024*1024)return new Response('Too large',{status:413});
-  if(!await validSignature(env.META_APP_SECRET,raw,req.headers.get('X-Hub-Signature-256')))return new Response('Forbidden',{status:403});
+  if(!await validSignature(env.META_APP_SECRET,raw,req.headers.get('X-Hub-Signature-256'))){
+    if(igReceives(env)&&/^\s*\{\s*"(object"\s*:\s*"instagram|entry)"/.test(new TextDecoder().decode(raw.slice(0,200))))await anotaAviso(env,'assinatura_invalida','',30000);
+    return new Response('Forbidden',{status:403});
+  }
   let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch{return new Response('Bad request',{status:400});}
   if(payload?.object==='instagram'){
     if(!igReceives(env))return new Response('Ignored');
     const ig=sanitizedInstagram(payload,env.INSTAGRAM_ACCOUNT_ID);
+    const {tipo,formato}=classifica(payload,env.INSTAGRAM_ACCOUNT_ID,ig.messages.length);await anotaAviso(env,tipo,formato);
     return ig.messages.length?await storeEvent(env,raw,ig):new Response('Ignored');
   }
   if(payload?.object!=='whatsapp_business_account')return new Response('Ignored');
@@ -136,6 +141,7 @@ export default {
   const db=env.DB,respond=(v,s=200)=>json(v,s,origin);
   try{
     await ensureInbox(db);await ensureAi(db);
+    if(p==='/api/ig-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await igCheck(env));}
     if(p==='/api/meta-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await metaCheck(env));}
     if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}

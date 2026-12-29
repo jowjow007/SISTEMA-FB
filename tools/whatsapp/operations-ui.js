@@ -71,6 +71,14 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
     t.replaceChildren(title('Diagnóstico WhatsApp'),note('Somente consulta e contagem de mensagens do número autorizado. Não envia mensagens nem mostra credenciais.'));
     const rows=[['Ambiente e número',d.configured?'Confirmados':'Configuração pendente'],['Credencial de envio no Worker',d.credential?'Configurada':'Pendente — META_ACCESS_TOKEN'],['Saúde Meta',({available:'Disponível',limited:'Disponível com limitação (ex.: nome em análise)',blocked_or_unverified:'Bloqueio ou identidade não confirmada',unavailable:'Consulta indisponível',not_checked:'Aguardando credencial'})[d.graph]],['Inscrição do aplicativo',({confirmed:'Confirmada',not_confirmed:'Não confirmada',unavailable:'Consulta indisponível',not_checked:'Aguardando credencial'})[d.subscription]],['Mensagens recebidas (identificador Meta)',String(d.inbound)],['Janela de resposta',d.windowOpen?'Aberta':'Sem entrada recente confirmada'],['Envio autorizado no Worker',d.sending?'Habilitado':'Desativado'],['Mensagens enviadas / entregues',d.outbound+' / '+d.delivered]];
     for(const [label,value] of rows){const card=el('div','ops-integration');card.append(el('strong','',label),note(value));t.append(card);}
+    let g=null;try{g=await api('/api/ig-check');}catch{/* servidor ainda sem este diagnóstico */}if(!isCurrent(n))return;
+    if(g){
+     const AVISO={aceito:'Mensagem aceita',assinatura_invalida:'Chegou, mas a assinatura da Meta não confere',outra_conta:'Chegou para outra conta do Instagram',formato_diferente:'Chegou mensagem em formato que o sistema não reconhece',eco:'Cópia do que o escritório enviou (não entra)',sem_mensagem:'Aviso sem mensagem (ex.: visualização)'};
+     const CONTA={confirmada:'Confirmada pela Meta',outra:'A chave é de outra conta',recusada:'A Meta recusou a chave'+(g.codigo?' (código '+g.codigo+')':''),sem_resposta:'A Meta não respondeu',nao_consultada:'Chave ainda não cadastrada'};
+     const ASSINA={confirmada:'Ligada para mensagens',sem_messages:'Ligada, mas sem o campo messages',nenhuma:'Nenhuma ligação ativa',sem_consulta:'A Meta não permite consultar por aqui',sem_resposta:'A Meta não respondeu',nao_consultada:'Não consultada'};
+     t.append(title('Diagnóstico Instagram'),note('Conta os avisos que a Meta mandou, sem guardar texto, nome nem perfil de ninguém.'));
+     for(const [label,value] of [['Recebimento no servidor',g.recebe?'Ligado':'Desligado'],['Conta e chave',CONTA[g.conta]||g.conta],['Ligação do aplicativo com a conta',ASSINA[g.assinatura]||g.assinatura],['Mensagens recebidas no FB SAC',String(g.mensagens)],...(g.avisos.length?g.avisos.map(a=>[AVISO[a.tipo]||a.tipo,a.total+' · último em '+new Date(a.ultimo).toLocaleString('pt-BR')+(a.formato?' · '+a.formato:'')]):[['Avisos da Meta','Nenhum aviso chegou ao servidor até agora']])]){const card=el('div','ops-integration');card.append(el('strong','',label),note(value));t.append(card);}
+    }
     t.append(button('Atualizar diagnóstico',()=>render('meta')));
    }else if(name==='google'){
     await google.render(t,()=>isCurrent(n));
@@ -84,7 +92,7 @@ export function createOperationsUI({api,el,button,setStatus,getCurrent}){
  }
  async function open(){
   await load();if(!catalog)return;
-  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],...(getCurrent().me?.role==='admin'?[['meta','Diagnóstico WhatsApp'],['google','Google Drive e Agenda']]:[]),['integrations','Integrações']];
+  const names=[['assistant','Assistente'],...(catalog.canManage||catalog.canReview?[['campaigns','Campanhas']]:[]),['channels','Canais'],...(getCurrent().me?.role==='admin'?[['meta','Diagnóstico'],['google','Google Drive e Agenda']]:[]),['integrations','Integrações']];
   $('opsTabs').replaceChildren(...names.map(([id,label])=>{const b=button(label,()=>render(id));b.dataset.tab=id;return b;}));$('opsDialog').showModal();await render(names.some(x=>x[0]===tab)?tab:'assistant');
  }
  async function openMedia(){

@@ -22,6 +22,8 @@ function setup(extra={}){
   if(url.endsWith('/securetoken@system.gserviceaccount.com'))return Response.json({keys:[{...publicKey.export({format:'jwk'}),kid}]});
   if(url.startsWith('https://firestore.googleapis.com/')){const uid=url.split('/').at(-1);return Response.json({fields:{role:{stringValue:uid==='admin'?'admin':'membro'},acesso:{stringValue:'ativo'},nome:{stringValue:'Ana Teste'},tabs:{arrayValue:{values:[{stringValue:'fb-whatsapp'}]}}}});}
   if(url===`https://graph.facebook.com/v27.0/${PESSOA}?fields=name,username`){st.perfil++;assert.equal(op.headers.Authorization,'Bearer chave-ficticia-instagram');return st.semPerfil?new Response('{}',{status:400}):Response.json({name:'Maria Fictícia',username:'maria.ficticia'});}
+  if(url===`https://graph.facebook.com/v27.0/${CONTA}?fields=username`)return st.recusa?Response.json({error:{code:190}},{status:400}):Response.json({id:CONTA,username:'escritorio.ficticio'});
+  if(url===`https://graph.facebook.com/v27.0/${CONTA}/subscribed_apps`)return st.recusa?Response.json({error:{code:190}},{status:400}):Response.json({data:[{subscribed_fields:['messages']}]});
   if(url===`https://graph.facebook.com/v27.0/${CONTA}/messages`){st.posts.push({auth:op.headers.Authorization,body:JSON.parse(op.body)});return st.resposta();}
   throw Error('Chamada externa proibida: '+url);};
  const hook=async(payload,assinado=true)=>{const raw=JSON.stringify(payload),r=await worker.fetch(new Request('https://w.example/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256',assinado?'segredo-ficticio':'errado').update(raw).digest('hex')}}),env);
@@ -93,4 +95,19 @@ test('Instagram: depois de 24 h ou sem chave não envia, e explica',async()=>{
   assert.match((await t.api('agent','conversations/'+id)).reply.reason,/24 h/);assert.match((await t.api('agent',`conversations/${id}/messages`,{body:'a',requestId:'pedido-0001'},409)).error,/24 h/);assert.equal(t.st.posts.length,0);
  }finally{t.fim();}
  const s=setup({INSTAGRAM_ACCESS_TOKEN:undefined});try{await s.hook(aviso(item('m1',{text:'Olá'})));assert.equal(s.msgs().length,1);assert.match((await s.api('agent','conversations/'+conv(s).id)).reply.reason,/ainda não está ligado/);}finally{s.fim();}
+});
+test('Instagram: o diagnóstico conta cada aviso pelo que aconteceu, sem guardar nada da pessoa',async()=>{
+ const t=setup();try{
+  let d=await t.api('admin','ig-check');assert.deepEqual(d.avisos,[]);assert.equal(d.conta,'confirmada');assert.equal(d.assinatura,'confirmada');assert.equal(d.mensagens,0);
+  await t.hook(aviso(item('m1',{text:'segredo da pessoa'})));await t.hook(aviso(item('m2',{text:'outro'})));
+  await t.hook(aviso(item('m3',{text:'x'})),false);await t.hook(aviso(item('m3',{text:'x'})),false);
+  await t.hook({object:'instagram',entry:[{id:'17999999999999999',messaging:[item('x1',{text:'a'})]}]});
+  await t.hook(aviso(item('x2',{text:'b',is_echo:true})));await t.hook(aviso({sender:{id:PESSOA},recipient:{id:CONTA},read:{mid:'z'}}));
+  await t.hook(aviso(item('x3',{text:'c'},{recipient:{id:'5555555'}})));await t.hook({object:'page',entry:[]});
+  d=await t.api('admin','ig-check');assert.deepEqual(Object.fromEntries(d.avisos.map(a=>[a.tipo,a.total])),{aceito:2,assinatura_invalida:1,outra_conta:1,eco:1,sem_mensagem:1,formato_diferente:1});
+  assert.equal(d.mensagens,2);assert.match(d.avisos.find(a=>a.tipo==='aceito').formato,/messaging > sender,recipient,timestamp,message > mid,text/);
+  const s=JSON.stringify(d);for(const x of ['segredo','Maria',PESSOA,'chave-ficticia'])assert.ok(!s.includes(x));
+  await t.api('agent','ig-check',undefined,403);
+  t.st.recusa=true;d=await t.api('admin','ig-check');assert.equal(d.conta,'recusada');assert.equal(d.codigo,190);assert.equal(d.assinatura,'sem_consulta');
+ }finally{t.fim();}
 });
