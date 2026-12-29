@@ -236,7 +236,7 @@ function renderTimeline(data){
   if(m.forwarded&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('encaminhar'),'Encaminhada');b.append(f);}
   if(m.corrects&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('lapis'),'Correção de uma mensagem anterior');b.append(f);}
   if(m.hidden)b.append(el('div','bolha-texto','Mensagem apagada por '+(m.hidden.by===me.uid?'você':data.people[m.hidden.by]||'alguém da equipe')+(inn?'':' · no celular do cliente ela continua')));
-  if(inn&&SEM_ENTREGA.has(m.kind)&&!m.hidden)b.append(el('div','bolha-texto sem-entrega','O WhatsApp não entregou esta mensagem ao sistema (acontece, por exemplo, com foto, vídeo ou áudio de visualização única). Veja no celular ou peça para a pessoa reenviar do jeito normal.'));
+  if(inn&&SEM_ENTREGA.has(m.kind)&&!m.hidden)b.append(el('div','bolha-texto sem-entrega','O WhatsApp não entregou esta mensagem ao sistema (acontece, por exemplo, com foto, vídeo ou áudio de visualização única). Peça para a pessoa reenviar do jeito normal.'));
   else if(m.kind&&m.kind!=='text')b.append(media.node(m,inn,(KIND[m.kind]||'Anexo')+(inn?' recebido':' enviado')+(old&&!m.media_stored&&FILE_KINDS.has(m.kind)?' · arquivo não veio no backup':'')));
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
