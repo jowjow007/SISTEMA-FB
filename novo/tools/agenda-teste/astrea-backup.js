@@ -202,7 +202,7 @@
     X.atividades.forEach(function(a){ exAt.porId[a.id] = a; poe(exAt.porChave, chaveAt(a.tipo, a.data, a.titulo, a.casoId), a);
       poe(exAt.porParecida, chaveParecida(a.tipo, a.data, a.titulo, a.casoId), a); poe(exAt.porCriacao, chaveCriacao(a.tipo, a.criadoEm, a.casoId), a); });
     exAt.porAst = porAstrea(X.atividades);
-    function livre(l){ l = l || []; for (var i = 0; i < l.length; i++) if (!usada[l[i].id] && !l[i].astreaId) return l[i]; return null; }   // a que já tem código do Astrea só casa pelo código
+    function livre(l){ l = l || []; for (var i = 0; i < l.length; i++) if (!usada[l[i].id] && !l[i].astreaId && !l[i].duplicadaDe && !l[i].sobra) return l[i]; return null; }   // a que já tem código do Astrea só casa pelo código; cópia antiga já cancelada (Sobras da planilha, v439) não casa
     var atDe = {};   // código do Astrea → id da atividade na Agenda (nova ou que já existia)
     var cmPorAt = {};   // id da atividade → comentários a incluir
     var substituir = {};   // id da atividade → ids de comentários antigos que dão lugar aos novos (o comentário "tudo junto" de antes)

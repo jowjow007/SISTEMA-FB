@@ -57,10 +57,11 @@ def semear():
          'a7': ('k1', 'compromisso', 'Publicação', True, '2026-12-08T10:00:00-03:00', U['ana'], '', []),
          'a8': ('k2', 'audiencia', 'Audiência de conciliação', False, None, U['chefe'], '2026-12-01T09:00:00-03:00', []),
          'a9': ('k4', 'tarefa', 'Analisar contrato', True, '2026-12-09T10:00:00-03:00', U['ana'], '2026-12-01T09:00:00-03:00', []),
-         'a10': ('k5', 'tarefa', 'De outro cliente', True, '2026-12-09T10:00:00-03:00', U['ana'], '', [])}
+         'a10': ('k5', 'tarefa', 'De outro cliente', True, '2026-12-09T10:00:00-03:00', U['ana'], '', []),
+         'a11': ('k1', 'tarefa', 'Cópia antiga duplicada', True, '2026-12-05T10:00:00-03:00', U['ana'], '2026-11-20T09:00:00-03:00', [])}   # v439: Sobras da planilha
     for i, (k, t, tit, feita, em, resp, cri, et) in A.items():
         F.gravar(f'agTeste_atividades/{i}', {'casoId': k, 'tipo': t, 'titulo': tit, 'concluida': feita, 'concluidaEm': em, 'responsavel': resp, 'criadoEm': cri, 'etiquetas': et,
-                                             'data': '2027-01-20' if i == 'a8' else '2026-12-15', 'astreaAlteradoPor': resp})
+                                             'data': '2027-01-20' if i == 'a8' else '2026-12-15', 'astreaAlteradoPor': resp, **({'cancelada': True, 'duplicadaDe': 'a1'} if i == 'a11' else {})})
     for i, (de, ass, st, quando) in {'e1': ('sindico@alfa.test', 'Dúvida sobre multa', 'respondido', '2026-12-03T12:00:00Z'), 'e2': ('x@y.test', 'Assunto do Condomínio Alfa', 'ignorado', '2026-12-04T12:00:00Z'),
                                      'e3': ('x@y.test', 'Nada a ver', 'pendente', '2026-12-04T12:00:00Z'), 'e4': ('sindico@alfa.test', 'Antigo', 'respondido', '2026-11-04T12:00:00Z')}.items():
         F.gravar(f'emailsConferencia/{i}', {'deEmail': de, 'deNome': 'Fictício', 'assunto': ass, 'status': st, 'recebidoEm': {'__ts__': quando}, 'caixa': 'condominio'})
@@ -95,6 +96,7 @@ with sync_playwright() as p:
         ok(not re.search(temas + r' · \d+(?! (atividades?|tarefas?) em \d+ casos?)', t) and re.search(r'atividades? em \d+ casos?', t) and re.search(r'tarefas? em \d+ casos?', t) and re.search(r'\(\d+ casos?\)', t),
            'números por tema dizem "N atividades/tarefas em X casos" (não parecem número de processos)')
         ok('Redigir notificação' not in t and 'Revisar notificação' in t and 'Audiência de conciliação' in t, 'pendentes certas (concluída não entra)')
+        ok('Cópia antiga duplicada' not in t, 'cópia antiga da planilha (cancelada e juntada) não entra')
         ok('Cancelada' not in t and 'Antiga fora do período' not in t and 'De outro cliente' not in t and 'Publicação' not in t, 'cancelada, fora do período, outro cliente e compromisso não entram')
         ok('Beatriz' in t and 'Marcos' in t and 'Ana' in t, 'nomes: desligada, ex: e equipe')
         ok('R$ 1.500,50' in t and 'WhatsApp' in t and 'E-mails' in t, 'valores, WhatsApp e e-mails no relatório')

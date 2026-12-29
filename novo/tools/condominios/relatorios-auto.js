@@ -165,7 +165,7 @@ function raCalcular(c){
   casos.forEach(function(k){
     (RA.d.ats[k.id] || []).forEach(function(a){
       if (['tarefa', 'prazo', 'audiencia'].indexOf(a.tipo) < 0 || a.paiExcluido || a.excluida) return;
-      if ((a.etiquetas || []).indexOf('Cancelada no Astrea') >= 0) return;
+      if ((a.etiquetas || []).indexOf('Cancelada no Astrea') >= 0 || a.cancelada || a.duplicadaDe) return;   // v439: cancelada e cópia antiga da planilha (Sobras da planilha) não contam
       var x = { caso: k, tema: raTema(k), tipo: a.tipo, titulo: String(a.titulo || '').replace(/\s+/g, ' ').trim(), resp: raPessoa(a.responsavel), quem: raPessoa(a.astreaAlteradoPor || a.concluidaPor || a.responsavel),
         criada: raDia(a.criadoEm), data: raDia(a.data) || a.data || '', fim: raDia(a.concluidaEm) };
       if (a.concluida){ if (x.fim >= de && x.fim <= ate){ conc.push(x); if (a.tipo === 'audiencia') aud.push(x); } }

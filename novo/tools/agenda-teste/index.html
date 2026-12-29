@@ -9,7 +9,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js" integrity="sha384-QCZO5nLB2oUUv0yv01wZHylPt2CPzKdo0YnmSYCTIOo8XPPIlsIP3f1cikv2oiJ1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
-<script src="astrea-backup.js?v=3"></script>
+<script src="astrea-backup.js?v=4"></script>
+<script src="sobras-planilha.js?v=1"></script>
 <script src="revisao-cadastros.js?v=1"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
@@ -1184,11 +1185,13 @@ var abrirDepois = null;
 function abrirPorId(id){
   if (!id) return;
   if (!PRONTO){ abrirDepois = id; return; }
+  var x0 = atv(id); if (x0 && x0.duplicadaDe){ toast('Era uma cópia antiga da planilha do Astrea: abrimos a atividade certa.'); return abrirPorId(x0.duplicadaDe); }
   if (atv(id)){ VER_ET = false; abrirDetalhe(id); return; }
   db.collection(COLS.atividades).doc(id).get().then(function(d){
     if (!d.exists) return toast('Esta atividade não existe mais (pode ter sido excluída).');
     aplicarDoc('atividades', mapaDe('atividades'), id, d.data()); inval();
-    var x = d.data(); if (x.paiId && !atv(x.paiId)) return db.collection(COLS.atividades).doc(x.paiId).get().then(function(p){ if (p.exists) aplicarDoc('atividades', mapaDe('atividades'), p.id, p.data()); inval(); abrirDetalhe(id); });
+    var x = d.data(); if (x.duplicadaDe){ toast('Era uma cópia antiga da planilha do Astrea: abrimos a atividade certa.'); return abrirPorId(x.duplicadaDe); }
+    if (x.paiId && !atv(x.paiId)) return db.collection(COLS.atividades).doc(x.paiId).get().then(function(p){ if (p.exists) aplicarDoc('atividades', mapaDe('atividades'), p.id, p.data()); inval(); abrirDetalhe(id); });
     abrirDetalhe(id);
   }).catch(function(e){ toast('Não foi possível abrir: ' + (e.code === 'permission-denied' ? 'sem acesso à Agenda.' : e.message)); });
 }
@@ -1226,6 +1229,7 @@ function desenharDetalhe(){
     '<button data-chat="' + a.id + '" title="Enviar para o chat do Portal">' + ic('chat', 19, 1.8) + '</button><button id="d-editar" title="Editar"' + (ed ? '' : ' disabled') + '>' + ic('lapis', 17) + '</button>' +
     '<button data-kebab="' + a.id + '" title="Mais">' + ic('dots', 19) + '</button><button id="d-fechar" title="Fechar">' + ic('x', 19) + '</button></div></div>' +
     (a.etiquetas.length ? '<div class="tags" style="margin-top:8px;">' + tagsHtml(a.etiquetas, ed) + '</div>' : '') +
+    (a.duplicadaDe ? '<div class="aviso" style="margin-top:8px;">Cópia antiga da planilha do Astrea, cancelada e juntada a <a class="lk" href="#" id="d-dup" style="text-transform:none;">' + esc((atv(a.duplicadaDe) || {}).titulo || 'atividade certa') + (atv(a.duplicadaDe) ? ' (' + (dataBR(atv(a.duplicadaDe).data) || 'sem data') + ')' : '') + '</a>.</div>' : '') +
     '<div class="m-tit' + (a.concluida ? ' feito' : '') + '"><input type="checkbox" class="ck" data-conc="' + a.id + '"' + (a.concluida ? ' checked' : '') + (co ? '' : ' disabled') + ' style="width:17px;height:17px;margin-top:4px;"><span class="t">' + esc(a.titulo) + '</span></div><div class="campos">' +
     '<div><b>Data:</b> <button class="dropv' + (atras ? ' vermelho' : '') + '" data-data="' + a.id + '"' + (ed ? '' : ' disabled') + '>' + dataLonga(a.data) + (a.hora ? ' às ' + a.hora : '') + ' <i class="car"></i></button></div>' +
     (pai ? '<div><b>Do ' + TIPOS[pai.tipo].toLowerCase() + ':</b> <a class="lk" id="d-pai">' + esc(pai.titulo) + '</a></div>' : '') +
@@ -1260,6 +1264,7 @@ function desenharDetalhe(){
 function ligarDetalhe(fundo, a){
   function q(s){ return $(s, fundo); } function each(s, fn){ $$(s, fundo).forEach(fn); }
   q('#d-fechar').onclick = fecharDetalhe;
+  if (q('#d-dup')) q('#d-dup').onclick = function(e){ e.preventDefault(); abrirPorId(a.duplicadaDe); };
   if (q('#d-pai')) q('#d-pai').onclick = function(){ abrirDetalhe(a.paiId); };
   if (q('#d-caso')) q('#d-caso').onclick = function(){ var k = casoDe(a); fecharDetalhe(); abrirCaso(k.id); };
   if (q('#d-pub')) q('#d-pub').onclick = function(){ fecharDetalhe(); pubFoco = a.pubId; F_PUB.status = 'todas'; irPara('publicacoes'); };
@@ -2979,11 +2984,114 @@ function pessoasQueSairam(){
       .catch(function(e){ bt.disabled = false; st.textContent = 'Não foi possível salvar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message); });
   };
 }
+// ---------- Sobras da planilha do Astrea (29/12/2026, v439) ----------
+// Cópia antiga (planilha, sem código do Astrea) × certa (backup, com código): junta o que a equipe fez na antiga e a cancela.
+// A regra está em sobras-planilha.js; nada é apagado e dá para desfazer (cada antiga guarda em "sobra" o que mudou).
+var ETQ_DUP = 'Duplicada da planilha';
+function sobrasPlanilha(){
+  if (MEU_ROLE !== 'admin') return;
+  var f = modal('<div class="m-topo"><h2>Sobras da planilha do Astrea</h2><div class="m-icos"><button id="sb-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso" style="line-height:1.6;">As planilhas do Astrea importadas em novembro não têm um código por atividade. Quando a data, o responsável ou o título mudou no Astrea antes do backup, ' +
+    'a Agenda ficou com a <b>cópia antiga</b>, e o backup trouxe a <b>certa</b> (com os comentários do Astrea). Aqui cada cópia antiga é juntada à certa: o que a equipe fez nela ' +
+    '(comentários, checklist, tarefas criadas dentro, publicações ligadas) passa para a certa, e a antiga fica <b>cancelada</b> com a etiqueta "' + ETQ_DUP + '". Nada é apagado, e dá para desfazer.</p>' +
+    '<div id="sb-res"></div><div class="aviso" id="sb-st" style="margin-top:8px;"></div>' +
+    '<div class="form-acoes"><button class="btn sec" id="sb-desf" style="display:none;margin-right:auto;">Desfazer</button><button class="btn sec" id="sb-c">Fechar</button><button class="btn" id="sb-ok" disabled>Analisando…</button></div>', 'neutro largo');
+  var st = $('#sb-st', f), ok = $('#sb-ok', f), sel = {}, R = null, parDe = {}, partes = [], gravando = false;
+  $('#sb-x', f).onclick = $('#sb-c', f).onclick = function(){ if (gravando && !confirm('Ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; abra de novo depois para completar)')) return; f.remove(); };
+  function n(x){ return x.toLocaleString('pt-BR'); }
+  function situ(a){ return a.concluida ? (ehCancelada(a) ? 'cancelada' : 'concluída') : (a.data && a.data < HOJE ? '<span style="color:#c62828;">atrasada</span>' : 'a concluir'); }
+  function lado(a, rot){ return '<span class="sutil">' + rot + ':</span> <a class="lk" href="#" data-sb-ab="' + esc(a.id) + '" style="text-transform:none;">' + (dataBR(a.data) || 'sem data') + '</a> · ' + esc(usuario(a.responsavel).nome) +
+    ' · ' + situ(a) + ' · ' + n((a.comentarios || []).length) + ' coment.'; }
+  function linha(x){ var l = x.l || x, b = x.b, k = casoDe(l);
+    return '<label class="item" style="cursor:default;display:flex;gap:10px;align-items:flex-start;"><input type="checkbox" class="ck" data-sb="' + esc(l.id) + '"' + (sel[l.id] ? ' checked' : '') + ' style="margin-top:3px;">' +
+      '<span style="line-height:1.55;"><b>' + esc(TIPOS[l.tipo] || l.tipo) + ':</b> ' + esc(l.titulo) + (k ? ' <span class="sutil">— ' + esc(codCaso(k) ? codCaso(k) + ' · ' : '') + esc(rotuloCaso(k)) + '</span>' : '') +
+      '<br>' + lado(l, 'antiga') + (b ? '<br>' + lado(b, 'certa') + ' <span class="sutil">(' + esc(x.como === 'criação' ? 'mesma data e hora de criação' : x.como) + (x.motivo ? '; ' + esc(x.motivo) : '') + ')</span>' : '') + '</span></label>'; }
+  function desenhar(){
+    $('#sb-res', f).innerHTML = partes.map(function(p, i){
+      var marcadas = p.itens.filter(function(x){ return sel[(x.l || x).id]; }).length;
+      return '<div style="margin-top:14px;"><label class="aviso" style="display:flex;gap:10px;align-items:flex-start;line-height:1.55;cursor:pointer;"><input type="checkbox" class="ck" data-sb-todas="' + i + '"' +
+        (marcadas === p.itens.length ? ' checked' : '') + ' style="margin-top:4px;"><span><b>' + p.tit + '</b> — ' + n(p.itens.length) + ' (' + n(p.itens.filter(function(x){ return !(x.l || x).concluida; }).length) + ' a concluir) · ' +
+        n(marcadas) + ' marcadas<br><span class="sutil">' + p.txt + '</span></span></label>' +
+        '<div class="mini-lista">' + p.itens.slice(0, p.ver).map(linha).join('') + '</div>' +
+        (p.itens.length > p.ver ? '<button class="btn mini sec" data-sb-mais="' + i + '" style="margin-top:6px;">Mostrar mais ' + n(Math.min(100, p.itens.length - p.ver)) + ' de ' + n(p.itens.length - p.ver) + '</button>' : '') + '</div>'; }).join('');
+    $$('[data-sb]', f).forEach(function(c){ c.onchange = function(){ sel[c.getAttribute('data-sb')] = c.checked; desenhar(); }; });
+    $$('[data-sb-todas]', f).forEach(function(c){ c.onchange = function(){ partes[+c.getAttribute('data-sb-todas')].itens.forEach(function(x){ sel[(x.l || x).id] = c.checked; }); desenhar(); }; });
+    $$('[data-sb-mais]', f).forEach(function(b){ b.onclick = function(){ partes[+b.getAttribute('data-sb-mais')].ver += 100; desenhar(); }; });
+    $$('[data-sb-ab]', f).forEach(function(a){ a.onclick = function(e){ e.preventDefault(); abrirDetalhe(a.getAttribute('data-sb-ab')); }; });
+    var t = Object.keys(sel).filter(function(k){ return sel[k]; }).length;
+    ok.textContent = t ? 'Juntar e cancelar ' + n(t) : 'Marque as que vão sair'; ok.disabled = !t || gravando;
+  }
+  function analisar(){
+    var feitas = D.atividades.filter(function(a){ return a.sobra; });
+    $('#sb-desf', f).style.display = feitas.length ? '' : 'none'; $('#sb-desf', f).textContent = 'Desfazer a limpeza (' + n(feitas.length) + ')';
+    R = SobrasPlanilha.analisar(D.atividades, {norm:norm, caso:function(a){ var k = casoDe(a); return k ? k.id : ''; }, cancelada:ehCancelada});
+    parDe = {}; R.pares.forEach(function(p){ parDe[p.l.id] = p; });
+    function ordem(x, y){ x = x.l || x; y = y.l || y; return (!!x.concluida - !!y.concluida) || String(y.data || '').localeCompare(String(x.data || '')); }
+    var certos = R.pares.filter(function(p){ return p.certo; }).sort(ordem), conferir = R.pares.filter(function(p){ return !p.certo; }).sort(ordem);
+    var semAb = R.semPar.filter(function(a){ return !a.concluida; }).sort(ordem), semFe = R.semPar.filter(function(a){ return a.concluida; }).sort(ordem);
+    sel = {}; certos.forEach(function(p){ sel[p.l.id] = true; });
+    partes = [
+      {tit:'1) Cópia antiga com a certa encontrada', txt:'Mesmo processo e mesmo tipo; tarefa pela data e hora de criação, prazo pelas tarefas em comum ou pelo título. Já vêm marcadas.', itens:certos, ver:100},
+      {tit:'2) Para conferir', txt:'Achou uma certa provável, mas há mais de uma parecida ou as datas estão longe. Abra as duas (clique na data) antes de marcar.', itens:conferir, ver:100},
+      {tit:'3) Sem a certa — a concluir', txt:'Vieram da planilha e não existem mais no Astrea (ou mudaram de processo). Continuam abertas na Agenda: marque as que podem ser canceladas.', itens:semAb, ver:100},
+      {tit:'4) Sem a certa — já concluídas', txt:'Mesma situação, mas já concluídas: só pesam nos números de entregas. Marque se quiser tirar.', itens:semFe, ver:100}
+    ].filter(function(p){ return p.itens.length; });
+    if (!partes.length){ $('#sb-res', f).innerHTML = ''; st.textContent = feitas.length ? 'Nada novo: as sobras da planilha já foram juntadas.' : 'Nenhuma sobra da planilha encontrada.'; ok.textContent = 'Juntar e cancelar'; ok.disabled = true; return; }
+    st.textContent = ''; desenhar();
+  }
+  function etiquetaDup(){ var e = D.etiquetas.filter(function(x){ return norm(x.nome).trim() === norm(ETQ_DUP); })[0];
+    if (!e){ e = {id:'ea' + hashAst(ETQ_DUP).slice(0, 8), nome:ETQ_DUP, cor:'#757575'}; D.etiquetas.push(e); } return e.id; }
+  ok.onclick = function(){
+    var ids = Object.keys(sel).filter(function(k){ return sel[k]; }); if (!ids.length) return;
+    var nj = ids.filter(function(id){ return parDe[id]; }).length;
+    if (!confirm('Cancelar ' + n(ids.length) + ' cópias antigas da planilha' + (nj ? ' (' + n(nj) + ' juntadas à certa)' : '') + '? Dá para desfazer depois.')) return;
+    var etq = etiquetaDup(), vaiSair = {}, fl = {}, porId = {}, quando = agora();
+    D.atividades.forEach(function(a){ porId[a.id] = a; if (a.paiId) (fl[a.paiId] = fl[a.paiId] || []).push(a); });
+    ids.forEach(function(id){ vaiSair[id] = 1; });
+    var cj = {norm:norm, agora:quando, eu:EU, vaiSair:vaiSair, publicacoes:D.publicacoes, atv:function(id){ return porId[id]; }, filhas:function(a){ return fl[a.id] || []; }}, tot = {cms:0, filhas:0};
+    ids.forEach(function(id){ var l = porId[id], p = parDe[id]; if (!l || l.sobra) return;
+      l.historico = l.historico || []; l.etiquetas = l.etiquetas || [];
+      var s;
+      if (p){ var b = p.b; b.historico = b.historico || []; s = SobrasPlanilha.juntar(l, b, cj); l.duplicadaDe = b.id; tot.cms += s.cms.length; tot.filhas += s.filhas.length;
+        var ex = [s.cms.length ? s.cms.length + ' comentário(s)' : '', s.cl.length ? s.cl.length + ' item(ns) de checklist' : '', s.filhas.length ? s.filhas.length + ' tarefa(s)' : '', s.pubs.length ? s.pubs.length + ' publicação(ões)' : ''].filter(Boolean);
+        registrar(b, 'juntou a cópia antiga da planilha do Astrea (' + (TIPOS[l.tipo] || l.tipo).toLowerCase() + ' de ' + (dataBR(l.data) || 'sem data') + ', ' + usuario(l.responsavel).nome + ')' + (ex.length ? ': trouxe ' + ex.join(', ') : ''));
+        registrar(l, 'cancelada: cópia antiga da planilha do Astrea, juntada a "' + b.titulo + '" (' + (dataBR(b.data) || 'sem data') + ')');
+      } else {
+        s = {semPar:true, em:quando, por:EU, antes:{concluida:!!l.concluida, concluidaEm:l.concluidaEm || null, coluna:l.coluna || '', cancelada:!!l.cancelada, etiquetas:l.etiquetas.slice()}};
+        registrar(l, 'cancelada: veio da planilha do Astrea e não existe mais no Astrea');
+      }
+      l.sobra = s;
+      if (!l.concluida){ l.concluida = true; l.concluidaEm = quando; }
+      l.coluna = 'Concluído'; l.cancelada = true; if (l.etiquetas.indexOf(etq) < 0) l.etiquetas.push(etq);
+    });
+    gravando = true; ok.disabled = true; st.textContent = 'Gravando ' + n(ids.length) + ' cópias antigas e as certas…';
+    Promise.resolve(salvar()).then(function(r){ gravando = false;
+      if (!r){ st.innerHTML = '<b>Parte não foi gravada.</b> Recarregue a página e abra esta tela de novo: o que faltou aparece outra vez.'; return; }
+      var msg = '<b>Pronto:</b> ' + n(ids.length) + ' cópias antigas canceladas' + (nj ? ', ' + n(nj) + ' juntadas à certa' : '') + (tot.cms ? ' · ' + n(tot.cms) + (tot.cms > 1 ? ' comentários da equipe levados' : ' comentário da equipe levado') : '') +
+        (tot.filhas ? ' · ' + n(tot.filhas) + (tot.filhas > 1 ? ' tarefas mudaram de prazo' : ' tarefa mudou de prazo') : '') + '.';
+      render(); toast('Sobras da planilha canceladas.'); analisar(); st.innerHTML = msg; })
+      .catch(function(e){ gravando = false; st.textContent = 'Erro ao gravar: ' + e.message; });
+  };
+  $('#sb-desf', f).onclick = function(){
+    var ls = D.atividades.filter(function(a){ return a.sobra; }); if (!ls.length || !confirm('Voltar as ' + n(ls.length) + ' cópias antigas da planilha como estavam?')) return;
+    var porId = {}; D.atividades.forEach(function(a){ porId[a.id] = a; });
+    var cj = {norm:norm, publicacoes:D.publicacoes, atv:function(id){ return porId[id]; }};
+    ls.forEach(function(l){ var b = l.sobra.para ? porId[l.sobra.para] : null; SobrasPlanilha.desfazer(l, b, cj);
+      l.historico = l.historico || []; registrar(l, 'voltou: limpeza das sobras da planilha desfeita'); if (b){ b.historico = b.historico || []; registrar(b, 'a cópia antiga da planilha voltou (limpeza desfeita)'); } });
+    gravando = true; st.textContent = 'Desfazendo…';
+    Promise.resolve(salvar()).then(function(r){ gravando = false; render(); analisar(); st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' cópias antigas voltaram.' : '<b>Parte não foi gravada.</b> Recarregue e tente de novo.'; });
+  };
+  st.textContent = 'Carregando todas as atividades (pode levar alguns segundos)…';
+  var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); });
+  Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; st.textContent = 'Comparando…'; setTimeout(analisar, 30); })
+    .catch(function(e){ st.textContent = 'Não foi possível carregar: ' + e.message; });
+}
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Novo:</b> o backup completo do Astrea (.zip) traz tudo de uma vez — processos, contatos, prazos, tarefas, audiências, comentários, documentos, linha do tempo e publicações. <button class="btn mini" id="im-bkp" style="margin-left:6px;">Importar backup (.zip)</button></p>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Cadastros de pessoas:</b> completar clientes e contatos com os dados achados nos documentos (planilha de revisão e conferência dos documentos pessoais). <button class="btn mini" id="im-rev" style="margin-left:6px;">Atualizar cadastros</button></p>' +
+    '<p class="aviso" style="margin-bottom:8px;"><b>Sobras da planilha:</b> cópias antigas que vieram das planilhas do Astrea antes do backup e ficaram repetidas (ou não existem mais no Astrea). <button class="btn mini" id="im-sob" style="margin-left:6px;">Sobras da planilha</button></p>' +
     '<p class="aviso" style="margin-bottom:8px;"><b>Pessoas que já saíram:</b> quem aparece no histórico e não tem mais usuário vai para a lista de Desligados. <button class="btn mini" id="im-sai" style="margin-left:6px;">Pessoas que já saíram</button></p>' +
     '<p class="aviso">Escolha as planilhas exportadas do Astrea (Agenda e Contatos). Elas são lidas aqui no seu navegador e só entram na Agenda (teste) depois que você conferir o resumo e confirmar. Pode importar de novo sempre que quiser: só entra o que é novo e só muda o que está diferente no Astrea (concluídas, datas, responsáveis, textos).</p>' +
     '<div class="form" style="margin-top:12px;"><div class="full"><label>Planilha da agenda (atividades)</label><input type="file" id="im-ag" accept=".xlsx,.xls"></div>' +
@@ -2993,6 +3101,7 @@ function importarAstrea(){
   var P = null, st = $('#im-st', f), gravando = false;
   $('#im-bkp', f).onclick = function(){ f.remove(); importarBackup(); };
   $('#im-sai', f).onclick = function(){ f.remove(); pessoasQueSairam(); };
+  $('#im-sob', f).onclick = function(){ f.remove(); sobrasPlanilha(); };
   $('#im-rev', f).onclick = function(){ f.remove(); atualizarCadastros(); };
   $('#im-x', f).onclick = $('#im-c', f).onclick = function(){ if (gravando && !confirm('A importação ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; rode de novo depois para completar)')) return; f.remove(); };
   $('#im-ler', f).onclick = function(){
