@@ -46,7 +46,8 @@ FIXED = {
     "AI_ALLOW_ALL": "false",
     # Chat do site institucional (29/12/2026): origens que podem usar as rotas públicas /site/*. O site novo ainda
     # roda só no computador do escritório (127.0.0.1:8080); o domínio entra para quando ele for publicado.
-    "SITE_ORIGINS": "https://www.fonsecaebraga.com.br,https://fonsecaebraga.com.br,http://127.0.0.1:8080,http://localhost:8080",
+    # fonsecaebraga-site.pages.dev = prévia para aprovação dos sócios (29/12/2026), fora do Google.
+    "SITE_ORIGINS": "https://www.fonsecaebraga.com.br,https://fonsecaebraga.com.br,https://fonsecaebraga-site.pages.dev,http://127.0.0.1:8080,http://localhost:8080",
 }
 # Número do financeiro registrado na API oficial em 26/12/2026 (conta nova do WhatsApp Business).
 PHONE_ID = "1457957514075499"
