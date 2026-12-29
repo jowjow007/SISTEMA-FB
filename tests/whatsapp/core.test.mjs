@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {readMeta,validSignature,withinWindow,textPayload} from '../../workers/whatsapp/meta.js';
+import {readMeta,sanitizedMeta,validSignature,withinWindow,textPayload} from '../../workers/whatsapp/meta.js';
 import {persistInbound} from '../../workers/whatsapp/worker.js';
 import {initialState,inbound,makeDraft,approve,sendDraft,take} from '../../tools/whatsapp/model.js';
 const sample={entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:'test'},contacts:[{wa_id:'5500000000000',profile:{name:'Fictício'}}],messages:[{from:'5500000000000',id:'wamid.test',type:'text',text:{body:'Olá'},timestamp:'1700000000'},{from:'5500000000000',id:'wamid.media',type:'document',document:{id:'media1',caption:'Arquivo'}}]}}]}]};
@@ -18,3 +18,9 @@ test('Triagem local sinaliza prioridade sem aconselhamento ou envio',()=>{assert
 
 import {intakeScenario} from '../../workers/whatsapp/operations.js';
 test('Assistente usa somente cenários fixos, faz encaminhamento e não envia',()=>{for(const id of ['novo','urgente','existente','cobranca']){const s=intakeScenario(id);assert.equal(s.sending,false);assert.equal(s.mode,'synthetic');assert.ok(s.turns.length>=3);}assert.equal(intakeScenario('__proto__'),null);assert.equal(intakeScenario('real'),null);assert.equal(intakeScenario('urgente').priority,'urgente');});
+test('Mensagem que a Meta não entrega guarda só o tipo informado, sem outro conteúdo',()=>{
+ const p=u=>({entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:'1'},messages:[{id:'wamid.u',from:'5500000000001',timestamp:'1',type:'unsupported',unsupported:u,errors:[{code:131051}]}]}}]}]});
+ const ler=u=>readMeta(sanitizedMeta(p(u),'1',null),'1')[0];
+ assert.equal(ler({type:'video_note'}).kind,'unsupported');assert.equal(ler({type:'video_note'}).body,'Tipo informado pelo WhatsApp: video_note');
+ assert.equal(ler(undefined).body,'');assert.equal(ler({type:'<b>x</b>'}).body,'');
+});
