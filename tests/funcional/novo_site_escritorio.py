@@ -62,7 +62,7 @@ def main():
             if SITE:
                 c0, s = abrir_site(b, es); d = [x for x in s.evaluate("window.__padrao") if x[1] is None or x[1] != x[2]]
                 caso('os textos originais do formulário são os do site', not d, d); caso('cada foto da lista existe uma vez no site', all(n == 1 for _, n in s.evaluate("window.__fotos")), s.evaluate("window.__fotos"))
-                caso('sem nada salvo, o site abre com o original', s.evaluate("window.__leu") is False and 'transformar' in s.inner_text('h1')); c0.close()
+                caso('sem nada salvo, o site abre com o original', s.evaluate("window.__leu") is False and s.evaluate("FBSite.chat") is True and 'transformar' in s.inner_text('h1')); c0.close()
             pg.locator('.site-g > summary').first.click(); pg.locator('.site-g > summary', has_text='Contatos').click()
             pg.fill('#site-fone1', '99'); pg.locator('.rdr >> text="Salvar textos"').click()
             caso('telefone errado: avisa e não grava', 'Telefone fixo' in pg.inner_text('.site-pe .rdr-msg') and F.ler('siteConteudo/atual') is None)
@@ -82,7 +82,7 @@ def main():
             if SITE:
                 c1, s = abrir_site(b, es); t = s.evaluate("({h1: document.querySelector('h1').textContent.replace(/\\s+/g,' '), em: document.querySelector('h1 em').textContent, tag: !!document.querySelector('h1 b'), it: [...document.querySelectorAll('.hero .tags span')].map(e => e.textContent), linha: document.querySelector('.hero__eyebrow').textContent, bola: !!document.querySelector('.hero__eyebrow i'), n: document.querySelector('.nums [data-n]').dataset.n, tel: [...document.querySelectorAll('a[href=\"tel:+553430000000\"]')].length, velho: document.querySelectorAll('a[href=\"tel:+553432252737\"]').length, cel: document.querySelectorAll('a[href=\"tel:+5534996472737\"]').length, copia: document.querySelector('.end [data-copy]').dataset.copy, mail: document.querySelectorAll('a[href=\"mailto:ficticio@exemplo.com\"]').length, chat: getComputedStyle(document.getElementById('chat')).display})")
                 caso('o site mostra os textos novos, sem interpretar HTML', t['h1'] == 'Título de teste bx/b' and t['em'] == 'teste' and not t['tag'] and t['it'] == ['Um', 'Dois'] and t['linha'] == 'Linha nova' and t['bola'] and t['n'] == '21', t)
-                caso('contatos trocados em todos os botões', t['tel'] == 2 and t['velho'] == 0 and t['cel'] == 1 and t['copia'] == '(34) 3000-0000' and t['mail'] == 2, t); caso('chat desligado some do site', t['chat'] == 'none', t)
+                caso('contatos trocados em todos os botões', t['tel'] == 2 and t['velho'] == 0 and t['cel'] == 1 and t['copia'] == '(34) 3000-0000' and t['mail'] == 2, t); caso('chat desligado some do site e avisa o script', t['chat'] == 'none' and s.evaluate('FBSite.chat') is False, t)
                 caso('foto nova aparece no site', F.esperar(s, "(i => i.src.startsWith('data:image/') && i.naturalWidth === 1400)(document.querySelector('.fac__img img'))", 8000)); s.wait_for_timeout(1500); foto(s, 'site-4-no-site'); c1.close()
                 c3, s = abrir_site(b, es, True); caso('banco fora do ar: o site abre com o original', 'transformar' in s.inner_text('h1') and s.evaluate("getComputedStyle(document.getElementById('chat')).display") != 'none'); c3.close()
                 caso('site sem erros de script', not es, es[:4])

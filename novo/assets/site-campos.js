@@ -83,7 +83,7 @@
   }
   function aplicar(d) {
     var t = d && d.textos || {}; C.forEach(function (x) { if (typeof t[x.k] !== 'string') return; var v = arrumar(x, t[x.k]); if (v) um(x, v); });
-    if (d && d.chat === false) { var ch = document.getElementById('chat'), cp = document.getElementById('chatp'); if (ch) ch.style.display = 'none'; if (cp) cp.style.display = 'none'; }
+    if (d && d.chat === false) { window.FBSite.chat = false; var ch = document.getElementById('chat'), cp = document.getElementById('chatp'); if (ch) ch.style.display = 'none'; if (cp) cp.style.display = 'none'; }
   }
   function simples(v) {
     if (!v) return null; if ('stringValue' in v) return v.stringValue; if ('booleanValue' in v) return v.booleanValue; if ('integerValue' in v) return +v.integerValue;
@@ -102,5 +102,6 @@
       return true;
     }).catch(function () { return false; });
   }
-  window.FBSite = { CAMPOS: C, FOTOS: F, arrumar: arrumar, fotoBoa: fotoBoa, aplicar: aplicar, carregar: carregar };
+  // chat: o site confere antes de iniciar o balão (false = não consulta o FB SAC)
+  window.FBSite = { chat: true, CAMPOS: C, FOTOS: F, arrumar: arrumar, fotoBoa: fotoBoa, aplicar: aplicar, carregar: carregar };
 })();
