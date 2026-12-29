@@ -197,7 +197,7 @@
     { pend: 'radar', tela: 'radar', rot: 'Radar e urgência', ic: 'bell', ajuda: 'Quando cada pendência vira média, alta ou crítica.' },
     { pend: 'pje', tela: 'tribunais', rot: 'Tribunais (PJe)', ic: 'landmark', ajuda: 'OABs acompanhadas no Diário, consulta ao CNJ e o site de cada tribunal.' },
     { pend: 'meta', rot: 'Instagram e anúncios', ic: 'megaphone', ajuda: 'Contatos vindos do Instagram e dos anúncios da Meta.' },
-    { pend: 'site', rot: 'Site do escritório', ic: 'globe', ajuda: 'Textos, fotos e contatos da página do escritório.' },
+    { pend: 'site', tela: 'site', rot: 'Site do escritório', ic: 'globe', ajuda: 'Textos, contatos, fotos e chat da página do escritório.' },
     { pend: 'tokens', rot: 'Tokens de API', ic: 'key-round', ajuda: 'Chaves para outros sistemas lerem e escreverem no portal.' },
     { pend: 'webhooks', rot: 'Webhooks', ic: 'external-link', ajuda: 'Avisos automáticos para outros sistemas quando algo acontece.' }
   ];
