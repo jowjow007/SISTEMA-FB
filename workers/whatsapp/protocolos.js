@@ -6,7 +6,8 @@
 // Tudo respeita o mesmo escopo da caixa de entrada (scope de auth.js). Tabelas criadas aqui, como nos
 // outros módulos (a implantação não aplica migrações D1).
 import {scope,scopeArgs} from './auth.js';
-import {SIMULATOR} from './inbox.js';
+import {SIMULATOR,shownPhone} from './inbox.js';
+import {SITE} from './site.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const response=(value,status=200)=>({status,value}), error=(message,status=400)=>response({error:message},status);
 const BRT=3*3600000, DIA=86400000, ONLINE=3*60000, LIMITE_MAX=2000;
@@ -112,7 +113,7 @@ async function encerrados(db,u,f){
   AND (?='' OR instr(lower(coalesce(p.contact_name,'')),lower(?))>0) AND (?='' OR instr(coalesce(p.phone,''),?)>0) AND (?='' OR instr(p.protocol,?)>0)
   ORDER BY ${col} ${f.ordem==='antigos'?'ASC':'DESC'} LIMIT ?`,...scopeArgs(u),f.de,f.de,f.ate,f.ate,f.setor,f.setor,f.atendente,f.atendente,f.participacao,'"'+f.atendente+'"',
   f.contato,f.contato,f.numero,f.numero,f.protocolo,f.protocolo,f.limite).all()).results;
- return rows.map(r=>({protocolo:r.protocol,situacao:'encerrado',conversa:r.conversation_id,contato:r.contact_name,numero:r.phone,simulado:r.phone_number_id===SIMULATOR,
+ return rows.map(r=>({protocolo:r.protocol,situacao:'encerrado',conversa:r.conversation_id,contato:r.contact_name,numero:shownPhone(r.phone_number_id,r.phone),simulado:r.phone_number_id===SIMULATOR,site:r.phone_number_id===SITE,
   setor:r.department_name,setorId:r.department_id,atendente:r.attendant_name,atendenteUid:r.attendant_uid,participantes:safeJson(r.participants),aberto:r.opened_at,encerrado:r.closed_at,
   encerradoPor:r.closed_by_name,recebidas:r.msgs_in,enviadas:r.msgs_out}));
 }
@@ -128,7 +129,7 @@ async function abertos(db,u,f){
   AND (?='' OR instr(lower(ct.name),lower(?))>0) AND (?='' OR instr(ct.phone,?)>0)) q
   WHERE (? IS NULL OR q.ini>=?) AND (? IS NULL OR q.ini<=?) ORDER BY q.ini ${f.ordem==='antigos'?'ASC':'DESC'} LIMIT ?`,...scopeArgs(u),f.protocolo,f.protocolo,f.setor,f.setor,
   f.atendente,f.atendente,f.participacao,f.atendente,f.contato,f.contato,f.numero,f.numero,f.de,f.de,f.ate,f.ate,f.limite).all()).results;
- return rows.map(r=>({protocolo:r.protocol||null,situacao:r.assigned_uid?'atendimento':'fila',conversa:r.id,contato:r.name,numero:r.phone,simulado:r.phone_number_id===SIMULATOR,
+ return rows.map(r=>({protocolo:r.protocol||null,situacao:r.assigned_uid?'atendimento':'fila',conversa:r.id,contato:r.name,numero:shownPhone(r.phone_number_id,r.phone),simulado:r.phone_number_id===SIMULATOR,site:r.phone_number_id===SITE,
   setor:r.dep,setorId:r.department_id,atendente:r.att,atendenteUid:r.assigned_uid,participantes:r.assigned_uid?[r.assigned_uid]:[],aberto:r.ini,encerrado:null,encerradoPor:null}));
 }
 // Um chamado inteiro, para o PDF: dados e mensagens do período dele. Notas internas não entram; mensagem apagada vai sem o texto.
@@ -176,7 +177,7 @@ export async function protocolosApi(req,env,u,p){
    LEFT JOIN wa_messages lm ON lm.id=(SELECT y.id FROM wa_messages y WHERE y.conversation_id=c.id ORDER BY y.created_at DESC,y.id DESC LIMIT 1)
    LEFT JOIN wa_msg_meta lx ON lx.message_id=lm.id
    WHERE ${scope(u)} AND c.status<>'resolved' ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 500`,...scopeArgs(u)).all()).results
-   .map(r=>({id:r.id,contato:r.name,numero:r.phone_number_id===SIMULATOR?String(r.phone).replace(/^sim:/,''):r.phone,setorId:r.department_id,atendenteUid:r.assigned_uid,
+   .map(r=>({id:r.id,contato:r.name,numero:shownPhone(r.phone_number_id,r.phone),setorId:r.department_id,atendenteUid:r.assigned_uid,
     ultima:r.last_body?String(r.last_body).slice(0,140):null,ultimaTipo:r.last_kind,ultimaDir:r.last_dir,ultimaEm:r.last_at||r.updated_at}));
   const pessoas=equipe.map(e=>({uid:e.uid,nome:e.name===e.uid?'Pessoa sem nome ('+e.uid.slice(0,6)+')':e.name,online:!!e.seen_at&&t-e.seen_at<ONLINE,
    conversas:convs.filter(c=>c.atendenteUid===e.uid)}));

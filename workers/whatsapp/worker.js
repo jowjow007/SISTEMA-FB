@@ -12,7 +12,8 @@ import {historyApi,ATENDIMENTO} from './history.js';
 import {protocolosApi,closeProtocol,touchPresence,numerarAbertos,chamadoDe} from './protocolos.js';
 import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,getPhoto,loadMessage} from './acoes.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
-import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt} from './inbox.js';
+import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,replyState,markRead,people,signaturePrefix,sendSimulated,teamName,manager,SIMULATOR,phoneAlt,shownPhone} from './inbox.js';
+import {siteApi,siteOrigin,sendSite,SITE} from './site.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -106,6 +107,12 @@ export default {
   const url=new URL(req.url),p=url.pathname,origin=req.headers.get('Origin')||'';
   if(p==='/webhook/meta')try{return await webhook(req,env,url);}catch{return new Response('Retry',{status:503});}
   if(p==='/health')return json({ok:true,stage:env.STAGE||'development'});
+  if(p.startsWith('/site/')){
+   // Chat do site institucional (29/12/2026): sem login, só das origens em SITE_ORIGINS (ver site.js).
+   if(!siteOrigin(env,origin))return json({error:'Origem não autorizada'},403);
+   if(req.method==='OPTIONS')return json({},200,origin);
+   try{await ensureInbox(env.DB);const {status,value}=await siteApi(req,env,p,numerarAbertos);return json(value,status,origin);}catch{return json({error:'Falha ao processar. Tente de novo.'},500,origin);}
+  }
   if(!allowedOrigin(env,origin))return json({error:'Origem não autorizada'},403);
   if(req.method==='OPTIONS')return json({},200,origin);
   const u=await authorize(req,env);if(!u)return json({error:'Acesso não autorizado'},403,origin);
@@ -150,6 +157,7 @@ export default {
       if(Number(req.headers.get('Content-Length'))>26*1048576)return respond({error:'Arquivo grande demais (máximo 25 MB).'},413);
       const bytes=await req.arrayBuffer();if(bytes.byteLength>26*1048576)return respond({error:'Arquivo grande demais (máximo 25 MB).'},413);
       await ensureMedia(db);
+      if(c.phone_number_id===SITE)return respond({error:'No chat do site, por enquanto, só texto.'},409);
       const input={requestId:String(info.requestId||''),name:info.name,caption:info.caption,voice:info.voice===true,mime:req.headers.get('Content-Type'),bytes,prefix:await signaturePrefix(db,u)};
       const result=c.phone_number_id===SIMULATOR?await simulatedMedia(db,env,u,c,input):await sendMedia(db,env,u,c,input);
       const {status,...value}=result;return respond(value,status);
@@ -173,10 +181,10 @@ export default {
       const raw=await req.text();if(raw.length>2000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}
       const dest=b&&typeof b.para==='string'?await conversation(db,u,b.para):null;if(!dest)return respond({error:'Conversa de destino não encontrada'},404);
       const st=await replyState(db,env,u,dest);if(!st.canReply)return respond({error:st.reason},409);
-      const prefix=await signaturePrefix(db,u),requestId=String(b.requestId||''),sim=dest.phone_number_id===SIMULATOR;
+      const prefix=await signaturePrefix(db,u),requestId=String(b.requestId||''),sim=dest.phone_number_id===SIMULATOR,site=dest.phone_number_id===SITE;
       const r=await forwardMessage(db,env,u,c,dest,am[2],{
-        text:async body=>{if(sim){const s=await sendSimulated(db,env,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}return sendDirect(db,env,u,dest,{body,requestId,prefix});},
-        media:input=>(sim?simulatedMedia:sendMedia)(db,env,u,dest,{...input,requestId,prefix})
+        text:async body=>{if(site){const s=await sendSite(db,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}if(sim){const s=await sendSimulated(db,env,u,dest,{body,requestId},prefix);return {...s.value,status:s.status};}return sendDirect(db,env,u,dest,{body,requestId,prefix});},
+        media:input=>site?{error:'No chat do site, por enquanto, só texto.',status:409}:(sim?simulatedMedia:sendMedia)(db,env,u,dest,{...input,requestId,prefix})
       });
       return respond(r.value,r.status);
     }
@@ -194,7 +202,7 @@ export default {
       const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
       await markRead(db,u,id);
       const simulated=c.phone_number_id===SIMULATOR;
-      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:simulated?String(c.phone).replace(/^sim:/,''):c.phone,simulated,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
+      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:shownPhone(c.phone_number_id,c.phone),simulated,site:c.phone_number_id===SITE,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
         suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
         people:await people(db,[...messages.map(x=>x.author_uid),...messages.map(x=>x.hidden?.by),...notes.map(x=>x.author_uid),c.assigned_uid]),
         reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
@@ -243,10 +251,11 @@ export default {
         const k=await correctable(db,u,c,b.corrige);if(k.error)return respond({error:k.error},k.status);
         const novo=text(b.body);if(!novo)return respond({error:'Mensagem inválida'},400);
         const body='Correção: '+novo;
-        const r=c.phone_number_id===SIMULATOR?await sendSimulated(db,env,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):await sendDirect(db,env,u,c,{body,requestId:b.requestId,prefix,replyTo:k.m.provider_id});
+        const r=c.phone_number_id===SIMULATOR?await sendSimulated(db,env,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):c.phone_number_id===SITE?await sendSite(db,u,c,{body,requestId:b.requestId},prefix).then(s=>({...s.value,status:s.status})):await sendDirect(db,env,u,c,{body,requestId:b.requestId,prefix,replyTo:k.m.provider_id});
         const {status,...value}=r;if(value.messageId)await markSent(db,value.messageId,{corrects:k.m.id});return respond(value,status);
       }
       if(c.phone_number_id===SIMULATOR){const r=await sendSimulated(db,env,u,c,b,prefix);return respond(r.value,r.status);}
+      if(c.phone_number_id===SITE){const r=await sendSite(db,u,c,b,prefix);return respond(r.value,r.status);}
       const result=await sendDirect(db,env,u,c,{body:b.body,requestId:b.requestId,prefix});const {status,...value}=result;return respond(value,status);
     }
     return respond({error:'Rota não encontrada'},404);

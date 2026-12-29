@@ -18,7 +18,7 @@ export function createMensagensUI({$,el,icon,api,setStatus,phoneBr,initials,tone
   if(m.hidden)return podeApagar?[['reabrir','Mostrar de novo',()=>acao({id:m.id,a:'desfazer'},'A mensagem voltou a aparecer.')]]:[];
   if(!FORA.has(m.kind)&&(m.kind!=='text'||m.body))out.push(['encaminhar','Encaminhar',()=>abrirEncaminhar(m)]);
   if(m.body)out.push(['copiar','Copiar texto',async()=>{try{await navigator.clipboard.writeText(semAssinatura(m));setStatus('Texto copiado.');}catch{setStatus('O navegador não deixou copiar.',true);}}]);
-  if(m.direction==='out'&&m.kind==='text'&&(minha||gestao)&&['accepted','sent','delivered','read','simulated'].includes(m.status))out.push(['lapis','Corrigir',()=>corrigir(m,semAssinatura(m).replace(/^Correção: /,''))]);
+  if(m.direction==='out'&&m.kind==='text'&&(minha||gestao)&&['accepted','sent','delivered','read','simulated','site'].includes(m.status))out.push(['lapis','Corrigir',()=>corrigir(m,semAssinatura(m).replace(/^Correção: /,''))]);
   if(podeApagar)out.push(['lixo','Apagar da nossa tela',()=>{if(confirm('Apagar esta mensagem da tela da equipe?\n\nNo celular do cliente ela continua: a API oficial do WhatsApp não apaga mensagem já enviada.'))acao({id:m.id,a:'apagar'},'Mensagem apagada da nossa tela. No celular do cliente ela continua.');}]);
   return out;
  }
@@ -44,7 +44,7 @@ export function createMensagensUI({$,el,icon,api,setStatus,phoneBr,initials,tone
   const me=getMe();
   if(c.status==='resolved')return 'Conversa encerrada';
   if(c.assigned_uid&&c.assigned_uid!==me.uid&&me.role!=='admin')return 'Está com '+(c.assigned_name||'outra pessoa');
-  if(!c.simulated&&(!c.last_inbound||Date.now()-c.last_inbound>=86400000))return 'Passaram 24 h da última mensagem do contato';
+  if(!c.simulated&&!c.site&&(!c.last_inbound||Date.now()-c.last_inbound>=86400000))return 'Passaram 24 h da última mensagem do contato';
   return '';
  }
  function desenhar(){

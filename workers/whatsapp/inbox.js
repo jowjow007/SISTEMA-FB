@@ -10,6 +10,7 @@ import {withinWindow} from './meta.js';
 import {ensureMedia} from './media.js';
 import {ATENDIMENTO,conversasAtendimento,ensureHistory} from './history.js';
 import {ensureActions} from './acoes.js';
+import {SITE,sitePhone} from './site.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 export const manager=u=>['admin','supervisor'].includes(u.role);
 const response=(value,status=200)=>({status,value}), error=(message,status=400)=>response({error:message},status);
@@ -17,6 +18,8 @@ const str=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n?v.trim():null;
 export const SECTOR_COLORS=['#17191e','#5d6068','#2f8a62','#b8323f','#8a6d3b','#4a5560'];
 const DEFAULT_COLORS={recepcao:'#5d6068',condominial:'#2f8a62',empresarial:'#8a6d3b',contencioso:'#b8323f'};
 export const SIMULATOR='simulador';
+// Número que a tela mostra: sem o 'sim:' do simulador e sem o 'site:' do chat do site.
+export const shownPhone=(numberId,phone)=>numberId===SIMULATOR?String(phone).replace(/^sim:/,''):numberId===SITE?sitePhone(phone):phone;
 // Resolved conversations older than this only show up through the search (keeps the list light).
 export const RESOLVED_DAYS=45;
 // Celular do Brasil com e sem o 9 da frente (28/12/2026): o WhatsApp pode identificar a mesma linha dos dois jeitos.
@@ -87,6 +90,8 @@ export async function replyState(db,env,u,c){
  if(c.status==='resolved')return {canReply:false,reason:'Reabra a conversa para responder.'};
  if(c.assigned_uid&&c.assigned_uid!==u.uid&&u.role!=='admin')return {canReply:false,reason:'Está com '+await teamName(db,c.assigned_uid)+'. Puxe para você para responder.',pull:true};
  if(sim)return env.STAGE==='homologacao'&&u.role==='admin'?{canReply:true,reason:'',simulated:true}:{canReply:false,reason:'Conversa de teste do simulador.'};
+ // Chat do site: sem janela de 24 h (não passa pela Meta); o visitante vê a resposta no balão do site.
+ if(c.phone_number_id===SITE)return {canReply:true,reason:'',site:true};
  if(!allowedTest(env,c))return {canReply:false,reason:'Envio não habilitado para este contato.'};
  const lastIn=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
  if(!lastIn?.provider_id?.startsWith('wamid.'))return {canReply:false,reason:'Aguardando uma mensagem real do contato.'};
@@ -230,7 +235,7 @@ export async function inboxApi(req,env,u){
    AND (?='' OR EXISTS(SELECT 1 FROM wa_sac_tag t WHERE t.conversation_id=c.id AND t.label=?))
    AND (c.status<>'resolved' OR c.updated_at>? OR ?<>'' OR ?<>'')
    ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 200`,u.uid,...scopeArgs(u),q,q,q,q,tag,tag,now()-RESOLVED_DAYS*86400000,q,tag).all()).results;
-  return response({items:rows.map(r=>({...r,simulated:r.phone_number_id===SIMULATOR,phone:r.phone_number_id===SIMULATOR?r.phone.replace(/^sim:/,''):r.phone}))});
+  return response({items:rows.map(r=>({...r,simulated:r.phone_number_id===SIMULATOR,site:r.phone_number_id===SITE,phone:shownPhone(r.phone_number_id,r.phone)}))});
  }
  if(req.method!=='POST'&&!(p==='/api/wa/quick'&&req.method==='GET'))return error('Rota não encontrada',404);
  if(p==='/api/wa/quick'&&req.method==='GET'){
