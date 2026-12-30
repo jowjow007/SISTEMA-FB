@@ -28,5 +28,12 @@ export async function igCheck(env,fetcher=fetch){
  try{const {ok,d}=await get('?fields=username');r.conta=ok&&d.id===String(env.INSTAGRAM_ACCOUNT_ID)?'confirmada':ok?'outra':'recusada';if(!ok&&Number.isInteger(d.error?.code))r.codigo=d.error.code;}catch{r.conta='sem_resposta';}
  // A Meta não documenta esta consulta para o "login unificado": recusa aqui não quer dizer que a ligação está errada.
  try{const {ok,d}=await get('/subscribed_apps');r.assinatura=!ok?'sem_consulta':arr(d.data).some(a=>arr(a?.subscribed_fields).includes('messages'))?'confirmada':arr(d.data).length?'sem_messages':'nenhuma';}catch{r.assinatura='sem_resposta';}
+ // O aplicativo enxerga as conversas do Direct? Só quantidade e data: sem texto, nome nem perfil. A tela mostra como mais uma linha da lista.
+ const conversas=(total,ultimo,formato)=>r.avisos.push({tipo:'Conversas que a Meta mostra ao aplicativo',total,ultimo,formato});
+ try{
+  const {ok,d}=await get('/conversations?platform=instagram&fields=id,updated_time&limit=5'),lista=arr(d.data),datas=lista.map(c=>Date.parse(c?.updated_time)).filter(Number.isFinite);
+  if(ok)conversas(lista.length,datas.length?Math.max(...datas):Date.now(),lista.length?'as mais recentes, no máximo 5':'consulta aceita, nenhuma conversa');
+  else conversas(0,Date.now(),'recusada pela Meta, código '+(Number(d.error?.code)||'?')+'/'+(Number(d.error?.error_subcode)||0)+': '+String(d.error?.message||'').replace(/\d{5,}/g,'#').slice(0,160));
+ }catch{conversas(0,Date.now(),'a Meta não respondeu');}
  return r;
 }

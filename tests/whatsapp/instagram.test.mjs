@@ -24,6 +24,7 @@ function setup(extra={}){
   if(url===`https://graph.facebook.com/v27.0/${PESSOA}?fields=name,username`){st.perfil++;assert.equal(op.headers.Authorization,'Bearer chave-ficticia-instagram');return st.semPerfil?new Response('{}',{status:400}):Response.json({name:'Maria Fictícia',username:'maria.ficticia'});}
   if(url===`https://graph.facebook.com/v27.0/${CONTA}?fields=username`)return st.recusa?Response.json({error:{code:190}},{status:400}):Response.json({id:CONTA,username:'escritorio.ficticio'});
   if(url===`https://graph.facebook.com/v27.0/${CONTA}/subscribed_apps`)return st.recusa?Response.json({error:{code:190}},{status:400}):Response.json({data:[{subscribed_fields:['messages']}]});
+  if(url===`https://graph.facebook.com/v27.0/${CONTA}/conversations?platform=instagram&fields=id,updated_time&limit=5`)return st.recusa?Response.json({error:{code:10,error_subcode:2534,message:'Sem acesso à conta '+PESSOA}},{status:400}):Response.json({data:st.conversas||[]});
   if(url===`https://graph.facebook.com/v27.0/${CONTA}/messages`){st.posts.push({auth:op.headers.Authorization,body:JSON.parse(op.body)});return st.resposta();}
   throw Error('Chamada externa proibida: '+url);};
  const hook=async(payload,assinado=true)=>{const raw=JSON.stringify(payload),r=await worker.fetch(new Request('https://w.example/webhook/meta',{method:'POST',body:raw,headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256',assinado?'segredo-ficticio':'errado').update(raw).digest('hex')}}),env);
@@ -98,16 +99,18 @@ test('Instagram: depois de 24 h ou sem chave não envia, e explica',async()=>{
 });
 test('Instagram: o diagnóstico conta cada aviso pelo que aconteceu, sem guardar nada da pessoa',async()=>{
  const t=setup();try{
-  let d=await t.api('admin','ig-check');assert.deepEqual(d.avisos,[]);assert.equal(d.conta,'confirmada');assert.equal(d.assinatura,'confirmada');assert.equal(d.mensagens,0);
+  let d=await t.api('admin','ig-check');const visto=()=>d.avisos.find(a=>/^Conversas que a Meta mostra/.test(a.tipo)),recebidos=()=>d.avisos.filter(a=>a!==visto());assert.deepEqual(recebidos(),[]);assert.equal(visto().total,0);assert.match(visto().formato,/nenhuma conversa/);
+  t.st.conversas=[{id:'conversa-secreta',updated_time:'2026-12-29T20:00:00+0000'},{id:'c2',updated_time:'2026-12-29T21:00:00+0000'}];assert.equal(d.conta,'confirmada');assert.equal(d.assinatura,'confirmada');assert.equal(d.mensagens,0);
   await t.hook(aviso(item('m1',{text:'segredo da pessoa'})));await t.hook(aviso(item('m2',{text:'outro'})));
   await t.hook(aviso(item('m3',{text:'x'})),false);await t.hook(aviso(item('m3',{text:'x'})),false);
   await t.hook({object:'instagram',entry:[{id:'17999999999999999',messaging:[item('x1',{text:'a'})]}]});
   await t.hook(aviso(item('x2',{text:'b',is_echo:true})));await t.hook(aviso({sender:{id:PESSOA},recipient:{id:CONTA},read:{mid:'z'}}));
   await t.hook(aviso(item('x3',{text:'c'},{recipient:{id:'5555555'}})));await t.hook({object:'page',entry:[]});
-  d=await t.api('admin','ig-check');assert.deepEqual(Object.fromEntries(d.avisos.map(a=>[a.tipo,a.total])),{aceito:2,assinatura_invalida:1,outra_conta:1,eco:1,sem_mensagem:1,formato_diferente:1});
+  d=await t.api('admin','ig-check');assert.deepEqual(Object.fromEntries(recebidos().map(a=>[a.tipo,a.total])),{aceito:2,assinatura_invalida:1,outra_conta:1,eco:1,sem_mensagem:1,formato_diferente:1});
+  assert.equal(visto().total,2);assert.equal(visto().ultimo,Date.parse('2026-12-29T21:00:00Z'));
   assert.equal(d.mensagens,2);assert.match(d.avisos.find(a=>a.tipo==='aceito').formato,/messaging > sender,recipient,timestamp,message > mid,text/);
-  const s=JSON.stringify(d);for(const x of ['segredo','Maria',PESSOA,'chave-ficticia'])assert.ok(!s.includes(x));
+  const s=JSON.stringify(d);for(const x of ['segredo','Maria','conversa-secreta',PESSOA,'chave-ficticia'])assert.ok(!s.includes(x));
   await t.api('agent','ig-check',undefined,403);
-  t.st.recusa=true;d=await t.api('admin','ig-check');assert.equal(d.conta,'recusada');assert.equal(d.codigo,190);assert.equal(d.assinatura,'sem_consulta');
+  t.st.recusa=true;d=await t.api('admin','ig-check');assert.equal(d.conta,'recusada');assert.equal(d.codigo,190);assert.equal(d.assinatura,'sem_consulta');assert.equal(visto().total,0);assert.match(visto().formato,/código 10\/2534: Sem acesso à conta #$/);
  }finally{t.fim();}
 });
