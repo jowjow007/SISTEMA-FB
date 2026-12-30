@@ -177,6 +177,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 20px 70px}
 .dc-p{text-align:justify;text-indent:1.25cm;margin-bottom:3mm;font-size:11.5pt;}
 .dc-p.no-indent{text-indent:0;}
 .dc-p.dc-num{text-indent:0;}
+.dc-p.dc-cit-notif{text-indent:0;margin-left:2.5cm;font-style:italic;}
 .dc-titulo-box.dc-quebra{margin-top:0;}
 .dc-centro{text-align:center;font-weight:bold;font-size:11.5pt;margin:2mm 0 3mm;}
 .dc-rotulo{font-size:11.5pt;margin-bottom:1mm;}
@@ -1219,6 +1220,14 @@ function restoParagrafo(s){
   return m ? s.slice(m[0].length) : s;
 }
 function ehCitacao(s){ return /^[“"«]/.test(s); }
+// "FONSECA E BRAGA SOCIEDADE DE ADVOGADOS" abaixo da OAB: nome do escritório, em negrito na notificação
+function ehFirma(l){ return ehMaiusculas(l) && /\b(?:ADVOGAD[OA]S|ADVOCACIA)\b/.test(l); }
+// citação que atravessa parágrafos ("“Apropriar-se…:" / "Pena – …”"): quantos parágrafos vai até fechar as aspas (1 = só este)
+function alcanceCitacao(ps, i){
+  if(!/^“/.test(ps[i])) return 1;
+  for(var k = i; k < ps.length && k < i + 6; k++) if(ps[k].lastIndexOf('”') > ps[k].lastIndexOf('“') || (k > i && ps[k].indexOf('”') >= 0)) return k - i + 1;
+  return 1;
+}
 function assinaturas(d){
   var l = [];
   if(d.sigNome) l.push({nome:d.sigNome, oab:d.sigOab||'', uf:d.sigUf||'', cpf:d.sigCpf||'', funcao:d.sigFuncao||''});
@@ -1274,7 +1283,7 @@ function montarTermo(d){
 
 function montarBlocos(d){
   if(tipoDoTitulo(d.titulo) === 'termo') return montarTermo(d);
-  var B = [], parecer = ehParecer(d), notif = ehNotificacao(d);
+  var B = [], parecer = ehParecer(d), notif = ehNotificacao(d), corrida = notif && d.numerar === false;
   function blocoTitulo(){
     if(d.titulo) B.push({t:'titulo', texto:d.titulo.toUpperCase(), sub:(d.subtitulo||'').toUpperCase()});
     if(d.aposTitulo) paragrafos(d.aposTitulo).forEach(function(s){ B.push({t:'p', texto:s, negrito:reuEmFace(s)}); });
@@ -1287,7 +1296,9 @@ function montarBlocos(d){
     if(dest.length) B.push({t:'dest', linhas:dest});
     if(d.titulo) B.push({t:'titulo', texto:d.titulo.toUpperCase(), sub:(d.subtitulo||'').toUpperCase()});
     String(d.rotulos||'').split('\n').map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){
-      var r = partirRotulo(l); B.push({t:'rotulo', rot:r[0], texto:r[1], bloco:true});
+      var r = partirRotulo(l), tx = r[1];
+      if(corrida && /^ASSUNTO/i.test(r[0]) && tx.trim() && ehMaiusculas(tx) && tx.indexOf('*') < 0) tx = ' **' + tx.trim() + '**';
+      B.push({t:'rotulo', rot:r[0], texto:tx, bloco:true});
     });
     paragrafos(d.aposTitulo).forEach(function(s){ B.push({t:'p', texto:s}); });
   }
@@ -1342,6 +1353,25 @@ function montarBlocos(d){
         i--;
         B.push({t:'tabela', linhas:linhas});
         continue;
+      }
+      if(corrida && modo === 'topico'){
+        // citação em itálico e recuada, mesmo quando ocupa mais de um parágrafo
+        if(ehCitacao(s)){
+          for(var nc = alcanceCitacao(ps, i); nc > 0; nc--) B.push({t:'cit', texto:ps[nc > 1 ? i++ : i], recuo:true});
+          continue;
+        }
+        // lista depois de dois-pontos ou com marcadores: "•", como no texto (o item depois de ";" ainda é da lista)
+        var emLista = BULLET_RE.test(s) || (/:$/.test(s) && i+1 < ps.length && ps[i+1].length < 160 && !/^[a-z][.)]\s/.test(ps[i+1]) && !NUM_RE.test(ps[i+1])
+          && (BULLET_RE.test(ps[i+1]) || /;$/.test(ps[i+1])));
+        if(emLista){
+          if(!BULLET_RE.test(s)){ par(s); i++; }
+          for(var ant = ';', comMarca = BULLET_RE.test(ps[i]); i < ps.length; i++){
+            if(comMarca ? !BULLET_RE.test(ps[i]) : !(/(?:;|; e)$/.test(ant) && ps[i].length < 160)) break;
+            ant = ps[i]; B.push({t:'alinea', letra:'•', texto:ant.replace(BULLET_RE, '')});
+          }
+          i--;
+          continue;
+        }
       }
       // lista após dois-pontos: itens curtos terminados em ";" (o último pode terminar em ".")
       if(/:$/.test(s) && i+1 < ps.length && /;$/.test(ps[i+1]) && ps[i+1].length < 160 && !NUM_RE.test(ps[i+1]) && !/^[a-z][.)]\s/.test(ps[i+1])){
@@ -1402,7 +1432,7 @@ function montarBlocos(d){
     if(!notif) B.push({t:'fech', parecer:parecer});
     if(d.local||d.data) B.push({t:'local', texto:(d.local||'')+(d.local&&d.data?', ':'')+dataExt(d.data)+'.'});
     var sigs = assinaturas(d);
-    if(sigs.length) B.push({t:'sig', lista:sigs});
+    if(sigs.length) B.push({t:'sig', lista:sigs, notif:notif});
   }
   d.topicos.forEach(function(tp){
     var tit = (tp.titulo||'').trim(), texto = tp.texto;
@@ -1560,7 +1590,7 @@ function buildBody(d){
       case 'rotulo':   return '<div class="dc-rotulo'+(b.bloco?' bloco':'')+'"><strong>'+esc(b.rot)+'</strong>'+rico(b.texto)+'</div>';
       case 'dest':     return '<div class="dc-destinatario">'+b.linhas.map(function(l, k){ return k ? esc(l) : '<span class="l1">'+esc(l)+'</span>'; }).join('<br>')+'</div>';
       case 'protocolo': return '<div class="dc-protocolo"><div class="tit">'+esc(b.titulo)+'</div>'+b.linhas.map(function(l){ return '<div class="lin">'+esc(l)+'</div>'; }).join('')+'</div>';
-      case 'cit':      return '<div class="dc-p">'+rico(b.texto)+'</div>';
+      case 'cit':      return '<div class="dc-p'+(b.recuo?' dc-cit-notif':'')+'">'+rico(b.texto)+'</div>';
       case 'p':        return b.n ? '<div class="dc-p dc-num"><strong class="dc-n">'+b.n+'.</strong>'+rico(b.texto)+'</div>'
                               : '<div class="dc-p'+(b.semRecuo?' no-indent':'')+'">'+rico(b.texto, b.negrito)+'</div>';
       case 'pedido':   return '<div class="dc-item"><span class="dc-item-num">'+b.letra+'</span><span class="dc-item-body">'+rico(b.texto)+'</span></div>';
@@ -1575,7 +1605,7 @@ function buildBody(d){
       case 'sig':      return '<div class="dc-sigs">'+b.lista.map(function(s){
                          return '<div class="dc-assinatura"><div class="nome">'+esc(s.nome.toUpperCase())+'</div>'
                            +(rotuloDoc(s)?'<div class="oab">'+esc(rotuloDoc(s))+'</div>':'')
-                           +linhasFuncao(s).map(function(f){ return '<div class="funcao">'+esc(f)+'</div>'; }).join('')+'</div>';
+                           +linhasFuncao(s).map(function(f){ return '<div class="funcao">'+(b.notif && ehFirma(f) ? '<strong>'+esc(f)+'</strong>' : esc(f))+'</div>'; }).join('')+'</div>';
                        }).join('')+'</div>';
     }
     return '';
@@ -1595,10 +1625,10 @@ function htmlParaEditor(d){
       return p.b ? '<strong>'+esc(p.t)+'</strong>' : esc(p.t);
     }).join('');
   };
-  var assina = function(s, traco){
+  var assina = function(s, traco, notif){
     var l = [(traco ? '_______________________________________<br>' : '') + '<strong>'+esc(String(s.nome||'').toUpperCase())+'</strong>'];
     if(rotuloDoc(s)) l.push(traco ? esc(rotuloDoc(s)) : '<strong>'+esc(rotuloDoc(s))+'</strong>');
-    linhasFuncao(s).forEach(function(f){ l.push(esc(f)); });
+    linhasFuncao(s).forEach(function(f){ l.push(notif && ehFirma(f) ? '<strong>'+esc(f)+'</strong>' : esc(f)); });
     return P('centro') + P('centro', l.join('<br>'));
   };
   // contadores do editor (mesma lógica do CSS dele), para conferir com os números do Formatador
@@ -1631,7 +1661,7 @@ function htmlParaEditor(d){
           else por(P('esquerda', '<strong>'+b.n+'.</strong> '+ricoEd(b.texto)));
         } else por(P(b.semRecuo ? 'esquerda' : 'semnum', ricoEd(b.texto, b.negrito)));
         break;
-      case 'cit':      por(P('semnum', ricoEd(b.texto))); break;
+      case 'cit':      por(P('semnum', b.recuo ? '<em>'+ricoEd(b.texto)+'</em>' : ricoEd(b.texto))); break;
       case 'alinea':
       case 'pedido':
         if(b.letra === alinea(c.al)){ por(P('alinea', ricoEd(b.texto)), true); c.al++; }
@@ -1673,7 +1703,7 @@ function htmlParaEditor(d){
       case 'parte':    por(P('esquerda', '<strong>'+esc(String(b.rot).toUpperCase())+'</strong>') + P('esquerda', ricoEd(b.texto))); break;
       case 'clausula': por(P('esquerda', (b.n||b.tit ? '<strong>'+esc((b.n ? b.n+' ' : '')+b.tit)+'</strong> ' : '')+ricoEd(b.texto))); break;
       case 'sigTermo': por(P('esquerda') + b.lista.map(function(s){ return assina(s, true); }).join('')); break;
-      case 'sig':      por(b.lista.map(function(s){ return assina(s, false); }).join('')); break;
+      case 'sig':      por(b.lista.map(function(s){ return assina(s, false, b.notif); }).join('')); break;
     }
   });
   return h.join('');
@@ -1961,7 +1991,7 @@ function docxBody(d){
         x += wP(wRun(b.titulo,{b:1}), {jc:'center', box:1, before:120, after:200, line:276, junto:1});
         b.linhas.forEach(function(l, k){ x += wP(wRun(l), {jc:'left', box:1, after:k === b.linhas.length-1 ? 120 : 200, line:276, junto:k < b.linhas.length-1}); });
         break;
-      case 'cit':      x += wP(wRico(b.texto), {ind:RECUO}); break;
+      case 'cit':      x += b.recuo ? wP(wRico(b.texto, {i:1}), {ind:'w:left="1418"'}) : wP(wRico(b.texto), {ind:RECUO}); break;
       case 'p':        x += b.n ? wP(wRico(b.texto), {num:b.lista}) : wP(wRico(b.texto, null, b.negrito), b.semRecuo ? {jc:'left'} : {ind:RECUO}); break;
       case 'pedido':   x += wP(wRico(b.texto), {num:2}); break;
       case 'fech':
@@ -1977,7 +2007,7 @@ function docxBody(d){
           x += wVazio() + wVazio();
           x += wP(wRun(s.nome.toUpperCase(),{b:1}), {jc:'center', after:0, line:276});
           if(rotuloDoc(s)) x += wP(wRun(rotuloDoc(s),{b:1}), {jc:'center', after:0, line:276});
-          linhasFuncao(s).forEach(function(f){ x += wP(wRun(f), {jc:'center', after:0, line:276}); });
+          linhasFuncao(s).forEach(function(f){ x += wP(wRun(f, b.notif && ehFirma(f) ? {b:1} : {}), {jc:'center', after:0, line:276}); });
         });
         break;
     }
@@ -2466,6 +2496,8 @@ function parsearNotificacao(raw){
     if(/^(?:.{0,40},\s*)?\[data\]\.?$|^\[nome do advogado\]$|^OAB\s*\/\s*\[UF\]\s*\[n[úu]mero\]$|^\[contato profissional\]$/i.test(linhas[u])){ linhas[u] = ''; vistosFecho++; }
     else break;
   }
+  // colado em Markdown (30/12/2026): "*“citação…”*" vira só o texto (a prévia já põe a citação em itálico) e "* item" vira "- item"
+  linhas = linhas.map(function(l){ return l.replace(/^\*(?![\s*])([^*]+)\*$/, '$1').replace(/^_(?![\s_])([^_]+)_$/, '$1').replace(/^\*\s+/, '- '); });
   var i = 0, titulo = '', dest = [], rots = [], intro = [];
   while(i < linhas.length && !linhas[i]) i++;
   if(i < linhas.length && /^(CONTRA[\s-]?)?NOTIFICA/i.test(linhas[i]) && linhas[i].length <= 120){ titulo = linhas[i].replace(/[.:]$/, ''); i++; }
@@ -2507,12 +2539,14 @@ function parsearNotificacao(raw){
   res.rotulos = rots.join('\n');
   res.aposTitulo = intro.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   res.requerentes = []; res.requeridos = []; res.pedidos = []; res.processo = '';
+  // notificação corrida, sem tópicos nem parágrafos numerados: sai como foi escrita, sem 1., 2., 3. (dá para ligar em "Numerar parágrafos")
+  res.numerar = res.topicos.some(function(t){ return String(t.titulo||'').trim(); }) || /^\s*\d{1,2}[.)]\s+\S/m.test(corpo);
   // linha logo abaixo da OAB ("Procurador de Fulana") é a qualidade de quem assina, não o texto depois da assinatura
   var cauda = String(res.aposAssinatura || '').split('\n');
   var j0 = 0; while(j0 < cauda.length && !cauda[j0].trim()) j0++;
   var f = (cauda[j0] || '').trim();
-  if(res.sigNome && f && f.length <= 100 && !/:$/.test(f) && !/^anexo/i.test(f) && !ehMaiusculas(f) && !/^\d/.test(f)){
-    res.sigFuncao = f;
+  if(res.sigNome && f && f.length <= 100 && !/:$/.test(f) && !/^anexo/i.test(f) && (!ehMaiusculas(f) || ehFirma(f)) && !/^\d/.test(f)){
+    res.sigFuncao = f.replace(/\*\*/g, '');
     res.aposAssinatura = cauda.slice(j0 + 1).join('\n').replace(/^\s+/, '');
   }
   return res;
