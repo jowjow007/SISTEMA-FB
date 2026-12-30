@@ -217,6 +217,19 @@ export default {
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
     if(req.method==='GET'&&!action){
       await ensureMedia(db);
+      // "Ver mensagens anteriores" (30/12/2026): página anterior à mensagem mais antiga que a tela já mostra
+      // (?antes=<data>_<id>), sem teto — o histórico do Atendimento tem conversas com mais de 20 mil mensagens.
+      const antes=url.searchParams.get('antes');
+      if(antes!==null){
+        const a=/^(\d{1,15})_(.{1,200})$/s.exec(antes);if(!a)return respond({error:'Parâmetro "antes" inválido'},400);
+        const page=Math.min(500,Math.max(50,parseInt(url.searchParams.get('limite'),10)||200)),t=Number(a[1]);
+        const older=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored,
+          z.hidden_at,z.hidden_by,z.forwarded,z.corrects
+          FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id LEFT JOIN wa_msg_meta z ON z.message_id=m.id
+          WHERE m.conversation_id=? AND (m.created_at<? OR (m.created_at=? AND m.id<?)) ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,t,t,a[2],page+1).all()).results;
+        const messages=older.slice(0,page).reverse().map(publicMessage);
+        return respond({messages,more:older.length>page,people:await people(db,[...messages.map(x=>x.author_uid),...messages.map(x=>x.hidden?.by)])});
+      }
       // 100 most recent; "Ver mensagens anteriores" asks for more (up to 1000), e.g. the old phone's history.
       const limit=Math.min(1000,Math.max(100,parseInt(url.searchParams.get('limite'),10)||100));
       const rows=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored,

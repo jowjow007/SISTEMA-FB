@@ -172,6 +172,47 @@ test('Conversa longa: 100 mensagens por vez e "Ver mensagens anteriores" até 10
  }finally{h.restore();}
 });
 
+test('Conversa longa: "Ver mensagens anteriores" anda de 200 em 200 até a primeira, sem teto de 1000',async()=>{
+ const h=setup();
+ try{
+  // 1.300 mensagens fictícias; de 10 em 10 com o mesmo horário (o desempate é pelo id)
+  const all=Array.from({length:1300},(_,i)=>({k:'P'+String(i).padStart(4,'0'),d:i%2?'out':'in',t:h.now-300*DAY+Math.floor(i/10)*60000,kind:'text',body:'Fictícia '+i}));
+  for(let i=0;i<all.length;i+=325)await h.expect('admin','historico/lote',{body:{numero:'atendimento',chats:[{phone:'5534900000009',name:'Longa',messages:all.slice(i,i+325)}]}});
+  const id=h.sql.prepare("SELECT id FROM wa_conversations WHERE phone_number_id='atendimento'").get().id;
+  const first=await h.expect('admin','conversations/'+id);
+  assert.equal(first.messages.length,100);assert.equal(first.more,true);
+  let vistas=[...first.messages],more=first.more,paginas=0;
+  while(more){
+   const p=vistas[0],r=await h.expect('admin','conversations/'+id+'?antes='+p.created_at+'_'+encodeURIComponent(p.id));
+   assert.ok(r.messages.length<=200);assert.equal(r.notes,undefined);
+   vistas=[...r.messages,...vistas];more=r.more;paginas++;
+  }
+  assert.equal(paginas,6);assert.equal(vistas.length,1300);assert.equal(new Set(vistas.map(m=>m.id)).size,1300);
+  assert.deepEqual(vistas.map(m=>m.body),all.map(m=>m.body));
+  await h.expect('admin','conversations/'+id+'?antes=abc',{},400);
+  // a página anterior não traz mensagem de outra conversa
+  const outra=h.sql.prepare("SELECT id FROM wa_conversations WHERE id<>?").get(id).id;
+  const r=await h.expect('admin','conversations/'+outra+'?antes='+(h.now+DAY)+'_zzz');assert.ok(r.messages.every(m=>!m.body.startsWith('Fictícia')));
+ }finally{h.restore();}
+});
+
+test('Atendimento: o histórico só preenche nome de quem está sem nome; o Financeiro continua trocando pelo da agenda',async()=>{
+ const h=setup();
+ try{
+  h.sql.prepare('INSERT INTO wa_contacts VALUES (?,?,?,?)').run('ct-b','5534900000005','5534900000005',null);
+  const nome=p=>h.sql.prepare('SELECT name FROM wa_contacts WHERE phone=?').get(p).name;
+  await h.expect('admin','historico/lote',{body:{numero:'atendimento',chats:[
+   {phone:'5534900000001',name:'Nome da agenda',messages:[{k:'N1',d:'in',t:h.now-9*DAY,kind:'text',body:'oi'}]},
+   {phone:'5534900000005',name:'Sem nome antes',messages:[{k:'N2',d:'in',t:h.now-9*DAY,kind:'text',body:'oi'}]},
+   {phone:'5534900000006',name:'Contato novo',messages:[{k:'N3',d:'in',t:h.now-9*DAY,kind:'text',body:'oi'}]}]}});
+  assert.equal(nome('5534900000001'),'Perfil Fictício');
+  assert.equal(nome('5534900000005'),'Sem nome antes');
+  assert.equal(nome('5534900000006'),'Contato novo');
+  await h.expect('admin','historico/lote',{body:{chats:[{phone:'5534900000001',name:'Nome da agenda',messages:[{k:'N4',d:'in',t:h.now-9*DAY,kind:'text',body:'oi'}]}]}});
+  assert.equal(nome('5534900000001'),'Nome da agenda');
+ }finally{h.restore();}
+});
+
 test('Arquivo grande: vai direto do pedido para o R2 (caminho da Cloudflare) e arquivo incompleto é recusado',async()=>{
  // Imitação do FixedLengthStream da Cloudflare: erro se chegar mais ou menos bytes que o informado.
  globalThis.FixedLengthStream=class extends TransformStream{constructor(n){let c=0;super({transform(ch,ctl){c+=ch.byteLength;if(c>n)ctl.error(Error('excesso'));else ctl.enqueue(ch);},flush(ctl){if(c!==n)ctl.error(Error('incompleto'));}});}};

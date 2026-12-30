@@ -70,8 +70,10 @@ export async function importLote(db,env,u,chats,numero='cobranca'){
  const before=(await stmt(db,'SELECT count(*) AS n FROM json_each(?) j JOIN wa_messages m ON m.id=json_extract(j.value,\'$.id\')',JSON.stringify(rows)).first()).n;
  await db.batch([
   // Contato: nome da agenda do celular antigo quando existe (o nome do perfil do WhatsApp fica se não houver).
+  // Atendimento (30/12/2026): o FB SAC já tem nomes acertados pela equipe; o histórico só preenche quem está sem nome.
   stmt(db,`INSERT INTO wa_contacts(id,phone,name) SELECT json_extract(j.value,'$.cid'),json_extract(j.value,'$.phone'),coalesce(json_extract(j.value,'$.name'),json_extract(j.value,'$.phone'))
-   FROM json_each(?) j WHERE true ON CONFLICT(phone) DO UPDATE SET name=excluded.name WHERE excluded.name<>excluded.phone`,JSON.stringify(heads)),
+   FROM json_each(?) j WHERE true ON CONFLICT(phone) DO UPDATE SET name=excluded.name
+   WHERE excluded.name<>excluded.phone AND (?=1 OR wa_contacts.name IS NULL OR wa_contacts.name=wa_contacts.phone)`,JSON.stringify(heads),at?0:1),
   stmt(db,`INSERT INTO wa_conversations(id,contact_id,phone_number_id,status,ai_paused,last_inbound,updated_at)
    SELECT json_extract(j.value,'$.vid'),t.id,?,'resolved',1,NULL,json_extract(j.value,'$.until') FROM json_each(?) j JOIN wa_contacts t ON t.phone=json_extract(j.value,'$.phone') WHERE true
    ON CONFLICT(contact_id,phone_number_id) DO UPDATE SET updated_at=max(wa_conversations.updated_at,excluded.updated_at)`,number,JSON.stringify(heads)),
