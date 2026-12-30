@@ -1,5 +1,5 @@
 /*
- * Sobras da planilha do Astrea (29/12/2026, v439).
+ * Sobras da planilha do Astrea (29/12/2026, v439; arquivo de conferência v442).
  * As planilhas do Astrea (importadas em nov/2026) não têm um código fixo por atividade. Quando a data, o responsável ou o
  * título mudou no Astrea antes do backup, a Agenda ficou com a cópia antiga (id ast_…, sem astreaId), e o backup criou a
  * certa (com o código do Astrea). Depois que o BACKUP_TOTAL foi importado, toda atividade que ainda existe no Astrea tem
@@ -108,6 +108,32 @@
     delete l.duplicadaDe; delete l.sobra;
   }
 
-  var api = {analisar:analisar, juntar:juntar, desfazer:desfazer, ehSobra:ehSobra};
+  // Arquivo para conferir a Agenda com os backups do Astrea fora do portal (30/12/2026, v442). Só lê. Leva os códigos, as datas
+  // de criação, quem/quando de cada comentário (sem o texto), a contagem do checklist e o que a análise acima propõe.
+  // Não leva o texto dos comentários, das observações nem dos itens do checklist.
+  var CAMPOS_AT = ['id', 'tipo', 'titulo', 'data', 'hora', 'responsavel', 'casoId', 'paiId', 'paiAstrea', 'astrea', 'astreaId', 'astreaIds', 'criadoEm', 'criadoPor',
+    'astreaCriadoPor', 'astreaAlteradoPor', 'astreaAlteradoEm', 'astreaRazao', 'concluida', 'concluidaEm', 'cancelada', 'coluna', 'prioridade', 'duplicadaDe', 'pubId'];
+  var CAMPOS_CASO = ['id', 'tipo', 'seq', 'titulo', 'numero', 'numOutro', 'tribunal', 'astrea', 'astreaId', 'astreaIds', 'status', 'criadoPor'];
+  function copia(x, campos){ var o = {};
+    campos.forEach(function(f){ var v = x[f]; if (v == null || v === '' || (Array.isArray(v) && !v.length)) return; o[f] = v; }); return o; }
+  function curtoTxt(t, n){ t = String(t == null ? '' : t).replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n) + '…' : t; }
+  function conferencia(lista, casos, ctx){
+    var etq = ctx.etiquetas || {}, A = analisar(lista, ctx);
+    var atividades = lista.map(function(a){ var o = copia(a, CAMPOS_AT);
+      if ((a.etiquetas || []).length) o.etiquetas = a.etiquetas.map(function(e){ return etq[e] || e; });
+      o.comentarios = (a.comentarios || []).filter(Boolean).map(function(c){ var x = {id:c.id || '', uid:c.uid || '', em:c.em || ''};
+        if (c.astrea) x.astrea = true; if (c.deCopia) x.deCopia = c.deCopia; return x; });
+      if ((a.checklist || []).length) o.checklist = a.checklist.length;
+      if (a.descricao) o.temObs = true;
+      if (a.sobra) o.sobra = {para:a.sobra.para || '', semPar:!!a.sobra.semPar, em:a.sobra.em || '', cms:(a.sobra.cms || []).length, filhas:(a.sobra.filhas || []).length};
+      o.historico = (a.historico || []).filter(Boolean).map(function(h){ return {em:h.em || '', uid:h.uid || '', txt:curtoTxt(h.txt, 160)}; });
+      return o; });
+    return {formato:'conferencia-agenda-1', geradoEm:ctx.agora || '', versao:ctx.versao || '', lidas:ctx.lidas == null ? null : ctx.lidas,
+      contagem:{atividades:lista.length, casos:(casos || []).length, sobras:A.pares.length + A.semPar.length, pares:A.pares.length, certos:A.pares.filter(function(p){ return p.certo; }).length, semPar:A.semPar.length},
+      usuarios:ctx.usuarios || {}, casos:(casos || []).map(function(k){ return copia(k, CAMPOS_CASO); }), atividades:atividades,
+      analise:{pares:A.pares.map(function(p){ return {l:p.l.id, b:p.b.id, como:p.como, certo:!!p.certo, motivo:p.motivo || ''}; }), semPar:A.semPar.map(function(l){ return l.id; })}};
+  }
+
+  var api = {analisar:analisar, juntar:juntar, desfazer:desfazer, ehSobra:ehSobra, conferencia:conferencia};
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.SobrasPlanilha = api;
 })(this);

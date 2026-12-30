@@ -10,7 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
 <script src="astrea-backup.js?v=4"></script>
-<script src="sobras-planilha.js?v=1"></script>
+<script src="sobras-planilha.js?v=2"></script>
 <script src="revisao-cadastros.js?v=1"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
@@ -2995,7 +2995,8 @@ function sobrasPlanilha(){
     'a Agenda ficou com a <b>cópia antiga</b>, e o backup trouxe a <b>certa</b> (com os comentários do Astrea). Aqui cada cópia antiga é juntada à certa: o que a equipe fez nela ' +
     '(comentários, checklist, tarefas criadas dentro, publicações ligadas) passa para a certa, e a antiga fica <b>cancelada</b> com a etiqueta "' + ETQ_DUP + '". Nada é apagado, e dá para desfazer.</p>' +
     '<div id="sb-res"></div><div class="aviso" id="sb-st" style="margin-top:8px;"></div>' +
-    '<div class="form-acoes"><button class="btn sec" id="sb-desf" style="display:none;margin-right:auto;">Desfazer</button><button class="btn sec" id="sb-c">Fechar</button><button class="btn" id="sb-ok" disabled>Analisando…</button></div>', 'neutro largo');
+    '<div class="form-acoes"><span style="margin-right:auto;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn sec" id="sb-baixar" disabled title="Salva um arquivo para comparar a Agenda com os backups do Astrea. Só lê: não muda nada e não leva o texto dos comentários.">' + ic('baixar', 16) + ' Baixar para conferência</button>' +
+    '<button class="btn sec" id="sb-desf" style="display:none;">Desfazer</button></span><button class="btn sec" id="sb-c">Fechar</button><button class="btn" id="sb-ok" disabled>Analisando…</button></div>', 'neutro largo');
   var st = $('#sb-st', f), ok = $('#sb-ok', f), sel = {}, R = null, parDe = {}, partes = [], gravando = false;
   $('#sb-x', f).onclick = $('#sb-c', f).onclick = function(){ if (gravando && !confirm('Ainda está gravando. Fechar mesmo assim? (o que já foi gravado fica; abra de novo depois para completar)')) return; f.remove(); };
   function n(x){ return x.toLocaleString('pt-BR'); }
@@ -3081,9 +3082,23 @@ function sobrasPlanilha(){
     gravando = true; st.textContent = 'Desfazendo…';
     Promise.resolve(salvar()).then(function(r){ gravando = false; render(); analisar(); st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' cópias antigas voltaram.' : '<b>Parte não foi gravada.</b> Recarregue e tente de novo.'; });
   };
+  // arquivo para conferir com os backups do Astrea fora do portal (v442): só lê
+  $('#sb-baixar', f).onclick = function(){
+    var bt = this, nomes = {}, etq = {};
+    function poe(u){ if (u && !nomes[u]) nomes[u] = usuario(u).nome; }
+    D.atividades.forEach(function(a){ poe(a.responsavel); poe(a.criadoPor);
+      (a.comentarios || []).forEach(function(c){ if (c) poe(c.uid); }); (a.historico || []).forEach(function(h){ if (h) poe(h.uid); }); });
+    D.etiquetas.forEach(function(e){ etq[e.id] = e.nome; });
+    var arq = SobrasPlanilha.conferencia(D.atividades, D.casos, {norm:norm, caso:function(a){ var k = casoDe(a); return k ? k.id : ''; }, cancelada:ehCancelada,
+      agora:agora(), versao:'sobras-planilha v2', lidas:tudo.n, usuarios:nomes, etiquetas:etq});
+    var nome = 'conferencia-agenda-' + HOJE + '.json', u = URL.createObjectURL(new Blob([JSON.stringify(arq)], {type:'application/json'})), l = document.createElement('a');
+    l.href = u; l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 4000);
+    st.innerHTML = '<b>Arquivo salvo em Downloads:</b> ' + esc(nome) + ' — ' + n(arq.contagem.atividades) + ' atividades e ' + n(arq.contagem.casos) + ' processos e casos. Nada foi mudado na Agenda.';
+    bt.blur();
+  };
   st.textContent = 'Carregando todas as atividades (pode levar alguns segundos)…';
   var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); });
-  Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; st.textContent = 'Comparando…'; setTimeout(analisar, 30); })
+  Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; st.textContent = 'Comparando…'; setTimeout(function(){ analisar(); $('#sb-baixar', f).disabled = false; }, 30); })
     .catch(function(e){ st.textContent = 'Não foi possível carregar: ' + e.message; });
 }
 function importarAstrea(){

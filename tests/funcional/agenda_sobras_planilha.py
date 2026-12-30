@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Agenda (/novo/) › Importar do Astrea › Sobras da planilha (29/12/2026, v439): junta a cópia antiga da planilha à certa
+"""Agenda (/novo/) › Importar do Astrea › Sobras da planilha (29/12/2026, v439; Baixar para conferência v442): junta a cópia antiga da planilha à certa
 (do backup), leva comentários/checklist/tarefas/publicações, cancela a antiga e desfaz. Dados FICTÍCIOS.
 Uso (de dentro de tests/): firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/agenda_sobras_planilha.py"
 """
-import io, os, sys, re
+import io, os, sys, re, json
 os.environ['IFRAME_OK'] = '/tools/'
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import funcional as F  # noqa
@@ -73,6 +73,25 @@ with sync_playwright() as p:
     ok(a.inner_text('#sb-ok') == 'Juntar e cancelar 3', 'botão conta as marcadas')
     a.check('[data-sb="ast_s1"]'); a.wait_for_timeout(200)
     ok(a.inner_text('#sb-ok') == 'Juntar e cancelar 4', 'marcar uma sem a certa soma no botão')
+    # v442: Baixar para conferência — só lê; arquivo com códigos, criação, quem comentou e a análise; sem o texto dos comentários
+    antes_bd = json.dumps(sorted(F.listar('agTeste_atividades')), sort_keys=True, default=str) + json.dumps(F.ler('agTeste_config/geral'), sort_keys=True, default=str)
+    F.esperar(a, "!document.getElementById('sb-baixar').disabled", 8000)
+    with a.expect_download() as dl: a.click('#sb-baixar')
+    d = dl.value; ok(re.match(r'^conferencia-agenda-\d{4}-\d{2}-\d{2}\.json$', d.suggested_filename or ''), 'nome do arquivo (' + str(d.suggested_filename) + ')')
+    bruto = io.open(d.path(), encoding='utf-8').read(); J = json.loads(bruto)
+    ok(J['formato'] == 'conferencia-agenda-1' and J['contagem']['atividades'] == 12 and J['contagem']['casos'] == 2, 'contagem: 12 atividades, 2 processos/casos (%s)' % J['contagem'])
+    JA = {x['id']: x for x in J['atividades']}
+    ok(JA['astb_T']['astreaId'] == 'T' and JA['astb_T']['criadoEm'] == '2026-09-22T15:31:00-03:00' and len(JA['astb_T']['comentarios']) == 13 and JA['astb_T']['comentarios'][0].get('astrea'), 'leva código, criação e os 13 comentários do Astrea (só quem/quando)')
+    ok(JA['ast_t1']['comentarios'] == [{'id': 'c_eq1', 'uid': U['ana'], 'em': '2026-11-12T10:00:00Z'}] and JA['ast_t1']['checklist'] == 1, 'comentário da equipe: só quem e quando; checklist só a contagem')
+    ok('Comentário da equipe' not in bruto and 'Comentário do Astrea' not in bruto and 'síndico fictício' not in bruto, 'sem o texto dos comentários nem do checklist')
+    ok(J['usuarios'].get(U['ana']) == 'Ana Fictícia', 'nomes de quem aparece')
+    ok(any(p['l'] == 'ast_t1' and p['b'] == 'astb_T' and p['certo'] for p in J['analise']['pares']) and len(J['analise']['pares']) == J['contagem']['pares'], 'leva o que a análise propõe (%d pares)' % len(J['analise']['pares']))
+    ok('Arquivo salvo em Downloads' in a.inner_text('#sb-st') and 'Nada foi mudado' in a.inner_text('#sb-st'), 'avisa que salvou e que nada mudou')
+    a.locator('#sb-baixar').scroll_into_view_if_needed(); a.wait_for_timeout(200); a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-baixar.png'))
+    a.wait_for_timeout(800)
+    depois_bd = json.dumps(sorted(F.listar('agTeste_atividades')), sort_keys=True, default=str) + json.dumps(F.ler('agTeste_config/geral'), sort_keys=True, default=str)
+    ok(antes_bd == depois_bd, 'banco igual depois de baixar (nada gravado)')
+    ok(a.inner_text('#sb-ok') == 'Juntar e cancelar 4', 'as marcadas continuam como estavam')
     # abrir a certa pela data (detalhe por cima da lista)
     a.click('[data-sb-ab="astb_T"]'); F.esperar(a, "document.getElementById('fundo-det')", 8000)
     ok('Comentário do Astrea' in a.inner_text('#fundo-det') or '13' in a.inner_text('#fundo-det'), 'clicar na data abre a atividade')
@@ -123,6 +142,8 @@ with sync_playwright() as p:
     # celular: sem rolagem lateral
     a.set_viewport_size({'width': 390, 'height': 800}); a.wait_for_timeout(400)
     ok(a.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'celular: sem rolagem lateral')
+    a.locator('#sb-baixar').scroll_into_view_if_needed(); a.wait_for_timeout(200); a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-baixar-celular.png'))
+    bx = a.evaluate("(()=>{var r=document.getElementById('sb-baixar').getBoundingClientRect();return r.right<=window.innerWidth+1&&r.left>=0})()"); ok(bx, 'celular: botão Baixar para conferência cabe na tela')
     a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-celular.png'))
     a.set_viewport_size({'width': 1280, 'height': 900}); a.wait_for_timeout(300)
     a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras.png'), full_page=False)

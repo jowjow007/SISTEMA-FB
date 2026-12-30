@@ -73,4 +73,30 @@ assert.strictEqual(bT.comentarios.length, 13); assert.strictEqual(bT.checklist.l
 assert.ok(!l1.concluida && !l1.cancelada && !l1.duplicadaDe && !l1.sobra && l1.coluna === 'A Fazer' && l1.etiquetas.length === 0);
 assert.strictEqual(porId.a_port.paiId, 'ast_p1'); assert.strictEqual(pubs[0].atividadeId, 'ast_p1'); assert.strictEqual(pubs[0].tratamentos[0].atividadeId, 'ast_p1');
 assert.ok(S.ehSobra(l1), 'depois de desfazer volta a ser sobra');
+
+// v442: arquivo de conferência — só lê, leva códigos/criação/quem comentou e a análise, nunca o texto dos comentários
+porId.astb_T.descricao = 'OBSERVACAO SIGILOSA'; porId.astb_T.checklist = [{ t: 'ITEM SIGILOSO', f: false }];
+porId.astb_T.historico = [{ uid: 'u2', em: '2026-12-03T10:00:00Z', txt: 'importou do Astrea ' + 'x'.repeat(300) }];
+porId.astb_T.etiquetas = ['ea1'];
+const antes = JSON.stringify(L);
+const casos = [{ id: 'k1', tipo: 'processo', seq: 7, titulo: 'Fulano x Beltrano', numero: '00000000000000000000', astreaId: 'K1', clientes: ['cli1'], obs: 'OBS DO PROCESSO' }, { id: 'k2', tipo: 'caso', titulo: 'Caso 2' }];
+const C = S.conferencia(L, casos, { norm, caso: (a) => a.casoId || '', agora: '2026-12-30T10:00:00Z', lidas: L.length, usuarios: { u1: 'Ana', u2: 'Bia' }, etiquetas: { ea1: 'Duplicada da planilha' } });
+assert.strictEqual(JSON.stringify(L), antes, 'não mexe nas atividades');
+const txt = JSON.stringify(C);
+['feito pela equipe na cópia antiga', 'comentário 0', 'OBSERVACAO SIGILOSA', 'ITEM SIGILOSO', 'OBS DO PROCESSO', 'cli1'].forEach((t) => assert.ok(txt.indexOf(t) < 0, 'não leva: ' + t));
+assert.strictEqual(C.formato, 'conferencia-agenda-1');
+assert.strictEqual(C.contagem.atividades, L.length); assert.strictEqual(C.contagem.casos, 2);
+const cT = C.atividades.find((a) => a.id === 'astb_T');
+assert.strictEqual(cT.astreaId, 'T'); assert.strictEqual(cT.criadoEm, '2026-09-22T15:31:00-03:00'); assert.strictEqual(cT.paiId, 'astb_P');
+assert.strictEqual(cT.comentarios.length, 13); assert.deepStrictEqual(cT.comentarios[0], { id: 'actT_0', uid: 'u2', em: '2026-10-01T10:00:00Z', astrea: true });
+assert.strictEqual(cT.checklist, 1); assert.strictEqual(cT.temObs, true); assert.deepStrictEqual(cT.etiquetas, ['Duplicada da planilha']);
+assert.ok(cT.historico[0].txt.length <= 161 && /^importou do Astrea/.test(cT.historico[0].txt), 'histórico curto');
+const ct1 = C.atividades.find((a) => a.id === 'ast_t1');
+assert.deepStrictEqual(ct1.comentarios, [{ id: 'c_eq1', uid: 'u1', em: '2026-11-12T10:00:00Z' }], 'comentário da equipe: só quem e quando');
+assert.ok(!('astreaId' in ct1), 'sem código fica sem o campo');
+assert.deepStrictEqual(C.casos[0], { id: 'k1', tipo: 'processo', seq: 7, titulo: 'Fulano x Beltrano', numero: '00000000000000000000', astreaId: 'K1' });
+const A2 = S.analisar(L, { norm, caso: (a) => a.casoId || '' });
+assert.strictEqual(C.analise.pares.length, A2.pares.length); assert.strictEqual(C.analise.semPar.length, A2.semPar.length);
+assert.ok(C.analise.pares.some((p) => p.l === 'ast_t1' && p.b === 'astb_T' && p.como === 'criação' && p.certo === true));
+assert.strictEqual(C.contagem.sobras, A2.pares.length + A2.semPar.length);
 console.log('agenda-sobras-planilha: TUDO OK');
