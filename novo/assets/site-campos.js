@@ -17,9 +17,9 @@
   c('Nosso escritório', 'esc_porque', 'Por que o Fonseca e Braga?', 'l', '.mani__sub>div:nth-child(2) ul', 'Atenção que cada caso merece\nColaboração estreita com o cliente\nDecisões corretas para suas necessidades legais', { item: 'li' });
   [['20', 'Anos de experiência'], ['700', 'Clientes atendidos'], ['7000', 'Casos resolvidos'], ['19', 'Áreas do direito']].forEach(function (x, i) {
     var s = '.nums .num:nth-child(' + (i + 1) + ') ';
-    c('Números', 'num' + (i + 1) + '_v', 'Número ' + (i + 1), 'n', s + '[data-n]', x[0]); c('Números', 'num' + (i + 1) + '_t', 'Legenda ' + (i + 1), 't', s + '>span', x[1]);
+    c('Números', 'num' + (i + 1) + '_v', 'Número ' + (i + 1), 'n', s + '[data-n]', x[0], i === 1 || i === 2 ? { auto: i === 1 ? 'clientes' : 'casos' } : null); c('Números', 'num' + (i + 1) + '_t', 'Legenda ' + (i + 1), 't', s + '>span', x[1]);
   });
-  c('Números', 'clientes_linha', 'Linha acima das logomarcas', 't', '.mq__head p:nth-child(1)', '+700 Clientes atendidos');
+  c('Números', 'clientes_linha', 'Linha acima das logomarcas', 't', '.mq__head p:nth-child(1)', '+700 Clientes atendidos', { auto: 'linha' });
   [['Direito Empresarial', 'Societário\nProteção de marca\nBlindagem patrimonial'], ['Direito Penal', 'Crimes contra o patrimônio\nCrimes empresariais\nCrimes ambientais'], ['Direito das Famílias', 'Alimentos\nGuarda e visitas\nDivórcio\nInventário'],
     ['Advocacia de Apoio', 'Produção de teses\nRecursos\nGestão de processos'], ['Direito Civil', 'Indenizações\nDPVAT\nRevisão de contratos'], ['Direito Previdenciário', 'Benefícios\nAposentadorias\nPrevisão de aposentadoria'],
     ['Direito Contratual', 'Análise de contratos\nProdução de contratos'], ['LGPD (Proteção de dados)', 'Implementação\nTestes\nDefesas\nAdequações'], ['Direito Trabalhista', 'Insalubridade\nPericulosidade\nHoras extras\nCoação e ameaça'],
@@ -82,26 +82,46 @@
     if (campo.k === 'topo_titulo') destaque(e, v); else troca(e, v);
   }
   function aplicar(d) {
-    var t = d && d.textos || {}; C.forEach(function (x) { if (typeof t[x.k] !== 'string') return; var v = arrumar(x, t[x.k]); if (v) um(x, v); });
+    var t = d && d.textos || {}; C.forEach(function (x) { if (x.auto || typeof t[x.k] !== 'string') return; var v = arrumar(x, t[x.k]); if (v) um(x, v); });
     if (d && d.chat === false) { window.FBSite.chat = false; var ch = document.getElementById('chat'), cp = document.getElementById('chatp'); if (ch) ch.style.display = 'none'; if (cp) cp.style.display = 'none'; }
   }
   function simples(v) {
-    if (!v) return null; if ('stringValue' in v) return v.stringValue; if ('booleanValue' in v) return v.booleanValue; if ('integerValue' in v) return +v.integerValue;
+    if (!v) return null; if ('stringValue' in v) return v.stringValue; if ('booleanValue' in v) return v.booleanValue; if ('integerValue' in v) return +v.integerValue; if ('doubleValue' in v) return +v.doubleValue;
     if (v.mapValue) { var o = {}, f = v.mapValue.fields || {}; Object.keys(f).forEach(function (k) { o[k] = simples(f[k]); }); return o; } return null;
   }
   function ler(base, id, ms) {
     var a = new AbortController(), t = setTimeout(function () { a.abort(); }, ms);
     return fetch(base + id, { signal: a.signal, cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return j ? simples({ mapValue: { fields: j.fields } }) : null; }).finally(function () { clearTimeout(t); });
   }
+  // Números automáticos (site-numeros.js): casos = os de antes do sistema (baseCasos) + os catalogados no FBJUR;
+  // clientes = pessoas ligadas a processo ou caso. Valor ausente ou estranho: fica o número que está na página, nunca zero.
+  var BASE_CASOS = 4000;
+  function inteiro(v) { return typeof v === 'number' && v % 1 === 0 && v >= 0 && v <= 1e6; }
+  function totais(n) {
+    if (!n) return null; var b = inteiro(n.baseCasos) ? n.baseCasos : BASE_CASOS;
+    return { casos: inteiro(n.casosCatalogados) && n.casosCatalogados > 0 ? b + n.casosCatalogados : 0, clientes: inteiro(n.clientesComProcesso) ? n.clientesComProcesso : 0 };
+  }
+  function numeros(n) {
+    var t = totais(n); if (!t || !(t.casos || t.clientes)) return false;
+    C.forEach(function (x) {
+      var e = x.auto && document.querySelector(x.sel), v = x.auto === 'linha' ? t.clientes : t[x.auto]; if (!e || !v) return;
+      if (x.auto !== 'linha') return e.setAttribute('data-n', String(v));
+      var txt = e.textContent, f = '+' + v.toLocaleString('pt-BR'), r = /^\s*\+?\s*\d[\d.]*/;   // "+700 Clientes atendidos" -> "+812 Clientes atendidos"
+      e.textContent = r.test(txt) ? txt.replace(r, f) : f + ' ' + txt.trim();
+    });
+    return true;
+  }
   // Chamado pelo site. Nunca falha: sem resposta em 1,5 s o site segue com o que está na página.
   function carregar(op) {
-    var base = op && op.base || BASE;
-    return ler(base, 'atual', op && op.ms || 1500).then(function (d) {
-      if (!d) return false; aplicar(d);
-      F.forEach(function (f) { if (!(d.fotos && d.fotos[f.k])) return; ler(base, 'foto-' + f.k, 20000).then(function (x) { var i = document.querySelector(f.sel); if (x && fotoBoa(x.dados) && i) { i.removeAttribute('srcset'); i.src = x.dados; } }).catch(function () {}); });
-      return true;
+    var base = op && op.base || BASE, ms = op && op.ms || 1500, nu = ler(base, 'numeros', ms).catch(function () { return null; });
+    return ler(base, 'atual', ms).catch(function () { return null; }).then(function (d) {
+      if (d) {
+        aplicar(d);
+        F.forEach(function (f) { if (!(d.fotos && d.fotos[f.k])) return; ler(base, 'foto-' + f.k, 20000).then(function (x) { var i = document.querySelector(f.sel); if (x && fotoBoa(x.dados) && i) { i.removeAttribute('srcset'); i.src = x.dados; } }).catch(function () {}); });
+      }
+      return nu.then(function (n) { var a = false; try { a = numeros(n); } catch (e) {} return !!d || a; });
     }).catch(function () { return false; });
   }
   // chat: o site confere antes de iniciar o balão (false = não consulta o FB SAC)
-  window.FBSite = { chat: true, CAMPOS: C, FOTOS: F, arrumar: arrumar, fotoBoa: fotoBoa, aplicar: aplicar, carregar: carregar };
+  window.FBSite = { chat: true, CAMPOS: C, FOTOS: F, BASE_CASOS: BASE_CASOS, arrumar: arrumar, fotoBoa: fotoBoa, aplicar: aplicar, totais: totais, numeros: numeros, carregar: carregar };
 })();

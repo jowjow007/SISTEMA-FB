@@ -1268,6 +1268,28 @@ service cloud.firestore {
       allow get: if true;
       allow list, write: if isAdmin();
     }
+    // Números do site (29/12/2026): quem da equipe estiver com o portal aberto grava, de hora em hora, quantos processos e
+    // casos o FBJUR tem e quantos clientes estão ligados a eles (site-numeros.js). Documento público: só números e horários.
+    // Horários sempre do servidor; os números só mudam junto com atualizadoEm e no máximo a cada 30 minutos; a base de
+    // casos de antes do sistema (baseCasos) só o administrador muda, pela regra de cima.
+    function numerosSiteOk() {
+      let d = request.resource.data;
+      let a = resource == null ? {} : resource.data;
+      let mud = d.diff(a).affectedKeys();
+      return d.keys().hasOnly(['baseCasos', 'casosCatalogados', 'clientesComProcesso', 'atualizadoEm', 'clientesEm', 'reservadoEm'])
+        && !mud.hasAny(['baseCasos'])
+        && (!mud.hasAny(['casosCatalogados']) || (d.casosCatalogados is int && d.casosCatalogados >= 0 && d.casosCatalogados <= 1000000))
+        && (!mud.hasAny(['clientesComProcesso']) || (d.clientesComProcesso is int && d.clientesComProcesso >= 0 && d.clientesComProcesso <= 1000000))
+        && (!mud.hasAny(['casosCatalogados', 'clientesComProcesso', 'clientesEm']) || mud.hasAny(['atualizadoEm']))
+        && (!mud.hasAny(['clientesComProcesso']) || mud.hasAny(['clientesEm']))
+        && (!mud.hasAny(['atualizadoEm']) || (d.atualizadoEm == request.time
+              && (!('atualizadoEm' in a) || request.time > a.atualizadoEm + duration.value(30, 'm'))))
+        && (!mud.hasAny(['clientesEm']) || d.clientesEm == request.time)
+        && (!mud.hasAny(['reservadoEm']) || d.reservadoEm == request.time);
+    }
+    match /siteConteudo/numeros {
+      allow create, update: if isEquipe() && numerosSiteOk();
+    }
     match /colaboradoresDesligados/{uid} {
       allow read, write: if isAdmin();
     }

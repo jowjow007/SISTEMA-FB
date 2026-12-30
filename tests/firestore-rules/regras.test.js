@@ -612,6 +612,56 @@ async function main() {
     });
   }
 
+  {
+    G = 'Números do site (29/12/2026): siteConteudo/numeros — a equipe grava as contagens do FBJUR; o site lê sem login';
+    const TSc = (fbCompat.default || fbCompat).firestore.Timestamp;
+    const N = (p) => db(p).doc('siteConteudo/numeros');
+    const pronto = (x) => env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('siteConteudo/numeros').set(x));
+    const velho = () => TSc.fromMillis(Date.now() - 2 * 3600e3);
+    const conta = (extra) => Object.assign({ casosCatalogados: 4263, clientesComProcesso: 812, atualizadoEm: TS(), clientesEm: TS() }, extra || {});
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('siteConteudo/numeros').delete());
+    await caso(G, 'anônimo lê o documento (o site lê sem login), mesmo antes de existir', () => assertSucceeds(anon().doc('siteConteudo/numeros').get()));
+    await caso(G, 'anônimo e cliente NÃO gravam', async () => {
+      await assertFails(anon().doc('siteConteudo/numeros').set(conta()));
+      await assertFails(N(P.cliente).set(conta()));
+    });
+    await caso(G, 'aprovado sem aba, pendente e desligado NÃO gravam', async () => {
+      await assertFails(N(P.semAbas).set(conta())); await assertFails(N(P.pendente).set(conta())); await assertFails(N(P.desligado).set(conta()));
+    });
+    await caso(G, 'membro reserva a contagem com a hora do servidor', () => assertSucceeds(N(P.membro).set({ reservadoEm: TS() }, { merge: true })));
+    await caso(G, 'membro NÃO reserva com a hora do próprio computador', () => assertFails(N(P.membro).set({ reservadoEm: TSc.fromMillis(Date.now() + 3600e3) }, { merge: true })));
+    await caso(G, 'membro grava as contagens na primeira vez', () => assertSucceeds(N(P.membro).set(conta(), { merge: true })));
+    await caso(G, '…e NÃO grava de novo antes de 30 minutos', () => assertFails(N(P.outro).set(conta({ casosCatalogados: 4264 }), { merge: true })));
+    await caso(G, 'gestor grava depois de passada a hora', async () => {
+      await pronto({ baseCasos: 4000, casosCatalogados: 4263, clientesComProcesso: 812, atualizadoEm: velho(), clientesEm: velho() });
+      await assertSucceeds(db({ uid: 'u-gestor', email: 'gestor@exemplo.test' }).doc('siteConteudo/numeros').set({ casosCatalogados: 4270, atualizadoEm: TS() }, { merge: true }));
+    });
+    await caso(G, 'membro NÃO muda a base de casos de antes do sistema (só o admin)', async () => {
+      await pronto({ baseCasos: 4000, casosCatalogados: 4263, clientesComProcesso: 812, atualizadoEm: velho(), clientesEm: velho() });
+      await assertFails(N(P.membro).set(conta({ baseCasos: 9000 }), { merge: true }));
+      await assertFails(N(P.membro).set({ baseCasos: 9000 }, { merge: true }));
+      await assertSucceeds(N(P.admin).set({ baseCasos: 4100 }, { merge: true }));
+    });
+    await caso(G, 'membro NÃO grava número inválido, campo a mais, nome/id ou hora do computador', async () => {
+      await pronto({ baseCasos: 4000, casosCatalogados: 4263, clientesComProcesso: 812, atualizadoEm: velho(), clientesEm: velho() });
+      await assertFails(N(P.membro).set(conta({ casosCatalogados: -1 }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ casosCatalogados: '4263' }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ casosCatalogados: 4263.5 }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ clientesComProcesso: 1000001 }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ clientes: ['id-ficticio'] }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ nome: 'Cliente Fictício' }), { merge: true }));
+      await assertFails(N(P.membro).set(conta({ atualizadoEm: TSc.now() }), { merge: true }));
+      await assertFails(N(P.membro).set({ casosCatalogados: 5000 }, { merge: true }));                       // número sem o horário
+      await assertFails(N(P.membro).set({ clientesComProcesso: 900, atualizadoEm: TS() }, { merge: true }));   // clientes sem clientesEm
+      await assertSucceeds(N(P.membro).set(conta(), { merge: true }));
+    });
+    await caso(G, 'membro NÃO apaga e NÃO lista a coleção', async () => {
+      await assertFails(N(P.membro).delete());
+      await assertFails(db(P.membro).collection('siteConteudo').limit(5).get());
+    });
+    await caso(G, 'regra antiga continua: membro NÃO grava os textos do site (siteConteudo/atual)', () => assertFails(db(P.membro).doc('siteConteudo/atual').set({ textos: {} }, { merge: true })));
+  }
+
   await env.cleanup();
   let falhas = 0, grupoAtual = '';
   for (const [st, grupo, nome] of resultados) {

@@ -4,6 +4,9 @@
 (function () {
   if (!window.firebase || firebase.__emuladores) return;
   firebase.__emuladores = true;
+  firebase.__fsRest = 'http://127.0.0.1:8080';   // consultas pela REST (ex.: contagem dos números do site) também no emulador
+  // números do site (site-numeros.js): nos testes só conta quando o próprio teste pede (window.__siteNumerosEspera antes de abrir)
+  if (typeof window.__siteNumerosEspera !== 'number') window.__siteNumerosEspera = 1e9;
   var original = firebase.initializeApp.bind(firebase);
   firebase.initializeApp = function (cfg, nome) {
     var c = Object.assign({}, cfg, {

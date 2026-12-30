@@ -10,6 +10,7 @@
     + '.site-c{display:flex;flex-direction:column;gap:5px;min-width:0}.site-c .site-r{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px;font-size:13px}.site-c small{opacity:.7}'
     + '.rdr .site-c input,.rdr .site-c textarea{width:100%!important;box-sizing:border-box;min-height:36px;padding:8px 10px;border-radius:10px;border:1px solid var(--rt-divisor);background:var(--rt-grupo);color:inherit;font:inherit;line-height:1.4;resize:vertical}.rdr .site-c .ruim{border-color:#d9534f}'
     + '.site-c button.site-v{border:0;background:none;color:inherit;opacity:.75;text-decoration:underline;font:inherit;font-size:12px;cursor:pointer;padding:2px}.site-pe{position:sticky;bottom:0;z-index:2;padding:12px 0;background:var(--rt-interno)}'
+    + '.site-auto{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--rt-divisor);background:var(--rt-grupo);font-size:13px;margin-bottom:18px}.site-auto b{font-size:15px}.site-auto .rdr-lin{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.rdr .site-auto input{width:120px!important;min-height:34px;padding:6px 10px;border-radius:10px;border:1px solid var(--rt-divisor);background:var(--rt-interno);color:inherit;font:inherit}.rdr .site-c input[readonly]{opacity:.75;cursor:default}'
     + '.site-ft{height:130px;border-radius:10px;border:1px solid var(--rt-divisor);background:var(--rt-grupo);display:grid;place-items:center;overflow:hidden;font-size:13px}.site-ft img{width:100%;height:100%;object-fit:cover}.site-chat{display:flex;gap:9px;align-items:center;margin:10px 0;cursor:pointer}';
   // reduz para no máximo 1400 px e baixa a qualidade até caber num documento
   function reduzir(arq) {
@@ -25,19 +26,21 @@
     if (!document.getElementById('site-css')) { var st = el('style'); st.id = 'site-css'; st.textContent = CSS; document.head.append(st); }
     cx.innerHTML = ''; var vez = cx._rdr = (cx._rdr || 0) + 1, A = el('section'), B = el('section'), D = el('section'), col = firebase.firestore().collection('siteConteudo'), S = window.FBSite, TS = firebase.firestore.FieldValue.serverTimestamp;
     cx.append(A); A.append(el('p', '', 'Carregando…'));
-    col.doc('atual').get().then(function (d) { if (cx._rdr !== vez) return; var v = d.exists ? d.data() : {}; cx.append(B, D); textos(v.textos || {}); chat(v.chat !== false); fotos(v.fotos || {}); })
+    Promise.all([col.doc('atual').get(), col.doc('numeros').get().catch(function () { return null; })]).then(function (r) { if (cx._rdr !== vez) return; var d = r[0], v = d.exists ? d.data() : {}; cx.append(B, D); textos(v.textos || {}, r[1] && r[1].exists ? r[1].data() : {}); chat(v.chat !== false); fotos(v.fotos || {}); })
       .catch(function (e) { if (cx._rdr !== vez) return; A.innerHTML = ''; A.append(el('p', 'rdr-msg erro', 'Não consegui abrir: ' + motivo(e) + '.')); });
 
-    function textos(salvo) {
+    function textos(salvo, nums) {
       A.innerHTML = ''; A.append(el('h3', '', 'Textos e contatos'), el('p', '', 'Vale para o site novo, a versão animada. O que você salvar aparece para quem abrir o site depois. Campo em branco volta ao texto original.'));
       var grupos = {}, itens = [];
       S.CAMPOS.forEach(function (c) {
         var g = grupos[c.g]; if (!g) { g = grupos[c.g] = { d: el('details', 'site-g'), n: el('small'), c: el('div', 'site-cs'), it: [] }; var s = el('summary', '', c.g); s.append(g.n); g.d.append(s, g.c); A.append(g.d); }
+        if (c.auto) { auto(c, g); return; }
         var cx1 = el('div', 'site-c'), r = el('div', 'site-r'), lb = el('label', '', c.rot), v = bt('', ''), longo = c.tipo === 'l' || (c.tipo === 't' && c.padrao.length > 48), i = el(longo ? 'textarea' : 'input'); v.className = 'site-v'; v.textContent = 'Voltar ao original'; v.setAttribute('aria-label', 'Voltar ao original: ' + c.rot);
         i.id = 'site-' + c.k; lb.htmlFor = i.id; i.dataset.site = c.k; if (longo) i.rows = c.tipo === 'l' ? Math.min(8, c.padrao.split('\n').length + 1) : 2; else { i.type = 'text'; if (c.tipo === 'n') i.inputMode = 'numeric'; } i.maxLength = c.tipo === 'l' ? 1200 : 600;
         i.value = typeof salvo[c.k] === 'string' && salvo[c.k] ? salvo[c.k] : c.padrao; r.append(lb, v); cx1.append(r, i); var dica = c.dica || (c.tipo === 'l' ? 'Uma linha para cada item.' : ''); if (dica) cx1.append(el('small', '', dica)); g.c.append(cx1);
         var it = { c: c, i: i, v: v, g: g }; itens.push(it); g.it.push(it); v.addEventListener('click', function () { i.value = c.padrao; ver(it); i.focus(); }); i.addEventListener('input', function () { i.classList.remove('ruim'); ver(it); });
       });
+      if (grupos['Números']) numerosAuto(grupos['Números'], nums);
       function mudou(it) { return it.i.value.trim() !== it.c.padrao; }
       function ver(it) { it.v.hidden = !mudou(it); var n = it.g.it.filter(mudou).length; it.g.n.textContent = n ? n + (n === 1 ? ' alterado' : ' alterados') : ''; }
       itens.forEach(ver);
@@ -49,6 +52,40 @@
         sv.disabled = true; m.textContent = 'Salvando…';
         // mergeFields troca o mapa inteiro de textos, sem encostar em fotos e chat
         col.doc('atual').set({ textos: novo, atualizadoEm: TS() }, { mergeFields: ['textos', 'atualizadoEm'] }).then(function () { m.textContent = 'Salvo.'; }).catch(function (e) { m.classList.add('erro'); m.textContent = 'Não consegui salvar: ' + motivo(e) + '.'; }).then(function () { sv.disabled = false; });
+      });
+    }
+    // Número 2, Número 3 e a linha acima das logomarcas vêm do FBJUR (site-numeros.js): aparecem só para leitura
+    var autos = [];
+    function auto(c, g) {
+      var cx1 = el('div', 'site-c'), r = el('div', 'site-r'), lb = el('label', '', c.rot), i = el('input'); i.type = 'text'; i.readOnly = true; i.id = 'site-' + c.k; lb.htmlFor = i.id; i.dataset.site = c.k;
+      r.append(lb, el('small', '', 'automático')); cx1.append(r, i, el('small', '', c.auto === 'casos' ? 'Casos de antes do sistema + processos e casos do FBJUR.' : 'Pessoas ligadas a pelo menos um processo ou caso do FBJUR.')); g.c.append(cx1); autos.push({ c: c, i: i });
+    }
+    function quando(t) { return t && t.toDate ? t.toDate().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''; }
+    function numerosAuto(g, nums) {
+      var bx = el('div', 'site-auto'), tit = el('b', '', 'Números automáticos'), info = el('span'), hora = el('small'), lin = el('div', 'rdr-lin'), lb = el('label', '', 'Casos antes do sistema'), base = el('input'), sb = bt('Salvar base'), ag = bt('Atualizar agora'), m = el('span', 'rdr-msg');
+      base.id = 'site-base-casos'; lb.htmlFor = base.id; base.type = 'text'; base.inputMode = 'numeric'; base.maxLength = 9; m.setAttribute('role', 'status');
+      lin.append(lb, base, sb, ag, m);
+      bx.append(tit, el('span', '', 'Casos resolvidos e Clientes atendidos são contados no FBJUR de hora em hora, enquanto alguém da equipe está com o portal aberto. O site soma os casos de antes do sistema aos catalogados.'), info, hora, lin);
+      g.c.prepend(bx);
+      function mostra(n) {
+        var t = S.totais(n) || { casos: 0, clientes: 0 }, b = typeof n.baseCasos === 'number' ? n.baseCasos : S.BASE_CASOS, f = function (x) { return x.toLocaleString('pt-BR'); };
+        base.value = String(b);
+        info.textContent = t.casos ? 'No site: ' + f(t.casos) + ' casos (' + f(b) + ' de antes do sistema + ' + f(n.casosCatalogados) + ' no FBJUR) e ' + (t.clientes ? f(t.clientes) : 'nenhum') + ' clientes.' : 'Ainda sem contagem: o site mostra os números escritos na página.';
+        hora.textContent = n.atualizadoEm ? 'Última contagem: ' + quando(n.atualizadoEm) + (n.clientesEm ? ' · clientes recontados em ' + quando(n.clientesEm) : '') : '';
+        autos.forEach(function (a) { var v = a.c.auto === 'linha' ? t.clientes : t[a.c.auto]; a.i.value = v ? (a.c.auto === 'linha' ? '+' + f(v) + ' Clientes atendidos' : String(v)) : 'Aguardando a primeira contagem'; });
+      }
+      function reler() { return col.doc('numeros').get().then(function (d) { mostra(d.exists ? d.data() : {}); }); }
+      mostra(nums || {});
+      sb.addEventListener('click', function () {
+        var v = base.value.replace(/\./g, '').trim(); m.classList.remove('erro');
+        if (!/^\d{1,7}$/.test(v) || +v > 1e6) { m.classList.add('erro'); m.textContent = 'Use só números (até 1.000.000).'; base.focus(); return; }
+        sb.disabled = true; m.textContent = 'Salvando…';
+        col.doc('numeros').set({ baseCasos: +v }, { merge: true }).then(reler).then(function () { m.textContent = 'Salvo.'; }).catch(function (e) { m.classList.add('erro'); m.textContent = 'Não consegui salvar: ' + motivo(e) + '.'; }).then(function () { sb.disabled = false; });
+      });
+      ag.addEventListener('click', function () {
+        if (!window.FBSiteNumeros) { m.classList.add('erro'); m.textContent = 'Recarregue o portal e tente de novo.'; return; }
+        ag.disabled = true; m.classList.remove('erro'); m.textContent = 'Contando…';
+        FBSiteNumeros.agora().then(reler).then(function () { m.textContent = 'Atualizado.'; }).catch(function (e) { m.classList.add('erro'); m.textContent = 'Não consegui contar: ' + motivo(e) + '.'; }).then(function () { ag.disabled = false; });
       });
     }
     function chat(ligado) {
