@@ -196,6 +196,19 @@ def main():
             ok([F.ler('arquivos/f%d' % i)['casoId'] for i in (2, 3, 4, 7, 8, 32, 33, 40, 60)] == ['k1', '', '', 'k1', 'k1', 'k4', 'k4', '', ''], 'só entrou o que está na lista; subpastas de fora ficam')
             po.set_input_files('#sol-conf-arq', arqv(lista))
             ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('0 pastas prontas (0 arquivos), 3 já estavam no processo, 3 puladas')", 5000), 'abrir de novo não repete', po.inner_text('#log-sol'))
+            # v443: processo só pelo nº e "Sai de" para corrigir
+            cn = '%s-%s.%s.%s.%s.%s' % (NB[:7], NB[7:9], NB[9:13], NB[13], NB[14:16], NB[16:])
+            lista = '\ufeffCliente;Pasta;Arquivos;Processo;Sai de\r\n' + '\r\n'.join([
+                LM + ';Processos/Obra;2;' + cn + ';Prc-5',
+                LM + ';Imóvel Centro;2;' + cn + ';',
+                LM + ';Processos/Obra;2;' + cn + ';Prc-999',     # não está nesse processo
+                LM + ';Galpao;16;0000001-11.2020.8.13.0702;'])   # nº que o cliente não tem
+            po.set_input_files('#sol-conf-arq', arqv(lista))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('2 pastas prontas (4 arquivos), 2 puladas')", 5000), 'acha pelo número e pelo Sai de', po.inner_text('#log-sol'))
+            po.click('#b-sol-aplicar')
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('4 arquivos entraram')", 20000), 'aplica a correção', po.inner_text('#log-sol'))
+            f7 = F.ler('arquivos/f7')
+            ok([F.ler('arquivos/f%d' % i)['casoId'] for i in (1, 2, 3, 4, 7, 8, 40)] == ['k1', 'k1', 'k3', 'k3', 'k3', 'k3', ''] and f7['pasta'] == 'Processos/Obra', 'corrige só a pasta pedida, com o mesmo nome', f7)
             ctx.close(); b.close()
     finally:
         A.parar(proc)

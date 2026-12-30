@@ -1072,6 +1072,7 @@
     pintarSol();
   }
   // v437: lista já conferida fora da tela (CSV: Cliente;Pasta;Arquivos;Processo). Só entram as pastas dela, sem precisar procurar
+  // v443: Processo pode ser só o nº CNJ; 5ª coluna opcional "Sai de" (Prc-/Cas-) corrige pasta que entrou no processo errado
   function lerCsv(t){
     const linhas = []; let l = [], c = '', asp = false;
     t = t.replace(/^\ufeff/, '');
@@ -1089,7 +1090,7 @@
   function usarListaConferida(texto){
     const igual = function(s){ return String(s || '').replace(/^'(?=[=+@-])/, '').replace(/\s+/g, ' ').trim(); };
     const linhas = lerCsv(texto), cab = (linhas.shift() || []).map(igual).join(';');
-    if (cab !== 'Cliente;Pasta;Arquivos;Processo') throw new Error('este arquivo não é uma lista conferida');
+    if (cab !== 'Cliente;Pasta;Arquivos;Processo' && cab !== 'Cliente;Pasta;Arquivos;Processo;Sai de') throw new Error('este arquivo não é uma lista conferida');
     const SO = ' (só os arquivos fora das subpastas)';
     const cliPorNome = {}; Object.keys(CLI).forEach(function(id){ const k = igual(nomeCli(id)); (cliPorNome[k] = cliPorNome[k] || []).push(id); });
     const doCli = {}, dentro = {};
@@ -1101,13 +1102,16 @@
     const novas = [], pulou = [], usados = new Set(); let prontas = 0;
     linhas.forEach(function(l){
       if (l.length < 4) return;
-      const nome = igual(l[0]), so = igual(l[1]).endsWith(SO.trim()), pasta = so ? igual(l[1]).slice(0, -SO.length) : igual(l[1]), qt = Number(l[2]), proc = igual(l[3]);
+      const nome = igual(l[0]), so = igual(l[1]).endsWith(SO.trim()), pasta = so ? igual(l[1]).slice(0, -SO.length) : igual(l[1]), qt = Number(l[2]), proc = igual(l[3]), sai = igual(l[4]);
+      const cnj = /^[\d.\-]+$/.test(proc) && soDig(proc).length === 20 ? soDig(proc) : '';
       const na = function(a){ const p = igual(pastaAtual(a).split('/').filter(Boolean).join('/')); return p === pasta || (!so && p.indexOf(pasta + '/') === 0); };
       const cands = (cliPorNome[nome] || []).map(function(cli){
-        const casos = (CASOS_DO_CLI[cli] || []).filter(function(c){ return igual(rotuloCaso(c)) === proc; });
-        return { cli: cli, caso: casos.length === 1 ? casos[0] : '', arqs: (doCli[cli] || []).filter(function(a){ return na(a) && !usados.has(a.id); }) };
+        const casos = (CASOS_DO_CLI[cli] || []).filter(function(c){ return cnj ? soDig(CASOS[c].numero) === cnj : igual(rotuloCaso(c)) === proc; });
+        const de = sai ? (CASOS_DO_CLI[cli] || []).filter(function(c){ return codCaso(CASOS[c]) === sai; })[0] || '' : '';
+        return { cli: cli, de: de, caso: casos.length === 1 && casos[0] !== de ? casos[0] : '',
+          arqs: (sai ? (dentro[cli] || []).filter(function(a){ return de && a.casoId === de; }) : doCli[cli] || []).filter(function(a){ return na(a) && !usados.has(a.id); }) };
       });
-      const c = cands.find(function(x){ return x.caso && x.arqs.length === qt; });
+      const c = cands.find(function(x){ return x.caso && x.arqs.length && (sai ? x.arqs.length >= qt : x.arqs.length === qt); });
       if (!c) {
         const feita = cands.some(function(x){ return x.caso && !x.arqs.length && (dentro[x.cli] || []).filter(function(a){ return a.casoId === x.caso && na(a); }).length >= qt; });
         if (feita) prontas++;
@@ -1115,7 +1119,7 @@
         return;
       }
       c.arqs.forEach(function(a){ usados.add(a.id); });
-      novas.push({ cli: c.cli, pasta: pasta, soDiretos: so, caso: c.caso, tipo: 'forte', obs: '', motivo: 'conferida na lista', opcoes: [c.caso], ids: c.arqs.map(function(a){ return a.id; }),
+      novas.push({ cli: c.cli, pasta: pasta, soDiretos: so, caso: c.caso, de: c.de, tipo: 'forte', obs: '', motivo: 'conferida na lista' + (c.de ? ' (sai de ' + sai + ')' : ''), opcoes: [c.caso], ids: c.arqs.map(function(a){ return a.id; }),
         nomes: c.arqs.slice(0, 3).map(function(a){ return a.nome; }), subs: 0, marcado: true });
     });
     SOLG = novas; $('f-sol').value = ''; $('f-sol-tipo').value = '';
@@ -1180,7 +1184,7 @@
       if (!g.marcado || !g.caso || !CASOS[g.caso]) return;
       usados.push(g);
       g.ids.forEach(function(id){
-        const a = porId[id]; if (!a || a.excluido || a.casoId) return;
+        const a = porId[id]; if (!a || a.excluido || (a.casoId || '') !== (g.de || '')) return;
         mudar.push({ a: a, up: { casoId: g.caso, casoTitulo: rotuloCaso(g.caso).slice(0, 300), pasta: pastaAtual(a).slice(0, 400) } });
       });
     });
