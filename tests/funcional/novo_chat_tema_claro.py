@@ -112,6 +112,7 @@ def main():
             # ---------- tema escuro (antes de trocar): referência do que não pode mudar
             esc = fc.evaluate(MEDIR)
             caso('tema escuro: texto das minhas mensagens com a mesma cor da mensagem da outra pessoa (sem mudança)', esc['tema'] != 'light' and esc['corOwn'] == esc['corOutro'], esc)
+            caso('tema escuro: tudo legível no balão vinho (contraste >= 4,5)', all((esc[k] or 0) >= 4.5 for k in ('texto', 'link', 'citAutor', 'citResumo', 'encaminhada', 'docNome', 'docTam')), esc)
             foto(pg, 'chat-01-escuro')
 
             # ---------- tema claro
@@ -126,7 +127,7 @@ def main():
             caso('tema claro: "Encaminhada de" legível', (cl['encaminhada'] or 0) >= 4.5, cl)
             caso('tema claro: cartão do documento legível (nome e tamanho)', (cl['docNome'] or 0) >= 4.5 and (cl['docTam'] or 0) >= 4.5, cl)
             caso('tema claro: mensagem da outra pessoa continua legível', (cl['outro'] or 0) >= 4.5, cl)
-            caso('balão continua vermelho (só a letra mudou)', cl['fundoBalao'] == esc['fundoBalao'] or 'rgb' in cl['fundoBalao'], [esc['fundoBalao'], cl['fundoBalao']])
+            caso('balão vinho escuro nos dois temas (v444)', cl['fundoBalao'] == esc['fundoBalao'] == 'rgb(74, 18, 32)', [esc['fundoBalao'], cl['fundoBalao']])
             foto(pg, 'chat-02-claro')
 
             # ---------- volta ao escuro: igual ao começo

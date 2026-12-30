@@ -1091,6 +1091,8 @@
   .com-video.ok .com-video-st{color:var(--ok);font-weight:600;}
   .com-video-top .btn{width:auto;padding:7px 14px;font-size:.78rem;}
   .com-video-player{position:relative;padding-top:56.25%;margin-top:10px;border-radius:8px;overflow:hidden;background:#000;}
+  .com-video-drive{margin-top:8px;text-align:center;font-size:12px;opacity:.95;}
+  .com-video-drive a{display:inline-block;margin-bottom:4px;padding:7px 14px;border:1px solid currentColor;border-radius:8px;color:inherit;font-weight:600;text-decoration:none;}
   .com-video-player iframe,.com-video-player video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;}
   .com-lista-ciencia{margin:10px 0 0;padding:0;list-style:none;font-size:.82rem;}
   .com-lista-ciencia li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);}
@@ -3667,7 +3669,7 @@
     box.querySelectorAll('[data-video]').forEach(function(b){
       b.onclick = function(){
         const i = +b.dataset.video;
-        box.querySelectorAll('.com-video-player').forEach(function(p){ p.remove(); });
+        box.querySelectorAll('.com-video-player,.com-video-drive').forEach(function(p){ p.remove(); });
         box.querySelectorAll('[data-video]').forEach(function(x){ x.textContent = '▶ Assistir'; });
         const pl = document.createElement('div');
         pl.className = 'com-video-player';
@@ -3676,13 +3678,33 @@
           ? '<video controls autoplay playsinline preload="auto" src="' + arq + '"' + (videos[i].capa ? ' poster="' + escapeHtml(videos[i].capa) + '"' : '') + '></video>'
           : '<iframe src="https://drive.google.com/file/d/' + encodeURIComponent(videos[i].drive) + '/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>';
         document.getElementById('com-v' + i).appendChild(pl);
+        // vídeo do Drive bloqueado pelos cookies do navegador: abre direto no Drive. Aberto por aqui, o tempo conta também
+        // com a outra guia na frente (pelo relógio, porque o navegador atrasa o contador da guia escondida).
+        let foraDesde = 0;
+        if (!arq){
+          const dv = document.createElement('div');
+          dv.className = 'com-video-drive';
+          dv.innerHTML = '<a target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + encodeURIComponent(videos[i].drive) + '/view">Não abriu? Assistir no Google Drive</a><div>Entre com a conta do escritório no Google.' + (ciencia ? '' : ' Deixe o portal aberto: o tempo continua contando.') + '</div>';
+          dv.querySelector('a').addEventListener('click', function(){ if (!foraDesde) foraDesde = Date.now(); });
+          document.getElementById('com-v' + i).appendChild(dv);
+        }
         b.textContent = 'Assistindo…';
         const vel = pl.querySelector('video');
         if (ciencia) return;
         // vídeo do portal: conta só o tempo tocando de verdade (pular para o fim não vale)
         comPararVideos();
         comVideoTick = setInterval(function(){
-          if (document.visibilityState !== 'visible' || !pl.isConnected) return;
+          if (!pl.isConnected) return;
+          if (foraDesde){
+            const seg = Math.floor((Date.now() - foraDesde) / 1000);
+            if (seg < 1) return;
+            foraDesde += seg * 1000;
+            visto[i] = Math.max(visto[i], Math.min(visto[i] + seg, minimo(i)));
+            try { localStorage.setItem(chaveVideo(i), visto[i]); } catch(e) {}
+            pintaVideos();
+            return;
+          }
+          if (document.visibilityState !== 'visible') return;
           if (vel && (vel.paused || vel.ended || vel.seeking)) return;
           visto[i]++;
           try { localStorage.setItem(chaveVideo(i), visto[i]); } catch(e) {}

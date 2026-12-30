@@ -69,6 +69,9 @@ iframe.tool-frame{flex:1 1 auto;width:100%;border:none;background:var(--ds-pri);
 .video-modal-close{display:block;margin:0 0 10px auto;background:var(--panel);color:var(--paper);border:1px solid var(--line-strong);border-radius:8px;padding:7px 12px;font-size:.85rem;cursor:pointer}
 .video-modal-frame{position:relative;width:100%;aspect-ratio:16/9;background:var(--ds-card);border-radius:10px;overflow:hidden}
 .video-modal-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:none}
+.video-modal-drive{display:none;margin:12px 0 0;text-align:center;font-size:.82rem;color:var(--muted)}
+.video-modal-drive a{display:inline-block;margin-bottom:6px;background:var(--panel);color:var(--paper);border:1px solid var(--line-strong);border-radius:8px;padding:9px 16px;font-size:.88rem;font-weight:600;text-decoration:none}
+.video-modal-drive a:hover{border-color:var(--gold)}
 .docs-view{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .doc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;padding:6px 26px 40px;}
 /* regras do portal atual (posteriores a 07/11/2026), trazidas para a versão nova */
@@ -164,6 +167,7 @@ iframe.tool-frame{flex:1 1 auto;width:100%;border:none;background:var(--ds-pri);
   <div class="video-modal-inner">
     <button class="video-modal-close" id="video-modal-close" type="button">✕ Fechar</button>
     <div class="video-modal-frame"><iframe id="video-modal-iframe" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe><video id="video-modal-video" controls playsinline preload="metadata" style="display:none;"></video></div>
+    <div class="video-modal-drive" id="video-modal-drive"><a id="video-modal-drive-link" target="_blank" rel="noopener">Não abriu? Assistir no Google Drive</a><div>Entre com a conta do escritório no Google.</div></div>
   </div>
 </div>
 
@@ -282,6 +286,10 @@ iframe.tool-frame{flex:1 1 auto;width:100%;border:none;background:var(--ds-pri);
   }
 
   function openVideoModal(v){
+    // vídeo do Drive: o navegador que bloqueia cookies do Google não toca aqui dentro; o botão abre direto no Drive
+    var dr = parseDriveId(v.url);
+    document.getElementById('video-modal-drive').style.display = dr ? 'block' : 'none';
+    if (dr) document.getElementById('video-modal-drive-link').href = 'https://drive.google.com/file/d/' + dr + '/view';
     var vid = document.getElementById('video-modal-video'), ifr = document.getElementById('video-modal-iframe');
     if (videoLocal(v.url)) {
       ifr.style.display = 'none'; vid.style.display = '';
