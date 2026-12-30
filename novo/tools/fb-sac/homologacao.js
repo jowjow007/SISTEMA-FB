@@ -41,7 +41,7 @@ let quick=[],quickLoaded=false,quickOffice=false,editingQuick=null,barMatches=[]
 let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
 // Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
-let limite=100,keepScroll=null,hist=null,ia=null,atend=null,editSector=null,msgs=null,corrigindo=null;
+let limite=100,keepScroll=null,antigas=null,hist=null,ia=null,atend=null,editSector=null,msgs=null,corrigindo=null;
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
@@ -194,11 +194,11 @@ function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderLis
 
 // ---------- conversa ----------
 function deselect(){
- selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();pararCorrecao();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
+ selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;antigas=null;closePicker();resetMedia();pararCorrecao();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
 }
 async function select(id){
  if(id===selected){$('inbox').classList.add('com-conversa');return;}
- selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;closePicker();resetMedia();pararCorrecao();$('body').value='';autoGrow();setMode('mensagem',false);
+ selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;antigas=null;closePicker();resetMedia();pararCorrecao();$('body').value='';autoGrow();setMode('mensagem',false);
  const c=items.find(x=>x.id===id);if(c)c.unread=0;
  $('inbox').classList.add('com-conversa');$('vazio').hidden=true;$('conv').hidden=false;
  avatar($('convAvatar'),c?.name||'',c);$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
@@ -224,9 +224,27 @@ function renderThread(data){
  renderTimeline(data);renderComposer();renderDrawer();
  sac?.canOperate(!done);
 }
+// Mensagens anteriores já buscadas desta conversa (30/12/2026): páginas de 200 por "Ver mensagens anteriores",
+// sem teto. A atualização automática continua pedindo só as 100 mais recentes; as antigas ficam guardadas aqui.
+async function carregarAnteriores(data,btn){
+ const id=data.conversation.id,ant=antigas?.id===id?antigas:null,ver=selEpoch;
+ const primeira=(ant?.msgs[0])||data.messages[0];if(!primeira)return;
+ btn.disabled=true;btn.textContent='Carregando…';
+ try{
+  const r=await api('/api/conversations/'+id+'?antes='+primeira.created_at+'_'+encodeURIComponent(primeira.id));
+  if(ver!==selEpoch||selected!==id)return;
+  antigas={id,msgs:[...r.messages,...(ant?.msgs||[])],more:!!r.more,people:{...(ant?.people||{}),...(r.people||{})}};
+  const box=$('mensagens');keepScroll={h:box.scrollHeight,t:box.scrollTop,id};
+  renderTimeline(detail?.conversation?.id===id?detail:data);
+ }catch(e){btn.disabled=false;btn.textContent='Ver mensagens anteriores';setStatus(e.message,true);}
+}
 function renderTimeline(data){
  const box=$('mensagens'),atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
- const all=[...data.messages.map(m=>({t:m.created_at,n:false,m})),...data.notes.map(m=>({t:m.created_at,n:true,m}))].sort((a,b)=>a.t-b.t);
+ const ant=antigas?.id===data.conversation.id?antigas:null,recentes=new Set(data.messages.map(m=>m.id));
+ const lista=ant?[...ant.msgs.filter(m=>!recentes.has(m.id)),...data.messages]:data.messages;
+ if(ant)data={...data,people:{...ant.people,...data.people}};
+ const more=ant?ant.more:data.more;
+ const all=[...lista.map(m=>({t:m.created_at,n:false,m})),...data.notes.map(m=>({t:m.created_at,n:true,m}))].sort((a,b)=>a.t-b.t);
  const nodes=[];let lastDay='';
  for(const it of all){
   const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
@@ -247,11 +265,9 @@ function renderTimeline(data){
   b.append(foot);const mais=msgs.botao(m);if(mais)b.append(mais);w.append(b);nodes.push(w);
  }
  if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));
- if(data.more)nodes.unshift(limite>=1000?el('div','dia','Mostrando as 1.000 mensagens mais recentes'):button('Ver mensagens anteriores',()=>{
-  keepScroll={h:box.scrollHeight,t:box.scrollTop,id:data.conversation.id};limite=Math.min(1000,limite+200);refreshThread().catch(e=>setStatus(e.message,true));}));
- if(data.more&&limite<1000)nodes[0].className='mais-antigas';
+ if(more){const b=button('Ver mensagens anteriores',()=>carregarAnteriores(data,b));b.className='mais-antigas';nodes.unshift(b);}
  box.replaceChildren(...nodes);
- if(keepScroll&&keepScroll.id===data.conversation.id&&data.limit===limite){box.scrollTop=box.scrollHeight-keepScroll.h+keepScroll.t;keepScroll=null;}
+ if(keepScroll&&keepScroll.id===data.conversation.id){box.scrollTop=box.scrollHeight-keepScroll.h+keepScroll.t;keepScroll=null;}
  else if(atBottom||box.dataset.conv!==data.conversation.id){box.scrollTop=box.scrollHeight;box.dataset.conv=data.conversation.id;}
 }
 function renderComposer(){
@@ -516,7 +532,7 @@ function clear(){
  sac?.clear();msgs?.fechar();fotos.clear();
  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
  for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
- epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
+ epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;antigas=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
  for(const id of ['conversas','mensagens','details','approval','menuSetores','abas','setorAtivo'])$(id).replaceChildren();$('setorAtivo').hidden=true;$('miTestar').hidden=true;
  $('conv').hidden=true;$('vazio').hidden=false;$('gaveta').hidden=true;$('novoSetor').hidden=true;$('body').value='';$('busca').value='';
  $('app').hidden=true;$('login').hidden=false;
