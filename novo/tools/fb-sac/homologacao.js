@@ -111,10 +111,13 @@ const selo=(cls,label,ico)=>{const s=el('span','selo '+cls);if(ico)s.append(icon
 const open=c=>c.status!=='resolved';
 const dept=id=>meta?.departments.find(d=>d.id===id);
 
-// Moldura da página por canal (31/12/2026): WhatsApp verde, site azul, Instagram rosa. A moldura é do portal (o fundo do quadro);
-// sem conversa aberta, Financeiro e Atendimento são WhatsApp e Site/Instagram fica neutro.
+// Fita neon por canal (31/12/2026): uma linha fina acesa por dentro da borda da página. WhatsApp verde, site azul, Instagram rosa;
+// sem conversa aberta, Financeiro e Atendimento são WhatsApp e Site/Instagram fica sem fita.
 const canalDe=c=>c?.site?'site':c?.instagram?'instagram':'whats';
-function pintarCanal(c){try{const f=window.frameElement;if(!f)return;const k=c?canalDe(c):numero==='canais'?'':'whats';if(k)f.dataset.fbsacCanal=k;else delete f.dataset.fbsacCanal;document.documentElement.classList.toggle('com-moldura',!!k);}catch{/* fora do portal */}}
+function pintarCanal(c){const k=c?canalDe(c):numero==='canais'?'':'whats',r=document.documentElement;if(k)r.dataset.canal=k;else delete r.dataset.canal;}
+// Selo do canal, em todas as conversas (a de teste já tem o selo dela).
+const SELO_CANAL={whats:['whats','WhatsApp'],site:['site','Site'],instagram:['instagram','Instagram']};
+const seloCanal=c=>selo(...SELO_CANAL[canalDe(c)],'msg');
 
 // ---------- lista ----------
 function inSector(c){return sector==='todos'||c.department_id===sector;}
@@ -152,8 +155,7 @@ function card(c){
  const body=el('div','cartao-corpo'),line=el('div','cartao-linha'),chips=el('div','cartao-selos');
  line.append(el('span','cartao-nome',c.name||phoneBr(c.phone)),el('span','cartao-hora',shortTime(c.last_at||c.updated_at)));
  if(c.simulated)chips.append(selo('teste','Teste','cel'));
- if(c.site)chips.append(selo('site','Site','msg'));
- if(c.instagram)chips.append(selo('instagram','Instagram','msg'));
+ else chips.append(seloCanal(c));
  const d=dept(c.department_id);if(d){const s=el('span','selo setor'),dot=el('span','ponto');dot.style.background=d.color;s.append(dot,d.name);chips.append(s);}
  if(open(c)&&c.last_dir==='in')chips.append(selo('vez','Sua vez · '+waitText(c.last_at),'relogio'));
  if(c.assigned_uid)chips.append(selo('cinza',c.assigned_uid===me.uid?'Com você':(c.assigned_name||'Com a equipe')));
@@ -240,7 +242,7 @@ function renderThread(data){
  vistas.delete(data.conversation.id);vistas.set(data.conversation.id,data);if(vistas.size>30)vistas.delete(vistas.keys().next().value);
  detail=data;pintarCanal(data.conversation);const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
  avatar($('convAvatar'),c.name||c.phone,c);$('convNome').textContent=c.name||phoneBr(c.phone);
- const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));if(c.site)selos.push(selo('site','Chat do site','msg'));if(c.instagram)selos.push(selo('instagram','Instagram','msg'));$('convSelos').replaceChildren(...selos);
+ const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));else selos.push(c.site?selo('site','Chat do site','msg'):seloCanal(c));$('convSelos').replaceChildren(...selos);
  $('convSub').textContent=phoneBr(c.phone)+(c.assigned_uid?' · Responsável: '+(mine?'você':c.assigned_name):' · Sem responsável')+(data.chamado?' · Chamado '+data.chamado.numero+(data.chamado.aberto?'':' (encerrado)'):'');$('convSub').title=$('convSub').textContent;
  const s=$('convSetor');
  if(document.activeElement!==s){s.replaceChildren(new Option('Sem setor',''),...meta.departments.map(d=>new Option('Setor: '+d.name,d.id)));s.value=c.department_id||'';}

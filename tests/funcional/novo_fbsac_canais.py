@@ -11,21 +11,22 @@ F, NF, caso, foto = P.F, P.NF, P.caso, P.foto
 NUM = "Object.fromEntries(Array.from(document.querySelectorAll('#gl-cab .gl-ext-num [role=tab]')).map(b => [b.querySelector('span').textContent, (b.querySelector('.gl-num-qtd') || {}).textContent || '']))"
 TOPO = "Array.from(document.querySelectorAll('#topbar .vg-topo-atalho[data-vg-pasta=\"fb-sac\"]')).filter(b => !b.hidden).map(b => { const q = b.querySelector('.vg-topo-qtd'); if (!q) return ''; const r = q.getBoundingClientRect(), e = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2); return q.dataset.n + (r.width >= 16 && r.top >= 0 && r.right <= innerWidth ? '' : ' fora da tela'); })"
 FUNDO = "s => { const e = document.querySelector(s); return e ? getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number) : null; }"
-MOLD = "(() => { const f = document.querySelector('#content iframe[src*=\"fb-sac\"]'); return [f.dataset.fbsacCanal || '', getComputedStyle(f).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number)]; })()"
+MOLD = "[document.documentElement.dataset.canal || '', getComputedStyle(document.querySelector('.palco'), '::after').content]"
 def tom(c):
     r, g, b = c
     return 'verde' if g > r and g > b else 'azul' if b > g > r else 'rosa' if r > b > g else str(c)
-
-CORES = {('claro', 'whats'): (181, 229, 198), ('claro', 'site'): (179, 213, 249), ('claro', 'instagram'): (249, 189, 217), ('escuro', 'whats'): (27, 94, 57), ('escuro', 'site'): (27, 79, 138), ('escuro', 'instagram'): (138, 37, 96)}
+TOM = {'whats': 'verde', 'site': 'azul', 'instagram': 'rosa'}
 def na_tela(pa):
-    # cor que aparece de verdade nos quatro lados da moldura (foto da tela, não o CSS)
+    # cor que aparece de verdade na fita, nos quatro lados (foto da tela, não o CSS): o ponto mais colorido perto da linha
     import io; from PIL import Image
-    r = pa.evaluate("(() => { const r = document.querySelector('#content iframe[src*=\"fb-sac\"]').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()")
-    im = Image.open(io.BytesIO(pa.screenshot())).convert('RGB'); x, y = int((r[0] + r[2]) / 2), int((r[1] + r[3]) / 2)
-    return [im.getpixel(q) for q in ((int(r[0]) + 3, y), (int(r[2]) - 4, y), (x, int(r[1]) + 2), (x, int(r[3]) - 4))]
+    fs = P.quadro(pa, 'fb-sac'); q = pa.evaluate("(() => { const r = document.querySelector('#content iframe[src*=\"fb-sac\"]').getBoundingClientRect(); return [r.left, r.top]; })()")
+    r = fs.evaluate("(() => { const r = document.querySelector('.palco').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()"); x0, y0, x1, y1 = r[0] + q[0], r[1] + q[1], r[2] + q[0], r[3] + q[1]
+    im = Image.open(io.BytesIO(pa.screenshot())).convert('RGB'); x, y = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    forte = lambda ps: max((im.getpixel(p) for p in ps), key=lambda c: max(c) - min(c))
+    return [forte([(int(x0) + d, y) for d in range(3, 9)]), forte([(int(x1) - d, y) for d in range(4, 10)]), forte([(x, int(y0) + d) for d in range(3, 9)]), forte([(x, int(y1) - d) for d in range(4, 10)])]
 def moldura(pa, tema, canal):
-    m, t = pa.evaluate(MOLD)[0], na_tela(pa)
-    return m == canal and all(max(abs(a - b) for a, b in zip(c, CORES[tema, canal])) <= 6 for c in t), [m, t]
+    m, t = P.quadro(pa, 'fb-sac').evaluate(MOLD)[0], na_tela(pa)
+    return m == canal and all(tom(c) == TOM[canal] and max(c) - min(c) > 90 for c in t), [m, t]
 
 def main():
     site = F.subir_site()
@@ -58,13 +59,14 @@ def main():
             total = int(n0['Financeiro']) + 2
             caso('menu de cima mostra a soma dos botões', pa.evaluate(TOPO) == [str(total)], [pa.evaluate(TOPO), total])
             caso('Financeiro: moldura verde, sem conversa do site ou do Instagram na lista', not fs.evaluate("!!document.querySelector('.selo.site, .selo.instagram')") and moldura(pa, 'claro', 'whats')[0], moldura(pa, 'claro', 'whats'))
+            caso('Financeiro: todas as conversas com o selo WhatsApp', fs.evaluate("(() => { const c = [...document.querySelectorAll('.cartao')]; return c.length > 0 && c.every(x => x.querySelector('.selo.whats, .selo.teste')) && c.some(x => x.querySelector('.selo.whats').textContent === 'WhatsApp'); })()"))
             neutro = fs.evaluate(FUNDO, '.cartao'); fs.click('.cartao'); pa.wait_for_timeout(1200)
             fundos = [fs.evaluate(FUNDO, x) for x in ('.mensagens', '.conv-topo', '.cartao:not(.sel)')]
             caso('WhatsApp aberto: moldura verde e fundos como antes', moldura(pa, 'claro', 'whats')[0], [moldura(pa, 'claro', 'whats'), fundos]); foto(pa, 'c1-whats-claro')
             pa.evaluate("document.querySelector('#gl-cab .gl-ext-num [role=tab][data-n=\"2\"]').click()")
             F.esperar(fs, "!!document.querySelector('.cartao .selo.site') && !!document.querySelector('.cartao .selo.instagram')", 8000); pa.wait_for_timeout(900)
             caso('Site/Instagram: só conversas dos dois canais', fs.evaluate("Array.from(document.querySelectorAll('.cartao')).map(c => c.querySelector('.selo.site') ? 'site' : c.querySelector('.selo.instagram') ? 'instagram' : 'whats').sort().join()") == 'instagram,site,site' and pa.evaluate("document.getElementById('gl-cab-sub').textContent") == 'Chat do site e Instagram')
-            pa.wait_for_timeout(300); caso('Site/Instagram sem conversa aberta: moldura neutra', pa.evaluate(MOLD)[0] == '', pa.evaluate(MOLD))
+            pa.wait_for_timeout(300); caso('Site/Instagram sem conversa aberta: moldura neutra', fs.evaluate(MOLD)[0] == '', fs.evaluate(MOLD))
             for tema in ('claro', 'escuro'):
                 if tema == 'escuro': pa.click('#rt-tema'); pa.wait_for_timeout(1200)
                 for canal, cor in (('site', 'azul'), ('instagram', 'rosa')):
