@@ -122,14 +122,14 @@
     if (ifr.__ptVigiado) return; ifr.__ptVigiado = 1;
     ifr.addEventListener('load', function () {
       ifr.__ptPronto = 1;
-      try { window.__fbPulso(ifr.contentDocument); } catch (e) {}
+      try { window.__fbPulso(ifr.contentDocument); } catch (e) {} try { if (window.__fbRapido) window.__fbRapido(ifr.contentDocument); } catch (e) {}
       if (esperando === ifr) setTimeout(esconderCarga, 120);
     });
   }
   function quadroAtivo(content) {
     var ifr = $('iframe.active', content); if (!ifr) { esconderCarga(); return; }
     vigiarQuadro(ifr);
-    if (pronto(ifr)) { try { window.__fbPulso(ifr.contentDocument); } catch (e) {} esconderCarga(); return; }
+    if (pronto(ifr)) { try { window.__fbPulso(ifr.contentDocument); } catch (e) {} try { if (window.__fbRapido) window.__fbRapido(ifr.contentDocument); } catch (e) {} esconderCarga(); return; }
     if (esperando === ifr) return;
     esperando = ifr; if (!carga) montarCarga(content);
     clearTimeout(cargaT); cargaT = setTimeout(function () { if (esperando === ifr && !pronto(ifr)) carga.classList.add('on'); }, 150);
