@@ -97,18 +97,46 @@ test('Protocolo ao encerrar, Histórico com filtros, "Agora" por atendente e edi
  }finally{t.restore();}
 });
 
+const lidas=({conversas,mensagens})=>({conversas,mensagens});
 test('Contagem para o numerozinho da aba no portal: só o que a pessoa vê, sem marcar leitura',async()=>{
  const t=setup();
  try{
-  assert.deepEqual(await t.expect('admin','wa/pendentes'),{conversas:2,mensagens:2});
-  assert.deepEqual(await t.expect('agent','wa/pendentes'),{conversas:1,mensagens:1});
-  assert.deepEqual(await t.expect('other','wa/pendentes'),{conversas:1,mensagens:1});
-  assert.deepEqual(await t.expect('admin','wa/pendentes'),{conversas:2,mensagens:2},'contar não marca como lido');
+  assert.deepEqual(lidas(await t.expect('admin','wa/pendentes')),{conversas:2,mensagens:2});
+  assert.deepEqual(lidas(await t.expect('agent','wa/pendentes')),{conversas:1,mensagens:1});
+  assert.deepEqual(lidas(await t.expect('other','wa/pendentes')),{conversas:1,mensagens:1});
+  assert.deepEqual(lidas(await t.expect('admin','wa/pendentes')),{conversas:2,mensagens:2},'contar não marca como lido');
   await t.expect('admin','conversations/a');
-  assert.deepEqual(await t.expect('admin','wa/pendentes'),{conversas:1,mensagens:1},'abrir a conversa zera a dela');
-  assert.deepEqual(await t.expect('agent','wa/pendentes'),{conversas:1,mensagens:1},'leitura é de cada pessoa');
+  assert.deepEqual(lidas(await t.expect('admin','wa/pendentes')),{conversas:1,mensagens:1},'abrir a conversa zera a dela');
+  assert.deepEqual(lidas(await t.expect('agent','wa/pendentes')),{conversas:1,mensagens:1},'leitura é de cada pessoa');
   await t.expect('admin','conversations/b/status',{status:'resolved'});
-  assert.deepEqual(await t.expect('admin','wa/pendentes'),{conversas:0,mensagens:0},'encerrada não conta');
+  assert.deepEqual(lidas(await t.expect('admin','wa/pendentes')),{conversas:0,mensagens:0},'encerrada não conta');
+  assert.equal(t.state.unexpected,0);
+ }finally{t.restore();}
+});
+
+test('Sem resposta por botão: Financeiro, Atendimento e Site/Instagram, e a lista de cada um',async()=>{
+ const t=setup();
+ try{
+  await t.expect('admin','wa/list');
+  const sr=async uid=>(await t.expect(uid,'wa/pendentes')).semResposta,ids=async(uid,n)=>(await t.expect(uid,'wa/list'+(n?'?numero='+n:''))).items.map(c=>c.id).sort();
+  assert.deepEqual(await sr('admin'),{total:2,financeiro:2,atendimento:0,canais:0});
+  const nova=(id,num,fone,dir='in',status='received')=>{t.sql.prepare('INSERT INTO wa_contacts(id,phone,name) VALUES (?,?,?)').run('ct-'+id,fone,'Fictício '+id);
+   t.sql.prepare("INSERT INTO wa_conversations(id,contact_id,phone_number_id,status,last_inbound,updated_at) VALUES (?,?,?,'open',?,?)").run(id,'ct-'+id,num,Date.now(),Date.now());
+   t.sql.prepare("INSERT INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status) VALUES (?,?,?,'text','oi',?,?)").run('m-'+id,id,dir,Date.now()-5000,status);};
+  nova('st','site','site:5534900000001');nova('ig','instagram','ig:1');nova('at','atendimento','5534900000003');nova('hist','atendimento','5534900000004','in','historico');nova('resp','site','site:5534900000005','out','sent');nova('sim','simulador','sim:5534900000006');
+  assert.deepEqual(await sr('admin'),{total:5,financeiro:2,atendimento:1,canais:2},'respondida, histórico e simulador não contam');
+  await t.expect('admin','conversations/st');
+  assert.equal((await sr('admin')).canais,2,'abrir sem responder não tira do número');
+  t.sql.prepare("INSERT INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status) VALUES ('r1','st','out','text','ok',?,'failed')").run(Date.now());
+  assert.equal((await sr('admin')).canais,2,'resposta que não saiu não conta');
+  t.sql.prepare("INSERT INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status) VALUES ('r2','st','out','text','ok',?,'sent')").run(Date.now());
+  assert.equal((await sr('admin')).canais,1);
+  assert.deepEqual(await ids('admin','canais'),['ig','resp','st']);
+  assert.deepEqual(await ids('admin','financeiro'),['a','b','sim']);
+  assert.deepEqual(await ids('admin'),['a','b','ig','resp','sim','st'],'tela antiga continua com tudo junto');
+  assert.deepEqual(await ids('admin','atendimento'),['at','hist']);
+  await t.expect('admin','wa/list?numero=xx',undefined,400);
+  assert.equal((await sr('agent')).financeiro,1,'cada pessoa só conta o que vê');
   assert.equal(t.state.unexpected,0);
  }finally{t.restore();}
 });

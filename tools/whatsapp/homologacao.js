@@ -108,6 +108,10 @@ const selo=(cls,label,ico)=>{const s=el('span','selo '+cls);if(ico)s.append(icon
 const open=c=>c.status!=='resolved';
 const dept=id=>meta?.departments.find(d=>d.id===id);
 
+// Cor de fundo por canal (31/12/2026): site azul, WhatsApp verde, Instagram rosa.
+const canalDe=c=>c?.site?'site':c?.instagram?'instagram':'whats';
+function pintarCanal(c){for(const id of ['conv','gaveta']){if(c)$(id).dataset.canal=canalDe(c);else delete $(id).dataset.canal;}}
+
 // ---------- lista ----------
 function inSector(c){return sector==='todos'||c.department_id===sector;}
 function inView(c,v=view){return v==='aguardando'?open(c)&&!c.assigned_uid:v==='minhas'?open(c)&&c.assigned_uid===me.uid:v==='abertas'?open(c):!open(c);}
@@ -139,7 +143,7 @@ function renderTabs(){
 }
 function preview(c){const p=c.last_body||(c.last_kind&&c.last_kind!=='text'?'📎 '+(KIND[c.last_kind]||'Anexo'):'Sem mensagens');return p.replace(/\s+/g,' ');}
 function card(c){
- const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';
+ const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';b.dataset.canal=canalDe(c);
  const av=el('span');avatar(av,c.name||c.phone,c);
  const body=el('div','cartao-corpo'),line=el('div','cartao-linha'),chips=el('div','cartao-selos');
  line.append(el('span','cartao-nome',c.name||phoneBr(c.phone)),el('span','cartao-hora',shortTime(c.last_at||c.updated_at)));
@@ -159,24 +163,45 @@ function renderList(){
  const list=items.filter(c=>inSector(c)&&inView(c));
  if(!list.length){
   const v=el('div','lista-vazia');v.append(icon('caixa'),el('div','',$('busca').value.trim()?'Nenhuma conversa com essa busca.':numero==='atendimento'&&!numeroLigado(numero)?'Nada nos últimos 45 dias. Busque pelo nome, número ou assunto para ver as mais antigas.':'Nenhuma conversa nesta fila.'));
-  if(meta.simulator){const b=el('button','chip');b.type='button';b.append(icon('cel'),'Simular mensagem de cliente');b.addEventListener('click',openSimulator);v.append(b);}
+  if(meta.simulator&&numero!=='canais'){const b=el('button','chip');b.type='button';b.append(icon('cel'),'Simular mensagem de cliente');b.addEventListener('click',openSimulator);v.append(b);}
   $('conversas').replaceChildren(v);return;
  }
  $('conversas').replaceChildren(...list.map(card));
 }
 function renderConnection(){
  const n=meta.numbers[0],p=$('conexao');
+ if(numero==='canais'){p.className='pill-conexao';p.dataset.st='';p.textContent='Chat do site e Instagram';return;}
  if(numero==='atendimento'&&!numeroLigado(numero)){p.className='pill-conexao alerta';p.dataset.st='espera';p.textContent=numeroAberto(numero)?'Atendimento · só histórico':'Atendimento · ainda no Digisac';return;}
  p.className='pill-conexao '+(n?.connected&&n.sending?'ok':'alerta');p.dataset.st=n?.connected&&n.sending?'ok':'erro';
  p.textContent=!n?.connected?'WhatsApp desconectado':n.sending?'Conectado · API oficial da Meta':'Conectado · envio desativado';
 }
 // Número (27/12/2026): Cobrança (Financeiro desde 28/12) = o número ligado hoje (o primeiro do servidor); Atendimento = o que hoje está no Digisac e
 // ainda não foi ligado: mostra o aviso no lugar da caixa. Quando o servidor mandar o número de atendimento ligado, ele abre aqui.
-let numero=(()=>{try{return localStorage.getItem('fbsac-numero')==='atendimento'?'atendimento':'cobranca';}catch{return 'cobranca';}})();
-const numeroLigado=id=>id==='cobranca'||!!meta?.numbers.find(n=>n.id===id&&n.connected);
+// 31/12/2026: "canais" = chat do site e Instagram, que antes apareciam junto com o Financeiro.
+const NUMEROS=['cobranca','atendimento','canais'];
+let numero=(()=>{try{const n=localStorage.getItem('fbsac-numero');return NUMEROS.includes(n)?n:'cobranca';}catch{return 'cobranca';}})();
+const numeroLigado=id=>id==='cobranca'||id==='canais'||!!meta?.numbers.find(n=>n.id===id&&n.connected);
 // com o histórico do celular já importado, o Atendimento abre para consulta mesmo antes de ligar a API
 const numeroAberto=id=>numeroLigado(id)||!!meta?.numbers.find(n=>n.id===id&&n.historico>0);
 function numPolegar(){const n=$('numeroSac'),p=n&&n.querySelector('.seg-pol'),a=n&&n.querySelector(':scope>button.ativo');if(!p)return;if(!a||!a.offsetWidth){p.style.opacity='0';return;}p.style.opacity='';p.style.width=a.offsetWidth+'px';p.style.transform='translateX('+a.offsetLeft+'px)';}
+// Conversas sem resposta em cada botão: pergunta ao servidor quando a lista muda e, sem mudança, a cada 30 s. Se falhar, fica o último número.
+let contado='',contadoEm=0,contando=false;
+async function contarSemResposta(forcar){
+ if(contando||!me||!meta)return;
+ const marca=numero+':'+items.filter(c=>open(c)&&c.last_dir==='in').map(c=>c.id).sort().join();
+ if(!forcar&&marca===contado&&Date.now()-contadoEm<30000)return;
+ contando=true;const e=epoch;
+ try{
+  const r=(await api('/api/wa/pendentes')).semResposta;if(e!==epoch||!r)return;
+  contado=marca;contadoEm=Date.now();let mudou=false;
+  for(const [id,q] of [['cobranca',r.financeiro],['atendimento',r.atendimento],['canais',r.canais]]){
+   const b=$('numeroSac').querySelector('[data-num="'+id+'"]'),s=b.querySelector('.num-qtd'),n=Math.max(0,Number(q)||0),t=n>99?'99+':n?String(n):'';
+   if((b.dataset.qtd||'')===t)continue;mudou=true;
+   if(t)b.dataset.qtd=t;else delete b.dataset.qtd;s.textContent=t;s.hidden=!t;s.title=n===1?'1 conversa sem resposta':n+' conversas sem resposta';
+  }
+  if(mudou){numPolegar();try{window.parent!==window&&window.parent.__fbFbsacPendentes?.();}catch{/* fora do portal */}}
+ }catch{/* o número é só um aviso: não atrapalha a caixa */}finally{contando=false;}
+}
 function renderNumero(){
  for(const b of $('numeroSac').querySelectorAll(':scope>button')){const on=b.dataset.num===numero;b.classList.toggle('ativo',on);b.setAttribute('aria-pressed',on?'true':'false');if(on)$('numeroSac').dataset.cor=b.dataset.cor||'';}
  const fora=!numeroAberto(numero);
@@ -185,7 +210,7 @@ function renderNumero(){
  numPolegar();if(meta)renderConnection();
 }
 function trocarNumero(id){
- if((id!=='cobranca'&&id!=='atendimento')||id===numero)return;
+ if(!NUMEROS.includes(id)||id===numero)return;
  numero=id;try{localStorage.setItem('fbsac-numero',id);}catch{}
  if(selected)deselect();items=[];view=numeroLigado(id)?'abertas':'resolvidas';sector='todos';renderNumero();renderAll();
  if(me&&meta&&numeroAberto(id))refresh().catch(e=>setStatus(e.message,true));
@@ -194,12 +219,12 @@ function renderAll(){if(!me||!meta)return;renderSectors();renderTabs();renderLis
 
 // ---------- conversa ----------
 function deselect(){
- selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;antigas=null;closePicker();resetMedia();pararCorrecao();$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
+ selected=null;selEpoch++;detail=null;limite=100;keepScroll=null;antigas=null;closePicker();resetMedia();pararCorrecao();pintarCanal(null);$('conv').hidden=true;$('vazio').hidden=false;$('inbox').classList.remove('com-conversa');$('gaveta').hidden=true;sac?.select(null);renderList();
 }
 async function select(id){
  if(id===selected){$('inbox').classList.add('com-conversa');return;}
  selected=id;selEpoch++;detail=null;limite=100;keepScroll=null;antigas=null;closePicker();resetMedia();pararCorrecao();$('body').value='';autoGrow();setMode('mensagem',false);
- const c=items.find(x=>x.id===id);if(c)c.unread=0;
+ const c=items.find(x=>x.id===id);if(c)c.unread=0;pintarCanal(c);
  $('inbox').classList.add('com-conversa');$('vazio').hidden=true;$('conv').hidden=false;
  avatar($('convAvatar'),c?.name||'',c);$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
  $('mensagens').replaceChildren(el('div','lista-vazia','Carregando conversa…'));$('mensagens').dataset.conv='';
@@ -207,7 +232,7 @@ async function select(id){
  try{await refreshThread();}catch(e){setStatus(e.message,true);}
 }
 function renderThread(data){
- detail=data;const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
+ detail=data;pintarCanal(data.conversation);const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
  avatar($('convAvatar'),c.name||c.phone,c);$('convNome').textContent=c.name||phoneBr(c.phone);
  const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));if(c.site)selos.push(selo('site','Chat do site','msg'));if(c.instagram)selos.push(selo('instagram','Instagram','msg'));$('convSelos').replaceChildren(...selos);
  $('convSub').textContent=phoneBr(c.phone)+(c.assigned_uid?' · Responsável: '+(mine?'você':c.assigned_name):' · Sem responsável')+(data.chamado?' · Chamado '+data.chamado.numero+(data.chamado.aberto?'':' (encerrado)'):'');$('convSub').title=$('convSub').textContent;
@@ -545,10 +570,10 @@ async function refreshThread(){
 async function refresh(){
  if(!me)return;if(polling){denovo=true;return;}polling=true;denovo=false;const e=epoch,num=numero;
  try{
-  const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40),numero:num});
+  const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40),numero:num==='cobranca'?'financeiro':num});
   const r=await api('/api/wa/list?'+q);if(e!==epoch||num!==numero)return;
   items=r.items;if(selected){const c=items.find(x=>x.id===selected);if(c)c.unread=0;}
-  renderAll();await refreshThread();
+  renderAll();contarSemResposta();await refreshThread();
  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}
  finally{polling=false;if(num!==numero&&denovo&&e===epoch)refresh().catch(x=>setStatus(x.message,true));}
 }

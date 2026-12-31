@@ -19,6 +19,11 @@ const str=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n?v.trim():null;
 export const SECTOR_COLORS=['#17191e','#5d6068','#2f8a62','#b8323f','#8a6d3b','#4a5560'];
 const DEFAULT_COLORS={recepcao:'#5d6068',condominial:'#2f8a62',empresarial:'#8a6d3b',contencioso:'#b8323f'};
 export const SIMULATOR='simulador';
+// Desde quando o cliente espera (vazio = já respondido): resposta que não saiu não conta, nem a da assistente virtual quando ela
+// passou a conversa para a equipe; o histórico importado também não.
+const DESDE=`(SELECT min(m.created_at) FROM wa_messages m WHERE m.conversation_id=c.id AND m.direction='in' AND coalesce(m.status,'')<>'historico' AND m.created_at>coalesce(
+     (SELECT max(o.created_at) FROM wa_messages o WHERE o.conversation_id=c.id AND o.direction='out' AND coalesce(o.status,'')<>'failed'
+      AND NOT (coalesce(o.author_uid,'')='ia' AND EXISTS(SELECT 1 FROM wa_ai_runs r WHERE r.conversation_id=c.id AND r.handoff=1))),0))`;
 // Número que a tela mostra: sem o 'sim:' do simulador e sem o 'site:' do chat do site.
 export const shownPhone=(numberId,phone)=>numberId===SIMULATOR?String(phone).replace(/^sim:/,''):numberId===SITE?sitePhone(phone):numberId===INSTAGRAM?'Instagram':phone;
 // Resolved conversations older than this only show up through the search (keeps the list light).
@@ -203,15 +208,20 @@ export async function inboxApi(req,env,u){
    LEFT JOIN wa_reads r ON r.conversation_id=c.id AND r.uid=?
    LEFT JOIN wa_hist h ON h.conversation_id=c.id
    WHERE `+scope(u)+` AND c.status<>'resolved') WHERE n>0`,u.uid,...scopeArgs(u)).first();
-  return response({conversas:Number(r?.conversas||0),mensagens:Number(r?.mensagens||0)});
+  // 31/12/2026: conversas SEM RESPOSTA por botão da tela (Financeiro, Atendimento e Site/Instagram); o total é o número da aba.
+  const sr={total:0,financeiro:0,atendimento:0,canais:0};
+  for(const x of (await stmt(db,`SELECT phone_number_id AS n,count(*) AS q FROM (SELECT c.phone_number_id,`+DESDE+` AS desde
+   FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+   WHERE `+scope(u)+` AND c.status<>'resolved' AND c.phone_number_id<>?) WHERE desde IS NOT NULL GROUP BY phone_number_id`,...scopeArgs(u),SIMULATOR).all()).results){
+   const q=Number(x.q||0);sr[x.n===ATENDIMENTO?'atendimento':x.n===SITE||x.n===INSTAGRAM?'canais':'financeiro']+=q;sr.total+=q;
+  }
+  return response({conversas:Number(r?.conversas||0),mensagens:Number(r?.mensagens||0),semResposta:sr});
  }
  // Radar do portal (28/12/2026): conversas em aberto em que o cliente escreveu por último e desde quando ele espera. Resposta
  // que não saiu não conta; a da assistente virtual também não, quando ela passou a conversa para a equipe. Só o que a pessoa vê.
  if(p==='/api/wa/esperando'&&req.method==='GET'){
   const rows=(await stmt(db,`SELECT * FROM (SELECT c.id,ct.name AS nome,d.name AS setor,tm.name AS responsavel,
-    (SELECT min(m.created_at) FROM wa_messages m WHERE m.conversation_id=c.id AND m.direction='in' AND coalesce(m.status,'')<>'historico' AND m.created_at>coalesce(
-     (SELECT max(o.created_at) FROM wa_messages o WHERE o.conversation_id=c.id AND o.direction='out' AND coalesce(o.status,'')<>'failed'
-      AND NOT (coalesce(o.author_uid,'')='ia' AND EXISTS(SELECT 1 FROM wa_ai_runs r WHERE r.conversation_id=c.id AND r.handoff=1))),0)) AS desde
+    `+DESDE+` AS desde
    FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_departments d ON d.id=c.department_id LEFT JOIN wa_team tm ON tm.uid=c.assigned_uid
    WHERE `+scope(u)+` AND c.status<>'resolved' AND c.phone_number_id NOT IN (?,?)) WHERE desde IS NOT NULL ORDER BY desde LIMIT 200`,...scopeArgs(u),SIMULATOR,ATENDIMENTO).all()).results;
   return response({items:rows});
@@ -219,7 +229,9 @@ export async function inboxApi(req,env,u){
  if(p==='/api/wa/list'&&req.method==='GET'){
   const q=(url.searchParams.get('q')||'').trim(),tag=(url.searchParams.get('tag')||'').trim();
   if(q.length>100||tag.length>40)return error('Filtro inválido');
-  const numero=url.searchParams.get('numero')||'cobranca';if(!['cobranca',ATENDIMENTO].includes(numero))return error('Filtro inválido');
+  const numero=url.searchParams.get('numero')||'cobranca';if(!['cobranca','financeiro','canais',ATENDIMENTO].includes(numero))return error('Filtro inválido');
+  // financeiro = só o WhatsApp; canais = chat do site e Instagram; cobranca = os dois juntos (telas de antes de 31/12/2026)
+  const doNumero=numero===ATENDIMENTO?`='${ATENDIMENTO}'`:numero==='canais'?` IN ('${SITE}','${INSTAGRAM}')`:numero==='financeiro'?` NOT IN ('${ATENDIMENTO}','${SITE}','${INSTAGRAM}')`:`<>'${ATENDIMENTO}'`;
   const rows=(await stmt(db,`SELECT c.id,c.contact_id,c.status,c.department_id,c.assigned_uid,c.ai_paused,c.last_inbound,c.updated_at,c.phone_number_id,
     ct.name,ct.phone,ct.client_id,tm.name AS assigned_name,coalesce(p.priority,'normal') AS priority,
     CASE WHEN lx.hidden_at IS NULL THEN lm.body ELSE 'Mensagem apagada' END AS last_body,lm.kind AS last_kind,lm.direction AS last_dir,lm.created_at AS last_at,
@@ -233,7 +245,7 @@ export async function inboxApi(req,env,u){
    LEFT JOIN wa_messages lm ON lm.id=(SELECT y.id FROM wa_messages y WHERE y.conversation_id=c.id ORDER BY y.created_at DESC,y.id DESC LIMIT 1)
    LEFT JOIN wa_msg_meta lx ON lx.message_id=lm.id
    LEFT JOIN wa_contact_photo ph ON ph.contact_id=c.contact_id
-   WHERE `+scope(u)+` AND c.phone_number_id`+(numero===ATENDIMENTO?'=':'<>')+`'`+ATENDIMENTO+`' AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM wa_msg_meta z WHERE z.message_id=m.id AND z.hidden_at IS NOT NULL)))
+   WHERE `+scope(u)+` AND c.phone_number_id`+doNumero+` AND (?='' OR instr(lower(ct.name),lower(?))>0 OR instr(ct.phone,?)>0 OR EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=c.id AND instr(lower(m.body),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM wa_msg_meta z WHERE z.message_id=m.id AND z.hidden_at IS NOT NULL)))
    AND (?='' OR EXISTS(SELECT 1 FROM wa_sac_tag t WHERE t.conversation_id=c.id AND t.label=?))
    AND (c.status<>'resolved' OR c.updated_at>? OR ?<>'' OR ?<>'')
    ORDER BY coalesce(lm.created_at,c.updated_at) DESC LIMIT 200`,u.uid,...scopeArgs(u),q,q,q,q,tag,tag,now()-RESOLVED_DAYS*86400000,q,tag).all()).results;
