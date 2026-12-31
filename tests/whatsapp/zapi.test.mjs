@@ -150,6 +150,16 @@ test('celular errado lendo o QR: nada é gravado e o diagnóstico mostra', async
  }finally{t.restore();}
 });
 
+test('número fixo do Atendimento (sem o 9 de celular) é aceito; outro número não', async()=>{
+ const t=setup({ZAPI_NUMERO:'553432252737'});
+ try{
+  await t.aviso(texto('3EB0FIXO01','5534911112222','pelo fixo',{connectedPhone:'553432252737'}));
+  await t.aviso(texto('3EB0FIXO02','5534911112222','outro aparelho',{connectedPhone:'5534932252737'}));
+  assert.deepEqual(msgs(t).map(m=>m.body),['pelo fixo']);
+  assert.equal(t.sql.prepare("SELECT valor FROM wa_zapi_estado WHERE chave='numero_errado'").get().valor,'5534932252737');
+ }finally{t.restore();}
+});
+
 test('anexos recebidos e enviados pelo Digisac vão para o R2 na hora; a tela não recebe o endereço da Z-API', async()=>{
  const t=setup();
  try{

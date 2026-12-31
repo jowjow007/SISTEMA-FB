@@ -69,8 +69,8 @@ IG_SECRETS = ("INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN")
 ZAPI_SECRETS = ("ZAPI_INSTANCE_ID", "ZAPI_TOKEN", "ZAPI_CLIENT_TOKEN")
 ZAPI_API = "https://api.z-api.io"
 # Número do Atendimento com DDI e DDD (ex.: 5534999999999). Não é segredo: trava o número esperado; se outro celular ler o
-# QR code, o Worker não grava nada. Vazio = sem trava (preencher antes de ler o QR).
-ZAPI_NUMERO = ""
+# QR code, o Worker não grava nada. Vazio = sem trava.
+ZAPI_NUMERO = "553432252737"  # (34) 3225-2737, fixo: sem o 9 de celular
 if ZAPI_NUMERO:
     FIXED["ZAPI_NUMERO"] = ZAPI_NUMERO
 SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")
