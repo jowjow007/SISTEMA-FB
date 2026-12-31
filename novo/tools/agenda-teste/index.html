@@ -170,6 +170,24 @@
   .novo-cm{display:flex;gap:8px;margin-top:6px;}
   .novo-cm textarea{flex:1;min-height:38px;resize:vertical;}
   .aviso{font-size:.8rem;color:var(--muted);margin-top:6px;}
+  /* v453: barra de progresso com percentual e sinal de vida (Sobras da planilha) */
+  .pgr{margin-top:12px;}
+  .pgr-t{position:relative;height:12px;border-radius:99px;background:var(--panel-2);border:1px solid var(--line);overflow:hidden;}
+  .pgr-c{position:absolute;left:0;top:0;bottom:0;width:0;min-width:14px;border-radius:99px;transition:width .45s ease;
+    background:repeating-linear-gradient(45deg,rgba(255,255,255,.2) 0 8px,transparent 8px 16px),linear-gradient(90deg,var(--red),var(--red-bright));background-size:22.63px 22.63px,100% 100%;animation:pgrAnda .9s linear infinite;}
+  .pgr.indef .pgr-c{width:34%;transition:none;animation:pgrAnda .9s linear infinite,pgrVai 1.5s ease-in-out infinite;}
+  @keyframes pgrAnda{to{background-position:22.63px 0,0 0;}}
+  @keyframes pgrVai{from{left:-34%;}to{left:100%;}}
+  .pgr-l{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px;font-size:.84rem;font-variant-numeric:tabular-nums;}
+  .pgr-p{font-size:1.15rem;min-width:3.2ch;}
+  .pgr-v{display:inline-flex;align-items:center;gap:7px;margin-left:auto;color:var(--muted);}
+  .pgr-v i{width:9px;height:9px;border-radius:50%;background:#2e9d4a;flex:none;}
+  .pgr-v.bate i{animation:pgrBate .7s ease-out;}
+  .pgr-v.lento{color:#e07a10;}
+  .pgr-v.lento i{background:#e07a10;}
+  .pgr-d{font-size:.8rem;color:#e07a10;margin-top:6px;}
+  @keyframes pgrBate{from{transform:scale(1.8);box-shadow:0 0 0 0 rgba(46,157,74,.65);}to{transform:scale(1);box-shadow:0 0 0 9px rgba(46,157,74,0);}}
+  @media (prefers-reduced-motion:reduce){.pgr-c,.pgr.indef .pgr-c,.pgr-v.bate i{animation:none;}.pgr.indef .pgr-c{left:0;width:100%;opacity:.45;}}
   .form{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
   .form label{display:block;font-size:.74rem;color:var(--muted);margin-bottom:3px;font-weight:600;}
   .form input,.form select,.form textarea{width:100%;}
@@ -549,7 +567,7 @@ function abrirArquivos(cli, caso){
 }
 function semId(o){ var c = {}; Object.keys(o).forEach(function(k){ if (k !== 'id') c[k] = o[k]; }); return c; }
 // grava só o que mudou desde a última leitura do servidor (cada documento é um cliente, processo, atividade ou publicação)
-function salvar(){
+function salvar(aoAvancar){
   inval(); var ops = [];
   Object.keys(COLS).forEach(function(k){
     var vistos = {};
@@ -557,7 +575,20 @@ function salvar(){
     Object.keys(BASE[k]).forEach(function(id){ if (!vistos[id]){ delete BASE[k][id]; ops.push(['del', COLS[k], id]); } });
   });
   var et = JSON.stringify(D.etiquetas); if (et !== BASE.etiquetas){ BASE.etiquetas = et; ops.push(['merge', 'agTeste_config', 'geral', {etiquetas:D.etiquetas}]); }
-  return gravar(ops);
+  return aoAvancar ? gravarAosPoucos(ops, aoAvancar) : gravar(ops);
+}
+// v453: grava em partes pequenas, uma depois da outra, avisando quanto já foi (para a barra de progresso das telas grandes)
+function montarLote(ops){ var b = db.batch();
+  ops.forEach(function(o){ var ref = db.collection(o[1]).doc(o[2]); if (o[0] === 'del') b.delete(ref); else if (o[0] === 'merge') b.set(ref, o[3], {merge:true}); else b.set(ref, o[3]); });
+  return b; }
+function gravarAosPoucos(ops, aoAvancar){
+  var i = 0; aoAvancar(0, ops.length);
+  function proxima(){
+    if (i >= ops.length) return Promise.resolve(true);
+    var parte = ops.slice(i, i + 100);
+    return montarLote(parte).commit().then(function(){ i += parte.length; aoAvancar(i, ops.length); return proxima(); });
+  }
+  return proxima().catch(function(e){ console.error(e); toast('Não foi possível salvar: ' + (e.code === 'permission-denied' ? 'sem permissão.' : e.message)); });
 }
 function gravar(ops){
   var ps = [];
@@ -608,16 +639,57 @@ function ouvir(k, consulta, marca){
 var HIST = {};
 function historico(chave, fazerConsulta, depois){
   var h = HIST[chave]; if (h) return h;
-  h = HIST[chave] = {pronto:false, n:0};
+  h = HIST[chave] = {pronto:false, n:0, pag:0, ini:Date.now(), ult:Date.now()};   // pag e ult (hora da última parte): barra de progresso, v453
   function pagina(ultimo){   // em páginas de 1.000, para não pedir tudo de uma vez
     var q = fazerConsulta().limit(1000); if (ultimo) q = q.startAfter(ultimo);
     return q.get().then(function(snap){ var m = mapaDe('atividades');
-      snap.forEach(function(d){ if (!m.has(d.id)) aplicarDoc('atividades', m, d.id, d.data()); }); h.n += snap.size; inval();
+      snap.forEach(function(d){ if (!m.has(d.id)) aplicarDoc('atividades', m, d.id, d.data()); }); h.n += snap.size; h.pag++; h.ult = Date.now(); inval();
       if (snap.size === 1000){ agendarRender(); return pagina(snap.docs[snap.docs.length - 1]); }
       h.pronto = true; if (depois) depois(); else agendarRender(); });
   }
   h.p = pagina(null).catch(function(e){ console.error(e); delete HIST[chave]; h.erro = e; toast('Não foi possível carregar o histórico: ' + e.message); });
   return h;
+}
+// v453: quantos documentos a coleção tem, contado no servidor (1 leitura a cada 1.000) — só para o percentual da barra.
+// O SDK compat não tem count(); vai pela API REST do Firestore, com o mesmo login e as mesmas regras. Falhou: null (a barra segue sem percentual).
+function contarNoServidor(col){
+  try {
+    var dg = db._delegate, s = dg && dg._settings, id = dg && dg._databaseId, u = auth.currentUser;
+    if (!s || !s.host || !id || !u || !window.fetch) return Promise.resolve(null);
+    var url = (s.ssl === false ? 'http://' : 'https://') + s.host + '/v1/projects/' + encodeURIComponent(id.projectId) + '/databases/' + encodeURIComponent(id.database || '(default)') + '/documents:runAggregationQuery';
+    return u.getIdToken().then(function(t){ return fetch(url, {method:'POST', headers:{'Authorization':'Bearer ' + t, 'Content-Type':'application/json'},
+      body:JSON.stringify({structuredAggregationQuery:{structuredQuery:{from:[{collectionId:col}]}, aggregations:[{alias:'n', count:{}}]}})}); })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){ var v = j && j[0] && j[0].result && j[0].result.aggregateFields && j[0].result.aggregateFields.n; v = v ? +v.integerValue : NaN; return v >= 0 ? v : null; })
+      .catch(function(){ return null; });
+  } catch (e){ return Promise.resolve(null); }
+}
+// v453: barra de progresso com percentual e sinal de vida: o ponto pisca a cada parte nova e o tempo desde a última parte
+// fica à vista (laranja depois de 30 s; depois de 90 s aparece a dica). set(feito, total, texto); total vazio = sem percentual.
+function barraProgresso(el, dica){
+  el.innerHTML = '<div class="pgr" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgr-t"><div class="pgr-c"></div></div>' +
+    '<div class="pgr-l"><b class="pgr-p"></b><span class="pgr-x"></span><span class="pgr-v"><i></i><span></span></span></div><div class="pgr-d" style="display:none;"></div></div>';
+  var raiz = $('.pgr', el), c = $('.pgr-c', el), p = $('.pgr-p', el), x = $('.pgr-x', el), v = $('.pgr-v', el), vs = $('.pgr-v span', el), d = $('.pgr-d', el), ult = Date.now(), ultFeito = null;
+  function tique(){
+    if (!el.isConnected){ clearInterval(t); return; }
+    var s = Math.floor((Date.now() - ult) / 1000);
+    vs.textContent = s < 2 ? 'parte nova agora' : s < 30 ? 'última parte há ' + s + ' s' : 'nenhuma parte nova há ' + (s < 120 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s') + ' · ainda esperando';
+    v.classList.toggle('lento', s >= 30); d.style.display = s >= 90 && dica ? '' : 'none'; d.textContent = dica || '';
+  }
+  var t = setInterval(tique, 1000);
+  return {
+    set: function(feito, total, txt){
+      if (feito !== ultFeito){ if (ultFeito !== null){ ult = Date.now(); v.classList.remove('bate'); void v.offsetWidth; v.classList.add('bate'); } ultFeito = feito; }
+      var pct = total ? Math.floor(Math.min(feito >= total ? 100 : 99, feito * 100 / total)) : null;
+      var era = raiz.classList.contains('indef'); raiz.classList.toggle('indef', pct === null);
+      if (era && pct !== null){ c.style.transition = 'none'; c.style.width = pct + '%'; void c.offsetWidth; c.style.transition = ''; }   // sem 'voltar' da faixa solta para o percentual
+      else c.style.width = pct === null ? '' : pct + '%';
+      p.textContent = pct === null ? '' : pct + '%';
+      if (pct === null) raiz.removeAttribute('aria-valuenow'); else raiz.setAttribute('aria-valuenow', pct);
+      x.textContent = txt; tique();
+    },
+    fim: function(){ clearInterval(t); el.innerHTML = ''; }
+  };
 }
 function ouvirConfig(){
   db.collection('configPortal').doc('tribunais').onSnapshot(function(d){ if (d.exists){ aplicarTribunais(d.data()); agendarRender(); } }, function(){});
@@ -2994,7 +3066,7 @@ function sobrasPlanilha(){
     '<p class="aviso" style="line-height:1.6;">As planilhas do Astrea importadas em novembro não têm um código por atividade. Quando a data, o responsável ou o título mudou no Astrea antes do backup, ' +
     'a Agenda ficou com a <b>cópia antiga</b>, e o backup trouxe a <b>certa</b> (com os comentários do Astrea). Aqui cada cópia antiga é juntada à certa: o que a equipe fez nela ' +
     '(comentários, checklist, tarefas criadas dentro, publicações ligadas) passa para a certa, e a antiga fica <b>cancelada</b> com a etiqueta "' + ETQ_DUP + '". Nada é apagado, e dá para desfazer.</p>' +
-    '<div id="sb-res"></div><div class="aviso" id="sb-st" style="margin-top:8px;"></div>' +
+    '<div id="sb-res"></div><div id="sb-pg"></div><div class="aviso" id="sb-st" style="margin-top:8px;"></div>' +
     '<div class="form-acoes"><span style="margin-right:auto;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn sec" id="sb-baixar" disabled title="Salva um arquivo para comparar a Agenda com os backups do Astrea. Só lê: não muda nada e não leva o texto dos comentários.">' + ic('baixar', 16) + ' Baixar para conferência</button>' +
     '<button class="btn sec" id="sb-desf" style="display:none;">Desfazer</button></span><button class="btn sec" id="sb-c">Fechar</button><button class="btn" id="sb-ok" disabled>Analisando…</button></div>', 'neutro largo');
   var st = $('#sb-st', f), ok = $('#sb-ok', f), sel = {}, R = null, parDe = {}, partes = [], gravando = false;
@@ -3065,13 +3137,14 @@ function sobrasPlanilha(){
       if (!l.concluida){ l.concluida = true; l.concluidaEm = quando; }
       l.coluna = 'Concluído'; l.cancelada = true; if (l.etiquetas.indexOf(etq) < 0) l.etiquetas.push(etq);
     });
-    gravando = true; ok.disabled = true; st.textContent = 'Gravando ' + n(ids.length) + ' cópias antigas e as certas…';
-    Promise.resolve(salvar()).then(function(r){ gravando = false;
+    gravando = true; ok.disabled = true; st.textContent = '';
+    var pg = barraProgresso($('#sb-pg', f), DICA_GRAVAR);
+    Promise.resolve(salvar(function(feito, total){ pg.set(feito, total, 'Gravando ' + n(ids.length) + ' cópias antigas e as certas: ' + n(feito) + ' de ' + n(total) + ' registros'); })).then(function(r){ gravando = false; pg.fim();
       if (!r){ st.innerHTML = '<b>Parte não foi gravada.</b> Recarregue a página e abra esta tela de novo: o que faltou aparece outra vez.'; return; }
       var msg = '<b>Pronto:</b> ' + n(ids.length) + ' cópias antigas canceladas' + (nj ? ', ' + n(nj) + ' juntadas à certa' : '') + (tot.cms ? ' · ' + n(tot.cms) + (tot.cms > 1 ? ' comentários da equipe levados' : ' comentário da equipe levado') : '') +
         (tot.filhas ? ' · ' + n(tot.filhas) + (tot.filhas > 1 ? ' tarefas mudaram de prazo' : ' tarefa mudou de prazo') : '') + '.';
       render(); toast('Sobras da planilha canceladas.'); analisar(); st.innerHTML = msg; })
-      .catch(function(e){ gravando = false; st.textContent = 'Erro ao gravar: ' + e.message; });
+      .catch(function(e){ gravando = false; pg.fim(); st.textContent = 'Erro ao gravar: ' + e.message; });
   };
   $('#sb-desf', f).onclick = function(){
     var ls = D.atividades.filter(function(a){ return a.sobra; }); if (!ls.length || !confirm('Voltar as ' + n(ls.length) + ' cópias antigas da planilha como estavam?')) return;
@@ -3079,8 +3152,9 @@ function sobrasPlanilha(){
     var cj = {norm:norm, publicacoes:D.publicacoes, atv:function(id){ return porId[id]; }};
     ls.forEach(function(l){ var b = l.sobra.para ? porId[l.sobra.para] : null; SobrasPlanilha.desfazer(l, b, cj);
       l.historico = l.historico || []; registrar(l, 'voltou: limpeza das sobras da planilha desfeita'); if (b){ b.historico = b.historico || []; registrar(b, 'a cópia antiga da planilha voltou (limpeza desfeita)'); } });
-    gravando = true; st.textContent = 'Desfazendo…';
-    Promise.resolve(salvar()).then(function(r){ gravando = false; render(); analisar(); st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' cópias antigas voltaram.' : '<b>Parte não foi gravada.</b> Recarregue e tente de novo.'; });
+    gravando = true; st.textContent = '';
+    var pg = barraProgresso($('#sb-pg', f), DICA_GRAVAR);
+    Promise.resolve(salvar(function(feito, total){ pg.set(feito, total, 'Desfazendo: ' + n(feito) + ' de ' + n(total) + ' registros'); })).then(function(r){ gravando = false; pg.fim(); render(); analisar(); st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' cópias antigas voltaram.' : '<b>Parte não foi gravada.</b> Recarregue e tente de novo.'; });
   };
   // arquivo para conferir com os backups do Astrea fora do portal (v442): só lê
   $('#sb-baixar', f).onclick = function(){
@@ -3096,11 +3170,20 @@ function sobrasPlanilha(){
     st.innerHTML = '<b>Arquivo salvo em Downloads:</b> ' + esc(nome) + ' — ' + n(arq.contagem.atividades) + ' atividades e ' + n(arq.contagem.casos) + ' processos e casos. Nada foi mudado na Agenda.';
     bt.blur();
   };
-  st.textContent = 'Carregando todas as atividades (pode levar alguns segundos)…';
+  // v453: leitura de todas as atividades com barra (percentual pelo total contado no servidor; sem ele, pelo da última vez neste aparelho)
   var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); });
-  Promise.resolve(tudo.p).then(function(){ if (tudo.erro) throw tudo.erro; st.textContent = 'Comparando…'; setTimeout(function(){ analisar(); $('#sb-baixar', f).disabled = false; }, 30); })
-    .catch(function(e){ st.textContent = 'Não foi possível carregar: ' + e.message; });
+  var pgL = barraProgresso($('#sb-pg', f), 'Se continuar parado, feche e abra a Agenda pelo Chrome ou pelo Edge: no aplicativo do portal a leitura de todas as atividades é bem mais lenta.');
+  var total = 0, est = 0; try { est = +localStorage.getItem('agTeste_totalAtividades') || 0; } catch (e) {}
+  if (!tudo.pronto) contarNoServidor(COLS.atividades).then(function(v){ if (v) total = v; });
+  function lendo(){ var t = total || est;
+    pgL.set(tudo.n, t, 'Lendo todas as atividades: ' + n(tudo.n) + (t ? ' de ' + (total ? '' : 'cerca de ') + n(t) : '') + ' · parte ' + n(tudo.pag + (tudo.pronto ? 0 : 1)) + (t ? ' de ' + n(Math.max(1, Math.ceil(t / 1000))) : '')); }
+  var tl = setInterval(function(){ if (!f.isConnected) return clearInterval(tl); lendo(); }, 400); lendo();
+  Promise.resolve(tudo.p).then(function(){ clearInterval(tl); if (tudo.erro) throw tudo.erro;
+    try { localStorage.setItem('agTeste_totalAtividades', String(tudo.n)); } catch (e) {}
+    pgL.fim(); st.textContent = 'Comparando…'; setTimeout(function(){ analisar(); $('#sb-baixar', f).disabled = false; }, 30); })
+    .catch(function(e){ clearInterval(tl); pgL.fim(); st.textContent = 'Não foi possível carregar: ' + e.message; });
 }
+var DICA_GRAVAR = 'Não feche esta janela. Se continuar parado por mais de 5 minutos, abra a Agenda numa aba nova e entre nesta tela: o que já foi gravado aparece como feito, e o que faltou volta para a lista.';
 function importarAstrea(){
   if (MEU_ROLE !== 'admin') return;
   var f = modal('<div class="m-topo"><h2>Importar do Astrea</h2><div class="m-icos"><button id="im-x">' + ic('x', 19) + '</button></div></div>' +
@@ -3263,7 +3346,7 @@ function ligarTarefasAstrea(){
 }
 $('#t-ligar').onclick = ligarTarefasAstrea;
 document.addEventListener('keydown', function(e){ if (e.key !== 'Escape') return; if (menuAberto) return fecharMenu(); var fs = $$('.fundo-modal'); if (fs.length){ var u = fs[fs.length - 1]; if (u.id === 'fundo-det') fecharDetalhe(); else u.remove(); } });
-window.__agenda = {D:function(){ return D; }, abrirDetalhe:abrirDetalhe, abrirPorId:abrirPorId, abrirCaso:abrirCaso, irPara:irPara, reservar:reservarNumeros};
+window.__agenda = {D:function(){ return D; }, abrirDetalhe:abrirDetalhe, abrirPorId:abrirPorId, abrirCaso:abrirCaso, irPara:irPara, reservar:reservarNumeros, contarNoServidor:contarNoServidor, barraProgresso:barraProgresso};
 })();
 </script>
 </body>

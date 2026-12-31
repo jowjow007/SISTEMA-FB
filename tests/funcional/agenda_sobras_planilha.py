@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Agenda (/novo/) › Importar do Astrea › Sobras da planilha (29/12/2026, v439; Baixar para conferência v442): junta a cópia antiga da planilha à certa
-(do backup), leva comentários/checklist/tarefas/publicações, cancela a antiga e desfaz. Dados FICTÍCIOS.
+(do backup), leva comentários/checklist/tarefas/publicações, cancela a antiga e desfaz; v453: barra de progresso com percentual e sinal de vida. Dados FICTÍCIOS.
 Uso (de dentro de tests/): firebase emulators:exec --only auth,firestore --project demo-portal-func "python funcional/agenda_sobras_planilha.py"
 """
 import io, os, sys, re, json
@@ -59,8 +59,20 @@ with sync_playwright() as p:
     ctx = F.novo_contexto(b); pg = F.entrar(ctx, 'chefe@exemplo.test'); F.esperar(pg, "document.getElementById('app-screen').style.display === 'flex'", 25000)
     a = ctx.new_page(); a.on('dialog', F.aceitar); a.on('pageerror', lambda e: erros.append(str(e))); a.goto(F.BASE + '/' + base + '/agenda-teste/index.html'); a.wait_for_timeout(1500); pg.close()
     F.esperar(a, "document.querySelector('#pag h1')", 20000)
+    # v453: leitura e gravação mais lentas de propósito, para a barra de progresso aparecer
+    a.evaluate("""(()=>{var P=firebase.firestore.Query.prototype,g=P.get;window.__lento=1500;P.get=function(){var s=this,x=arguments;return new Promise(function(r){setTimeout(r,window.__lento)}).then(function(){return g.apply(s,x)})};
+      var B=firebase.firestore.WriteBatch.prototype,c=B.commit;window.__lentoGrava=0;B.commit=function(){var s=this;return new Promise(function(r){setTimeout(r,window.__lentoGrava)}).then(function(){return c.apply(s)})};})()""")
+    cn = [a.evaluate("window.__agenda.contarNoServidor('agTeste_atividades')"), a.evaluate("window.__agenda.contarNoServidor('colecao_inexistente')")]
+    ok(cn[0] == 12 and cn[1] in (0, None), 'contagem no servidor (API REST do Firestore) dá o total exato %s' % cn)
     a.click('#t-importar'); ok(a.is_visible('#im-sob'), 'Importar do Astrea mostra o botão Sobras da planilha')
-    a.click('#im-sob'); F.esperar(a, "document.querySelector('[data-sb]')", 15000)
+    a.click('#im-sob'); F.esperar(a, "document.querySelector('#sb-pg .pgr')", 5000); F.esperar(a, "/de 12/.test(document.querySelector('#sb-pg').textContent)", 5000)
+    tpg = a.inner_text('#sb-pg'); print('   barra:', tpg.replace('\n', ' | '), flush=True)
+    ok('Lendo todas as atividades: 0 de 12' in tpg and '0%' in tpg and 'parte 1 de 1' in tpg and 'parte nova agora' in tpg, 'barra na leitura: percentual pelo total contado no servidor e parte atual')
+    ok('…' not in tpg and 'demorando' not in tpg, 'sem o contador genérico de segundos duplicando a barra')
+    a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-progresso-leitura.png'))
+    F.esperar(a, "document.querySelector('[data-sb]')", 15000)
+    ok(not a.query_selector('#sb-pg .pgr'), 'a barra some quando a leitura termina')
+    ok(a.evaluate("localStorage.getItem('agTeste_totalAtividades')") == '12', 'guarda o total lido para a próxima vez neste aparelho')
     txt = a.inner_text('#sb-res')
     marcadas = sorted(a.evaluate("[...document.querySelectorAll('[data-sb]')].filter(c=>c.checked).map(c=>c.getAttribute('data-sb'))"))
     todas = a.evaluate("[...document.querySelectorAll('[data-sb]')].map(c=>c.getAttribute('data-sb'))")
@@ -96,7 +108,15 @@ with sync_playwright() as p:
     a.click('[data-sb-ab="astb_T"]'); F.esperar(a, "document.getElementById('fundo-det')", 8000)
     ok('Comentário do Astrea' in a.inner_text('#fundo-det') or '13' in a.inner_text('#fundo-det'), 'clicar na data abre a atividade')
     a.click('#d-fechar'); a.wait_for_timeout(300)
-    a.click('#sb-ok'); F.esperar(a, "document.getElementById('sb-st').textContent.indexOf('Pronto') >= 0", 20000)
+    a.evaluate('window.__lentoGrava = 4500')
+    a.click('#sb-ok'); F.esperar(a, "document.querySelector('#sb-pg .pgr')", 5000)
+    tpg = a.inner_text('#sb-pg'); print('   barra:', tpg.replace('\n', ' | '), flush=True)
+    ok(re.search(r'Gravando 4 cópias antigas e as certas: 0 de \d+ registros', tpg) and '0%' in tpg, 'barra na gravação: percentual e registros')
+    a.wait_for_timeout(2700); ok('última parte há' in a.inner_text('#sb-pg'), 'sinal de vida: tempo desde a última parte corre (' + a.inner_text('#sb-pg').split('\n')[-1] + ')')
+    a.locator('#sb-pg').scroll_into_view_if_needed(); a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-progresso-gravacao.png'))
+    F.esperar(a, "document.getElementById('sb-st').textContent.indexOf('Pronto') >= 0", 20000)
+    a.evaluate('window.__lentoGrava = 0')
+    ok(not a.query_selector('#sb-pg .pgr'), 'a barra some quando a gravação termina')
     print('   ', a.inner_text('#sb-st'), flush=True)
     ok('4 cópias antigas canceladas' in a.inner_text('#sb-st') and '3 juntadas' in a.inner_text('#sb-st') and '1 comentário da equipe levado' in a.inner_text('#sb-st') and '1 tarefa mudou de prazo' in a.inner_text('#sb-st'), 'resumo do que foi feito')
     A = dict(F.listar('agTeste_atividades')); cfg = F.ler('agTeste_config/geral'); pub = F.ler('agTeste_publicacoes/pub1')
@@ -139,11 +159,27 @@ with sync_playwright() as p:
     ok(len(A['ast_t1']['comentarios']) == 1, 'a antiga manteve o próprio comentário o tempo todo')
     marcadas = sorted(a.evaluate("[...document.querySelectorAll('[data-sb]')].filter(c=>c.checked).map(c=>c.getAttribute('data-sb'))"))
     ok(marcadas == ['ast_p1', 'ast_t1', 'ast_t2'], 'depois de desfazer, a lista volta como no começo')
+    # v453: sinal de vida da barra — parado: laranja e dica depois de 90 s; parte nova: pisca e volta ao verde; sem total: sem percentual
+    r = a.evaluate("""(()=>{var el=document.createElement('div');document.querySelector('.fundo-modal .modal, .fundo-modal').appendChild(el);var b=window.__agenda.barraProgresso(el,'DICA FICTICIA');b.set(0,10,'teste');
+      var r1=el.textContent, agora=Date.now, base=agora(); Date.now=function(){return base+95000};
+      return new Promise(function(res){setTimeout(function(){var v=el.querySelector('.pgr-v'), r2={t:el.textContent,lento:v.classList.contains('lento'),dica:el.querySelector('.pgr-d').style.display!=='none'};
+        Date.now=agora; b.set(5,10,'teste'); var r3={t:el.textContent,lento:v.classList.contains('lento'),bate:v.classList.contains('bate'),w:el.querySelector('.pgr-c').style.width};
+        b.set(10,10,'fim'); var r4=el.querySelector('.pgr-p').textContent; b.set(3,0,'sem total'); var r5={indef:el.querySelector('.pgr').classList.contains('indef'),p:el.querySelector('.pgr-p').textContent};
+        b.set(11,10,'contou a mais'); var r6=el.querySelector('.pgr-p').textContent; b.fim(); res({r1:r1,r2:r2,r3:r3,r4:r4,r5:r5,r6:r6,vazio:el.innerHTML===''}); el.remove();},1200)})})()""")
+    print('   sinal de vida:', r, flush=True)
+    ok('0%' in r['r1'] and 'parte nova agora' in r['r1'], 'barra começa em 0% com "parte nova agora"')
+    ok(r['r2']['lento'] and r['r2']['dica'] and 'nenhuma parte nova há 95 s' in r['r2']['t'] and 'DICA FICTICIA' in r['r2']['t'], 'parada há 95 s: fica laranja, mostra o tempo e a dica')
+    ok(not r['r3']['lento'] and r['r3']['bate'] and r['r3']['w'] == '50%' and '50%' in r['r3']['t'], 'parte nova: pisca, volta ao normal e anda para 50%')
+    ok(r['r4'] == '100%' and r['r5']['indef'] and r['r5']['p'] == '' and r['r6'] == '100%' and r['vazio'], 'fim 100%; sem total fica sem percentual; nunca passa de 100%')
     # celular: sem rolagem lateral
     a.set_viewport_size({'width': 390, 'height': 800}); a.wait_for_timeout(400)
     ok(a.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'celular: sem rolagem lateral')
     a.locator('#sb-baixar').scroll_into_view_if_needed(); a.wait_for_timeout(200); a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-baixar-celular.png'))
     bx = a.evaluate("(()=>{var r=document.getElementById('sb-baixar').getBoundingClientRect();return r.right<=window.innerWidth+1&&r.left>=0})()"); ok(bx, 'celular: botão Baixar para conferência cabe na tela')
+    a.evaluate("(()=>{var el=document.getElementById('sb-pg');window.__pgCel=window.__agenda.barraProgresso(el,'');window.__pgCel.set(14000,40154,'Lendo todas as atividades: 14.000 de 40.154 · parte 15 de 41');})()")
+    a.locator('#sb-pg').scroll_into_view_if_needed(); a.wait_for_timeout(500); a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-progresso-celular.png'))
+    ok(a.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('#sb-pg .pgr').getBoundingClientRect().right <= window.innerWidth + 1"), 'celular: barra cabe na tela (34%)')
+    a.evaluate("window.__pgCel.fim()")
     a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras-celular.png'))
     a.set_viewport_size({'width': 1280, 'height': 900}); a.wait_for_timeout(300)
     a.screenshot(path=os.path.join(os.path.dirname(__file__), 'fotos-sobras.png'), full_page=False)
