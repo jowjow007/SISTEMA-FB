@@ -1073,6 +1073,7 @@
   }
   // v437: lista já conferida fora da tela (CSV: Cliente;Pasta;Arquivos;Processo). Só entram as pastas dela, sem precisar procurar
   // v443: Processo pode ser só o nº CNJ; 5ª coluna opcional "Sai de" (Prc-/Cas-) corrige pasta que entrou no processo errado
+  // v452: 6ª coluna opcional "Cliente do processo": a pasta sai do cliente dela e vai para o cliente dono do processo. "Arquivos" em branco = sem conferir a quantidade
   function lerCsv(t){
     const linhas = []; let l = [], c = '', asp = false;
     t = t.replace(/^\ufeff/, '');
@@ -1090,7 +1091,7 @@
   function usarListaConferida(texto){
     const igual = function(s){ return String(s || '').replace(/^'(?=[=+@-])/, '').replace(/\s+/g, ' ').trim(); };
     const linhas = lerCsv(texto), cab = (linhas.shift() || []).map(igual).join(';');
-    if (cab !== 'Cliente;Pasta;Arquivos;Processo' && cab !== 'Cliente;Pasta;Arquivos;Processo;Sai de') throw new Error('este arquivo não é uma lista conferida');
+    if (['Cliente;Pasta;Arquivos;Processo', 'Cliente;Pasta;Arquivos;Processo;Sai de', 'Cliente;Pasta;Arquivos;Processo;Sai de;Cliente do processo'].indexOf(cab) < 0) throw new Error('este arquivo não é uma lista conferida');
     const SO = ' (só os arquivos fora das subpastas)';
     const cliPorNome = {}; Object.keys(CLI).forEach(function(id){ const k = igual(nomeCli(id)); (cliPorNome[k] = cliPorNome[k] || []).push(id); });
     const doCli = {}, dentro = {};
@@ -1102,24 +1103,26 @@
     const novas = [], pulou = [], usados = new Set(); let prontas = 0;
     linhas.forEach(function(l){
       if (l.length < 4) return;
-      const nome = igual(l[0]), so = igual(l[1]).endsWith(SO.trim()), pasta = so ? igual(l[1]).slice(0, -SO.length) : igual(l[1]), qt = Number(l[2]), proc = igual(l[3]), sai = igual(l[4]);
+      const nome = igual(l[0]), so = igual(l[1]).endsWith(SO.trim()), pasta = so ? igual(l[1]).slice(0, -SO.length) : igual(l[1]), semQt = !igual(l[2]), qt = semQt ? 1 : Number(l[2]), proc = igual(l[3]), sai = igual(l[4]), dono = igual(l[5]);
+      const donos = dono ? cliPorNome[dono] || [] : null;   // null = o processo é do próprio cliente da pasta
       const cnj = /^[\d.\-]+$/.test(proc) && soDig(proc).length === 20 ? soDig(proc) : '';
       const na = function(a){ const p = igual(pastaAtual(a).split('/').filter(Boolean).join('/')); return p === pasta || (!so && p.indexOf(pasta + '/') === 0); };
       const cands = (cliPorNome[nome] || []).map(function(cli){
-        const casos = (CASOS_DO_CLI[cli] || []).filter(function(c){ return cnj ? soDig(CASOS[c].numero) === cnj : igual(rotuloCaso(c)) === proc; });
+        const para = donos ? (donos.length === 1 ? donos[0] : '') : cli;
+        const casos = (CASOS_DO_CLI[para] || []).filter(function(c){ return cnj ? soDig(CASOS[c].numero) === cnj : igual(rotuloCaso(c)) === proc; });
         const de = sai ? (CASOS_DO_CLI[cli] || []).filter(function(c){ return codCaso(CASOS[c]) === sai; })[0] || '' : '';
-        return { cli: cli, de: de, caso: casos.length === 1 && casos[0] !== de ? casos[0] : '',
+        return { cli: cli, para: para, de: de, caso: casos.length === 1 && casos[0] !== de ? casos[0] : '',
           arqs: (sai ? (dentro[cli] || []).filter(function(a){ return de && a.casoId === de; }) : doCli[cli] || []).filter(function(a){ return na(a) && !usados.has(a.id); }) };
       });
-      const c = cands.find(function(x){ return x.caso && x.arqs.length && (sai ? x.arqs.length >= qt : x.arqs.length === qt); });
+      const c = cands.find(function(x){ return x.caso && x.arqs.length && (sai || semQt ? x.arqs.length >= qt : x.arqs.length === qt); });
       if (!c) {
-        const feita = cands.some(function(x){ return x.caso && !x.arqs.length && (dentro[x.cli] || []).filter(function(a){ return a.casoId === x.caso && na(a); }).length >= qt; });
+        const feita = cands.some(function(x){ return x.caso && !x.arqs.length && (dentro[x.para] || []).filter(function(a){ return a.casoId === x.caso && na(a); }).length >= qt; });
         if (feita) prontas++;
-        else pulou.push(nome + ' › ' + l[1] + ': ' + (!cands.length ? 'cliente não encontrado' : !cands.some(function(x){ return x.caso; }) ? 'processo não encontrado' : 'a pasta mudou (' + cands.map(function(x){ return x.arqs.length; }).join(', ') + ' arquivos, na lista ' + qt + ')'));
+        else pulou.push(nome + ' › ' + l[1] + ': ' + (!cands.length ? 'cliente não encontrado' : donos && donos.length !== 1 ? (donos.length ? 'há mais de um cliente com o nome ' : 'cliente do processo não encontrado: ') + dono : !cands.some(function(x){ return x.caso; }) ? 'processo não encontrado' : 'a pasta mudou (' + cands.map(function(x){ return x.arqs.length; }).join(', ') + ' arquivos, na lista ' + (semQt ? 'sem quantidade' : qt) + ')'));
         return;
       }
       c.arqs.forEach(function(a){ usados.add(a.id); });
-      novas.push({ cli: c.cli, pasta: pasta, soDiretos: so, caso: c.caso, de: c.de, tipo: 'forte', obs: '', motivo: 'conferida na lista' + (c.de ? ' (sai de ' + sai + ')' : ''), opcoes: [c.caso], ids: c.arqs.map(function(a){ return a.id; }),
+      novas.push({ cli: c.cli, para: c.para !== c.cli ? c.para : '', pasta: pasta, soDiretos: so, caso: c.caso, de: c.de, tipo: 'forte', obs: '', motivo: 'conferida na lista' + (c.para !== c.cli ? ' — vai para o cliente ' + nomeCli(c.para) : '') + (c.de ? ' (sai de ' + sai + ')' : ''), opcoes: [c.caso], ids: c.arqs.map(function(a){ return a.id; }),
         nomes: c.arqs.slice(0, 3).map(function(a){ return a.nome; }), subs: 0, marcado: true });
     });
     SOLG = novas; $('f-sol').value = ''; $('f-sol-tipo').value = '';
@@ -1149,7 +1152,7 @@
     const atualiza = function(){ $('conta-sol').textContent = SOLG.length ? n(l.length) + ' pastas' + (l.length > parte.length ? ' (mostrando 600; filtre para ver as outras)' : '') + ' · ' + contaSol() : ''; };
     atualiza();
     $('sol-linhas').innerHTML = parte.map(function(g){
-      const i = SOLG.indexOf(g), ops = CASOS_DO_CLI[g.cli] || [];
+      const i = SOLG.indexOf(g), ops = CASOS_DO_CLI[g.para || g.cli] || [];
       return '<tr data-i="' + i + '"><td><input type="checkbox" class="m"' + (g.marcado ? ' checked' : '') + ' aria-label="Colocar no processo"></td><td>' + esc(nomeCli(g.cli)) + '</td>' +
         '<td class="pasta"><b>' + esc(g.pasta) + '</b><small style="display:block;color:var(--muted)">' + esc((g.soDiretos ? 'só os arquivos fora das subpastas · ' : g.subs ? 'com ' + n(g.subs) + (g.subs === 1 ? ' subpasta · ' : ' subpastas · ') : '') + g.nomes.join(' · ') + (g.ids.length > g.nomes.length ? ' …' : '')) + '</small></td><td>' + n(g.ids.length) + '</td>' +
         '<td><select class="c"><option value="">— não colocar —</option>' + ops.map(function(id){ return '<option value="' + esc(id) + '"' + (id === g.caso ? ' selected' : '') + '>' + esc((g.opcoes.indexOf(id) >= 0 ? '★ ' : '') + curtoCaso(id)) + '</option>'; }).join('') + '</select>' +
@@ -1179,17 +1182,19 @@
   $('b-sol-aplicar').onclick = async function(){
     if (rodando) return;
     const porId = {}; ARQS.forEach(function(a){ porId[a.id] = a; });
-    const mudar = [], usados = [];
+    const mudar = [], usados = []; let trocam = 0;
     SOLG.forEach(function(g){
       if (!g.marcado || !g.caso || !CASOS[g.caso]) return;
       usados.push(g);
       g.ids.forEach(function(id){
         const a = porId[id]; if (!a || a.excluido || (a.casoId || '') !== (g.de || '')) return;
-        mudar.push({ a: a, up: { casoId: g.caso, casoTitulo: rotuloCaso(g.caso).slice(0, 300), pasta: pastaAtual(a).slice(0, 400) } });
+        const up = { casoId: g.caso, casoTitulo: rotuloCaso(g.caso).slice(0, 300), pasta: pastaAtual(a).slice(0, 400) };
+        if (g.para && g.para !== a.clienteId) { up.clienteId = g.para; up.clienteNome = nomeCli(g.para).slice(0, 200); trocam++; }
+        mudar.push({ a: a, up: up });
       });
     });
     if (!mudar.length) return logT('log-sol', 'Nada marcado.');
-    if (!confirm(n(usados.length) + ' pastas (' + n(mudar.length) + ' arquivos) vão inteiras para dentro do processo indicado, com o mesmo nome e as subpastas.\n\nOs arquivos guardados não mudam e dá para desfazer. Continuar?')) return;
+    if (!confirm(n(usados.length) + ' pastas (' + n(mudar.length) + ' arquivos) vão inteiras para dentro do processo indicado, com o mesmo nome e as subpastas.' + (trocam ? '\n\n' + n(trocam) + ' arquivos mudam de cliente: vão para o cliente dono do processo.' : '') + '\n\nOs arquivos guardados não mudam e dá para desfazer. Continuar?')) return;
     rodando = true; this.disabled = true;
     const reg = { em: Date.now(), itens: mudar.map(function(m){
       const antes = {}, depois = {};
@@ -1221,6 +1226,7 @@
     }
     await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
     logT('log-sol', 'Pronto: ' + n(feitos) + ' arquivos entraram no processo com a pasta' + (erros ? ', ' + n(erros) + ' com erro (clique no botão de novo para tentar)' : '') + '.');
+    if (trocam) await gravarIndice();   // a contagem por cliente muda
     SOLG = SOLG.filter(function(g){ return usados.indexOf(g) < 0 || g.ids.some(function(id){ return porId[id] && !porId[id].casoId; }); });
     pintarSol(); montarSugestoes(); resumo(); pintarTabela();
     rodando = false; this.disabled = false;

@@ -209,6 +209,36 @@ def main():
             ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('4 arquivos entraram')", 20000), 'aplica a correção', po.inner_text('#log-sol'))
             f7 = F.ler('arquivos/f7')
             ok([F.ler('arquivos/f%d' % i)['casoId'] for i in (1, 2, 3, 4, 7, 8, 40)] == ['k1', 'k1', 'k3', 'k3', 'k3', 'k3', ''] and f7['pasta'] == 'Processos/Obra', 'corrige só a pasta pedida, com o mesmo nome', f7)
+            # v452: processo de outro cliente do grupo, e quantidade em branco (subpasta primeiro, a pasta de cima leva o resto)
+            LE = 'Empresa Exemplo Ltda'
+            cab = '\ufeffCliente;Pasta;Arquivos;Processo;Sai de;Cliente do processo\r\n'
+            lista = cab + '\r\n'.join([
+                LM + ';Reuniões/Fiscal;;' + cn + ';;',
+                LM + ';Reuniões;;' + RK4 + ';;' + LE,
+                LM + ';Tratativas;8;' + RK4 + ';;',               # o processo não é dela
+                LM + ';Galpao;;' + RK4 + ';;Cliente Que Não Existe',
+                LM + ';Pasta Inexistente;;' + RK4 + ';;' + LE])
+            po.set_input_files('#sol-conf-arq', arqv(lista))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('2 pastas prontas (10 arquivos), 3 puladas')", 5000), 'outro cliente e sem quantidade: 2 prontas, 3 puladas', po.inner_text('#log-sol'))
+            tb = po.inner_text('#sol-linhas')
+            ok('vai para o cliente ' + LE in tb and 'cliente do processo não encontrado' in po.inner_text('#log-sol'), 'mostra para qual cliente a pasta vai', tb)
+            antes = F.ler('arquivos/f20')
+            po.click('#b-sol-aplicar')
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('10 arquivos entraram')", 20000), 'aplica levando para o outro cliente', po.inner_text('#log-sol'))
+            f20, f28 = F.ler('arquivos/f20'), F.ler('arquivos/f28')
+            ok(all(F.ler('arquivos/f%d' % i)['clienteId'] == 'c2' and F.ler('arquivos/f%d' % i)['casoId'] == 'k4' for i in range(20, 28)) and f20['clienteNome'] == LE and f20['pasta'] == antes['pasta'] and f20['chave'] == antes['chave'], 'muda cliente e processo; pasta e arquivo guardado iguais', f20)
+            ok(f28['clienteId'] == 'c1' and f28['casoId'] == 'k3' and F.ler('arquivos/f40')['casoId'] == '' and F.ler('arquivos/f60')['clienteId'] == 'c1', 'o resto não muda de cliente', f28)
+            F.esperar(po, "!document.getElementById('b-sol-aplicar').disabled", 15000)
+            ix = F.ler('arquivosIndice/clientes')['c']
+            ok(int(ix['c2'][0]) == 10, 'contagem por cliente atualizada', ix)
+            po.set_input_files('#sol-conf-arq', arqv(lista))
+            ok(F.esperar(po, "document.getElementById('log-sol').innerText.includes('0 pastas prontas (0 arquivos), 2 já estavam no processo, 3 puladas')", 5000), 'abrir de novo não repete', po.inner_text('#log-sol'))
+            po.click('#b-desfazer')
+            for _ in range(25):
+                f20 = F.ler('arquivos/f20')
+                if f20['clienteId'] == 'c1': break
+                po.wait_for_timeout(1000)
+            ok(f20['clienteId'] == 'c1' and f20['clienteNome'] == antes['clienteNome'] and f20['casoId'] == '', 'desfazer devolve ao cliente de antes', f20)
             ctx.close(); b.close()
     finally:
         A.parar(proc)
