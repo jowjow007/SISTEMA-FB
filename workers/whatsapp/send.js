@@ -1,4 +1,5 @@
 import {textPayload,withinWindow} from './meta.js';
+import {metaIdDe} from './numeros.js';
 import {SEND_TYPES,baseMime,safeName,uploadToMeta,ensureMedia} from './media.js';
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 // Atendimento aberto (decisão de 26/12/2026, número do financeiro na API oficial): recebe de qualquer
@@ -9,7 +10,7 @@ export const testRecipients=env=>new Set((env.TEST_RECIPIENTS||'').split(',').ma
 export const inboundAllowed=env=>openInbox(env)?null:testRecipients(env);
 export function allowedTest(env,c){
   return env.STAGE==='homologacao' && env.META_SEND_ENABLED==='true' &&
-    /^\d+$/.test(env.META_PHONE_NUMBER_ID||'') && c.phone_number_id===env.META_PHONE_NUMBER_ID &&
+    !!metaIdDe(env,c.phone_number_id) &&
     !!env.META_ACCESS_TOKEN && /^v\d+\.\d+$/.test(env.META_API_VERSION||'') &&
     (openInbox(env)?/^\d{10,15}$/.test(c.phone||''):testRecipients(env).has(c.phone));
 }
@@ -30,19 +31,23 @@ export async function recordStatus(db,s){
 // Direct reply by the operator: no second-person approval (decision of 26/12/2026).
 // Kept safeguards: homologation allowlist, real inbound (wamid) inside the 24 h window,
 // assignment (or admin), open conversation, and one outbox per request id (never resent automatically).
+// Whoever answers a conversation without an owner becomes its owner (Rito model).
+async function dono(db,u,c){
+  if(!c.assigned_uid){
+    const took=await stmt(db,"UPDATE wa_conversations SET assigned_uid=?,ai_paused=1,status='open',updated_at=? WHERE id=? AND assigned_uid IS NULL AND status<>'resolved'",u.uid,Date.now(),c.id).run();
+    if(took.meta.changes){c={...c,assigned_uid:u.uid,status:'open'};await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',crypto.randomUUID(),u.uid,'assign_on_reply',c.id,Date.now()).run();}
+    else c={...c,assigned_uid:(await stmt(db,'SELECT assigned_uid FROM wa_conversations WHERE id=?',c.id).first())?.assigned_uid??null};
+  }
+  return c;
+}
 async function reserve(db,env,u,c,requestId,kind,body){
   if(!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
   if(!allowedTest(env,c))return {error:'Envio não habilitado para este contato',status:403};
   if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
   const latest=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
   if(!latest?.provider_id?.startsWith('wamid.'))return {error:'Este contato ainda não escreveu pelo WhatsApp; a resposta só é possível depois da mensagem dele',status:409};
-  if(!withinWindow(c.last_inbound))return {error:'Janela de 24 h fechada; modelos ainda não habilitados',status:409};
-  // Whoever answers a conversation without an owner becomes its owner (Rito model).
-  if(!c.assigned_uid){
-    const took=await stmt(db,"UPDATE wa_conversations SET assigned_uid=?,ai_paused=1,status='open',updated_at=? WHERE id=? AND assigned_uid IS NULL AND status<>'resolved'",u.uid,Date.now(),c.id).run();
-    if(took.meta.changes){c={...c,assigned_uid:u.uid,status:'open'};await stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',crypto.randomUUID(),u.uid,'assign_on_reply',c.id,Date.now()).run();}
-    else c={...c,assigned_uid:(await stmt(db,'SELECT assigned_uid FROM wa_conversations WHERE id=?',c.id).first())?.assigned_uid??null};
-  }
+  if(!withinWindow(c.last_inbound))return {error:'Passaram 24 h da última mensagem do cliente; use um modelo aprovado',status:409};
+  c=await dono(db,u,c);
   if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Esta conversa está com outra pessoa; puxe para você antes de responder',status:403};
   const at=Date.now(), mid='out-'+requestId;
   // Atomic reservation: conversation still open, assigned to this user (or admin), latest inbound real and inside the window.
@@ -63,10 +68,10 @@ async function reserve(db,env,u,c,requestId,kind,body){
   return {mid,c};
 }
 // One POST to /messages. A timeout or unknown answer is "uncertain": never resent automatically.
-async function post(env,payload,fetcher){
+async function post(env,c,payload,fetcher){
   let state='uncertain',providerId=null,code=null;
   try{
-    const r=await fetcher('https://graph.facebook.com/'+env.META_API_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
+    const r=await fetcher('https://graph.facebook.com/'+env.META_API_VERSION+'/'+metaIdDe(env,c.phone_number_id)+'/messages',{
       method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN,'Content-Type':'application/json'},
       body:JSON.stringify(payload),signal:AbortSignal.timeout(15000),redirect:'error'
     });
@@ -86,6 +91,27 @@ async function finish(db,u,mid,{state,providerId,code},action){
   ]);
   return {ok:state==='sent',state,code,messageId:mid,status:state==='sent'?200:state==='failed'?422:503};
 }
+// Modelo aprovado (31/12/2026): único envio que não exige mensagem do cliente nas últimas 24 h. Mesmas travas do resto (número
+// ligado, conversa aberta, dono ou administração, um registro por pedido) e nunca é reenviado sozinho.
+export async function sendTemplate(db,env,u,c,{requestId,texto,template},fetcher=fetch){
+  if(typeof requestId!=='string'||!/^[A-Za-z0-9-]{8,64}$/.test(requestId))return {error:'Identificador de envio inválido',status:400};
+  if(!allowedTest(env,c))return {error:'Envio não habilitado para este contato',status:403};
+  if(c.status==='resolved')return {error:'Reabra o atendimento antes de enviar',status:409};
+  c=await dono(db,u,c);
+  if(u.role!=='admin'&&c.assigned_uid!==u.uid)return {error:'Esta conversa está com outra pessoa; puxe para você antes de enviar',status:403};
+  const at=Date.now(),mid='out-'+requestId,adm=u.role==='admin'?1:0;
+  await db.batch([
+    stmt(db,`INSERT OR IGNORE INTO wa_messages(id,conversation_id,direction,kind,body,created_at,status,author_uid)
+      SELECT ?,c.id,'out','text',?,?,'pending',? FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id
+      WHERE c.id=? AND c.phone_number_id=? AND ct.phone=? AND c.status<>'resolved' AND (?=1 OR c.assigned_uid=?)`,
+      mid,texto,at,u.uid,c.id,c.phone_number_id,c.phone,adm,u.uid),
+    stmt(db,`INSERT OR IGNORE INTO wa_outbox(id,conversation_id,message_id,state,created_at)
+      SELECT ?,conversation_id,id,'pending',? FROM wa_messages WHERE id=? AND conversation_id=? AND author_uid=? AND status='pending'`,mid,at,mid,c.id,u.uid)
+  ]);
+  const claimed=await stmt(db,"UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending' AND conversation_id=?",mid,c.id).run();
+  if(!claimed.meta.changes)return {error:'Envio já registrado ou atendimento alterado; confira a linha do tempo',status:409};
+  return finish(db,u,mid,await post(env,c,{messaging_product:'whatsapp',recipient_type:'individual',to:c.phone,type:'template',template},fetcher),'template_send');
+}
 export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   // prefix: team signature ("*Ana:*\n"), computed by the Worker; it is part of what the client receives.
   const prefix=typeof input?.prefix==='string'&&input.prefix.length<=100?input.prefix:'';
@@ -95,7 +121,7 @@ export async function sendDirect(db,env,u,c,input,fetcher=fetch){
   if(!body||body.length>4096)return {error:'Mensagem inválida',status:400};
   const r=await reserve(db,env,u,c,requestId,'text',body);if(r.error)return r;
   const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',r.mid).first();
-  return finish(db,u,r.mid,await post(env,textPayload(r.c.phone,sent.body,input?.replyTo),fetcher),'test_send');
+  return finish(db,u,r.mid,await post(env,r.c,textPayload(r.c.phone,sent.body,input?.replyTo),fetcher),'test_send');
 }
 // Virtual assistant (ai-auto.js): same allowlist, real inbound and 24 h window as a person, plus
 // atomically: nobody took the conversation, the trigger is still the latest client message, nobody from
@@ -119,7 +145,7 @@ export async function sendAuto(db,env,c,body,triggerId,fetcher=fetch){
   const claimed=await stmt(db,"UPDATE wa_outbox SET state='sending',attempt_count=1 WHERE id=? AND state='pending'",mid).run();
   if(!claimed.meta.changes)return {state:'blocked'};
   const sent=await stmt(db,'SELECT body FROM wa_messages WHERE id=?',mid).first();
-  return finish(db,{uid:'ia'},mid,await post(env,textPayload(c.phone,sent.body),fetcher),'ai_send');
+  return finish(db,{uid:'ia'},mid,await post(env,c,textPayload(c.phone,sent.body),fetcher),'ai_send');
 }
 // Attachment or voice note (26/12/2026). Same safeguards as text; the office copy goes to R2 first.
 // input: {requestId, mime, name, caption, voice, prefix, bytes:ArrayBuffer}
@@ -145,11 +171,11 @@ export async function sendMedia(db,env,u,c,input,fetcher=fetch){
     await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',r.mid,key,mime,bytes.byteLength,name,null,voice?'voz':'equipe',Date.now()).run();
   }catch{return finish(db,u,r.mid,{state:'failed',providerId:null,code:null},'media_send');}
   // Upload failure means nothing reached the client: "failed", not "uncertain".
-  let up;try{up=await uploadToMeta(env,bytes,mime,name,fetcher);}catch{up={error:null};}
+  let up;try{up=await uploadToMeta(env,bytes,mime,name,fetcher,metaIdDe(env,r.c.phone_number_id));}catch{up={error:null};}
   if(!up.id)return finish(db,u,r.mid,{state:'failed',providerId:null,code:up.error},'media_send');
   const media={id:up.id};
   if(caption)media.caption=caption.slice(0,1024);
   if(kind==='document')media.filename=name;
   if(voice)media.voice=true;
-  return finish(db,u,r.mid,await post(env,{messaging_product:'whatsapp',recipient_type:'individual',to:r.c.phone,type:kind,[kind]:media},fetcher),'media_send');
+  return finish(db,u,r.mid,await post(env,r.c,{messaging_product:'whatsapp',recipient_type:'individual',to:r.c.phone,type:kind,[kind]:media},fetcher),'media_send');
 }

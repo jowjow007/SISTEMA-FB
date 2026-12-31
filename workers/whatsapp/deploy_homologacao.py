@@ -54,6 +54,11 @@ FIXED = {
 # Número do financeiro registrado na API oficial em 26/12/2026 (conta nova do WhatsApp Business).
 PHONE_ID = "1457957514075499"
 WABA_ID = "1483206954002977"
+# Número do Atendimento (31/12/2026): preencher com o "ID do número de telefone" quando ele for registrado na MESMA conta do
+# WhatsApp Business acima. Vazio = Atendimento continua só com o histórico. Não é segredo.
+ATENDIMENTO_PHONE_ID = ""
+if ATENDIMENTO_PHONE_ID:
+    FIXED["META_ATENDIMENTO_PHONE_ID"] = ATENDIMENTO_PHONE_ID
 APP_ID = "2431339657636941"
 IG_SECRETS = ("INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN")
 SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")

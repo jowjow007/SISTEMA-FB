@@ -84,7 +84,7 @@ test('Histórico: entra como celular antigo, sem fila, sem não lidas e sem libe
   // Conversa só de histórico, reaberta: continua sem liberar resposta (falta mensagem real).
   h.sql.prepare("UPDATE wa_conversations SET status='open' WHERE id=?").run(b.id);
   const d=await h.expect('admin','conversations/'+b.id);
-  assert.equal(d.reply.canReply,false);assert.match(d.reply.reason,/mensagem real/);
+  assert.equal(d.reply.canReply,false);assert.match(d.reply.reason,/ainda não escreveu por aqui/);
   assert.equal(d.messages.length,2);assert.ok(d.messages.every(m=>m.status==='historico'));
   // Na conversa de hoje, o histórico vem antes e a resposta continua liberada pela mensagem real.
   const da=await h.expect('admin','conversations/a');

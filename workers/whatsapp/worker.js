@@ -8,7 +8,9 @@ import {sacApi} from './sac.js';
 import {operationsApi} from './operations.js';
 import {metaCheck} from './meta-check.js';
 import {googleSettingsApi} from './google-settings.js';
-import {historyApi,ATENDIMENTO} from './history.js';
+import {historyApi} from './history.js';
+import {ATENDIMENTO,atendimentoId,numerosMeta} from './numeros.js';
+import {modelosApi,enviarModelo} from './modelos.js';
 import {protocolosApi,closeProtocol,touchPresence,numerarAbertos,chamadoDe} from './protocolos.js';
 import {publicMessage,hideMessage,correctable,markSent,forwardMessage,setPhoto,getPhoto,loadMessage} from './acoes.js';
 import {ensureAi,scheduleAuto,runAuto,aiApi} from './ai-auto.js';
@@ -64,9 +66,11 @@ async function webhook(req,env,url){
   // Never retain events for other business numbers. Open inbox: anyone; otherwise only the test list.
   const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao'||(allowed&&!allowed.size))return new Response('Ignored');
-  const sanitized=sanitizedMeta(payload,env.META_PHONE_NUMBER_ID,allowed);
+  const sanitized=sanitizar(env,payload,allowed);
   return sanitized.entry.length?await storeEvent(env,raw,sanitized):new Response('Ignored');
 }
+// Só o que chegou nos números do escritório (Financeiro e, quando ligado, Atendimento).
+const sanitizar=(env,payload,allowed)=>({object:'whatsapp_business_account',entry:numerosMeta(env).flatMap(([id])=>sanitizedMeta(payload,id,allowed).entry)});
 async function storeEvent(env,raw,sanitized){
   const filtered=JSON.stringify(sanitized);
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -88,17 +92,17 @@ async function processEvent(env,eventId){
     await stmt(env.DB,'UPDATE wa_events SET processed_at=? WHERE id=?',now(),eventId).run();
     return;
   }
-  const payload=sanitizedMeta(stored,env.META_PHONE_NUMBER_ID,allowed);
+  const payload=sanitizar(env,stored,allowed);
   const media=[];
-  for(const m of readMeta(payload,env.META_PHONE_NUMBER_ID))if(!allowed||allowed.has(m.phone)){
-    await persistInbound(env.DB,m,env.META_PHONE_NUMBER_ID);if(m.mediaId)media.push(m);
+  for(const [id,numero] of numerosMeta(env))for(const m of readMeta(payload,id))if(!allowed||allowed.has(m.phone)){
+    await persistInbound(env.DB,m,numero);if(m.mediaId)media.push(m);
     // Número do chamado já na primeira mensagem (a lista também numera; falha aqui não atrapalha o recebimento).
     try{await numerarAbertos(env.DB);}catch{}
     // Assistente virtual: só agenda a conferência (fila com atraso). Falha aqui não atrapalha o recebimento.
     try{await scheduleAuto(env,m.id);}catch{}
   }
   for(const entry of payload.entry||[])for(const change of entry.changes||[]){
-    const v=change.value;if(v?.metadata?.phone_number_id!==env.META_PHONE_NUMBER_ID)continue;
+    const v=change.value;
     for(const s of v.statuses||[])if(['sent','delivered','read','failed'].includes(s.status)){
       await recordStatus(env.DB,s);
     }
@@ -163,6 +167,7 @@ export default {
     }
     if(p==='/api/atendimentos'||p==='/api/atendimentos/chamado'||p==='/api/agora'){if(p==='/api/agora')await touchPresence(db,u);const {status,value}=await protocolosApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
+    if(p==='/api/wa/modelos'&&req.method==='GET'){const {status,value}=await modelosApi(env);return respond(value,status);}
     if(p==='/api/wa/ia'){const {status,value}=await aiApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const [{status,value}]=await Promise.all([inboxApi(req,env,u),...(p==='/api/wa/list'?[touchPresence(db,u),numerarAbertos(db)]:[])]);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
@@ -212,7 +217,7 @@ export default {
       });
       return respond(r.value,r.status);
     }
-    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate|sector|handover))?$/);
+    const m=p.match(/^\/api\/conversations\/([\w-]+)(?:\/(messages|notes|assign|release|transfer|status|generate|sector|handover|modelo))?$/);
     if(!m)return respond({error:'Rota não encontrada'},404);
     const [,id,action]=m,c=await conversation(db,u,id);if(!c)return respond({error:'Conversa não encontrada'},404);
     if(req.method==='GET'&&!action){
@@ -250,7 +255,7 @@ export default {
     }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);
-    if(c.phone_number_id===ATENDIMENTO&&['assign','handover','release','transfer','status','generate'].includes(action))return respond({error:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'},409);
+    if(c.phone_number_id===ATENDIMENTO&&!atendimentoId(env)&&['assign','handover','release','transfer','status','generate'].includes(action))return respond({error:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'},409);
     if(action==='assign')return (r=>respond(r.value,r.status))(await pull(db,u,c));
     if(action==='sector')return (r=>respond(r.value,r.status))(await changeSector(db,u,c,b.department));
     if(action==='handover')return (r=>respond(r.value,r.status))(await handOver(db,u,c,b.uid));
@@ -284,6 +289,7 @@ export default {
       if(!result.meta.changes)return respond({error:'Contexto mudou; gere novamente'},409);
       await audit(db,u.uid,'ai_draft',sid);return respond({id:sid});
     }
+    if(action==='modelo'){const {status,...value}=await enviarModelo(db,env,u,c,b);return respond(value,status);}
     // Direct reply by the operator; no second-person approval (26/12/2026).
     if(action==='messages'){
       const prefix=await signaturePrefix(db,u);

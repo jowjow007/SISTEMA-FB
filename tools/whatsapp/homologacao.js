@@ -323,7 +323,7 @@ function renderComposer(){
  if(anexo&&mode==='mensagem'){$('body').placeholder=anexo.kind==='audio'?'Áudio não leva legenda no WhatsApp':'Legenda do anexo (opcional)';$('sendLabel').textContent='Enviar anexo';}
  $('sendNow').disabled=busy||blocked||recording||!($('body').value.trim()||(anexo&&mode==='mensagem'));
  $('corrigeBarra').hidden=!corrigindo||mode!=='mensagem';if(corrigindo&&mode==='mensagem'){$('corrigeTexto').textContent=corrigindo.texto;$('sendLabel').textContent='Enviar correção';$('btnAnexo').disabled=$('btnVoz').disabled=true;}
- $('sendHint').hidden=!blocked||!detail;$('sendHintText').textContent=rep.reason||'';$('sendHintPull').hidden=!rep.pull;
+ $('sendHint').hidden=!blocked||!detail;$('sendHintText').textContent=rep.reason||'';$('sendHintPull').hidden=!rep.pull;$('sendHintModelo').hidden=!rep.modelo||!blocked;
 }
 function pararCorrecao(){corrigindo=null;if($('corrigeBarra'))$('corrigeBarra').hidden=true;}
 function comecarCorrecao(m,texto){anexo=null;$('arquivo').value='';corrigindo={id:m.id,texto};$('body').value=texto;setMode('mensagem');autoGrow();renderComposer();const b=$('body');b.setSelectionRange(b.value.length,b.value.length);}
@@ -542,7 +542,7 @@ function openNumbers(){
   r.append(t,button('Importar',()=>{$('numeros').close();hist.open();}));box.append(r);}
  if(me.role==='admin'){const r=el('div','num-linha'),t=el('div');t.append(el('b','','Assistente virtual (IA)'),el('small','','Responde quando a equipe não responde a tempo'));
   r.append(t,button('Configurar',()=>{$('numeros').close();ia.open();}));box.append(r);}
- box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o de atendimento), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
+ if(!numeroLigado('atendimento'))box.append(el('p','suave pequeno','Para incluir outro número oficial (por exemplo, o de atendimento), ele precisa ser registrado na Meta e ligado ao sistema pela administração.'));
  $('numeros').showModal();
 }
 function openSimulator(){
@@ -723,13 +723,54 @@ function menuBind(){
  bt.addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();menuAbrir(true);}});
  addEventListener('resize',()=>menuAbrir(false));
 }
-// + do topo (28/12/2026): cadastra o contato no número do financeiro e abre a conversa
-function novoContatoAbrir(){$('ncNome').value='';$('ncFone').value='';$('ncErro').hidden=true;$('novoContatoDlg').showModal();$('ncNome').focus();}
+// Modelo aprovado pela Meta (31/12/2026): para quem não escreveu nas últimas 24 h. A lista vem da Meta na hora; a tela só preenche os campos.
+let modelos=[],modeloAlvo=null;
+const moAtual=()=>modelos[$('moLista').selectedIndex]||null;
+const moValores=()=>Object.fromEntries([...$('moCampos').querySelectorAll('input')].map(i=>[i.dataset.k,i.value.replace(/\s+/g,' ').trim()]));
+function moPrevia(){
+ const m=moAtual(),p=$('moPrevia');p.replaceChildren();if(!m){$('moEnviar').disabled=true;return;}
+ const v=moValores();if(m.titulo)p.append(el('strong','',m.titulo),'\n');
+ let last=0;for(const x of m.corpo.matchAll(/\{\{\s*([A-Za-z0-9_]{1,40})\s*\}\}/g)){p.append(m.corpo.slice(last,x.index),v[x[1]]?v[x[1]]:el('mark','',moRotulo(x[1])));last=x.index+x[0].length;}
+ p.append(m.corpo.slice(last));if(m.rodape)p.append('\n',el('small','',m.rodape));
+ $('moEnviar').disabled=!m.campos.every(k=>v[k]);
+}
+const moRotulo=k=>/^\d+$/.test(k)?'Campo '+k:k[0].toUpperCase()+k.slice(1).replace(/_/g,' ');
+function moCampos(){
+ const m=moAtual(),nome=modeloAlvo?.nome||'';
+ $('moCampos').replaceChildren(...(m?.campos||[]).map(k=>{const l=el('label','',moRotulo(k)),i=el('input');i.maxLength=300;i.required=true;i.autocomplete='off';i.dataset.k=k;if(/^nome$/i.test(k)||(k==='1'&&/(ol[áa]|oi|prezad[oa](\(a\))?|bom dia|boa tarde|sr\.?|sra\.?)[,\s]*\{\{\s*1/i.test(m.corpo)))i.value=nome;i.addEventListener('input',moPrevia);l.append(i);return l;}));
+ moPrevia();
+}
+async function modeloAbrir(){
+ const c=detail?.conversation;if(!c)return;const nome=c.name&&c.name!==c.phone?c.name:'';
+ const alvo=modeloAlvo={id:c.id,nome:nome.replace(/\s*\(.*\)\s*$/,'').split(/\s+/)[0]||''};modelos=[];
+ $('moPara').textContent='Para '+(nome||phoneBr(c.phone))+', pelo número do '+(c.phone_number_id==='atendimento'?'Atendimento':'Financeiro')+'.';
+ $('moCorpo').hidden=true;$('moErro').hidden=true;$('moEnviar').disabled=true;$('moEspera').hidden=false;$('moEspera').textContent='Buscando os modelos aprovados…';$('modeloDlg').showModal();
+ try{
+  const r=await api('/api/wa/modelos');if(modeloAlvo!==alvo)return;modelos=r.items;
+  if(!modelos.length){$('moEspera').textContent='Ainda não há modelo aprovado. A administração cria no Gerenciador do WhatsApp, em Modelos de mensagem, e a Meta aprova.';return;}
+  $('moLista').replaceChildren(...modelos.map(m=>new Option(m.nome.replace(/_/g,' ').replace(/^./,x=>x.toUpperCase()))));$('moEspera').hidden=true;$('moCorpo').hidden=false;moCampos();
+ }catch(e){if(modeloAlvo===alvo){$('moEspera').hidden=true;$('moErro').textContent=e.message;$('moErro').hidden=false;}}
+}
+async function modeloEnviar(ev){
+ ev.preventDefault();const m=moAtual(),bt=$('moEnviar'),alvo=modeloAlvo;if(!m||!alvo||bt.disabled)return;bt.disabled=true;$('moErro').hidden=true;
+ try{
+  await api('/api/conversations/'+alvo.id+'/modelo',{nome:m.nome,idioma:m.idioma,valores:moValores(),requestId:crypto.randomUUID()});
+  $('modeloDlg').close();setStatus('Modelo enviado ao WhatsApp.');
+ }catch(e){
+  // sem resposta certa da Meta não deixa repetir pela mesma janela: a conversa mostra o que ficou registrado
+  if(!e.status||e.status===422||e.status>=500&&e.status!==502){$('modeloDlg').close();setStatus(e.message+' Confira a conversa antes de tentar de novo.',true);}
+  else{$('moErro').textContent=e.message;$('moErro').hidden=false;bt.disabled=false;}
+ }
+ refresh().catch(()=>{});
+}
+// + do topo (28/12/2026): cadastra o contato no número escolhido (Financeiro ou, quando ligado, Atendimento) e abre a conversa
+function novoContatoAbrir(){const dois=numeroLigado('atendimento');$('ncNumeroCaixa').hidden=!dois;$('ncNumero').value=dois&&numero==='atendimento'?'atendimento':'cobranca';$('ncOnde').textContent=dois?'A conversa abre na hora, no número que você escolher.':'Fica no número do financeiro e a conversa abre na hora.';$('ncNome').value='';$('ncFone').value='';$('ncErro').hidden=true;$('novoContatoDlg').showModal();$('ncNome').focus();}
 async function novoContatoSalvar(ev){
  ev.preventDefault();const bt=$('ncSalvar');if(bt.disabled)return;bt.disabled=true;$('ncErro').hidden=true;
+ const onde=$('ncNumeroCaixa').hidden?'cobranca':$('ncNumero').value;
  try{
-  const r=await api('/api/wa/contato',{name:$('ncNome').value,phone:$('ncFone').value});
-  $('novoContatoDlg').close();if(numero!=='cobranca')trocarNumero('cobranca');
+  const r=await api('/api/wa/contato',{name:$('ncNome').value,phone:$('ncFone').value,...(onde==='atendimento'?{numero:onde}:{})});
+  $('novoContatoDlg').close();if(numero!==onde)trocarNumero(onde);
   if(view==='minhas'||view==='resolvidas')view='abertas';sector='todos';
   await refresh().catch(()=>{});await select(r.conversationId);
   setStatus(r.existing?'Esse número já estava cadastrado: a conversa dele está aberta.':'Contato adicionado. A conversa está aberta.');
@@ -775,7 +816,7 @@ async function start(){
   atend=createAtendimentosUI({$,el,icon,api,setStatus,phoneBr,initials,tone,getMeta:()=>meta,abrir:id=>select(id).catch(e=>setStatus(e.message,true))});
   msgs=createMensagensUI({$,el,icon,api,setStatus,phoneBr,initials,tone,foto,getMe:()=>me,getDetail:()=>detail,corrigir:comecarCorrecao,atualizar:refresh});
   bind();msgs.bind();hist.bind();ia.bind();atend.bind();navBind();numBind();menuBind();
-  $('novoContato').addEventListener('click',novoContatoAbrir);$('miNumeros').addEventListener('click',()=>openNumbers());$('miTestar').addEventListener('click',()=>openSimulator());$('setorAtivo').addEventListener('click',()=>{sector='todos';renderAll();});$('ncForm').addEventListener('submit',novoContatoSalvar);
+  $('novoContato').addEventListener('click',novoContatoAbrir);$('miNumeros').addEventListener('click',()=>openNumbers());$('miTestar').addEventListener('click',()=>openSimulator());$('setorAtivo').addEventListener('click',()=>{sector='todos';renderAll();});$('ncForm').addEventListener('submit',novoContatoSalvar);$('sendHintModelo').addEventListener('click',modeloAbrir);$('moLista').addEventListener('change',moCampos);$('moForm').addEventListener('submit',modeloEnviar);
   // FB SAC sozinho numa guia do navegador (tela grande): o botão só aparece dentro do portal
   const sozinho=window.top===window;document.documentElement.classList.toggle('sozinho',sozinho);$('abrirGuia').hidden=sozinho;
   $('abrirGuia').addEventListener('click',()=>{const w=window.open(location.href,'_blank');if(w){try{w.opener=null;}catch{}}else setStatus('O navegador bloqueou a nova guia. Permita janelas deste site e tente de novo.',true);});

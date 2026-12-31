@@ -5,6 +5,7 @@
 // existem. Conversa nova criada pelo histórico nasce resolvida (não entra na fila).
 // Repetir a importação não duplica nada (ID fixo por contato + ID da mensagem no backup).
 import {ensureMedia,baseMime,safeName} from './media.js';
+import {ATENDIMENTO} from './numeros.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), now=()=>Date.now(), uuid=()=>crypto.randomUUID();
 const MB=1048576;
 // Anexo do histórico: até 100 MB (31/12/2026, eram 64), o teto da Cloudflare para um pedido no workers.dev.
@@ -18,9 +19,8 @@ const KINDS=new Set(['text','image','sticker','audio','video','document','contac
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 const PHONE=/^\d{10,15}$/, KEY=/^[\w.-]{1,100}$/;
 const FIRST=Date.UTC(2009,0,1);
-// Segundo número (28/12/2026): enquanto o de Atendimento não está na API oficial, o histórico dele entra com esta
-// identificação, separado do Financeiro e só para leitura. Ao ligar a API, estas conversas passam para o ID da Meta.
-export const ATENDIMENTO='atendimento';
+// Segundo número (28/12/2026): o histórico do Atendimento entra com a identificação 'atendimento', separado do Financeiro (numeros.js).
+export {ATENDIMENTO};
 export const histId=(phone,k,numero)=>(numero===ATENDIMENTO?'hist-at-':'hist-')+phone+'-'+k;
 const response=(value,status=200)=>({status,value}), error=(message,status=400)=>response({error:message},status);
 const clean=v=>String(v).replace(/[<>\p{Cc}]/gu,' ').replace(/\s+/g,' ').trim();

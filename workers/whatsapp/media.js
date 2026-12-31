@@ -2,6 +2,7 @@
 // webhook só vale 7 dias) e guardados para sempre no R2 do FB SAC (binding MEDIA). Enviados: guardados
 // no R2 antes de subir para a Meta, para o escritório ter a própria cópia. O arquivo só é entregue a
 // quem já pode ver a conversa, nunca em link público.
+import {metaIdDe} from './numeros.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a);
 const MB=1048576;
 // Tipos aceitos pela Meta para envio (tabela oficial da Cloud API), com o limite usado aqui.
@@ -34,9 +35,9 @@ export async function ensureMedia(db){
 }
 
 class MediaError extends Error{constructor(code){super(code);this.code=code;}}
-async function metaFile(env,mediaId,fetcher){
+async function metaFile(env,mediaId,fetcher,phoneId){
  const auth={Authorization:'Bearer '+env.META_ACCESS_TOKEN};
- const info=await fetcher(graph(env)+encodeURIComponent(mediaId)+'?phone_number_id='+encodeURIComponent(env.META_PHONE_NUMBER_ID||''),{headers:auth,redirect:'error',signal:AbortSignal.timeout(15000)});
+ const info=await fetcher(graph(env)+encodeURIComponent(mediaId)+'?phone_number_id='+encodeURIComponent(phoneId||env.META_PHONE_NUMBER_ID||''),{headers:auth,redirect:'error',signal:AbortSignal.timeout(15000)});
  if(!info.ok)throw new MediaError('meta_info_'+info.status);
  const d=await info.json();
  if(Number(d.file_size)>100*MB)throw new MediaError('too_large');
@@ -54,13 +55,13 @@ async function metaFile(env,mediaId,fetcher){
 // Guarda um anexo recebido. Idempotente: se já está no R2, não baixa de novo.
 export async function storeInbound(env,messageId,fetcher=fetch){
  const db=env.DB;await ensureMedia(db);
- const m=await stmt(db,`SELECT m.id,m.conversation_id,m.media_id,p.filename,(SELECT 1 FROM wa_media w WHERE w.message_id=m.id) stored
+ const m=await stmt(db,`SELECT m.id,m.conversation_id,m.media_id,p.filename,(SELECT phone_number_id FROM wa_conversations c WHERE c.id=m.conversation_id) AS numero,(SELECT 1 FROM wa_media w WHERE w.message_id=m.id) stored
   FROM wa_messages m LEFT JOIN wa_media_pending p ON p.message_id=m.id WHERE m.id=? AND m.direction='in'`,messageId).first();
  if(!m?.media_id)return 'none';
  if(m.stored)return 'stored';
  if(!env.MEDIA||!env.META_ACCESS_TOKEN)return 'unavailable';
  try{
-  const f=await metaFile(env,m.media_id,fetcher),key='in/'+m.conversation_id+'/'+m.id;
+  const f=await metaFile(env,m.media_id,fetcher,metaIdDe(env,m.numero)),key='in/'+m.conversation_id+'/'+m.id;
   const len=Number(f.response.headers.get('Content-Length'));
   let body,size;
   if(len>0&&typeof FixedLengthStream==='function'){const s=new FixedLengthStream(len);f.response.body.pipeTo(s.writable);body=s.readable;size=len;}
@@ -108,11 +109,11 @@ export async function serveMedia(env,c,messageId,origin,fetcher=fetch){
 }
 // Sem cálculo de SHA-256 aqui: custa ~100 ms por 30 MB de processamento no Worker; o R2 já guarda a verificação (etag) de cada arquivo.
 // Sobe o arquivo para a Meta e devolve o ID da mídia (o envio da mensagem é feito por quem chamou).
-export async function uploadToMeta(env,bytes,mime,filename,fetcher=fetch){
+export async function uploadToMeta(env,bytes,mime,filename,fetcher=fetch,phoneId=env.META_PHONE_NUMBER_ID){
  const form=new FormData();
  form.append('messaging_product','whatsapp');form.append('type',mime);
  form.append('file',new Blob([bytes],{type:mime}),filename);
- const r=await fetcher(graph(env)+env.META_PHONE_NUMBER_ID+'/media',{method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN},body:form,signal:AbortSignal.timeout(60000),redirect:'error'});
+ const r=await fetcher(graph(env)+phoneId+'/media',{method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN},body:form,signal:AbortSignal.timeout(60000),redirect:'error'});
  let d={};try{d=await r.json();}catch{}
  if(r.ok&&typeof d.id==='string'&&d.id)return {id:d.id};
  return {error:Number.isInteger(d.error?.code)?d.error.code:null};

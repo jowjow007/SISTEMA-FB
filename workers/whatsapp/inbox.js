@@ -6,6 +6,7 @@
 import {scope,scopeArgs} from './auth.js';
 import {ensureSac} from './sac.js';
 import {allowedTest} from './send.js';
+import {atendimentoId} from './numeros.js';
 import {withinWindow} from './meta.js';
 import {ensureMedia} from './media.js';
 import {ATENDIMENTO,conversasAtendimento,ensureHistory} from './history.js';
@@ -89,7 +90,7 @@ const audit=(db,u,action,id)=>stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',
 // Why the person cannot answer right now (empty = can answer). The server re-checks on send.
 export async function replyState(db,env,u,c){
  const sim=c.phone_number_id===SIMULATOR;
- if(c.phone_number_id===ATENDIMENTO)return {canReply:false,reason:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'};
+ if(c.phone_number_id===ATENDIMENTO&&!atendimentoId(env))return {canReply:false,reason:'O número de Atendimento ainda não está ligado à API oficial: aqui fica só o histórico.'};
  if(c.status==='resolved')return {canReply:false,reason:'Reabra a conversa para responder.'};
  if(c.assigned_uid&&c.assigned_uid!==u.uid&&u.role!=='admin')return {canReply:false,reason:'Está com '+await teamName(db,c.assigned_uid)+'. Puxe para você para responder.',pull:true};
  if(sim)return env.STAGE==='homologacao'&&u.role==='admin'?{canReply:true,reason:'',simulated:true}:{canReply:false,reason:'Conversa de teste do simulador.'};
@@ -98,8 +99,8 @@ export async function replyState(db,env,u,c){
  if(c.phone_number_id===INSTAGRAM)return igReplyState(env,c);
  if(!allowedTest(env,c))return {canReply:false,reason:'Envio não habilitado para este contato.'};
  const lastIn=await stmt(db,"SELECT provider_id FROM wa_messages WHERE conversation_id=? AND direction='in' ORDER BY created_at DESC,id DESC LIMIT 1",c.id).first();
- if(!lastIn?.provider_id?.startsWith('wamid.'))return {canReply:false,reason:'Aguardando uma mensagem real do contato.'};
- if(!withinWindow(c.last_inbound))return {canReply:false,reason:'Passaram 24 h da última mensagem do cliente: o WhatsApp só deixa responder com modelo aprovado.'};
+ if(!lastIn?.provider_id?.startsWith('wamid.'))return {canReply:false,reason:'Este contato ainda não escreveu por aqui: a primeira mensagem só sai com um modelo aprovado.',modelo:true};
+ if(!withinWindow(c.last_inbound))return {canReply:false,reason:'Passaram 24 h da última mensagem do cliente: o WhatsApp só deixa responder com modelo aprovado.',modelo:true};
  return {canReply:true,reason:''};
 }
 export async function markRead(db,u,id){
@@ -194,7 +195,7 @@ export async function inboxApi(req,env,u){
   return response({me:{uid:u.uid,role:u.role,name:me?.name||u.name,manager:manager(u)},departments,team,sign:await signing(db),colors:SECTOR_COLORS,
    simulator:env.STAGE==='homologacao'&&u.role==='admin',
    numbers:[{id:'principal',name:'Principal',provider:'API oficial da Meta',connected:!!env.META_PHONE_NUMBER_ID,sending},
-    {id:ATENDIMENTO,name:'Atendimento',provider:'Será ligado à API oficial depois',connected:false,sending:false,historico:await conversasAtendimento(db)}]});
+    {id:ATENDIMENTO,name:'Atendimento',provider:atendimentoId(env)?'API oficial da Meta':'Será ligado à API oficial depois',connected:!!atendimentoId(env),sending:sending&&!!atendimentoId(env),historico:await conversasAtendimento(db)}]});
  }
  // Contagem leve para o numerozinho da aba FB SAC na lateral do portal: conversas em aberto (dentro do que a
  // pessoa vê) com mensagem do cliente ainda não lida por ela. Não marca presença nem leitura.
@@ -220,7 +221,7 @@ export async function inboxApi(req,env,u){
   const rows=(await stmt(db,`SELECT * FROM (SELECT c.id,ct.name AS nome,d.name AS setor,tm.name AS responsavel,
     `+DESDE+` AS desde
    FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id LEFT JOIN wa_departments d ON d.id=c.department_id LEFT JOIN wa_team tm ON tm.uid=c.assigned_uid
-   WHERE `+scope(u)+` AND c.status<>'resolved' AND c.phone_number_id NOT IN (?,?)) WHERE desde IS NOT NULL ORDER BY desde LIMIT 200`,...scopeArgs(u),SIMULATOR,ATENDIMENTO).all()).results;
+   WHERE `+scope(u)+` AND c.status<>'resolved' AND c.phone_number_id NOT IN (?,?)) WHERE desde IS NOT NULL ORDER BY desde LIMIT 200`,...scopeArgs(u),SIMULATOR,atendimentoId(env)?SIMULATOR:ATENDIMENTO).all()).results;
   return response({items:rows});
  }
  if(p==='/api/wa/list'&&req.method==='GET'){
@@ -287,7 +288,7 @@ export async function inboxApi(req,env,u){
   if(!name||/[<>*_~\p{Cc}]/u.test(name))return error('Nome: até 80 letras, sem * _ ~ < >.');
   if(/^\d{10,11}$/.test(phone))phone='55'+phone;
   if(!/^[1-9]\d{11,14}$/.test(phone)||/^550/.test(phone))return error('WhatsApp: DDD + número, por exemplo 34 99999-8888.');
-  const numero=env.META_PHONE_NUMBER_ID;if(!/^\d+$/.test(numero||''))return error('O número do WhatsApp ainda não está ligado ao sistema.',503);
+  const numero=b.numero===ATENDIMENTO?(atendimentoId(env)?ATENDIMENTO:''):/^\d+$/.test(env.META_PHONE_NUMBER_ID||'')?env.META_PHONE_NUMBER_ID:'';if(!numero)return error('O número do WhatsApp ainda não está ligado ao sistema.',503);
   const alt=phoneAlt(phone);
   let ct=await stmt(db,'SELECT id FROM wa_contacts WHERE phone=? OR phone=? ORDER BY phone=? DESC LIMIT 1',phone,alt||phone,phone).first();
   const novo=!ct;
