@@ -232,6 +232,26 @@ test('Arquivo grande: vai direto do pedido para o R2 (caminho da Cloudflare) e a
  }finally{h.restore();delete globalThis.FixedLengthStream;}
 });
 
+test('Limite de 100 MB por anexo do histórico (31/12/2026): 65 MiB entra inteiro; acima de 100 MB é recusado antes de ler',async()=>{
+ globalThis.FixedLengthStream=class extends TransformStream{constructor(n){let c=0;super({transform(ch,ctl){c+=ch.byteLength;if(c>n)ctl.error(Error('excesso'));else ctl.enqueue(ch);},flush(ctl){if(c!==n)ctl.error(Error('incompleto'));}});}};
+ const h=setup();
+ try{
+  await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  const info={'X-Anexo':encodeURIComponent(JSON.stringify({name:'video-grande.mp4'}))};
+  // acima do limite antigo (64 MiB): agora sobe
+  const id=histId('5534900000001','K2'),big=new Uint8Array(65*1048576).fill(7);
+  await h.expect('admin','historico/arquivo/'+id,{raw:big,type:'video/mp4',headers:info});
+  assert.equal(h.store.get('hist/a/'+id).buf.byteLength,big.byteLength);
+  assert.equal(h.sql.prepare('SELECT size FROM wa_media WHERE message_id=?').get(id).size,big.byteLength);
+  // 1 byte acima de 100 MB: recusado pelo tamanho informado, com o motivo, e nada registrado
+  const id2=histId('5534900000002','K3');
+  const r=await h.expect('admin','historico/arquivo/'+id2,{raw:new Uint8Array(10),type:'audio/ogg',headers:{...info,'Content-Length':String(100*1000*1000+1)}},413);
+  assert.match(r.error,/máximo 100 MB/);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media WHERE message_id=?').get(id2).n,0);
+  assert.equal([...h.store.keys()].some(k=>k.endsWith('/'+id2)),false);
+ }finally{h.restore();delete globalThis.FixedLengthStream;}
+});
+
 test('Atendimento (segundo número): histórico separado do Financeiro, só leitura, sem misturar nem duplicar',async()=>{
  const h=setup();
  try{

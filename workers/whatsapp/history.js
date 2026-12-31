@@ -7,7 +7,10 @@
 import {ensureMedia,baseMime,safeName} from './media.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a), now=()=>Date.now(), uuid=()=>crypto.randomUUID();
 const MB=1048576;
-export const LOTE_MAX=1*MB, ARQUIVO_MAX=64*MB;
+// Anexo do histórico: até 100 MB (31/12/2026, eram 64), o teto da Cloudflare para um pedido no workers.dev.
+// Em bytes decimais (100.000.000) para ficar abaixo desse teto qualquer que seja a conta dele; o arquivo vai
+// direto do pedido para o R2 (FixedLengthStream), sem ocupar a memória do Worker.
+export const LOTE_MAX=1*MB, ARQUIVO_MAX=100*1000*1000;
 const KINDS=new Set(['text','image','sticker','audio','video','document','contacts']);
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 const PHONE=/^\d{10,15}$/, KEY=/^[\w.-]{1,100}$/;
@@ -105,7 +108,7 @@ export async function importArquivo(db,env,u,messageId,input){
  const size=input.size;
  if(!Number.isSafeInteger(size))return error('Tamanho do arquivo não informado.',411);
  if(!size)return error('Arquivo vazio');
- if(size>ARQUIVO_MAX)return error('Arquivo grande demais (máximo 64 MB).',413);
+ if(size>ARQUIVO_MAX)return error('Arquivo grande demais (máximo 100 MB).',413);
  if(!input.body)return error('Arquivo vazio');
  const raw=baseMime(input.mime),mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(raw)?raw:'application/octet-stream';
  const key='hist/'+m.conversation_id+'/'+m.id;
