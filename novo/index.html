@@ -1245,7 +1245,7 @@
 <link rel="stylesheet" href="assets/glass/glass.css?v=13">
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
 <link rel="stylesheet" href="assets/proto/detalhes.css?v=1">
-<link rel="stylesheet" href="assets/rito/rito.css?v=17">
+<link rel="stylesheet" href="assets/rito/rito.css?v=18">
 <link rel="stylesheet" href="assets/rito/lateral.css?v=2">
 <link rel="stylesheet" href="assets/usuarios-cartoes.css?v=3">
 </head>
@@ -3151,6 +3151,7 @@
       marcarQtdAba(b, qtdDaAba(t, l));
       if (ehAbaValidacoes(t)) { const q = b.querySelector('.val-qtd'); if (q) { q.textContent = valPendentes.length > 99 ? '99+' : String(valPendentes.length); q.classList.toggle('show', valPendentes.length > 0); } }
     });
+    marcarFbsacTopo();
     // "Sugestões" fica no menu da engrenagem — acende ponto vermelho no botão
     var gearDot = document.getElementById('gear-notif-dot');
     if (gearDot) gearDot.classList.toggle('show', sugestoesPendentesCount > 0);
@@ -3164,6 +3165,17 @@
     if (/anota/i.test(l)) return anotacoesPendentesCount + anotacoesEnviadasAtencao;
     return -1;
   }
+  // 31/12/2026: FB SAC fixado no menu de cima também mostra quantas conversas estão sem resposta (antes o número só existia na lateral)
+  function marcarFbsacTopo(){
+    document.querySelectorAll('#topbar .vg-topo-atalho[data-vg-pasta="fb-sac"]').forEach(function(b){
+      let q = b.querySelector(':scope > .vg-topo-qtd');
+      if (!fbsacPendentes) { if (q) { q.remove(); b.classList.remove('vg-tem-qtd'); } return; }
+      if (!q) { q = document.createElement('b'); q.className = 'vg-topo-qtd'; b.appendChild(q); b.classList.add('vg-tem-qtd'); }
+      const n = fbsacPendentes > 99 ? '99+' : String(fbsacPendentes);
+      if (q.dataset.n !== n) { q.dataset.n = n; q.innerHTML = n + '<span class="vg-sr"> ' + (fbsacPendentes === 1 ? 'conversa sem resposta' : 'conversas sem resposta') + '</span>'; }
+    });
+  }
+  window.__fbMarcarFbsacTopo = marcarFbsacTopo;
   function marcarQtdAba(b, n){
     if (n < 0) return;
     let q = b.querySelector(':scope > .vg-qtd');
@@ -3173,8 +3185,7 @@
     if (q.classList.contains('on') !== ativo) q.classList.toggle('on', ativo);
     if (b.classList.contains('fb-parado') !== ativo) b.classList.toggle('fb-parado', ativo);
   }
-  // FB SAC: o Worker do atendimento conta as conversas em aberto com mensagem do cliente que a pessoa ainda não leu (só o que
-  // ela vê lá). Pergunta a cada minuto com a página à vista; sem acesso ou fora do ar, o número fica apagado e para de perguntar.
+  // FB SAC: o Worker do atendimento conta as conversas em aberto que estão sem resposta (só o que a pessoa vê lá). Pergunta a cada minuto com a página à vista; sem acesso ou fora do ar, o número fica apagado e para de perguntar.
   const FBSAC_API = 'https://portal-fb-whatsapp-dev.jowjow07.workers.dev';
   let fbsacPendentes = 0, fbsacTimer = null, fbsacParado = false;
   function abaFbsac(){
@@ -3191,7 +3202,7 @@
       return r.ok ? r.json() : null;
     }).then(function(d){
       if (!d) return;
-      const n = Math.max(0, Math.min(9999, parseInt(d.conversas, 10) || 0));
+      const n = Math.max(0, Math.min(9999, parseInt(d.semResposta ? d.semResposta.total : d.conversas, 10) || 0));
       if (n !== fbsacPendentes) { fbsacPendentes = n; updateTabBlinks(); }
     }).catch(function(){ if (fbsacParado && fbsacPendentes) { fbsacPendentes = 0; updateTabBlinks(); } });
   }
@@ -7278,7 +7289,7 @@
 <script src="assets/glass/icones.js?v=7"></script>
 <script src="assets/glass/glass.js?v=13"></script>
 <script src="assets/glass/abas.js?v=4"></script>
-<script src="assets/glass/ponte.js?v=15"></script>
+<script src="assets/glass/ponte.js?v=16"></script>
 <script src="assets/recorte-foto.js?v=3"></script>
 <script src="assets/radar.js?v=1"></script>
 <script src="assets/valor-hora.js?v=1"></script>
@@ -7287,7 +7298,7 @@
 <script src="assets/site-numeros.js?v=1"></script>
 <script src="assets/tribunais.js?v=1"></script>
 <script src="assets/layout-visao-geral.js?v=17"></script>
-<script src="assets/layout-menu.js?v=27"></script>
+<script src="assets/layout-menu.js?v=28"></script>
 <script src="assets/proto/proto.js?v=5"></script>
 <script src="assets/proto/detalhes.js?v=1"></script>
 <script src="assets/rito/rito.js?v=14"></script>

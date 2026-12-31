@@ -60,7 +60,7 @@ CAB = """(() => { const q = s => document.querySelector(s), r = e => e.getBoundi
   const meio = x => (x.top + x.bottom) / 2;
   return { nomes: tabs.map(b => b.textContent.trim() || ('[' + b.getAttribute('aria-label') + ']')), ativo: (tabs.find(b => b.classList.contains('active')) || {}).textContent,
     menu: (mb => mb ? [mb.getAttribute('aria-haspopup'), mb.getAttribute('aria-expanded'), !!mb.querySelector('svg')] : null)(tabs.find(t => t.hasAttribute('data-menu'))),
-    num: num ? Array.from(num.querySelectorAll('[role=tab]')).map(b => b.textContent.trim() + (b.classList.contains('active') ? '*' : '')) : null,
+    num: num ? Array.from(num.querySelectorAll('[role=tab]')).map(b => b.querySelector('span').textContent.trim() + (b.classList.contains('active') ? '*' : '')) : null,
     sub: sub ? [sub.textContent, sub.dataset.st, parseFloat(getComputedStyle(sub).fontSize), Math.round(r(sub).top - r(h1).bottom), Math.round(r(sub).left - r(h1).left)] : null,
     linha: !!(pil && num && mais) && [pil, num, mais].every(x => Math.abs(meio(r(x)) - meio(r(h1))) < 8),
     direita: mais ? Math.round(rf.right - r(mais).right) : null, colado: num && mais ? Math.round(r(mais).left - r(num).right) : null,
@@ -104,7 +104,7 @@ def main():
             caso('pílula: Respostas rápidas, Histórico, Agora e o ☰ por último (nada aceso com a caixa de conversas)', c['nomes'] == ['Respostas rápidas', 'Histórico', 'Agora', '[Mais opções]'] and not c['ativo'], c)
             caso('☰ só com o ícone e anunciado como menu', c['menu'] == ['menu', 'false', True], c['menu'])
             caso('"Conectado · API oficial da Meta" pequeno, logo embaixo do título', c['sub'] and c['sub'][0] == 'Conectado · API oficial da Meta' and c['sub'][1] == 'ok' and c['sub'][2] <= 11.5 and 0 <= c['sub'][3] <= 10 and abs(c['sub'][4]) <= 2, c['sub'])
-            caso('Financeiro | Atendimento e o + na mesma linha do título', c['linha'] and c['num'] == ['Financeiro*', 'Atendimento'], c)
+            caso('Financeiro | Atendimento e o + na mesma linha do título', c['linha'] and c['num'] == ['Financeiro*', 'Atendimento', 'Site/Instagram'], c)
             caso('Financeiro | Atendimento e o + colados na margem direita', c['direita'] is not None and abs(c['direita']) <= 2 and 0 < c['colado'] <= 14, c)
             caso('+ redondo e vermelho', c['redondo'] and c['redondo'][0] == c['redondo'][1] and c['redondo'][2] == 'rgb(217, 45, 58)', c['redondo'])
             cor = pa.evaluate(RGB + "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active'))")
@@ -117,13 +117,13 @@ def main():
 
             # ---------- 2. Financeiro | Atendimento pelo cabeçalho
             pa.evaluate("document.querySelector('#gl-cab .gl-ext-num [role=tab][data-n=\"1\"]').click()")
-            F.esperar(pa, "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active') || {}).textContent === 'Atendimento'", 6000); pa.wait_for_timeout(700)
+            F.esperar(pa, "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active > span') || {}).textContent === 'Atendimento'", 6000); pa.wait_for_timeout(700)
             cor2 = pa.evaluate(RGB + "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active'))")
             st = pa.evaluate("(() => { const p = document.querySelector('#gl-cab .gl-ext-num'), pol = p.querySelector('.gl-pil-pol').getBoundingClientRect(), a = p.querySelector('[role=tab].active').getBoundingClientRect(); return { sobre: Math.abs(pol.left - a.left) < 4, cor: p.dataset.cor, sub: document.getElementById('gl-cab-sub').textContent }; })()")
             caso('Atendimento aceso em verde, fundo desliza, embaixo do título "ainda no Digisac"', cor2[1] > cor2[0] + 40 and st == {'sobre': True, 'cor': 'verde', 'sub': 'Atendimento · ainda no Digisac'} and fs.evaluate("!document.getElementById('numeroFora').hidden"), [cor2, st])
             foto(pa, 'sac-02-atendimento', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 200})
             pa.evaluate("document.querySelector('#gl-cab .gl-ext-num [role=tab][data-n=\"0\"]').click()")
-            F.esperar(pa, "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active') || {}).textContent === 'Financeiro'", 6000); pa.wait_for_timeout(500)
+            F.esperar(pa, "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active > span') || {}).textContent === 'Financeiro'", 6000); pa.wait_for_timeout(500)
             caso('volta ao Financeiro: a caixa de conversas aparece', fs.evaluate("!document.getElementById('inbox').hidden"))
 
             # ---------- 3. menu ☰

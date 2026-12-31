@@ -1024,6 +1024,7 @@
       });
     }
     montarZona('esq', tb); montarZona('dir', wrap);
+    if (window.__fbMarcarFbsacTopo) window.__fbMarcarFbsacTopo();   // botão redesenhado: recoloca o número de conversas sem resposta
     // ordem: só quando difere do padrão (o padrão é a ordem em que o topo já aparece) e só no computador
     var usados = [];
     var ord = function (el, n) { if (!el) return; usados.push(el); if (el.dataset.vgOrd !== String(n)) { el.style.setProperty('order', String(n), 'important'); el.dataset.vgOrd = String(n); } };

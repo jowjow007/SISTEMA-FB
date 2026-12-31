@@ -267,7 +267,7 @@
     it.icoAcoes = c.icoAcoes || {};
     // sob = situação pequena embaixo do título; numeros = segunda pílula à direita; mais = botão redondo à direita; menu = itens do ☰
     if (c.sob) { var sb = d.querySelector(c.sob); if (sb && (sb.textContent || '').trim()) it.sob = { txt: sb.textContent.trim(), st: sb.getAttribute('data-st') || '' }; }
-    if (c.numeros) it.nums = todos(d, c.numeros).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b), cor: b.getAttribute('data-cor') || '' }; });
+    if (c.numeros) it.nums = todos(d, c.numeros).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b), cor: b.getAttribute('data-cor') || '', qtd: b.getAttribute('data-qtd') || '' }; });
     if (c.mais) { var mx = d.querySelector(c.mais); if (mx && liberado(mx)) it.mais = mx; }
     if (c.menu) it.menu = c.menu(d);
     return it;
@@ -291,7 +291,7 @@
   function sinal(it) {
     return JSON.stringify([it.pilula, it.compacta, it.estado, it.abas.map(function (a) { return [rotulo(a.el), a.ativo, !!a.sep]; }), it.acoes.map(function (a) { return [rotulo(a), a.className, !!a.disabled]; }),
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; }),
-      it.sob || 0, (it.nums || []).map(function (a) { return [rotulo(a.el), a.ativo, a.cor]; }), it.mais ? rotulo(it.mais) : 0, it.abas.map(function (a) { return !!a.soIcone; })]);
+      it.sob || 0, (it.nums || []).map(function (a) { return [rotulo(a.el), a.ativo, a.cor, a.qtd]; }), it.mais ? rotulo(it.mais) : 0, it.abas.map(function (a) { return !!a.soIcone; })]);
   }
   function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
   function desenhar(it, cx, st) {
@@ -333,7 +333,7 @@
       var nAt = (it.nums || []).filter(function (a) { return a.ativo; })[0];
       h += '<div class="gl-ext-dir">';
       if (it.nums && it.nums.length > 1) h += '<div class="gl-ext-abas gl-ext-pilula gl-ext-num" role="tablist" aria-label="Número do WhatsApp" data-cor="' + esc(nAt ? nAt.cor : '') + '"><span class="gl-pil-pol" aria-hidden="true"></span>' + it.nums.map(function (a, i) {
-        return '<button type="button" role="tab" data-n="' + i + '" data-cor="' + esc(a.cor) + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '" title="' + esc(a.el.getAttribute('title') || '') + '">' + icDoQuadro(a.el) + '<span>' + esc(rotulo(a.el)) + '</span></button>';
+        return '<button type="button" role="tab" data-n="' + i + '" data-cor="' + esc(a.cor) + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + '" title="' + esc(a.el.getAttribute('title') || '') + '">' + icDoQuadro(a.el) + '<span>' + esc(rotulo(a.el)) + '</span>' + (a.qtd ? '<b class="gl-num-qtd" title="' + esc(a.qtd) + (a.qtd === '1' ? ' conversa' : ' conversas') + ' sem resposta">' + esc(a.qtd) + '</b>' : '') + '</button>';
       }).join('') + '</div>';
       if (it.mais) h += '<button type="button" class="gl-ext-mais" data-m="1" title="' + esc(it.mais.getAttribute('title') || rotulo(it.mais)) + '" aria-label="' + esc(it.mais.getAttribute('aria-label') || rotulo(it.mais)) + '">' + IC('plus') + '</button>';
       h += '</div>';
