@@ -133,6 +133,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Scripts e estilos com versão no endereço (?v=12) (31/12/2026): saem da cópia guardada na hora e são conferidos no servidor em
+  // segundo plano. Versão nova = endereço novo = busca na rede, então a publicação continua entrando na primeira abertura;
+  // se alguém esquecer de trocar o ?v=, o arquivo novo aparece na abertura seguinte. Antes, tudo era baixado de novo toda vez.
+  if ((req.destination === 'script' || req.destination === 'style') && /^\?v=[\w.-]+$/.test(url.search)) {
+    const guardar = caches.open(CACHE_NAME).then((cache) => cache.match(req).then((cached) => {
+      const rede = fetch(new Request(req, { cache: 'no-cache' })).then((res) => {
+        if (!res || !res.ok) return res;
+        return cache.put(req, res.clone())
+          .then(() => (cached ? null : cache.keys(req, { ignoreSearch: true }).then((ks) => Promise.all(ks.filter((k) => k.url !== req.url).map((k) => cache.delete(k))))))
+          .catch(() => null).then(() => res);
+      });
+      return { cached, rede };
+    }));
+    event.waitUntil(guardar.then((x) => x.rede).catch(() => null));
+    event.respondWith(guardar.then((x) => x.cached || x.rede.catch((e) => caches.match(req, { ignoreSearch: true }).then((c) => { if (c) return c; throw e; }))));
+    return;
+  }
+
   event.respondWith(
     fetch(reqFresca)
       .then((res) => {
