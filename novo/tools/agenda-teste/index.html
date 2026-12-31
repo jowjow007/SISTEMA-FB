@@ -11,6 +11,7 @@
 <script src="../../firebase-config.js"></script>
 <script src="astrea-backup.js?v=4"></script>
 <script src="sobras-planilha.js?v=2"></script>
+<script src="clientes-processos.js?v=1"></script>
 <script src="revisao-cadastros.js?v=1"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
@@ -1811,6 +1812,7 @@ function renderProcessos(){
     return true; }).sort(function(x, y){ return rotuloCaso(x).localeCompare(rotuloCaso(y)); });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Processos e casos</h1><p class="subt">Processos judiciais (com número) e casos/consultivos, ligados aos clientes e à agenda.</p></div><div class="acoes">' +
     (ehAdmin() ? '<button class="ico-btn" id="k-csv" title="Baixar planilha de todos os processos e casos, com os clientes de cada um">' + ic('baixar', 19, 2.4) + '</button>' : '') +
+    (MEU_ROLE === 'admin' ? '<button class="btn sec mini" id="k-fix" title="Corrigir quem está como cliente nos processos, por uma lista conferida">Corrigir clientes</button>' : '') +
     '<button class="ico-btn prim" id="k-novo" title="Novo processo ou caso"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
     '<div class="filtros"><button class="dd" id="k-tipo">' + ({todos:'Processos e casos', processo:'Só processos', caso:'Só casos'})[F_PROC.tipo] + ' <i class="car"></i></button>' +
       '<button class="dd" id="k-status">' + ({ativo:'Ativos', arquivado:'Arquivados', todos:'Ativos e arquivados'})[F_PROC.status] + ' <i class="car"></i></button>' +
@@ -1827,6 +1829,7 @@ function renderProcessos(){
       : '<div class="vazio">Nenhum processo ou caso encontrado.</div>') + maisHtml('proc', lista.length) + '</div>'; ligarMais($('#pag'));
   $('#k-novo').onclick = function(){ formCaso(null); };
   if ($('#k-csv')) $('#k-csv').onclick = baixarCasosCsv;
+  if ($('#k-fix')) $('#k-fix').onclick = corrigirClientes;
   $('#k-tipo').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Processos e casos'], ['processo', 'Só processos'], ['caso', 'Só casos']], F_PROC.tipo, function(v){ F_PROC.tipo = v; render(); }); };
   $('#k-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['ativo', 'Ativos'], ['arquivado', 'Arquivados'], ['todos', 'Ativos e arquivados']], F_PROC.status, function(v){ F_PROC.status = v; render(); }); };
   $('#k-resp').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Todos os responsáveis'], ['meu', 'Minha responsabilidade'], '-'].concat(USUARIOS.map(function(u){ return [u.id, u.nome]; })).concat(DESLIG.length ? ['-'].concat(DESLIG.map(function(d){ return [d.id, esc(d.nome) + ' <span class="sutil">(já saiu)</span>']; })) : []), F_PROC.resp, function(v){ F_PROC.resp = v; render(); }); };
@@ -1845,6 +1848,84 @@ function baixarCasosCsv(){
   var u = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'})), l = document.createElement('a');
   l.href = u; l.download = 'processos-conferencia-' + HOJE + '.csv'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000);
   toast('Planilha com ' + lista.length + ' processo(s) e caso(s) baixada.');
+}
+// v456: corrige os clientes dos processos por uma lista conferida (regra em clientes-processos.js). Só muda o campo de clientes;
+// cada processo guarda em "clientesFix" como estava, para o Desfazer. Nenhum cadastro é apagado.
+function corrigirClientes(){
+  if (MEU_ROLE !== 'admin') return;
+  var f = modal('<div class="m-topo"><h2>Corrigir clientes dos processos</h2><div class="m-icos"><button id="cp-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso" style="line-height:1.6;">Escolha a <b>lista de correção</b> (.csv). Antes de gravar, você vê aqui quem <b>sai</b> e quem <b>entra</b> em cada processo. ' +
+    'Só muda quem está como cliente: nenhum cadastro, arquivo ou atividade é apagado, e dá para desfazer.</p>' +
+    '<div style="margin-top:12px;"><input type="file" id="cp-arq" accept=".csv"></div>' +
+    '<div class="aviso" id="cp-st" style="margin-top:10px;line-height:1.6;"></div><div id="cp-pg"></div><div id="cp-res"></div>' +
+    '<div class="form-acoes"><button class="btn sec" id="cp-desf" style="display:none;margin-right:auto;">Desfazer</button><button class="btn sec" id="cp-c">Fechar</button><button class="btn" id="cp-ok" disabled>Corrigir</button></div>', 'neutro largo');
+  var st = $('#cp-st', f), ok = $('#cp-ok', f), R = null, sel = {}, gravando = false, ver = {}, vez = 0;
+  function n(x){ return x.toLocaleString('pt-BR'); }
+  function nomes(l){ return l.map(function(id){ var c = cliente(id); return esc(c ? c.nome : '?'); }).join(', '); }
+  function nada(){ return firebase.firestore.FieldValue.delete(); }
+  $('#cp-x', f).onclick = $('#cp-c', f).onclick = function(){ if (gravando && !confirm('Ainda está gravando. Fechar mesmo assim?')) return; f.remove(); };
+  function corrigidos(){ return D.casos.filter(function(k){ return k.clientesFix; }); }
+  function botaoDesfazer(){ var q = corrigidos().length; $('#cp-desf', f).style.display = q ? '' : 'none'; $('#cp-desf', f).textContent = 'Desfazer a correção (' + n(q) + ')'; }
+  function cab(k, l){ return '<b>' + esc((k && codCaso(k)) || (l && l.cod) || '') + '</b> ' + esc((k && k.titulo) || (l && l.titulo) || ''); }
+  function bloco(ch, tit, itens, linha){
+    if (!itens.length) return ''; var v = ver[ch] || 100;
+    return '<div style="margin-top:16px;"><b>' + tit + ' — ' + n(itens.length) + '</b><div class="mini-lista">' + itens.slice(0, v).map(linha).join('') + '</div>' +
+      (itens.length > v ? '<button class="btn mini sec" data-cp-mais="' + ch + '" style="margin-top:6px;">Mostrar mais ' + n(Math.min(100, itens.length - v)) + ' de ' + n(itens.length - v) + '</button>' : '') + '</div>'; }
+  function botao(){ var q = R ? R.mudar.filter(function(x){ return sel[x.k.id]; }).length : 0; ok.textContent = q ? 'Corrigir ' + n(q) + (q > 1 ? ' processos' : ' processo') : 'Corrigir'; ok.disabled = !q || gravando; }
+  function desenhar(){
+    $('#cp-res', f).innerHTML = bloco('m', 'Vão mudar', R.mudar, function(x){
+        return '<label class="item" style="display:flex;gap:10px;align-items:flex-start;"><input type="checkbox" class="ck" data-cp="' + esc(x.k.id) + '"' + (sel[x.k.id] ? ' checked' : '') + ' style="margin-top:3px;"><span style="line-height:1.55;">' + cab(x.k) +
+          (x.tirar.length ? '<br><span class="vermelho">Sai:</span> ' + nomes(x.tirar) : '') + (x.incluir.length ? '<br><span style="color:#2e7d32;">Entra:</span> ' + nomes(x.incluir) : '') + '<br><span class="sutil">Fica: ' + nomes(x.depois) + '</span></span></label>'; }) +
+      bloco('f', 'Ficam como estão', R.fora, function(x){ return '<div class="item"><span style="line-height:1.55;">' + cab(x.k, x.l) + '<br><span class="sutil">Motivo: ' + esc(x.motivo) + '</span></span></div>'; });
+    $$('[data-cp]', f).forEach(function(c){ c.onchange = function(){ sel[c.getAttribute('data-cp')] = c.checked; botao(); }; });
+    $$('[data-cp-mais]', f).forEach(function(b){ b.onclick = function(){ var ch = b.getAttribute('data-cp-mais'); ver[ch] = (ver[ch] || 100) + 100; desenhar(); }; });
+    botao();
+  }
+  // quem sai e tem arquivos guardados dentro do processo: o processo fica de fora, senão a pasta sumiria da ficha dele
+  function conferirArquivos(vz){
+    var fila = []; R.mudar.forEach(function(x){ x.tirar.forEach(function(c){ fila.push([x, c]); }); });
+    var i = 0, feitos = 0, pg = barraProgresso($('#cp-pg', f), 'Só leitura: nada está sendo mudado.');
+    function um(){ if (i >= fila.length || vz !== vez || !f.isConnected) return Promise.resolve(); var p = fila[i++];
+      return db.collection('arquivos').where('casoId', '==', p[0].k.id).where('clienteId', '==', p[1]).limit(1).get({source:'server'}).then(function(s){
+        if (!s.empty) p[0].temArq = true; feitos++; pg.set(feitos, fila.length, 'Conferindo os arquivos: ' + n(feitos) + ' de ' + n(fila.length)); return um(); }); }
+    var ps = []; for (var j = 0; j < 12; j++) ps.push(um());
+    return Promise.all(ps).then(function(){ pg.fim(); }, function(e){ pg.fim(); throw e; });
+  }
+  $('#cp-arq', f).onchange = function(){
+    var a = this.files[0], vz = ++vez; if (!a || gravando) return; R = null; ver = {}; sel = {}; $('#cp-res', f).innerHTML = ''; botao(); st.textContent = 'Lendo a lista…';
+    a.text().then(function(t){
+      R = ClientesProcessos.preparar(ClientesProcessos.ler(t), {caso:function(id){ return achar('casos', id); }, cliente:cliente});
+      return conferirArquivos(vz);
+    }).then(function(){ if (vz !== vez) return;
+      R.mudar.filter(function(x){ return x.temArq; }).forEach(function(x){ R.fora.push({k:x.k, motivo:'há arquivos deste processo guardados na pasta de quem sairia'}); });
+      R.mudar = R.mudar.filter(function(x){ return !x.temArq; }); R.mudar.forEach(function(x){ sel[x.k.id] = true; });
+      st.innerHTML = '<b>Confira antes de corrigir.</b> Vão mudar: ' + n(R.mudar.length) + ' · já estão certos: ' + n(R.prontas.length) + ' · ficam como estão: ' + n(R.fora.length) + '. Nada foi gravado ainda.';
+      desenhar(); }).catch(function(e){ if (vz !== vez) return; R = null; botao(); st.textContent = 'Não foi possível ler a lista: ' + e.message; });
+  };
+  function gravarPartes(ops, rot){
+    gravando = true; ok.disabled = true; $('#cp-desf', f).disabled = true; $('#cp-arq', f).disabled = true;
+    var pg = barraProgresso($('#cp-pg', f), 'Não feche esta janela.');
+    return Promise.resolve(gravarAosPoucos(ops, function(a, b){ pg.set(a, b, rot + ': ' + n(a) + ' de ' + n(b)); })).then(function(r){
+      gravando = false; pg.fim(); $('#cp-desf', f).disabled = false; $('#cp-arq', f).disabled = false; $('#cp-arq', f).value = ''; R = null; sel = {}; $('#cp-res', f).innerHTML = ''; botao(); return r; });
+  }
+  ok.onclick = function(){
+    if (!R || gravando) return;
+    // confere de novo com o que está na tela agora: alguém pode ter mexido durante a conferência
+    var ls = R.mudar.filter(function(x){ var k = achar('casos', x.k.id); return sel[x.k.id] && k && JSON.stringify(k.clientes || []) === JSON.stringify(x.antes); }); if (!ls.length) return;
+    if (!confirm('Corrigir os clientes de ' + n(ls.length) + ' processo(s)? Dá para desfazer depois.')) return;
+    var quando = agora();
+    gravarPartes(ls.map(function(x){ var ant = achar('casos', x.k.id).clientesFix;
+      return ['merge', COLS.casos, x.k.id, {clientes:x.depois, clientesFix:{antes:ant && ClientesProcessos.podeVoltar(achar('casos', x.k.id)) ? ant.antes : x.antes, depois:x.depois, em:quando, por:EU}}]; }), 'Corrigindo').then(function(r){
+      st.innerHTML = r ? '<b>Pronto:</b> clientes corrigidos em ' + n(ls.length) + ' processo(s).' : '<b>Parte não foi gravada.</b> Escolha a mesma lista de novo: ela mostra só o que faltou.'; inval(); botaoDesfazer(); });
+  };
+  $('#cp-desf', f).onclick = function(){
+    var t = corrigidos(), ls = t.filter(ClientesProcessos.podeVoltar), out = t.length - ls.length; if (gravando) return;
+    if (!ls.length) { st.textContent = 'Nada para desfazer: os clientes destes processos já foram mudados depois da correção.'; return; }
+    if (!confirm('Voltar os clientes de ' + n(ls.length) + ' processo(s) como estavam antes da correção?' + (out ? ' Outros ' + n(out) + ' foram mudados depois e ficam como estão.' : ''))) return;
+    gravarPartes(ls.map(function(k){ return ['merge', COLS.casos, k.id, {clientes:k.clientesFix.antes, clientesFix:nada()}]; }), 'Desfazendo').then(function(r){
+      st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' processo(s) voltaram.' : '<b>Parte não foi gravada.</b> Clique em Desfazer de novo.'; inval(); botaoDesfazer(); });
+  };
+  botaoDesfazer();
 }
 var abaCaso = 'atividades';
 function abrirCaso(id, aba){
