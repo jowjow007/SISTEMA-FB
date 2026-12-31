@@ -301,8 +301,7 @@
   // 31/12/2026: FBJUR sempre abre nas Tarefas e o título da página é o mesmo em todas as abas dele
   var INICIO_DE = { 'agenda-teste': 'agenda' }, TITULO_DE = { 'agenda-teste': 'F&B-Jur' };
   var ehFbjur = function (r) { return /^fbjur/.test(norm(String(r || '')).replace(/[^a-z]/g, '')); };
-  // 3º campo = nome curto na barra (para caber ao lado do título); o título continua com o nome inteiro
-  // seções de cada ferramenta: todas aparecem à frente do título (ponte.js), esteja a seção na lateral ou não
+  // nomes das seções (3º campo = nome curto na barra, para caber ao lado do título; o título continua com o nome inteiro)
   var SECOES = {
     condominios: [['consultar', 'Condomínios Atendidos', 'Condomínios'], ['notificacao', 'Notificações'], ['relatorios', 'Relatórios Condominiais', 'Relatórios'], ['sessoes', 'Sessões de Julgamento', 'Sessões'], ['procedimentos', 'Procedimentos do Setor', 'Procedimentos']],
     gestao: [['colaboradores', 'Colaboradores'], ['holerites', 'Holerites'], ['compras', 'Compras'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas']]
@@ -311,14 +310,56 @@
     var pr = promovidos(f).filter(function (i) { return i.d === d; })[0], s = (SECOES[f] || []).filter(function (x) { return x[0] === d; })[0];
     return (pr && pr.rot) || (s ? s[1] : '');
   }
+  // 31/12/2026 (2ª versão): a barra à frente do título segue a LATERAL, não a ferramenta: mostra as páginas que estão na mesma
+  // área (ou no mesmo grupo, quando ele não tem áreas) da página aberta. Ex.: Peças e petições, Financeiro, Condomínios.
+  // Página sozinha na sua área e o grupo Relatórios não têm essa barra; o FBJUR usa a dele (as abas da própria ferramenta).
+  var MAX_GRUPO = 8;
+  function itemAtual(i) {   // { it, irmaos, grupo } da página aberta na organização em uso
+    if (!i || !i.f) return null;
+    var promo = promovidoDe(i.f, i.d); if (!promo && SO_PROMOVIDOS[i.f]) promo = promovidos(i.f)[0];
+    var r = null, eh = function (x) { return x.f === i.f && (promo ? x.d === promo.d : !x.d); };
+    MENU.forEach(function (g) {
+      var temArea = g.itens.some(function (x) { return x.area; });
+      g.itens.forEach(function (x) {
+        if (r) return;
+        if (x.area) { var y = x.itens.filter(eh)[0]; if (y) r = { it: y, irmaos: x.itens, grupo: g }; }
+        else if (eh(x)) r = { it: x, irmaos: temArea || g.itens.length > MAX_GRUPO ? [x] : g.itens, grupo: g };
+      });
+    });
+    return r;
+  }
+  function botaoLateral(it) {
+    var t = abaDaPasta(it.f), l = $('tabstrip-list'); if (!t || !l) return null;
+    return [].slice.call(l.querySelectorAll('.tab-btn')).filter(function (b) {
+      if (b.classList.contains('vg-oculto') || b.classList.contains('vg-fav-item') || b.style.display === 'none') return false;
+      return it.d ? b.classList.contains('vg-promo') && b.dataset.vgTab === t.id && b.dataset.vgDest === it.d : !b.classList.contains('vg-promo') && b.dataset.tabId === t.id;
+    })[0] || null;
+  }
   window.__fbSecoes = function () {
-    var i = infoAtual(); if (!i || !SECOES[i.f]) return null;
-    var base = String(i.d || '').split('.')[0];
-    return SECOES[i.f].filter(function (s) {   // página trocando (ex.: voltando de Sessões): vale a última resposta conhecida, para a seção não sumir da barra
-      var v = destinoLiberado(i.tabId, i.f, s[0]); return v === true || (v === null && S.disp[i.tabId + '|' + s[0]] === true); }).map(function (s) {
-      return { chave: i.f + '|' + s[0], rot: s[2] || rotSecao(i.f, s[0]), ativo: s[0] === base, abrir: function () { P().selectTab(i.tabId, { destino: s[0] }); } };
+    var a = itemAtual(infoAtual()); if (!a || a.grupo.id === 'relatorios' || norm(a.grupo.rot) === 'relatorios') return null;
+    if (a.irmaos.some(function (x) { return x.f === 'agenda-teste'; })) return null;
+    // a ferramenta recarregando (ex.: voltando de Sessões) ainda não respondeu: vale a última permissão conhecida, para a barra não sumir
+    var sabido = function (x) { var t = x.d ? abaDaPasta(x.f) : null; return !!t && destinoLiberado(t.id, x.f, x.d) === null && S.disp[t.id + '|' + x.d] === true; };
+    return a.irmaos.filter(function (x) { return x.f && (x === a.it || botaoLateral(x) || sabido(x)); }).map(function (x) {
+      var b = botaoLateral(x), nome = x.rot || (b ? b.innerText.trim() || b.title : '') || rotuloDestino(x.f, x.d), s = (SECOES[x.f] || []).filter(function (k) { return k[0] === x.d; })[0];
+      return { chave: x.f + '|' + (x.d || ''), rot: s && s[2] && nome === s[1] ? s[2] : nome, ativo: x === a.it, abrir: function () { var t = abaDaPasta(x.f); if (t) P().selectTab(t.id, { destino: x.d || '' }); } };
     });
   };
+  // página que é só um pedaço de outra ferramenta e mora em outro lugar da lateral (Relatórios da agenda, Relatório de Cobranças):
+  // aparece só ela, sem as abas da ferramenta de origem. Quem chegou pela barra do FBJUR continua com a barra dele.
+  var PELA_BARRA = '';
+  function soPagina(i) {
+    if (!i || !i.d || (i.f !== 'agenda-teste' && i.f !== 'documentos') || PELA_BARRA === i.f) return false;
+    var a = itemAtual(i); if (!a || a.it.d !== i.d) return false;
+    if (i.f === 'agenda-teste' && i.d !== 'relatorios') return false;
+    return !a.irmaos.some(function (x) { return x !== a.it && x.f === i.f; });
+  }
+  window.__fbSoPagina = function () { return !admCtx() && soPagina(infoAtual()); };
+  document.addEventListener('click', function (ev) {
+    var t = ev.target; if (!t || !t.closest) return;
+    if (t.closest('#gl-cab-ext [data-i], #gl-cab-ext2 [data-i]')) { var i = infoAtual(); PELA_BARRA = i && i.f === 'agenda-teste' && !soPagina(i) ? i.f : ''; }
+    else if (t.closest('#tabstrip')) PELA_BARRA = '';
+  }, true);
   // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
   window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); },
     // Administração › Organizar menu (organizar-menu.html): lê a organização em uso, grava a nova e mostra a tela de cada item
@@ -554,7 +595,7 @@
     MENU_PLANO.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
     if (!cat) cat = MENU_PLANO.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0] || MENU_PLANO[MENU_PLANO.length - 1];
     var rot = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
-    if (TITULO_DE[i.f]) rot = TITULO_DE[i.f];
+    if (TITULO_DE[i.f] && !soPagina(i)) rot = TITULO_DE[i.f];
     else if (i.d && !promovidoDe(i.f, i.d) && rotSecao(i.f, i.d.split('.')[0])) rot = rotSecao(i.f, i.d.split('.')[0]);   // seção que não está na lateral
     return { cat: cat ? cat.rot : '', rot: rot, det: det && det !== rot ? det : '', f: i.f, d: i.d, chave: promo ? i.f + '|' + promo.d : i.f };
   }

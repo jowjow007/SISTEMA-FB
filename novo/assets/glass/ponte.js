@@ -88,10 +88,11 @@
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
     'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
     'peticoes': { abas: ['body > header .view-tabs > button'], ocultar: 'body > header' },
-    // 31/12/2026: o Relatório de Cobranças também fica na barra (dá para ir e voltar dele sem usar a lateral)
+    // o Relatório de Cobranças só entra nesta barra quando não tem lugar próprio na lateral (hoje fica no Financeiro)
     'documentos': {
       abas: function (d) {
-        return todos(d, '#tipo-seg > button').filter(function (b) { return !b.disabled && !b.hidden && (b.dataset.tipo === 'cobrancas' || b.style.display !== 'none'); })
+        var mora = window.__fbMenuCfg && window.__fbMenuCfg.menu().some(function (g) { return g.itens.some(function (x) { return x.f === 'documentos' && x.d === 'cobrancas'; }); });
+        return todos(d, '#tipo-seg > button').filter(function (b) { return !b.disabled && !b.hidden && ((!mora && b.dataset.tipo === 'cobrancas') || b.style.display !== 'none'); })
           .map(function (b) { return { el: b, ativo: ativo(b) }; });
       },
       extras: [{ rot: 'Histórico', href: 'historico.html', icone: 'arrow-up-right' }],
@@ -138,7 +139,7 @@
       ocultar: '#subtabs-nav'
     },
     'sistemas': { abas: ['#subtabs-nav > button'], ocultar: '#subtabs-nav' },
-    'financeiro': { abas: ['#ptabs > button'], abas2: '#pchips > a', ocultar: '#ptabs, #pchips' },
+    'financeiro': { abas: ['#ptabs > button'], abas2: '#pchips > a', ocultar: '#ptabs' },
     'academia-teste': { abas: ['#side-nav > button'], acoes: '#btn-reset-demo', ocultar: '#sidebar' },
     'gestao': {
       abas: ['#subtabs-nav > button[data-subtab-id]', '.panel.active #cp-inner-nav > button'],
@@ -295,8 +296,9 @@
     it.acoes.forEach(function (a) { a.classList.add('gl-na-casca'); });
     if (c.estado) { var st = d.querySelector(c.estado); if (st) { it.estado = { txt: (st.textContent || '').trim(), st: st.getAttribute('data-st') || '', tit: st.getAttribute('title') || '' }; st.classList.add('gl-na-casca'); } }
     it.naLinha = !!c.naLinha; it.pilula = c.estilo === 'pilula'; it.compacta = !!c.compacta;
+    if (window.__fbSoPagina && window.__fbSoPagina()) { it.abas = []; it.soPagina = true; }
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
-    it.extras = c.extras || [];
+    it.extras = it.soPagina ? [] : c.extras || [];
     it.icoAcoes = c.icoAcoes || {};
     // sob = situação pequena embaixo do título; numeros = segunda pílula à direita; mais = botão redondo à direita; menu = itens do ☰
     if (c.sob) { var sb = d.querySelector(c.sob); if (sb && (sb.textContent || '').trim()) it.sob = { txt: sb.textContent.trim(), st: sb.getAttribute('data-st') || '' }; }
@@ -516,8 +518,11 @@
       desenhar(it, caixa2(), E2);
     } else {
       var l = secoes(), c2 = q && q.cfg && q.cfg.abas2, seg = null;
-      if (l.length > 1) { seg = it; it = lerSecoes(l, q); }
+      if (l.length > 1) {   // páginas da mesma área da lateral em cima; as abas da ferramenta embaixo (3º nível, se houver, fica na página)
+        seg = it; seg.naLinha = false; it = lerSecoes(l, q);
+      }
       else if (c2) { seg = vazio(); seg.ctx = q; seg.abas = todos(q.doc, c2).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b) }; }); if (seg.abas.length < 2) seg.abas = []; }
+      if (c2) todos(q.doc, c2).forEach(function (b) { if (b.parentElement) b.parentElement.classList.toggle('gl-na-casca', l.length <= 1); });
       desenhar(it);
       if (seg || $('gl-cab-ext2')) desenhar(seg || vazio(), caixa2(), E2);
     }

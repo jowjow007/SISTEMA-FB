@@ -58,6 +58,10 @@ def ate(pg, cond, ms=20000):
     except Exception: return False
 def clicar(pg, nome, linha=''):
     pg.evaluate("([n,l])=>{const b=[...document.querySelectorAll('#gl-cab-ext'+l+' [role=tab]')].find(x=>x.innerText.trim()===n);b.click()}", [nome, linha])
+def lateral(pg, pasta, d=''):   # clica no item da lateral, como a pessoa faz (espera a ferramenta liberar o item)
+    if d: js = "[...document.querySelectorAll('#vg-menu .vg-promo[data-vg-pasta=\"%s\"][data-vg-dest=\"%s\"]')].find(b=>b.style.display!=='none')" % (pasta, d)
+    else: js = "(()=>{const t=window.__fbPortal.abas().find(x=>(x.url||'').indexOf('tools/%s/')>=0);return document.querySelector('#vg-menu .tab-btn[data-tab-id=\"'+t.id+'\"]:not(.vg-oculto)')})()" % pasta
+    F.esperar(pg, '!!' + js, 60000); pg.evaluate('()=>{const b=' + js + ';b.click()}')
 def limpo(l): return [x.rstrip('*') for x in l]
 def testar(pg):
     # FBJUR
@@ -69,50 +73,63 @@ def testar(pg):
     caso('voltar ao FBJUR abre de novo nas Tarefas', ate(pg, "L.l1.includes('Tarefas*')"), pg.evaluate(LER))
     pg.evaluate("()=>document.querySelector('#vg-menu .vg-promo[data-vg-pasta=\"agenda-teste\"][data-vg-dest=\"processos\"]').click()")
     caso('item próprio da lateral (Todos os processos) continua indo para o lugar dele', ate(pg, "L.l1.includes('Processos e casos*')"), pg.evaluate(LER))
-    # Condomínios
-    recarregar(pg); ir(pg, 'condominios', 'consultar'); SEC = ['Condomínios', 'Notificações', 'Relatórios', 'Sessões', 'Procedimentos']
-    ok = ate(pg, "L.l1.length===5&&L.l1[0].endsWith('*')&&L.l2.length>=2"); r = pg.evaluate(LER)
-    caso('Condomínios mostra as 5 seções no topo e as abas da seção embaixo', ok and limpo(r['l1']) == SEC, r); foto(pg, '2_condominios')
-    TIT = {'Condomínios': 'Condomínios Atendidos', 'Relatórios': 'Relatórios Condominiais', 'Sessões': 'Sessões de Julgamento', 'Procedimentos': 'Procedimentos do Setor'}
-    for nome, l2 in (('Notificações', 4), ('Relatórios', 0), ('Sessões', -1), ('Procedimentos', 6), ('Notificações', 4), ('Condomínios', 2)):
-        clicar(pg, nome); ok = ate(pg, "L.l1.length===5&&L.l1.includes(%r)&&(%d<0||L.l2.length===%d)" % (nome + '*', l2, l2)); r = pg.evaluate(LER)
-        caso('Condomínios › ' + nome, ok and r['tit'] == TIT.get(nome, nome), r); foto(pg, '2_cond_' + nome[:6])
+    # Condomínios: só o que está no grupo da lateral (Relatórios mora em outro lugar)
+    recarregar(pg); lateral(pg, 'condominios', 'consultar'); SEC = ['Condomínios', 'Notificações', 'Sessões', 'Procedimentos']
+    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=2"); r = pg.evaluate(LER)
+    caso('Condomínios mostra as páginas do grupo no topo e as abas embaixo', ok and limpo(r['l1']) == SEC, r); foto(pg, '2_condominios')
+    TIT = {'Condomínios': 'Condomínios Atendidos', 'Sessões': 'Sessões de Julgamento', 'Procedimentos': 'Procedimentos do Setor'}
+    for nome, l2 in (('Notificações', 4), ('Sessões', -1), ('Procedimentos', 6), ('Condomínios', 2)):
+        clicar(pg, nome); ok = ate(pg, "L.l1.length===4&&L.tit===%r&&L.l1.includes(%r)&&(%d<0||L.l2.length===%d)" % (TIT.get(nome, nome), nome + '*', l2, l2)); r = pg.evaluate(LER)
+        caso('Condomínios › ' + nome, ok, r); foto(pg, '2_cond_' + nome[:6])
     clicar(pg, 'Notificações'); ate(pg, "L.l2.length===4"); clicar(pg, 'Notificações prontas', '2')
     caso('aba da linha de baixo abre (Notificações prontas)', ate(pg, "L.l2.includes('Notificações prontas*')"), pg.evaluate(LER))
-    # Gestão
-    recarregar(pg); ir(pg, 'gestao', 'compras'); ok = ate(pg, "L.l1.length>=4&&L.l1.includes('Compras*')&&L.l2.length===2"); r = pg.evaluate(LER); foto(pg, '3_gestao')
-    caso('Gestão mostra todos os módulos', ok and limpo(r['l1']) == ['Colaboradores', 'Holerites', 'Compras', 'Patrimônio', 'Senhas'], r)
-    for nome, l2 in (('Patrimônio', 0), ('Senhas', 2), ('Colaboradores', 0), ('Holerites', 0), ('Compras', 2)):
-        clicar(pg, nome); ok = ate(pg, "L.l1.includes(%r)&&L.l2.length===%d" % (nome + '*', l2)); r = pg.evaluate(LER); caso('Gestão › ' + nome, ok and r['tit'] == nome, r); foto(pg, '3_gestao_' + nome[:5])
+    lateral(pg, 'condominios', 'relatorios'); ok = ate(pg, "L.tit==='Relatórios Condominiais'&&!L.l1.length&&!L.l2.length"); caso('Relatórios Condominiais sem o menu de Condomínios', ok, pg.evaluate(LER)); foto(pg, '2_rel_condominiais')
+    # Relatórios da agenda: só o relatório; pela barra do FBJUR, a barra continua
+    lateral(pg, 'agenda-teste', 'relatorios'); ok = ate(pg, "L.tit==='Relatórios da agenda'&&!L.l1.length"); pg.wait_for_timeout(1500); r = pg.evaluate(LER)
+    caso('Relatórios da agenda sem o menu do FBJUR', ok and not r['l1'], r); foto(pg, '3_rel_agenda')
+    lateral(pg, 'agenda-teste', 'publicacoes'); ok = ate(pg, "L.l1.includes('Publicações*')&&L.tit==='F&B-Jur'"); clicar(pg, 'Relatórios')
+    caso('dentro do FBJUR, a aba Relatórios mantém o menu', ok and ate(pg, "L.l1.includes('Relatórios*')&&L.l1.length===5&&L.tit==='F&B-Jur'"), pg.evaluate(LER))
+    lateral(pg, 'agenda-teste', 'relatorios'); caso('de volta pela lateral: só o relatório', ate(pg, "L.tit==='Relatórios da agenda'&&!L.l1.length"), pg.evaluate(LER))
+    # Escritório: cada área mostra só as suas páginas
+    recarregar(pg)
+    for f, d, l1, l2 in (('gestao', 'compras', ['Compras*', 'Patrimônio'], 2), ('gestao', 'colaboradores', [], 0), ('gestao', 'senhas', ['Senhas*', 'Computadores', 'Segurança'], 2), ('monitor-pcs', '', ['Senhas', 'Computadores*', 'Segurança'], 0)):
+        ate(pg, "!!document.querySelector('#vg-menu .vg-promo[data-vg-pasta=gestao]')"); lateral(pg, f, d)
+        caso('Escritório › %s %s' % (f, d), ate(pg, "JSON.stringify(L.l1)===%r&&L.l2.length===%d" % (json.dumps(l1, ensure_ascii=False, separators=(',', ':')), l2)), pg.evaluate(LER)); foto(pg, '3_esc_' + (d or f))
 def testar2(pg):
     # Treinamentos, Sistemas, Documentos, Financeiro, Academia
-    recarregar(pg); ir(pg, 'treinamentos'); ok = ate(pg, "L.l1.length===4"); r = pg.evaluate(LER); caso('Treinamentos já mostra as 4 na tela de cartões', ok, r); foto(pg, '4_trein')
-    clicar(pg, 'Vídeos'); ok = ate(pg, "L.l1.includes('Vídeos*')"); clicar(pg, 'Documentos'); caso('Treinamentos troca de aba pelo topo', ok and ate(pg, "L.l1.includes('Documentos*')"), pg.evaluate(LER)); foto(pg, '4_trein2')
-    recarregar(pg); ir(pg, 'documentos'); ok = ate(pg, "L.l1.length>=8"); clicar(pg, 'Relatório de Cobranças'); ok2 = ate(pg, "L.l1.includes('Relatório de Cobranças*')&&L.l1.length>=8"); foto(pg, '5_docs')
-    clicar(pg, 'Recibo'); caso('Documentos vai e volta do Relatório de Cobranças', ok and ok2 and ate(pg, "L.l1.includes('Recibo*')"), pg.evaluate(LER))
-    recarregar(pg); ir(pg, 'sistemas'); ok = ate(pg, "L.l1.length===9"); clicar(pg, 'Contatos Úteis'); caso('Sistemas com as 9 no topo', ok and ate(pg, "L.l1.includes('Contatos Úteis*')"), pg.evaluate(LER)); foto(pg, '6_sistemas')
-    recarregar(pg); ir(pg, 'academia-teste'); pg.wait_for_timeout(3000); fr = quadro(pg, 'academia-teste')
-    fr.evaluate("()=>{const c=[...document.querySelectorAll('button,[data-uid],[data-id],.card')].find(x=>x.getClientRects().length&&/Administrador/i.test(x.innerText));if(c)c.click()}")
-    caso('Academia com as seções no topo', ate(pg, "L.l1.length>=8", 8000), pg.evaluate(LER)); foto(pg, '7_academia')
-    # o Financeiro não abre com a conta de teste: a barra dele (mesmas marcas de js/main.js) é posta na página só para conferir o topo
-    recarregar(pg); ir(pg, 'financeiro'); pg.wait_for_timeout(5000)
-    quadro(pg, 'financeiro').evaluate("""()=>{const n=document.createElement('div');n.innerHTML='<nav class="ptabs" id="ptabs">'+['Visão geral','Gestão do negócio','Movimentações e caixa'].map((x,i)=>'<button type="button" class="'+(i?'':'active')+'"><span>'+x+'</span></button>').join('')+'</nav><nav class="pchips" id="pchips"><a href="#/a" class="active">Um</a><a href="#/b">Dois</a></nav>';document.body.prepend(n);
-      n.querySelectorAll('button').forEach(b=>b.onclick=()=>{n.querySelectorAll('button').forEach(x=>x.className=x===b?'active':'')})}""")
-    ok = ate(pg, "L.l1.length===3&&L.l2.length===2", 25000); r = pg.evaluate(LER); foto(pg, '8_financeiro'); caso('Financeiro: áreas no topo', ok, r)
-    if ok and len(r['l1']) > 2:
-        clicar(pg, limpo(r['l1'])[2]); caso('Financeiro troca de área', ate(pg, "L.l1[2].endsWith('*')"), pg.evaluate(LER)); foto(pg, '8_financeiro2')
+    recarregar(pg); lateral(pg, 'redacao'); ok = ate(pg, "L.l1.length===2&&L.l1[0].endsWith('*')"); r = pg.evaluate(LER); foto(pg, '4_pecas')
+    clicar(pg, limpo(r['l1'])[1]); caso('Peças e petições: as duas páginas no topo e as abas do Formatador embaixo', ok and ate(pg, "L.l1.length===2&&L.l1[1].endsWith('*')&&L.l2.length>=4"), pg.evaluate(LER)); foto(pg, '4_pecas2')
+    clicar(pg, 'Formatar parecer', '2'); caso('aba do Formatador troca pela linha de baixo', ate(pg, "L.l2.includes('Formatar parecer*')"), pg.evaluate(LER))
+    lateral(pg, 'treinamentos'); ok = ate(pg, "L.l1.length>=4&&L.l2.length===4"); clicar(pg, 'Vídeos', '2'); caso('Treinamentos: páginas de Aprender em cima e as 4 abas embaixo', ok and ate(pg, "L.l2.includes('Vídeos*')"), pg.evaluate(LER)); foto(pg, '4_trein')
+    recarregar(pg); lateral(pg, 'documentos'); ok = ate(pg, "L.l1.length>=7&&!L.l1.some(x=>/Cobran/.test(x))"); clicar(pg, 'Recibo'); caso('Documentos: só os modelos (Cobranças mora no Financeiro)', ok and ate(pg, "L.l1.includes('Recibo*')"), pg.evaluate(LER)); foto(pg, '5_docs')
+    recarregar(pg); lateral(pg, 'sistemas'); ok = ate(pg, "L.l1.length===9"); clicar(pg, 'Contatos Úteis'); caso('Sistemas com as 9 no topo', ok and ate(pg, "L.l1.includes('Contatos Úteis*')"), pg.evaluate(LER)); foto(pg, '6_sistemas')
+def testar3(pg):
+    # Financeiro de verdade: a conta fictícia tem perfil de sócio e começa do zero
+    recarregar(pg); lateral(pg, 'financeiro'); fr = None
+    for _ in range(40):
+        fr = quadro(pg, 'financeiro')
+        if fr and fr.evaluate("!!document.querySelector('#empresa,#ptabs button')"): break
+        pg.wait_for_timeout(700)
+    if fr.evaluate("!!document.getElementById('empresa')"): fr.evaluate("()=>{document.getElementById('empresa').value='Empresa Fictícia';document.getElementById('f').requestSubmit()}")
+    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=3", 60000); r = pg.evaluate(LER); foto(pg, '8_financeiro'); caso('Financeiro (de verdade): páginas do grupo em cima e as áreas dele embaixo', ok, [r, fr.evaluate("document.body.innerText.slice(0,300)")])
+    if ok:
+        print('   áreas:', r['l2']); clicar(pg, limpo(r['l2'])[1], '2'); caso('Financeiro troca de área', ate(pg, "L.l2[1].endsWith('*')"), pg.evaluate(LER))
+        caso('as telas da área continuam na página do Financeiro', fr.evaluate("(()=>{const n=document.getElementById('pchips');return !!n&&!n.classList.contains('gl-na-casca')&&n.getClientRects().length>0&&n.children.length>0})()")); foto(pg, '8_financeiro2')
+        lateral(pg, 'documentos', 'cobrancas'); caso('Relatório de Cobranças: menu do Financeiro, sem os modelos de documento', ate(pg, "L.tit==='Relatório de Cobranças'&&L.l1.length===4&&L.l1[1].endsWith('*')&&!L.l2.length"), pg.evaluate(LER)); foto(pg, '8_cobrancas')
 def celular(pg):
     pg.set_viewport_size({'width': 390, 'height': 844}); recarregar(pg); ir(pg, 'condominios', 'notificacao')
-    ok = ate(pg, "L.l1.length===5&&L.l2.length===4"); foto(pg, '9_celular'); sobra = pg.evaluate("document.documentElement.scrollWidth-innerWidth")
+    ok = ate(pg, "L.l1.length===4&&L.l2.length===4"); foto(pg, '9_celular'); sobra = pg.evaluate("document.documentElement.scrollWidth-innerWidth")
     caso('celular: barras completas e sem rolagem para o lado', ok and sobra <= 0, [sobra, pg.evaluate(LER)])
 if __name__ == '__main__':
     site = F.subir_site()
     with sync_playwright() as p:
         U, b, ctx, pg = abrir_portal(p)
+        adm = pg.evaluate("firebase.auth().currentUser.uid"); F.gravar('users/' + adm, dict(F.ler('users/' + adm) or {}, acesso='ativo')); F.gravar('financeiroAcesso/' + adm, {'nome': 'Admin Fictício', 'email': 'admin@exemplo.test', 'perfil': 'socio', 'ativo': True, 'empresas': ['*']})
         erros = []; pg.on('pageerror', lambda e: erros.append(str(e)[:200]))
         if os.environ.get('AUDITAR'): auditar(pg)
         else:
             if os.environ.get('PARTE', '1') == '1': testar(pg)
             if os.environ.get('PARTE', '2') == '2': testar2(pg); celular(pg)
+            if os.environ.get('PARTE', '3') == '3': pg.set_viewport_size({'width': 1536, 'height': 864}); testar3(pg)
             caso('sem erro de script', not erros, erros[:3]); print('%d/%d' % (sum(R), len(R)))
         b.close()
