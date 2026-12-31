@@ -310,6 +310,8 @@ function renderComposer(){
  const rep=detail?.reply||{canReply:false,reason:''};
  document.querySelector('.composer').classList.toggle('modo-nota',mode==='nota');
  $('modoMsg').classList.toggle('ativo',mode==='mensagem');$('modoNota').classList.toggle('ativo',mode==='nota');
+ // o botão diz por onde a resposta sai: era sempre "Mensagem WhatsApp", até no chat do site (31/12/2026)
+ const rot=detail?.conversation?'Mensagem '+SELO_CANAL[canalDe(detail.conversation)][1]:'Mensagem WhatsApp';if($('modoMsgRotulo').textContent!==rot)$('modoMsgRotulo').textContent=rot;
  $('btnRapidas').hidden=mode!=='mensagem';$('assinatura').hidden=mode!=='mensagem';
  $('assinaturaTexto').textContent=meta.sign?'Sai como "*'+firstName(me.name)+':* ..."':'Sai sem o seu nome';
  const t=$('assinaturaTroca');t.hidden=me.role!=='admin';t.textContent=meta.sign?'tirar o nome':'assinar com o nome';

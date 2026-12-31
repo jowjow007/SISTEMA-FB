@@ -73,6 +73,7 @@ def main():
                     fs.click('.cartao:has(.selo.%s)' % canal); pa.wait_for_timeout(1200)
                     m = moldura(pa, tema, canal); g = [fs.evaluate(FUNDO, x) for x in ('.mensagens', '.conv-topo')]
                     caso('%s: %s com a moldura em %s' % (tema, canal, cor), m[0], m)
+                    r = fs.evaluate("document.getElementById('modoMsg').textContent.trim()"); caso('%s: %s com o nome certo no botão da mensagem' % (tema, canal), r == {'site': 'Mensagem Site', 'instagram': 'Mensagem Instagram'}[canal], r)
                     if tema == 'claro': caso('claro: %s, fundos iguais aos do WhatsApp' % canal, g == fundos[:2], [g, fundos])
                     foto(pa, 'c2-%s-%s' % (canal, tema))
             def icones(tema):
