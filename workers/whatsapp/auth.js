@@ -37,16 +37,20 @@ export async function authorize(request,env) {
     const jwk=cachedKeys.keys.find(k=>k.kid===header.kid);if(!jwk)return null;
     const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
     if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(s),new TextEncoder().encode(h+'.'+p)))return null;
-    const r=await fetch(FS(project)+'users/'+encodeURIComponent(claim.sub),{headers:{Authorization:'Bearer '+token}});
+    // Cadastro, abas e acesso são conferidos em todo pedido, mas lidos ao mesmo tempo (31/12/2026): menos espera, mesma trava.
+    const [r,abas,linha]=await Promise.all([
+      fetch(FS(project)+'users/'+encodeURIComponent(claim.sub),{headers:{Authorization:'Bearer '+token}}),
+      portal&&tabCache.ids&&tabCache.project===project&&tabCache.until>Date.now()?tabCache.ids:null,
+      portal?env.DB.prepare('SELECT role,active FROM wa_access WHERE uid=?').bind(claim.sub).first():null]);
     if(!r.ok)return null;
     const f=(await r.json()).fields||{}, role=f.role?.stringValue;
     if(f.acesso?.stringValue!=='ativo'||!['admin','gestor','membro'].includes(role))return null;
     const tabs=(f.tabs?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>typeof v==='string');
     let access;
     if(portal){
-      if(role!=='admin'){const ids=await portalTabIds(project,token);if(!ids||!tabs.some(t=>ids.includes(t)))return null;}
+      if(role!=='admin'){const ids=abas||await portalTabIds(project,token);if(!ids||!tabs.some(t=>ids.includes(t)))return null;}
       // O papel no FB SAC acompanha o do portal; uma linha desligada à mão (active=0) continua barrando.
-      const want=portalRole(role), row=await env.DB.prepare('SELECT role,active FROM wa_access WHERE uid=?').bind(claim.sub).first();
+      const want=portalRole(role), row=linha;
       if(row&&row.active!==1)return null;
       if(!row||row.role!==want)await env.DB.prepare('INSERT INTO wa_access(uid,role,active) VALUES (?,?,1) ON CONFLICT(uid) DO UPDATE SET role=excluded.role WHERE active=1').bind(claim.sub,want).run();
       access={role:want};

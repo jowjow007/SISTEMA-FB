@@ -42,6 +42,9 @@ let labCases=[],labProviders=[],labEnabled=false,labGeneration=0,labBusy=false;
 let media=null,recorder=null,anexo=null,recording=false;
 // Conversa longa (ex.: histórico do celular antigo): 100 mensagens e "Ver mensagens anteriores".
 let limite=100,keepScroll=null,antigas=null,hist=null,ia=null,atend=null,editSector=null,msgs=null,corrigindo=null;
+// Mensagens que já aparecem na tela enquanto o servidor confirma (31/12/2026), por conversa; e a última cópia de cada conversa
+// aberta, para voltar nela sem "Carregando…". Só na memória desta página; saem ao trocar de conta.
+const saindo=new Map(),vistas=new Map();
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 
 function setStatus(msg,error=false){
@@ -230,9 +233,11 @@ async function select(id){
  avatar($('convAvatar'),c?.name||'',c);$('convNome').textContent=c?.name||'Carregando…';$('convSub').textContent='';$('convSelos').replaceChildren();
  $('mensagens').replaceChildren(el('div','lista-vazia','Carregando conversa…'));$('mensagens').dataset.conv='';
  renderList();sac?.select(id);
+ const vista=vistas.get(id);if(vista)renderThread(vista);
  try{await refreshThread();}catch(e){setStatus(e.message,true);}
 }
 function renderThread(data){
+ vistas.delete(data.conversation.id);vistas.set(data.conversation.id,data);if(vistas.size>30)vistas.delete(vistas.keys().next().value);
  detail=data;pintarCanal(data.conversation);const c=data.conversation,mine=c.assigned_uid===me.uid,other=!!c.assigned_uid&&!mine;
  avatar($('convAvatar'),c.name||c.phone,c);$('convNome').textContent=c.name||phoneBr(c.phone);
  const selos=[];if(c.client_id)selos.push(selo('verde','Cliente vinculado'));if(c.simulated)selos.push(selo('teste','Simulador','cel'));if(c.site)selos.push(selo('site','Chat do site','msg'));if(c.instagram)selos.push(selo('instagram','Instagram','msg'));$('convSelos').replaceChildren(...selos);
@@ -270,13 +275,15 @@ function renderTimeline(data){
  const lista=ant?[...ant.msgs.filter(m=>!recentes.has(m.id)),...data.messages]:data.messages;
  if(ant)data={...data,people:{...ant.people,...data.people}};
  const more=ant?ant.more:data.more;
- const all=[...lista.map(m=>({t:m.created_at,n:false,m})),...data.notes.map(m=>({t:m.created_at,n:true,m}))].sort((a,b)=>a.t-b.t);
+ const fila=(saindo.get(data.conversation.id)||[]).filter(m=>!recentes.has(m.id));
+ if(fila.length){saindo.set(data.conversation.id,fila);data={...data,people:{...data.people,[me.uid]:me.name}};}else saindo.delete(data.conversation.id);
+ const all=[...[...lista,...fila].map(m=>({t:m.created_at,n:false,m})),...data.notes.map(m=>({t:m.created_at,n:true,m}))].sort((a,b)=>a.t-b.t);
  const nodes=[];let lastDay='';
  for(const it of all){
   const day=new Date(it.t).toDateString();if(day!==lastDay){nodes.push(el('div','dia',dayLabel(it.t)));lastDay=day;}
   const m=it.m;
   if(it.n){const w=el('div','nota'),b=el('div','nota-caixa'),top=el('div','nota-topo'),l=el('span');l.append(icon('nota'),'Nota interna · '+(data.people[m.author_uid]||'Equipe')+' (não enviada ao cliente)');top.append(l,el('span','',clock(m.created_at)));b.append(top,el('p','',m.body));w.append(b);nodes.push(w);continue;}
-  const inn=m.direction==='in',old=m.status==='historico',bot=!inn&&m.author_uid==='ia',w=el('div','msg '+(inn?'entrada':'saida')+(m.status==='failed'?' falhou':'')+(old?' antiga':'')+(bot?' ia':'')+(m.hidden?' apagada':'')),b=el('div','bolha');
+  const inn=m.direction==='in',old=m.status==='historico',bot=!inn&&m.author_uid==='ia',w=el('div','msg '+(inn?'entrada':'saida')+(['failed','nao_enviada'].includes(m.status)?' falhou':'')+(old?' antiga':'')+(bot?' ia':'')+(m.hidden?' apagada':'')),b=el('div','bolha');
   if(!inn){const a=el('div','bolha-autor');a.append(icon(bot?'brilho':'pessoa'),old?'Celular antigo':data.people[m.author_uid]||(bot?'Assistente virtual':'Equipe'));b.append(a);}
   if(m.forwarded&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('encaminhar'),'Encaminhada');b.append(f);}
   if(m.corrects&&!m.hidden){const f=el('div','bolha-marca');f.append(icon('lapis'),'Correção de uma mensagem anterior');b.append(f);}
@@ -286,9 +293,10 @@ function renderTimeline(data){
   if(m.body){const tx=el('div','bolha-texto');tx.append(waText(m.body));b.append(tx);}
   const foot=el('div','bolha-pe');foot.append(el('span','',clock(m.created_at)));
   if(old)foot.append(el('span','','· celular antigo'));
-  else if(!inn){if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));foot.append(icon('lidas'));}}
+  else if(!inn){if(m.status==='nao_enviada')foot.append(el('span','erro','· Não enviada'));else if(m.status==='failed')foot.append(el('span','erro','· Não entregue'+(m.error_code?' · Meta '+m.error_code:'')));else if(m.status==='uncertain')foot.append(el('span','erro','· Entrega incerta — não reenvie sem conferir'));else{if(STATUS[m.status])foot.append(el('span','','· '+STATUS[m.status]));if(m.status!=='pending')foot.append(icon('lidas'));}}
   if(!inn&&m.status==='failed'&&m.error_code)b.append(el('div','bolha-erro',metaErro(m.error_code)));
-  b.append(foot);const mais=msgs.botao(m);if(mais)b.append(mais);w.append(b);nodes.push(w);
+  b.append(foot);if(m.status==='nao_enviada'){b.append(el('div','bolha-erro',m.motivo));const v=button('Voltar o texto para a caixa',()=>devolver(data.conversation.id,m));v.className='btn-borda pequeno';b.append(v);}
+  const mais=m.local?null:msgs.botao(m);if(mais)b.append(mais);w.append(b);nodes.push(w);
  }
  if(!all.length)nodes.push(el('div','lista-vazia','Nenhuma mensagem nesta conversa ainda.'));
  if(more){const b=button('Ver mensagens anteriores',()=>carregarAnteriores(data,b));b.className='mais-antigas';nodes.unshift(b);}
@@ -339,11 +347,11 @@ function renderDrawer(){
  }
  if(!ap.children.length)ap.append(el('p','muted pequeno',detail.canGenerate?'Nenhuma sugestão ainda.':'A IA ainda não está ligada neste ambiente.'));
 }
-async function mutate(action,body={},okMsg){
+async function mutate(action,body={},okMsg,semEsperar=false){
  if(busy||!selected)return false;const id=selected,old=epoch;busy=true;if(detail)renderComposer();
  try{const r=await api('/api/conversations/'+id+'/'+action,body);if(old===epoch&&okMsg)setStatus(okMsg);return r||{ok:true};}
  catch(e){if(old===epoch)setStatus(e.message,true);return false;}
- finally{busy=false;if(old===epoch)try{await refresh();}catch(e){setStatus(e.message,true);}}
+ finally{busy=false;if(old===epoch){const at=refresh().catch(e=>setStatus(e.message,true));if(!semEsperar)await at;}}
 }
 function resetMedia(){
  media?.clear();anexo=null;if($('arquivo'))$('arquivo').value='';
@@ -395,12 +403,45 @@ async function submit(){
  }
  if(!body||busy||!selected)return;
  if(mode==='mensagem'&&!detail?.reply?.canReply){setStatus(detail?.reply?.reason||'Não é possível responder agora.',true);return;}
- const id=selected,ver=selEpoch,original=$('body').value,nota=mode==='nota';
- const ok=nota?await mutate('notes',{body},'Nota interna salva.'):await mutate('messages',{body,requestId:crypto.randomUUID(),...(corrigindo?{corrige:corrigindo.id}:{})});
- if(ok&&!nota)setStatus(ok.state==='simulated'?'Resposta registrada no simulador (não sai do sistema).':ok.state==='site'?(corrigindo?'Correção enviada ao chat do site.':'Resposta enviada ao chat do site.'):ok.state==='instagram'?(corrigindo?'Correção enviada pelo Instagram.':'Resposta enviada pelo Instagram.'):corrigindo?'Correção enviada ao WhatsApp.':'Mensagem enviada ao WhatsApp.');
- if(ok&&!nota&&id===selected)pararCorrecao();
+ if(mode==='mensagem'){enviarTexto(body);return;}
+ const id=selected,ver=selEpoch,original=$('body').value;
+ const ok=await mutate('notes',{body},'Nota interna salva.',true);
  if(ok&&id===selected&&ver===selEpoch&&$('body').value===original){$('body').value='';autoGrow();renderBar();if(detail)renderComposer();}
 }
+// Resposta de texto (31/12/2026): a caixa limpa e a mensagem aparece na conversa na hora; o envio segue em segundo plano, uma de
+// cada vez por conversa (a ordem não muda). Se o servidor recusar, o texto volta para a caixa; nada é reenviado sozinho.
+const ENVIADA={simulated:'Resposta registrada no simulador (não sai do sistema).',site:'Resposta enviada ao chat do site.',instagram:'Resposta enviada pelo Instagram.'},CORRIGIDA={site:'Correção enviada ao chat do site.',instagram:'Correção enviada pelo Instagram.'};
+const envios=new Map();
+function redesenhar(id){if(detail?.conversation?.id===id&&selected===id)renderTimeline(detail);}
+function enviarTexto(body){
+ const id=selected,e=epoch,corr=corrigindo,requestId=crypto.randomUUID(),nome=detail.conversation.name||'este contato';
+ const m={id:'out-'+requestId,local:true,texto:body,direction:'out',kind:'text',status:'pending',author_uid:me.uid,corrects:corr?.id||null,created_at:Math.max(Date.now(),(detail.messages.at(-1)?.created_at||0)+1),body:(meta.sign?'*'+firstName(me.name)+':*\n':'')+(corr?'Correção: ':'')+body};
+ saindo.set(id,[...(saindo.get(id)||[]),m]);
+ $('body').value='';pararCorrecao();autoGrow();renderBar();renderComposer();redesenhar(id);$('mensagens').scrollTop=$('mensagens').scrollHeight;
+ const passo=(envios.get(id)||Promise.resolve()).then(async()=>{
+  if(e!==epoch)return;
+  try{
+   const r=await api('/api/conversations/'+id+'/messages',{body,requestId,...(corr?{corrige:corr.id}:{})});if(e!==epoch)return;
+   m.status='accepted';redesenhar(id);
+   setStatus(corr?CORRIGIDA[r.state]||'Correção enviada ao WhatsApp.':ENVIADA[r.state]||'Mensagem enviada ao WhatsApp.');
+  }catch(err){
+   if(e!==epoch)return;
+   // 422/503: o servidor registrou a mensagem com o resultado (recusada ou incerta) e ela aparece na conversa. Sem resposta: não dá para saber.
+   if(!err.status||[422,503].includes(err.status)||err.status>=500){m.status='uncertain';redesenhar(id);}
+   else{m.status='nao_enviada';m.motivo=err.message;if(selected===id&&!$('body').value.trim()&&mode==='mensagem'&&!corrigindo)devolver(id,m);else redesenhar(id);}
+   setStatus((selected===id?'':'Mensagem para '+nome+': ')+err.message,true);
+  }
+  if(e===epoch)refresh().catch(x=>setStatus(x.message,true));
+ });
+ envios.set(id,passo);passo.finally(()=>{if(envios.get(id)===passo)envios.delete(id);});
+}
+function devolver(id,m){
+ if(id!==selected)return;
+ if($('body').value.trim()){setStatus('A caixa já tem um texto. Envie ou apague antes de trazer este de volta.',true);return;}
+ const resto=(saindo.get(id)||[]).filter(x=>x!==m);if(resto.length)saindo.set(id,resto);else saindo.delete(id);
+ setMode('mensagem',false);$('body').value=m.texto;autoGrow();renderBar();renderComposer();redesenhar(id);$('body').focus();
+}
+window.addEventListener('beforeunload',ev=>{if(envios.size){ev.preventDefault();ev.returnValue='';}});
 function autoGrow(){const t=$('body');t.style.height='auto';t.style.height=Math.min(180,Math.max(44,t.scrollHeight+2))+'px';}
 
 // ---------- respostas rápidas (/atalho, Ctrl+/) ----------
@@ -558,7 +599,7 @@ function clear(){
  sac?.clear();msgs?.fechar();fotos.clear();
  labGeneration++;labCases=[];labProviders=[];labEnabled=false;labBusy=false;$('openLab').hidden=true;
  for(const d of document.querySelectorAll('dialog'))if(d.open)d.close();
- epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;antigas=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
+ saindo.clear();vistas.clear();epoch++;selEpoch++;selected=null;detail=null;limite=100;keepScroll=null;antigas=null;resetMedia();items=[];me=null;meta=null;quick=[];quickLoaded=false;view='abertas';sector='todos';
  for(const id of ['conversas','mensagens','details','approval','menuSetores','abas','setorAtivo'])$(id).replaceChildren();$('setorAtivo').hidden=true;$('miTestar').hidden=true;
  $('conv').hidden=true;$('vazio').hidden=false;$('gaveta').hidden=true;$('novoSetor').hidden=true;$('body').value='';$('busca').value='';
  $('app').hidden=true;$('login').hidden=false;
@@ -572,11 +613,13 @@ async function refresh(){
  if(!me)return;if(polling){denovo=true;return;}polling=true;denovo=false;const e=epoch,num=numero;
  try{
   const q=new URLSearchParams({q:$('busca').value.trim().slice(0,100),tag:$('tagFilter').value.slice(0,40),numero:num==='cobranca'?'financeiro':num});
+  // lista e conversa aberta são pedidas juntas (31/12/2026)
+  const conversa=refreshThread();conversa.catch(()=>{});
   const r=await api('/api/wa/list?'+q);if(e!==epoch||num!==numero)return;
   items=r.items;if(selected){const c=items.find(x=>x.id===selected);if(c)c.unread=0;}
-  renderAll();contarSemResposta();await refreshThread();
+  renderAll();contarSemResposta();await conversa;
  }catch(err){if(e===epoch&&err.status===403){clear();await firebase.signOut(auth);}throw err;}
- finally{polling=false;if(num!==numero&&denovo&&e===epoch)refresh().catch(x=>setStatus(x.message,true));}
+ finally{polling=false;if(denovo&&e===epoch)refresh().catch(x=>setStatus(x.message,true));}
 }
 // No portal a aba continua aberta, escondida, quando a pessoa vai para outra página: só atualiza quando está na tela.
 function naTela(){if(document.hidden)return false;try{const f=window.frameElement;return !f||getComputedStyle(f).visibility!=='hidden'&&f.getClientRects().length>0;}catch{return true;}}
@@ -744,7 +787,7 @@ async function start(){
     await sac.load();renderAll();await refresh();
    }catch(err){if(e===epoch){await firebase.signOut(auth);setStatus(err.message,true);}}
   });
-  setInterval(()=>{if(naTela()&&!busy&&!recording&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
+  setInterval(()=>{if(naTela()&&!busy&&!polling&&!recording&&me)refresh().catch(e=>setStatus(e.message,true));},5000);
  }catch{setStatus(window.FBSAC_PORTAL?'Não foi possível carregar o login do portal. Recarregue a página.':'Configure config.js no ambiente privado de homologação. A demonstração continua disponível.',true);$('loginForm').hidden=true;}
 }
 start();

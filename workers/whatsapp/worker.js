@@ -164,7 +164,7 @@ export default {
     if(p==='/api/atendimentos'||p==='/api/atendimentos/chamado'||p==='/api/agora'){if(p==='/api/agora')await touchPresence(db,u);const {status,value}=await protocolosApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/historico'||p.startsWith('/api/historico/')){const {status,value}=await historyApi(req,env,u,p);return respond(value,status);}
     if(p==='/api/wa/ia'){const {status,value}=await aiApi(req,env,u);return respond(value,status);}
-    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);if(p==='/api/wa/list'){await touchPresence(db,u);await numerarAbertos(db);}const {status,value}=await inboxApi(req,env,u);return respond(value,status);}
+    if(p.startsWith('/api/wa/')){if(p==='/api/wa/meta')await touchTeam(db,u);const [{status,value}]=await Promise.all([inboxApi(req,env,u),...(p==='/api/wa/list'?[touchPresence(db,u),numerarAbertos(db)]:[])]);return respond(value,status);}
     if(p==='/api/me'&&req.method==='GET'){await touchTeam(db,u);return respond({uid:u.uid,role:u.role,name:u.name,stage:env.STAGE||'development',sending:env.STAGE==='homologacao'&&env.META_SEND_ENABLED==='true'&&!!env.META_ACCESS_TOKEN,ai:env.STAGE==='homologacao'&&env.AI_DRAFT_ENABLED==='true'});}
     if(p==='/api/departments'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT id,name FROM wa_departments ORDER BY name').all()).results});
     if(p==='/api/inbox'&&req.method==='GET')return respond({items:(await stmt(db,'SELECT c.*,ct.name,ct.client_id FROM wa_conversations c JOIN wa_contacts ct ON ct.id=c.contact_id WHERE '+scope(u)+' ORDER BY c.updated_at DESC LIMIT 100',...scopeArgs(u)).all()).results});
@@ -232,17 +232,21 @@ export default {
       }
       // 100 most recent; "Ver mensagens anteriores" asks for more (up to 1000), e.g. the old phone's history.
       const limit=Math.min(1000,Math.max(100,parseInt(url.searchParams.get('limite'),10)||100));
-      const rows=(await stmt(db,`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored,
+      // Consultas independentes saem juntas (31/12/2026): cada ida e volta ao banco custa mais do que a consulta em si.
+      const lista=async(q,...a)=>(await stmt(db,q,...a).all()).results;
+      const [rows,notes,suggestions,chamado,foto,assigned,reply]=await Promise.all([
+        lista(`SELECT m.*,w.mime AS media_mime,w.size AS media_size,w.filename AS media_name,(w.message_id IS NOT NULL) AS media_stored,
         z.hidden_at,z.hidden_by,z.forwarded,z.corrects
-        FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id LEFT JOIN wa_msg_meta z ON z.message_id=m.id WHERE m.conversation_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,limit+1).all()).results;
+        FROM wa_messages m LEFT JOIN wa_media w ON w.message_id=m.id LEFT JOIN wa_msg_meta z ON z.message_id=m.id WHERE m.conversation_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT ?`,id,limit+1),
+        lista('SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id),
+        lista('SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id),
+        chamadoDe(db,c),stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first(),
+        c.assigned_uid?teamName(db,c.assigned_uid):null,replyState(db,env,u,c),markRead(db,u,id)]);
       const more=rows.length>limit,messages=rows.slice(0,limit).reverse().map(publicMessage);
-      const notes=(await stmt(db,'SELECT * FROM wa_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100',id).all()).results;
-      await markRead(db,u,id);
       const simulated=c.phone_number_id===SIMULATOR;
-      return respond({chamado:await chamadoDe(db,c),conversation:{...c,foto:(await stmt(db,'SELECT updated_at FROM wa_contact_photo WHERE contact_id=?',c.contact_id).first())?.updated_at||null,phone:shownPhone(c.phone_number_id,c.phone),simulated,site:c.phone_number_id===SITE,instagram:c.phone_number_id===INSTAGRAM,assigned_name:c.assigned_uid?await teamName(db,c.assigned_uid):null},messages,notes,
-        suggestions:(await stmt(db,'SELECT * FROM wa_suggestions WHERE conversation_id=? ORDER BY created_at DESC LIMIT 25',id).all()).results,
+      return respond({chamado,conversation:{...c,foto:foto?.updated_at||null,phone:shownPhone(c.phone_number_id,c.phone),simulated,site:c.phone_number_id===SITE,instagram:c.phone_number_id===INSTAGRAM,assigned_name:assigned},messages,notes,suggestions,
         people:await people(db,[...messages.map(x=>x.author_uid),...messages.map(x=>x.hidden?.by),...notes.map(x=>x.author_uid),c.assigned_uid]),
-        reply:await replyState(db,env,u,c),canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
+        reply,canSend:allowedTest(env,c),canGenerate:aiEnabled(env,c),more,limit});
     }
     if(req.method!=='POST')return respond({error:'Método não permitido'},405);
     const raw=await req.text();if(raw.length>20000)return respond({error:'Corpo grande demais'},413);let b;try{b=JSON.parse(raw);}catch{return respond({error:'JSON inválido'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return respond({error:'JSON inválido'},400);

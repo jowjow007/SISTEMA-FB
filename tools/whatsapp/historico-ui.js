@@ -86,7 +86,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
   }
   const queue=faltam.filter(id=>fileOf.get(id)?.f),semArquivo=faltam.length-queue.length;
   const totalBytes=queue.reduce((n,id)=>n+(fileOf.get(id).f.size||0),0);
-  let done=0,doneBytes=0,falhas=0;const motivos=[],andando=new Map(),subindo=()=>[...andando.values()].reduce((n,x)=>n+x,0);
+  let done=0,doneBytes=0,falhas=0,vazios=0;const motivos=[],andando=new Map(),subindo=()=>[...andando.values()].reduce((n,x)=>n+x,0);
   const tick=()=>{$('histBarra').value=0.15+(totalBytes?(doneBytes+subindo())/totalBytes:1)*0.85;
    show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+' · Arquivos: '+fmt(done)+' de '+fmt(queue.length)+' ('+mb(doneBytes+subindo())+' de '+mb(totalBytes)+')'+(falhas?' · '+fmt(falhas)+' com falha':''));};
   tick();
@@ -94,12 +94,12 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
    while(queue.length&&!stopping){
     const id=queue.shift(),info=fileOf.get(id),andou=n=>{andando.set(id,n);tick();};
     try{try{await sendFile(id,info,andou);}catch(e){if(stopping)throw e;andando.delete(id);await sendFile(id,info,andou);}}
-    catch(e){falhas++;motivos.push(mb(info.f.size)+': '+(e.name==='TimeoutError'?'demorou demais para subir':e.message));}
+    catch(e){falhas++;if(!info.f.size)vazios++;motivos.push(mb(info.f.size)+': '+(e.name==='TimeoutError'?'demorou demais para subir':e.message));}
     andando.delete(id);done++;doneBytes+=info.f.size||0;tick();
    }
   };
   await Promise.all(Array.from({length:PARALELO},worker));
-  return {parado:stopping,novas,totalMsgs,arquivos:done-falhas,falhas,semArquivo,motivos};
+  return {parado:stopping,novas,totalMsgs,arquivos:done-falhas,falhas,vazios,semArquivo,motivos};
  }
  async function start(fileList){
   if(running||!fileList?.length)return;
@@ -110,7 +110,7 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
    if(r.cancelado){show('Nada foi importado.');return;}
    if(r.parado)show('Parado. Rode de novo quando quiser: o que já entrou não se repete.');
    else show('Pronto. '+fmt(r.novas)+' mensagens novas no sistema (de '+fmt(r.totalMsgs)+' no backup) e '+fmt(r.arquivos)+' arquivos guardados.'
-    +(r.falhas?' '+fmt(r.falhas)+(r.falhas===1?' arquivo falhou':' arquivos falharam')+' ('+r.motivos.slice(0,3).join('; ')+'). Rode de novo para tentar outra vez.':'')
+    +(r.falhas?' '+fmt(r.falhas)+(r.falhas===1?' arquivo falhou':' arquivos falharam')+' ('+r.motivos.slice(0,3).join('; ')+'). '+(r.vazios===r.falhas?'Já estavam vazios no próprio celular: não adianta rodar de novo.':'Rode de novo para tentar outra vez.'):'')
     +(r.semArquivo?' '+fmt(r.semArquivo)+' arquivos não estavam na pasta escolhida.':''));
    if(!r.parado)$('histBarra').value=1;
    setStatus(r.parado?'Importação parada.':'Histórico do celular antigo importado.');

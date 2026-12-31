@@ -43,10 +43,7 @@ const QUICK_DEFAULTS=[
 let ready;
 export async function ensureInbox(db){
  if(ready===db)return;
- await ensureSac(db);
- await ensureMedia(db);
- await ensureHistory(db);
- await ensureActions(db);
+ await Promise.all([ensureSac(db),ensureMedia(db).then(()=>ensureHistory(db)),ensureActions(db)]);
  await db.batch([
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_team (uid TEXT PRIMARY KEY, name TEXT NOT NULL, custom INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)'),
   stmt(db,'CREATE TABLE IF NOT EXISTS wa_reads (uid TEXT NOT NULL, conversation_id TEXT NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY(uid,conversation_id))'),
@@ -81,8 +78,8 @@ export async function signing(db){
 }
 // "*Ana:*\n" antes do texto, como no Rito (só a mensagem que vai ao cliente).
 export async function signaturePrefix(db,u){
- if(!await signing(db))return '';
- const me=await stmt(db,'SELECT name FROM wa_team WHERE uid=?',u.uid).first();
+ const [assina,me]=await Promise.all([signing(db),stmt(db,'SELECT name FROM wa_team WHERE uid=?',u.uid).first()]);
+ if(!assina)return '';
  return '*'+firstName(me?.name||u.name)+':*\n';
 }
 export async function addNote(db,u,id,body){
