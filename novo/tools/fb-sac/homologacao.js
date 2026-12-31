@@ -108,9 +108,10 @@ const selo=(cls,label,ico)=>{const s=el('span','selo '+cls);if(ico)s.append(icon
 const open=c=>c.status!=='resolved';
 const dept=id=>meta?.departments.find(d=>d.id===id);
 
-// Cor de fundo por canal (31/12/2026): site azul, WhatsApp verde, Instagram rosa.
+// Moldura da página por canal (31/12/2026): WhatsApp verde, site azul, Instagram rosa. A moldura é do portal (o fundo do quadro);
+// sem conversa aberta, Financeiro e Atendimento são WhatsApp e Site/Instagram fica neutro.
 const canalDe=c=>c?.site?'site':c?.instagram?'instagram':'whats';
-function pintarCanal(c){for(const id of ['conv','gaveta']){if(c)$(id).dataset.canal=canalDe(c);else delete $(id).dataset.canal;}}
+function pintarCanal(c){try{const f=window.frameElement;if(!f)return;const k=c?canalDe(c):numero==='canais'?'':'whats';if(k)f.dataset.fbsacCanal=k;else delete f.dataset.fbsacCanal;document.documentElement.classList.toggle('com-moldura',!!k);}catch{/* fora do portal */}}
 
 // ---------- lista ----------
 function inSector(c){return sector==='todos'||c.department_id===sector;}
@@ -143,7 +144,7 @@ function renderTabs(){
 }
 function preview(c){const p=c.last_body||(c.last_kind&&c.last_kind!=='text'?'📎 '+(KIND[c.last_kind]||'Anexo'):'Sem mensagens');return p.replace(/\s+/g,' ');}
 function card(c){
- const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';b.dataset.canal=canalDe(c);
+ const b=el('button','cartao'+(c.id===selected?' sel':''));b.type='button';
  const av=el('span');avatar(av,c.name||c.phone,c);
  const body=el('div','cartao-corpo'),line=el('div','cartao-linha'),chips=el('div','cartao-selos');
  line.append(el('span','cartao-nome',c.name||phoneBr(c.phone)),el('span','cartao-hora',shortTime(c.last_at||c.updated_at)));
@@ -207,7 +208,7 @@ function renderNumero(){
  const fora=!numeroAberto(numero);
  $('numeroFora').hidden=!fora;$('inbox').hidden=fora;if(me&&meta)renderSectors();
  if(fora&&selected)deselect();
- numPolegar();if(meta)renderConnection();
+ numPolegar();if(!selected)pintarCanal(null);if(meta)renderConnection();
 }
 function trocarNumero(id){
  if(!NUMEROS.includes(id)||id===numero)return;
