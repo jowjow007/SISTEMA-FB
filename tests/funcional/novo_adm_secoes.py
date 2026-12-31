@@ -73,6 +73,10 @@ def main():
             pa.goto(F.BASE + '/novo/index.html'); F.esperar(pa, PRONTO, 30000); pa.wait_for_timeout(2500)
             try: F.fechar_lembrete_diretoria(pa, 2500)
             except Exception: pass
+            # o portal se recarrega sozinho quando o service worker assume a página: espera isso passar (31/12/2026)
+            navs = []; pa.on('framenavigated', lambda q: navs.append(q.url) if q == pa.main_frame else None)
+            F.esperar(pa, '!!(navigator.serviceWorker && navigator.serviceWorker.controller)', 15000); pa.wait_for_timeout(2500)
+            F.esperar(pa, PRONTO, 30000); pa.wait_for_timeout(2000); print('recarregou antes de começar:', len(navs)); navs.clear()
             # a Gestão confirma as senhas liberadas quando carrega (como no uso normal)
             pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').indexOf('tools/gestao/') >= 0); window.__fbPortal.selectTab(t.id); })()")
             GESTAO_OK = "(() => { const P = window.__fbPortal, t = P.abas().find(a => (a.url || '').indexOf('tools/gestao/') >= 0), f = t && P.quadroSeExistir(t.id); try { return !!(f && f.contentWindow.fbNav && f.contentWindow.fbNav.disponivel('senhas') === true); } catch (e) { return false; } })()"
@@ -89,6 +93,7 @@ def main():
             secoes = ['Senhas', 'Segurança', 'Computadores']
             try: F.esperar(pa, "(() => { const t = Array.from(document.querySelectorAll('#gl-cab-ext [role=tab]')).map(b => b.title); return %s.every(s => t.includes(s)); })()" % repr(secoes).replace("'", '"'), 20000)
             except Exception: pass
+            print('recarregou durante a espera:', len(navs))
             c = pa.evaluate(CAB)
             caso('Administração: a pílula tem as seções que levam a outra ferramenta', all(s in c['pil'] for s in secoes), c['pil'])
             caso('v430: Intimações, ZapSign, Integrações e sistemas e WhatsApp saíram da Administração', not any(x in c['pil'] for x in ['Intimações (DJEN)', 'Assinaturas (ZapSign)', 'Integrações e sistemas', 'WhatsApp']) and 'Cobrança e valor-hora' in c['pil'], c['pil'])
