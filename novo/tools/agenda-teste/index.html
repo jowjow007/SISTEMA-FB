@@ -1810,6 +1810,7 @@ function renderProcessos(){
     if (b && !casa(textoBuscaCaso(k) + ' ' + (k.area || ''), F_PROC.busca) && !(bd.length >= 4 && soDig(k.numero).indexOf(bd) >= 0)) return false;
     return true; }).sort(function(x, y){ return rotuloCaso(x).localeCompare(rotuloCaso(y)); });
   $('#pag').innerHTML = '<div class="topo"><div><h1>Processos e casos</h1><p class="subt">Processos judiciais (com número) e casos/consultivos, ligados aos clientes e à agenda.</p></div><div class="acoes">' +
+    (ehAdmin() ? '<button class="ico-btn" id="k-csv" title="Baixar planilha de todos os processos e casos, com os clientes de cada um">' + ic('baixar', 19, 2.4) + '</button>' : '') +
     '<button class="ico-btn prim" id="k-novo" title="Novo processo ou caso"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
     '<div class="filtros"><button class="dd" id="k-tipo">' + ({todos:'Processos e casos', processo:'Só processos', caso:'Só casos'})[F_PROC.tipo] + ' <i class="car"></i></button>' +
       '<button class="dd" id="k-status">' + ({ativo:'Ativos', arquivado:'Arquivados', todos:'Ativos e arquivados'})[F_PROC.status] + ' <i class="car"></i></button>' +
@@ -1825,11 +1826,25 @@ function renderProcessos(){
         '<span class="av" title="' + esc(usuario(k.responsavel).nome) + '">' + iniciais(k.responsavel) + '</span></div>'; }).join('')
       : '<div class="vazio">Nenhum processo ou caso encontrado.</div>') + maisHtml('proc', lista.length) + '</div>'; ligarMais($('#pag'));
   $('#k-novo').onclick = function(){ formCaso(null); };
+  if ($('#k-csv')) $('#k-csv').onclick = baixarCasosCsv;
   $('#k-tipo').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Processos e casos'], ['processo', 'Só processos'], ['caso', 'Só casos']], F_PROC.tipo, function(v){ F_PROC.tipo = v; render(); }); };
   $('#k-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['ativo', 'Ativos'], ['arquivado', 'Arquivados'], ['todos', 'Ativos e arquivados']], F_PROC.status, function(v){ F_PROC.status = v; render(); }); };
   $('#k-resp').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Todos os responsáveis'], ['meu', 'Minha responsabilidade'], '-'].concat(USUARIOS.map(function(u){ return [u.id, u.nome]; })).concat(DESLIG.length ? ['-'].concat(DESLIG.map(function(d){ return [d.id, esc(d.nome) + ' <span class="sutil">(já saiu)</span>']; })) : []), F_PROC.resp, function(v){ F_PROC.resp = v; render(); }); };
   var bi = $('#k-busca'); bi.oninput = function(){ F_PROC.busca = bi.value; var pos = bi.selectionStart; renderProcessos(); var n = $('#k-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-k]').forEach(function(r){ r.onclick = function(){ abrirCaso(r.getAttribute('data-k')); }; });
+}
+// v454: planilha com TODOS os processos e casos (não depende do filtro) e quem está como cliente em cada um, para comparar com o Astrea
+function baixarCasosCsv(){
+  var cab = ['Código', 'Tipo', 'Situação', 'Número', 'Título', 'Clientes', 'Códigos dos clientes', 'Astrea dos clientes', 'Ids dos clientes', 'Parte contrária', 'Contatos da parte contrária',
+    'Ids da parte contrária', 'Responsável', 'Criado em', 'Código no Astrea', 'Ids juntados', 'Id interno'];
+  function j(ids, fn){ return (ids || []).map(function(id){ var c = cliente(id); return c ? String(fn(c) || '-').replace(/\|/g, '/') : '?'; }).join(' | '); }
+  var lista = D.casos.slice().sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
+  var rows = lista.map(function(k){ return [codCaso(k), k.tipo, k.status, fmtCnj(k.numero) || k.numOutro, k.titulo, j(k.clientes, function(c){ return c.nome; }), j(k.clientes, codCli), j(k.clientes, function(c){ return c.astreaId; }),
+    (k.clientes || []).join(' | '), k.contraria, j(k.contrariaIds, function(c){ return c.nome; }), (k.contrariaIds || []).join(' | '), k.responsavel ? usuario(k.responsavel).nome : '', k.criadoEm, k.astreaId, (k.idsAntigos || []).join(' | '), k.id]; });
+  var csv = '\ufeff' + [cab].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? '' : v).replace(/\r?\n/g, ' '); return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
+  var u = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'})), l = document.createElement('a');
+  l.href = u; l.download = 'processos-conferencia-' + HOJE + '.csv'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000);
+  toast('Planilha com ' + lista.length + ' processo(s) e caso(s) baixada.');
 }
 var abaCaso = 'atividades';
 function abrirCaso(id, aba){

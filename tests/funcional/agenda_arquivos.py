@@ -87,6 +87,28 @@ with sync_playwright() as p:
     ok(len(lm) == 1 and lm[0].startswith('Cli-12;') and lm[0].split(';')[cab.index('Processos')] == '1' and lm[0].split(';')[cab.index('Id interno')] == 'c1', 'linha do cliente com código, processos e id', lm)
     ctx.close()
 
+    print('\n[v454: planilha dos processos na tela Processos do /novo/]')
+    F.gravar('agTeste_clientes/c2', {'nome': 'Banco Fictício; "Filial"', 'seq': 13, 'tipo': 'PJ', 'perfil': 'contato', 'astreaId': '6259000000000001', 'doc': '', 'fone': '', 'email': '', 'obs': '', 'criadoEm': '2026-01-02T10:00:00Z'})
+    F.gravar('agTeste_casos/k2', {'tipo': 'caso', 'seq': 6, 'titulo': 'Caso arquivado', 'clientes': ['c1', 'c2', 'sumiu'], 'contraria': '', 'numero': '', 'area': 'Cível', 'responsavel': U['ana'],
+        'status': 'arquivado', 'valor': '', 'obs': '', 'etiquetas': [], 'astreaId': '6259000000000009', 'criadoEm': '2026-01-04T10:00:00Z'})
+    F.gravar(f"users/{U['ana']}", dict(F.ler(f"users/{U['ana']}"), versaoNova=True))   # versão nova liberada para ela
+    for quem in ('ana', 'chefe'):
+        ctx, pg, t = agenda(quem)
+        t.goto(F.BASE + '/novo/tools/agenda-teste/index.html')
+        F.esperar(t, "window.__agenda && (__agenda.D().casos || []).some(k => k.id === 'k2') && (__agenda.D().clientes || []).some(c => c.id === 'c2')", 20000); t.wait_for_timeout(800)
+        t.click('#subnav [data-sub="processos"]'); F.esperar(t, "!!document.querySelector('#k-novo')", 10000)
+        if quem == 'ana':
+            ok(t.query_selector('#k-csv') is None, 'membro não vê o botão'); ctx.close(); continue
+        with t.expect_download() as dl:
+            t.click('#k-csv')
+        import csv as _csv
+        L = list(_csv.reader(open(dl.value.path(), encoding='utf-8-sig', newline=''), delimiter=';')); c = L[0]
+        ok(dl.value.suggested_filename.startswith('processos-conferencia-') and len(L) == 3 and all(len(l) == len(c) for l in L), 'baixa todos, inclusive o arquivado', L)
+        l1, l2 = dict(zip(c, L[1])), dict(zip(c, L[2]))
+        ok(l1['Código'] == 'Prc-5' and l1['Número'] == '5001234-56.2026.8.13.0702' and l1['Clientes'] == 'Maria Fictícia da Silva' and l1['Parte contrária'] == 'Banco Fictício' and l1['Id interno'] == 'k1', 'linha do processo certa', l1)
+        ok(l2['Clientes'] == 'Maria Fictícia da Silva | Banco Fictício; "Filial" | ?' and l2['Astrea dos clientes'] == '- | 6259000000000001 | ?' and l2['Ids dos clientes'] == 'c1 | c2 | sumiu' and l2['Código no Astrea'] == '6259000000000009', 'todos os clientes do caso, com os códigos', l2)
+        ctx.close()
+
     print('\n[Beto: membro sem a aba Arquivos]')
     ctx, pg, t = agenda('beto')
     t.evaluate("__agenda.abrirCaso('k1')")
