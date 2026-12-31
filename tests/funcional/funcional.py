@@ -25,7 +25,8 @@ AUTH = 'http://127.0.0.1:' + AUTH_PORTA
 FS_PORTA = os.environ.get('FS_PORTA', '8080')   # outra porta se a 8080 estiver ocupada (rodar com --config de firebase.json com a mesma porta)
 FS = 'http://127.0.0.1:' + FS_PORTA
 ST = 'http://127.0.0.1:9199'
-BASE = 'http://127.0.0.1:8765'
+PORTA_SITE = int(os.environ.get('SITE_PORTA', '8765'))
+BASE = f'http://127.0.0.1:{PORTA_SITE}'
 DOCS = f'{FS}/v1/projects/{PROJ}/databases/(default)/documents'
 DONO = {'Authorization': 'Bearer owner'}
 SENHA = 'senha-ficticia-123'
@@ -117,7 +118,7 @@ class Site(http.server.SimpleHTTPRequestHandler):
 
 def subir_site():
     socketserver.ThreadingTCPServer.allow_reuse_address = True
-    srv = socketserver.ThreadingTCPServer(('127.0.0.1', 8765), Site)
+    srv = socketserver.ThreadingTCPServer(('127.0.0.1', PORTA_SITE), Site)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
