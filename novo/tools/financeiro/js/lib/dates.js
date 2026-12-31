@@ -126,6 +126,8 @@ export function presetPeriod(preset, ref = today()) {
     case 'ano': return { inicio: iso(y, 1, 1), fim: iso(y, 12, 31), label: String(y) };
     case 'ult30': return { inicio: addDays(ref, -29), fim: ref, label: 'Últimos 30 dias' };
     case 'ult90': return { inicio: addDays(ref, -89), fim: ref, label: 'Últimos 90 dias' };
+    case 'ult3m': return { inicio: ymStart(ymAdd(cur, -2)), fim: ymEnd(cur), label: 'Últimos 3 meses' };
+    case 'ult6m': return { inicio: ymStart(ymAdd(cur, -5)), fim: ymEnd(cur), label: 'Últimos 6 meses' };
     case 'ult12m': return { inicio: ymStart(ymAdd(cur, -11)), fim: ymEnd(cur), label: 'Últimos 12 meses' };
     default: return { inicio: ymStart(cur), fim: ymEnd(cur), label: ymLabel(cur) };
   }

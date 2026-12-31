@@ -3,6 +3,9 @@
 // Agrupamento no padrão do Meu Dinheiro (visão geral, gestão do negócio, movimentações e caixa, metas,
 // relatórios, cadastros), com as áreas próprias do escritório (honorários, importações, administração).
 export const MENU = [
+  // Painel no padrão do Rito (31/12/2026): uma tela com indicadores, gráficos e a lista; abre por padrão.
+  { g: 'Painel', ic: 'wallet', itens: [
+    ['painel', 'Financeiro'], ['painel-contratos', 'Contratos e recebimentos'], ['painel-despesas', 'Despesas']] },
   { g: 'Visão geral', ic: 'dashboard', itens: [
     ['dashboard', 'Visão geral'], ['resumo', 'Resumo financeiro'], ['alertas', 'Pendências e alertas']] },
   { g: 'Gestão do negócio', ic: 'briefcase', itens: [
@@ -40,6 +43,7 @@ export const LABEL = Object.fromEntries(MENU.flatMap(g => g.itens.map(([id, l]) 
 
 // Rotas: id → [módulo, função exportada, parâmetros fixos]
 export const ROTAS = {
+  'painel': ['painel', 'painel'], 'painel-contratos': ['painel', 'painel', { sub: 'contratos' }], 'painel-despesas': ['painel', 'painel', { sub: 'despesas' }],
   'dashboard': ['dashboard', 'dashboard'], 'resumo': ['dashboard', 'resumo'], 'alertas': ['dashboard', 'alertasView'],
   'lancamentos': ['lancamentos', 'lista', {}], 'nova-receita': ['lancamentos', 'lista', { novo: 'receita' }], 'nova-despesa': ['lancamentos', 'lista', { novo: 'despesa' }],
   'a-pagar': ['lancamentos', 'lista', { natureza: 'pagar', situacao: 'aberto' }], 'a-receber': ['lancamentos', 'lista', { natureza: 'receber', situacao: 'aberto' }],
@@ -75,6 +79,7 @@ for (const r of ['rel-receitas', 'rel-despesas', 'rel-categorias', 'rel-clientes
 ROTAS['rel'] = ['relatorios', 'relatorio', {}];
 
 export const MODULOS = {
+  painel: () => import('./views/painel.js'),
   dashboard: () => import('./views/dashboard.js'), lancamentos: () => import('./views/lancamentos.js'), contas: () => import('./views/contas.js'),
   conciliacao: () => import('./views/conciliacao.js'), honorarios: () => import('./views/honorarios.js'), importacao: () => import('./views/importacao.js'),
   gestao: () => import('./views/gestao.js'), metas: () => import('./views/metas.js'), relatorios: () => import('./views/relatorios.js'),

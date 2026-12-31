@@ -153,7 +153,7 @@ async function entrar(u) {
 }
 
 // ---------------- Shell (sub-abas no padrão do Portal) ----------------
-function rotaDoHash() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard'; }
+function rotaDoHash() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'painel'; }
 function grupoDe(id) { return LABEL[id]?.grupo || MENU.find(g => g.itens.some(([i]) => i === id))?.g || MENU[0].g; }
 function ultimaDoGrupo(g) { try { return JSON.parse(sessionStorage.getItem('ffb-ultima-grupo') || '{}')[g] || null; } catch (e) { return null; } }
 function lembrarDoGrupo(g, id) {
@@ -227,6 +227,8 @@ function atualizarPeriodoLabel() {
   const el = document.getElementById('m-lbl');
   if (el) el.textContent = periodLabel(app.periodo.inicio, app.periodo.fim);
 }
+/** Usado pelo Painel (botões Este mês / 3 / 6 / 12 meses): o período é um só para todas as telas. */
+app.definirPeriodo = (p) => { app.periodo = p; salvarPeriodo(); atualizarPeriodoLabel(); renderRota(true); };
 function moverMes(n) {
   const p = app.periodo;
   if (p.inicio.endsWith('-01') && p.fim === ymEnd(ym(p.inicio))) {
@@ -259,7 +261,7 @@ function escolherPeriodo() {
 async function renderRota(manterScroll = false) {
   const hash = location.hash.replace(/^#\/?/, '');
   const [id0, qs] = hash.split('?');
-  const id = id0 || 'dashboard';
+  const id = id0 || 'painel';
   const def = ROTAS[id];
   const view = document.getElementById('view');
   if (!view) return;
@@ -268,6 +270,8 @@ async function renderRota(manterScroll = false) {
   document.getElementById('crumb').textContent = info.grupo + (db.getContext().consolidado ? ' · Consolidado' : ` · ${db.get('empresas', db.getContext().empresaId)?.nome || ''}`);
   document.title = `${info.label} — Financeiro`;
   if (rotaAtual !== hash) renderMenu();
+  // No Painel (padrão do Rito) o título fica na própria tela, com o período e o botão Novo.
+  document.getElementById('shell')?.classList.toggle('rf-modo', def?.[0] === 'painel');
   const scroll = window.scrollY;
   const mesmaRota = rotaAtual === hash;
   rotaAtual = hash;
