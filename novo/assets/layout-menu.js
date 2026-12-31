@@ -1374,7 +1374,7 @@
     }
   }
   // mostra os itens promovidos já confirmados e esconde categorias vazias
-  var tentativas = 0;
+  var tentativas = 0, tDisp = 0;   // um relógio só: chamadas repetidas não gastam as tentativas (ferramenta lenta ficava escondida)
   function atualizarDisponiveis() {
     var lista = $('tabstrip-list'); if (!lista) return;
     var pendente = false;
@@ -1386,7 +1386,7 @@
     esconderVazios(lista);
     desenharFavoritos();
     aplicarTopo();
-    if (pendente && tentativas++ < 120) setTimeout(atualizarDisponiveis, 1000);
+    clearTimeout(tDisp); if (pendente && tentativas++ < 120) tDisp = setTimeout(atualizarDisponiveis, 1000);
   }
 
   var NO_COMPUTADOR = window.matchMedia('(min-width:861px)');

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Menu superior do /novo/ (31/12/2026): toda aba com sub-abas mostra TODAS elas à frente do título. Dados fictícios (emulador)."""
-import importlib.util, json, os, sys
+import faulthandler, importlib.util, json, os, sys
+if os.environ.get('ONDE'): faulthandler.dump_traceback_later(int(os.environ['ONDE']), repeat=True)   # mostra onde o teste está parado
 T = os.path.dirname(os.path.abspath(__file__))
 def carregar(n, f):
     s = importlib.util.spec_from_file_location(n, os.path.join(T, f)); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
@@ -104,17 +105,19 @@ def testar2(pg):
     recarregar(pg); lateral(pg, 'documentos'); ok = ate(pg, "L.l1.length>=7&&!L.l1.some(x=>/Cobran/.test(x))"); clicar(pg, 'Recibo'); caso('Documentos: só os modelos (Cobranças mora no Financeiro)', ok and ate(pg, "L.l1.includes('Recibo*')"), pg.evaluate(LER)); foto(pg, '5_docs')
     recarregar(pg); lateral(pg, 'sistemas'); ok = ate(pg, "L.l1.length===9"); clicar(pg, 'Contatos Úteis'); caso('Sistemas com as 9 no topo', ok and ate(pg, "L.l1.includes('Contatos Úteis*')"), pg.evaluate(LER)); foto(pg, '6_sistemas')
 def testar3(pg):
-    # Financeiro de verdade: a conta fictícia tem perfil de sócio e começa do zero
-    recarregar(pg); lateral(pg, 'financeiro'); fr = None
-    for _ in range(40):
-        fr = quadro(pg, 'financeiro')
-        if fr and fr.evaluate("!!document.querySelector('#empresa,#ptabs button')"): break
-        pg.wait_for_timeout(700)
-    if fr.evaluate("!!document.getElementById('empresa')"): fr.evaluate("()=>{document.getElementById('empresa').value='Empresa Fictícia';document.getElementById('f').requestSubmit()}")
-    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=3", 60000); r = pg.evaluate(LER); foto(pg, '8_financeiro'); caso('Financeiro (de verdade): páginas do grupo em cima e as áreas dele embaixo', ok, [r, fr.evaluate("document.body.innerText.slice(0,300)")])
+    # o emulador aceita 6 ligações por endereço e o portal ocupa todas com as ferramentas já abertas: fecha as outras antes
+    FIN = "[...document.querySelectorAll('iframe')].find(f=>f.src.includes('tools/financeiro/')).contentWindow"
+    dentro = lambda js: "(()=>{try{const w=" + FIN + ",d=w.document;return " + js + "}catch(e){return null}})()"
+    recarregar(pg); print('   recarregou', flush=True); pg.wait_for_timeout(1500)
+    pg.evaluate("()=>{document.querySelectorAll('iframe').forEach(f=>f.remove());return firebase.firestore().disableNetwork()}")   # o menu já está montado
+    lateral(pg, 'financeiro'); print('   abriu', flush=True)
+    F.esperar(pg, dentro("!!d.querySelector('#empresa,#ptabs button')"), 25000)
+    print('   quadro:', pg.evaluate(dentro("d.body.innerText.slice(0,160)")), flush=True)
+    pg.evaluate(dentro("d.getElementById('empresa')&&(d.getElementById('empresa').value='Empresa Fictícia',d.getElementById('f').requestSubmit(),1)"))
+    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=3", 25000); r = pg.evaluate(LER); foto(pg, '8_financeiro'); caso('Financeiro (de verdade): páginas do grupo em cima e as áreas dele embaixo', ok, r)
     if ok:
         print('   áreas:', r['l2']); clicar(pg, limpo(r['l2'])[1], '2'); caso('Financeiro troca de área', ate(pg, "L.l2[1].endsWith('*')"), pg.evaluate(LER))
-        caso('as telas da área continuam na página do Financeiro', fr.evaluate("(()=>{const n=document.getElementById('pchips');return !!n&&!n.classList.contains('gl-na-casca')&&n.getClientRects().length>0&&n.children.length>0})()")); foto(pg, '8_financeiro2')
+        caso('as telas da área continuam na página do Financeiro', pg.evaluate(dentro("(()=>{const n=d.getElementById('pchips');return !!n&&!n.classList.contains('gl-na-casca')&&n.getClientRects().length>0&&n.children.length>0})()"))); foto(pg, '8_financeiro2')
         lateral(pg, 'documentos', 'cobrancas'); caso('Relatório de Cobranças: menu do Financeiro, sem os modelos de documento', ate(pg, "L.tit==='Relatório de Cobranças'&&L.l1.length===4&&L.l1[1].endsWith('*')&&!L.l2.length"), pg.evaluate(LER)); foto(pg, '8_cobrancas')
 def celular(pg):
     pg.set_viewport_size({'width': 390, 'height': 844}); recarregar(pg); ir(pg, 'condominios', 'notificacao')

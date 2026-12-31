@@ -80,7 +80,11 @@ def main():
             # a Gestão confirma as senhas liberadas quando carrega (como no uso normal)
             pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').indexOf('tools/gestao/') >= 0); window.__fbPortal.selectTab(t.id); })()")
             GESTAO_OK = "(() => { const P = window.__fbPortal, t = P.abas().find(a => (a.url || '').indexOf('tools/gestao/') >= 0), f = t && P.quadroSeExistir(t.id); try { return !!(f && f.contentWindow.fbNav && f.contentWindow.fbNav.disponivel('senhas') === true); } catch (e) { return false; } })()"
-            try: F.esperar(pa, GESTAO_OK, 90000)
+            # o emulador aceita 6 ligações por endereço; com muitas ferramentas abertas a leitura da Gestão fica na fila: libera e tenta de novo
+            for _t in range(4):
+                if F.esperar(pa, GESTAO_OK, 15000): break
+                print('Gestão na fila; quadros abertos:', pa.evaluate("(() => { const P = window.__fbPortal, t = P.abas().find(a => (a.url || '').indexOf('tools/gestao/') >= 0), g = P.quadroSeExistir(t.id), o = [...document.querySelectorAll('iframe')].filter(f => f !== g && f.contentWindow && f.contentWindow.firebase); o.forEach(f => { try { f.contentWindow.firebase.firestore().terminate(); } catch (e) {} }); return o.map(f => (/tools.([^/]+)/.exec(f.src) || [])[1]); })()"))
+            try: F.esperar(pa, GESTAO_OK, 5000)
             except Exception: print('aviso: a Gestão não confirmou as senhas a tempo')
             pa.wait_for_timeout(1500)
 
