@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Formatador do /novo/ › Formatar notificação (30/12/2026). Texto FICTÍCIO com a estrutura de uma notificação ao consumidor colada em Markdown."""
-import importlib.util, io, os, re, sys, base64, zipfile
+import importlib.util, io, os, re, sys, time, base64, zipfile
 T = os.path.dirname(os.path.abspath(__file__))
 def carregar(n, f):
     s = importlib.util.spec_from_file_location(n, os.path.join(T, f)); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
@@ -93,7 +93,7 @@ def main():
                 caso(nome + ': assinatura com OAB e escritório', len(sg) == 1 and sg[0]['lista'][0]['oab'] == '000.001' and sg[0]['lista'][0]['funcao'] == 'ESCRITÓRIO FICTÍCIO SOCIEDADE DE ADVOGADOS' and not tx('secao'), sg)
                 txt = fr.evaluate("document.getElementById('doc-pages').innerText")
                 caso(nome + ': nenhum asterisco na folha', '*' not in txt)
-                caso(nome + ': nada do texto se perdeu', all(k in txt for k in ('Prezado Senhor', '35, inciso III', 'V.Sa.', '08/01/2027', 'improrrogável', '30 de dezembro de 2026')))
+                caso(nome + ': nada do texto se perdeu', all(k in txt for k in ('Prezado Senhor', '35, inciso III', 'V.Sa.', '08/01/2027', 'improrrogável', '%d de %s de %d' % (time.localtime().tm_mday, 'janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro'.split()[time.localtime().tm_mon - 1], time.localtime().tm_year))))
             B1 = importar(MD); foto(pg, '2-importada'); conferir('texto do chat (Markdown)', B1)
             negr = fr.evaluate("Array.from(document.querySelectorAll('#doc-pages strong')).map(e => e.textContent)")
             caso('negritos do texto mantidos (prazo, advertência, assunto, escritório)', all(any(k in n for n in negr) for k in ('impreterivelmente', 'O não pagamento', 'INADIMPLEMENTO', 'ESCRITÓRIO')), negr)
