@@ -88,9 +88,13 @@
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
     'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
     'peticoes': { abas: ['body > header .view-tabs > button'], ocultar: 'body > header' },
+    // 31/12/2026: o Relatório de Cobranças também fica na barra (dá para ir e voltar dele sem usar a lateral)
     'documentos': {
-      quando: function (d) { return !d.body.classList.contains('modo-cobrancas'); },
-      abas: ['#tipo-seg > button'], extras: [{ rot: 'Histórico', href: 'historico.html', icone: 'arrow-up-right' }],
+      abas: function (d) {
+        return todos(d, '#tipo-seg > button').filter(function (b) { return !b.disabled && !b.hidden && (b.dataset.tipo === 'cobrancas' || b.style.display !== 'none'); })
+          .map(function (b) { return { el: b, ativo: ativo(b) }; });
+      },
+      extras: [{ rot: 'Histórico', href: 'historico.html', icone: 'arrow-up-right' }],
       ocultar: '.card:has(> #tipo-seg), .gl-voltar, #gl-modelos', ocultarSempre: '.gl-voltar, #gl-modelos'
     },
     'contratos': {
@@ -122,6 +126,20 @@
     'remuneracao': { abas: ['#abas > button'] },
     'organograma': { acoes: '#btn-sync, #btn-add', ocultar: 'body > header' },
     'monitor-pcs': { ocultar: 'main > h1' },
+    // 31/12/2026: toda aba com sub-abas mostra todas elas à frente do título (igual ao FBJUR)
+    'treinamentos': {
+      abas: function (d) {   // na tela de cartões a barra própria ainda está escondida: o clique vai no cartão, que abre tudo
+        var hub = d.getElementById('hub-view'), noHub = !!hub && d.defaultView.getComputedStyle(hub).display !== 'none';
+        return todos(d, '#subtabs-nav > button[data-subtab-id]').filter(function (b) { return b.style.display !== 'none'; }).map(function (b) {
+          var cartao = noHub ? d.querySelector('#hub-view [data-goto="' + b.dataset.subtabId + '"]') : null;
+          return { el: b, ativo: !noHub && ativo(b), so: function () { (cartao || b).click(); } };
+        });
+      },
+      ocultar: '#subtabs-nav'
+    },
+    'sistemas': { abas: ['#subtabs-nav > button'], ocultar: '#subtabs-nav' },
+    'financeiro': { abas: ['#ptabs > button'], abas2: '#pchips > a', ocultar: '#ptabs, #pchips' },
+    'academia-teste': { abas: ['#side-nav > button'], acoes: '#btn-reset-demo', ocultar: '#sidebar' },
     'gestao': {
       abas: ['#subtabs-nav > button[data-subtab-id]', '.panel.active #cp-inner-nav > button'],
       acoes: '.panel.active .mod-head button, .panel.active .mod-head label.btn, #colab-acoes button',
@@ -130,7 +148,7 @@
   };
   // ícone de cada sub-aba (modelo G, 11/12/2026): pelo nome da aba; aba sem ícone conhecido fica só com o texto
   var ICONE_ABA = {
-    'agenda': 'calendar-days', 'clientes': 'users-round', 'processos e casos': 'briefcase-business', 'publicacoes': 'newspaper',
+    'agenda': 'calendar-days', 'tarefas': 'list-checks', 'clientes': 'users-round', 'processos e casos': 'briefcase-business', 'publicacoes': 'newspaper',
     'relatorios': 'chart-column', 'relatorio': 'chart-column', 'relatorios condominiais': 'chart-column',
     'todos': 'inbox', 'todas': 'inbox', 'nao lidas': 'mail', 'arquivadas': 'archive',
     'lista': 'list', 'kanban': 'square-kanban', 'enviadas': 'send', 'enviados': 'send',
@@ -194,6 +212,20 @@
     });
     return { abas: abas, acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: { doc: document, pasta: '__admin__' }, estado: null, naLinha: true, pilula: true, compacta: true, icoAcoes: {} };
   }
+  // 31/12/2026: ferramenta dividida em seções (Condomínios e Gestão: cada seção era uma página da lateral e o topo só mostrava as
+  // abas da seção aberta). As seções liberadas vêm de layout-menu.js e ficam na barra à frente do título; as abas e os
+  // botões da seção aberta vão para a linha de baixo. O clique abre pelo mesmo caminho da lateral (mesmas permissões).
+  var BT_SECAO = {};
+  function secoes() { return (window.__fbSecoes && !(window.__fbAdmCtx && window.__fbAdmCtx.atual()) && window.__fbSecoes()) || []; }
+  function lerSecoes(l, ctx) {
+    var r = vazio(); r.ctx = ctx;
+    r.abas = l.map(function (s) {
+      var b = BT_SECAO[s.chave] || (BT_SECAO[s.chave] = document.createElement('button'));
+      if (b.textContent !== s.rot) b.textContent = s.rot;
+      return { el: b, ativo: s.ativo, so: s.abrir };
+    });
+    return r;
+  }
   function vazio() { return { abas: [], acoes: [], icones: [], busca: null, sel: null, extras: [], ctx: null, estado: null, naLinha: false, pilula: false, compacta: false, icoAcoes: {} }; }
 
   // ---------------------------------------------------------------- leitura da página aberta
@@ -249,7 +281,8 @@
     ROT = c.rotulos || {};
     if (c.quando && !c.quando(d)) return it;
     estiloNoQuadro(d);
-    it.abas = lembrarAbas(q, grupoDeAbas(d, c));
+    // com as seções da ferramenta na barra (secoes), há sempre caminho de volta: não precisa lembrar as abas de antes
+    it.abas = secoes().length > 1 ? grupoDeAbas(d, c) : lembrarAbas(q, grupoDeAbas(d, c));
     // grupos com uma opção só (já aberta) não precisam de faixa nenhuma
     (typeof c.abas === 'function' ? [] : (c.abas || [])).forEach(function (sel) {
       var g = todos(d, sel).filter(liberado); if (g.length) g.forEach(function (b) { if (b.parentElement) b.parentElement.classList.add('gl-na-casca'); });
@@ -482,13 +515,14 @@
       desenhar(lerAdminFora(adm));
       desenhar(it, caixa2(), E2);
     } else {
+      var l = secoes(), c2 = q && q.cfg && q.cfg.abas2, seg = null;
+      if (l.length > 1) { seg = it; it = lerSecoes(l, q); }
+      else if (c2) { seg = vazio(); seg.ctx = q; seg.abas = todos(q.doc, c2).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b) }; }); if (seg.abas.length < 2) seg.abas = []; }
       desenhar(it);
-      if ($('gl-cab-ext2')) desenhar(vazio(), caixa2(), E2);
+      if (seg || $('gl-cab-ext2')) desenhar(seg || vazio(), caixa2(), E2);
     }
     if (MENU.aberto() && !(it.menu && it.menu.length && !adm)) MENU.fechar(false);
-    // Sistemas ocupa a tela toda; aberto pela Administração, o cabeçalho (com a pílula) continua
-    var c = $('content'), tela = !!(q && q.pasta === 'sistemas') && !adm, largo = !!(q && q.pasta === 'fb-sac');
-    if (c && c.classList.contains('gl-tela-cheia') !== tela) c.classList.toggle('gl-tela-cheia', tela);
+    var c = $('content'), largo = !!(q && q.pasta === 'fb-sac');
     // FB SAC (27/12/2026): painel mais largo, com a borda mais perto do menu lateral
     if (c && c.classList.contains('gl-largo') !== largo) c.classList.toggle('gl-largo', largo);
   }

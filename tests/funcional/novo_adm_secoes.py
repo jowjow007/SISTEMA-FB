@@ -145,7 +145,7 @@ def main():
             # Sistemas aberto fora da Administração continua em tela cheia, como antes
             pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').indexOf('tools/sistemas/') >= 0); window.__fbPortal.selectTab(t.id); })()"); pa.wait_for_timeout(2000)
             c = pa.evaluate(CAB)
-            caso('Sistemas aberto fora da Administração continua em tela cheia (como antes)', c['telaCheia'], c)
+            caso('Sistemas aberto fora da Administração mostra as 9 sub-abas no cabeçalho (31/12/2026)', not c['telaCheia'] and c['cabVis'] and len(c['pil']) == 9, c)
 
             # ---------- 6. tema claro
             pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)

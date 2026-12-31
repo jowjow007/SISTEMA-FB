@@ -266,7 +266,7 @@
   // nav: a ferramenta tem window.fbNav (abre e diz se está liberado); sel: botão da própria página; sub: sub-aba restrita do portal
   var DESTINOS = {
     'chat': { sel: [['todos', 'Todas as conversas', '[data-tab="todos"]'], ['favoritos', 'Favoritos das conversas', '[data-tab="favoritos"]']] },
-    'agenda-teste': { sel: [['agenda', 'Agenda', '[data-sub="agenda"]'], ['clientes', 'Clientes', '[data-sub="clientes"]'], ['processos', 'Processos e casos', '[data-sub="processos"]'],
+    'agenda-teste': { sel: [['agenda', 'Tarefas', '[data-sub="agenda"]'], ['clientes', 'Clientes', '[data-sub="clientes"]'], ['processos', 'Processos e casos', '[data-sub="processos"]'],
       ['publicacoes', 'Publicações', '[data-sub="publicacoes"]'], ['relatorios', 'Relatórios', '[data-sub="relatorios"]']] },
     'matriz-demandas': { sel: [['tipo', 'Atividade', '[data-mode="tipo"]'], ['responsavel', 'Responsável', '[data-mode="responsavel"]'], ['revisor', 'Revisor/Orientador', '[data-mode="revisor"]'],
       ['calculadora', 'Calculadora de Prazo', '[data-mode="calculadora"]'], ['prazotribunal', 'Prazo por tribunal', '[data-mode="prazotribunal"]'], ['guia', 'Como Usar', '[data-mode="guia"]'],
@@ -298,6 +298,27 @@
   };
   // ferramentas que só existem pelos itens promovidos (sem item principal): sem destino, abrem o primeiro liberado
   var SO_PROMOVIDOS = { condominios: 1, gestao: 1, 'agenda-teste': 1 };
+  // 31/12/2026: FBJUR sempre abre nas Tarefas e o título da página é o mesmo em todas as abas dele
+  var INICIO_DE = { 'agenda-teste': 'agenda' }, TITULO_DE = { 'agenda-teste': 'F&B-Jur' };
+  var ehFbjur = function (r) { return /^fbjur/.test(norm(String(r || '')).replace(/[^a-z]/g, '')); };
+  // 3º campo = nome curto na barra (para caber ao lado do título); o título continua com o nome inteiro
+  // seções de cada ferramenta: todas aparecem à frente do título (ponte.js), esteja a seção na lateral ou não
+  var SECOES = {
+    condominios: [['consultar', 'Condomínios Atendidos', 'Condomínios'], ['notificacao', 'Notificações'], ['relatorios', 'Relatórios Condominiais', 'Relatórios'], ['sessoes', 'Sessões de Julgamento', 'Sessões'], ['procedimentos', 'Procedimentos do Setor', 'Procedimentos']],
+    gestao: [['colaboradores', 'Colaboradores'], ['holerites', 'Holerites'], ['compras', 'Compras'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas']]
+  };
+  function rotSecao(f, d) {
+    var pr = promovidos(f).filter(function (i) { return i.d === d; })[0], s = (SECOES[f] || []).filter(function (x) { return x[0] === d; })[0];
+    return (pr && pr.rot) || (s ? s[1] : '');
+  }
+  window.__fbSecoes = function () {
+    var i = infoAtual(); if (!i || !SECOES[i.f]) return null;
+    var base = String(i.d || '').split('.')[0];
+    return SECOES[i.f].filter(function (s) {   // página trocando (ex.: voltando de Sessões): vale a última resposta conhecida, para a seção não sumir da barra
+      var v = destinoLiberado(i.tabId, i.f, s[0]); return v === true || (v === null && S.disp[i.tabId + '|' + s[0]] === true); }).map(function (s) {
+      return { chave: i.f + '|' + s[0], rot: s[2] || rotSecao(i.f, s[0]), ativo: s[0] === base, abrir: function () { P().selectTab(i.tabId, { destino: s[0] }); } };
+    });
+  };
   // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
   window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); },
     // Administração › Organizar menu (organizar-menu.html): lê a organização em uso, grava a nova e mostra a tela de cada item
@@ -371,6 +392,7 @@
     var q = quadro(tabId); if (!q) return;
     var cfg = DESTINOS[f] || {};
     if (!d) {   // aba principal: volta ao começo quando a ferramenta tiver "início" (Documentos sai do Relatório de Cobranças)
+      if (INICIO_DE[f]) { if (destinoLiberado(tabId, f, INICIO_DE[f]) === true) return abrirDentro(tabId, f, INICIO_DE[f]); }
       if (SO_PROMOVIDOS[f]) { var prim = promovidos(f).filter(function (i) { return destinoLiberado(tabId, f, i.d) === true; })[0]; if (prim) abrirDentro(tabId, f, prim.d); return; }
       aguardar(function () { var w = janela(tabId); return w && w.fbNav ? w : null; }, 8000, function (w) { if (w.fbNav.inicio) w.fbNav.inicio(); sincronizar(tabId); });
       return;
@@ -532,6 +554,8 @@
     MENU_PLANO.forEach(function (c) { if (!cat && c.itens.some(function (it) { return promo ? it.f === i.f && it.d === promo.d : it.f === i.f && !it.d; })) cat = c; });
     if (!cat) cat = MENU_PLANO.filter(function (c) { return c.id === CATEGORIA_SOBRAS; })[0] || MENU_PLANO[MENU_PLANO.length - 1];
     var rot = promo ? promo.rot : i.rotAba, det = i.d ? rotuloDestino(i.f, i.d) : '';
+    if (TITULO_DE[i.f]) rot = TITULO_DE[i.f];
+    else if (i.d && !promovidoDe(i.f, i.d) && rotSecao(i.f, i.d.split('.')[0])) rot = rotSecao(i.f, i.d.split('.')[0]);   // seção que não está na lateral
     return { cat: cat ? cat.rot : '', rot: rot, det: det && det !== rot ? det : '', f: i.f, d: i.d, chave: promo ? i.f + '|' + promo.d : i.f };
   }
   // categorias: aria-expanded acompanha o estado aberto/fechado (só mexe quando muda)
@@ -1442,7 +1466,11 @@
       var ar = acab.parentNode;
       if (!ar.querySelector('.rt-subs .tab-btn.active')) {
         var prim = [].slice.call(ar.querySelectorAll('.rt-subs .tab-btn, .rt-subs .vg-fixo-proxy')).filter(function (b) { return b.style.display !== 'none' && !b.classList.contains('vg-oculto'); })[0];
-        if (prim) { pelaArea = true; try { prim.click(); } finally { pelaArea = false; } }
+        // grupo com o nome FBJUR (ou que tenha as Tarefas): abre sempre nas Tarefas
+        var tar = ar.querySelector('.rt-subs .vg-promo[data-vg-pasta="agenda-teste"][data-vg-dest="agenda"]');
+        if (prim && prim.dataset.vgPasta === 'agenda-teste' && (tar || ehFbjur(acab.textContent))) {
+          pelaArea = true; try { P().selectTab(prim.dataset.vgTab, { destino: 'agenda' }); } finally { pelaArea = false; }
+        } else if (prim) { pelaArea = true; try { prim.click(); } finally { pelaArea = false; } }
       }
       aplicarAberturas();
       return;
@@ -1460,7 +1488,7 @@
     var subA = t.closest && t.closest('.rt-subs .tab-btn');   // escolher uma página do submenu deixa a área aberta
     if (subA && !pelaArea) { var arA = subA.closest('.rt-area'); if (arA) { S.areas = S.areas || {}; S.areas[arA.dataset.area] = true; gravarLS('rt-areas', S.areas); } }
     var promo = t.closest && t.closest('.vg-promo');
-    if (promo) { P().selectTab(promo.dataset.vgTab, { destino: promo.dataset.vgDest }); return; }
+    if (promo) { P().selectTab(promo.dataset.vgTab, { destino: promo.dataset.vgPasta === 'agenda-teste' && ehFbjur(promo.textContent) ? 'agenda' : promo.dataset.vgDest }); return; }
     var fav = t.closest && t.closest('.vg-fav-item');
     if (fav) { abrirFavorito(fav.dataset.chave); return; }
     var ach = t.closest && t.closest('.vg-achado');

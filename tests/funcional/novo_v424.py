@@ -253,7 +253,7 @@ def main():
             caso('número e estrelinha de favorito não se sobrepõem', not sob, sob)
             outras = [k for k, v in q.items() if not re.search('chat|anota|valida|fb.?sac', k, re.I)]
             caso('só essas quatro abas ganham número', not outras, outras)
-            caso('pedido do número ao FB SAC só lê (/api/wa/pendentes)', pedidos_sac and all(x.startswith('/api/wa/pendentes') for x in pedidos_sac), pedidos_sac)
+            caso('pedido do número ao FB SAC só lê (/api/wa/pendentes)', pedidos_sac and all(x.startswith(('/api/wa/pendentes', '/api/wa/esperando')) for x in pedidos_sac), pedidos_sac)
             foto(pa, 'v424-03-numeros', clip={'x': 0, 'y': 0, 'width': 300, 'height': 900})
             F.gravar('conversas/cv-v424', dict(F.ler('conversas/cv-v424'), naoLidoPor={U['admin']: 0, U['membro']: 0})); pa.wait_for_timeout(1500)
             ch2 = pa.evaluate(QTD); ch2 = next((v for k, v in ch2.items() if re.search('chat', k, re.I)), None)

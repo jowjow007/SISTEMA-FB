@@ -343,7 +343,7 @@ def main():
         caso('sem erros de script', not erros, erros[:6])
         # /turn: o Chat pede as credenciais de ligação ao Worker (comportamento já existente; o teste bloqueia o endereço)
         # v424: o numerozinho do FB SAC pergunta /api/wa/pendentes (bloqueado no teste pelo mapa de endereços, como o /turn)
-        caso('nenhum pedido à produção (fora o /turn do Chat e o número do FB SAC, já existentes e bloqueados)', not [u for u in F.pedidos_producao if not u.endswith('/turn') and not u.endswith('/api/wa/pendentes')], F.pedidos_producao[:5])
+        caso('nenhum pedido à produção (fora o /turn do Chat e o número do FB SAC, já existentes e bloqueados)', not [u for u in F.pedidos_producao if not u.endswith('/turn') and not u.endswith(('/api/wa/pendentes', '/api/wa/esperando'))], F.pedidos_producao[:5])
         b.close()
     site.shutdown()
     ok = sum(1 for r in R if r[1])
