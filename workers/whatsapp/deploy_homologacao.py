@@ -1,4 +1,6 @@
 """Deploy only the existing FB SAC development Worker. No data migrations or sends."""
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -61,6 +63,16 @@ if ATENDIMENTO_PHONE_ID:
     FIXED["META_ATENDIMENTO_PHONE_ID"] = ATENDIMENTO_PHONE_ID
 APP_ID = "2431339657636941"
 IG_SECRETS = ("INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN")
+# Atendimento pela Z-API (31/12/2026), fase ESPELHO: só recebe; nada sai pelo FB SAC. Segredos opcionais no GitHub
+# (ambiente fb-sac-homologacao): ZAPI_INSTANCE_ID e ZAPI_TOKEN (painel da Z-API > Instâncias) e ZAPI_CLIENT_TOKEN
+# (painel > Segurança > Token de segurança da conta). Sem eles, nada muda.
+ZAPI_SECRETS = ("ZAPI_INSTANCE_ID", "ZAPI_TOKEN", "ZAPI_CLIENT_TOKEN")
+ZAPI_API = "https://api.z-api.io"
+# Número do Atendimento com DDI e DDD (ex.: 5534999999999). Não é segredo: trava o número esperado; se outro celular ler o
+# QR code, o Worker não grava nada. Vazio = sem trava (preencher antes de ler o QR).
+ZAPI_NUMERO = ""
+if ZAPI_NUMERO:
+    FIXED["ZAPI_NUMERO"] = ZAPI_NUMERO
 SECRET_NAMES = ("META_APP_SECRET", "META_VERIFY_TOKEN", "META_PHONE_NUMBER_ID", "TEST_RECIPIENTS")
 
 
@@ -183,6 +195,7 @@ def main():
                 instagram[name] = value
             else:
                 print(f"{name} ignored: at least 20 characters, no spaces.")
+    zapi = read_zapi() if all(supplied.values()) else {}
     settings = api("GET", f"/workers/scripts/{WORKER}/settings")
     bindings = {b.get("name"): b for b in settings.get("bindings", [])}
     if bindings.get("DB", {}).get("database_id") != DB_ID:
@@ -227,6 +240,10 @@ def main():
         supplied.update(instagram)
         print("Instagram secrets configured:", ", ".join(sorted(instagram)) or "none")
         FIXED["META_SEND_ENABLED"] = "true"
+    if zapi:
+        # Como o Instagram: só uma implantação de verdade leva os segredos da Z-API.
+        supplied.update(zapi)
+        print("Z-API secrets configured:", ", ".join(sorted(zapi)))
     media = ensure_bucket("MEDIA" in bindings)
     for name in (DLQ, INBOUND):
         if find_queue(name) is None:
@@ -256,6 +273,69 @@ def main():
             cfg_path.unlink(missing_ok=True)
     print("Wrangler deployment completed; current environment secrets synchronized.")
     verify_deployment(supplied, media)
+    if zapi:
+        configure_zapi(zapi)
+
+
+def read_zapi():
+    """Optional Z-API credentials (letters and digits only). Invalid or incomplete = Z-API stays off; WhatsApp unaffected."""
+    values = {name: os.getenv(name, "").strip() for name in ZAPI_SECRETS}
+    if not values["ZAPI_INSTANCE_ID"] and not values["ZAPI_TOKEN"]:
+        print("No Z-API credentials supplied; Atendimento mirror stays off.")
+        return {}
+    if not re.fullmatch(r"[A-Za-z0-9]{10,64}", values["ZAPI_INSTANCE_ID"]) or not re.fullmatch(r"[A-Za-z0-9]{10,128}", values["ZAPI_TOKEN"]):
+        print("Z-API credentials ignored: instance ID and token must be letters and digits only (10+ characters).")
+        return {}
+    if values["ZAPI_CLIENT_TOKEN"] and not re.fullmatch(r"[A-Za-z0-9]{10,128}", values["ZAPI_CLIENT_TOKEN"]):
+        print("ZAPI_CLIENT_TOKEN ignored: letters and digits only (10+ characters).")
+        values["ZAPI_CLIENT_TOKEN"] = ""
+    if not values["ZAPI_CLIENT_TOKEN"]:
+        print("Z-API account security token not supplied: enable it in the Z-API panel (Security) and add ZAPI_CLIENT_TOKEN.")
+    return {name: value for name, value in values.items() if value}
+
+
+def zapi_webhook_secret(token):
+    # Mesmo cálculo de segredoZapi() em zapi.js: HMAC-SHA256(token da instância, rótulo fixo), 48 primeiros hexadecimais.
+    return hmac.new(token.encode(), b"fbsac-zapi-webhook", hashlib.sha256).hexdigest()[:48]
+
+
+def configure_zapi(zapi):
+    """Point the Z-API notices to this Worker (mirror mode). Never prints URLs, tokens or bodies; failures do not undo the deploy."""
+    url = BASE + "/webhook/zapi/" + zapi_webhook_secret(zapi["ZAPI_TOKEN"])
+    root = ZAPI_API + "/instances/" + urllib.parse.quote(zapi["ZAPI_INSTANCE_ID"]) + "/token/" + urllib.parse.quote(zapi["ZAPI_TOKEN"]) + "/"
+    headers = {"Content-Type": "application/json", "User-Agent": "FB-SAC-Homologacao/1.0"}
+    if zapi.get("ZAPI_CLIENT_TOKEN"):
+        headers["Client-Token"] = zapi["ZAPI_CLIENT_TOKEN"]
+    def call(method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(root + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+                return response.status, json.loads(response.read(4096) or b"{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, {}
+        except (OSError, ValueError):
+            return None, {}
+    steps = [
+        # "Ao receber - enviadas por mim": mensagens recebidas E as respondidas pelo Digisac/celular (tem prioridade).
+        ("received+sent-by-me", "PUT", "update-webhook-received-delivery", {"value": url}),
+        ("notify-sent-by-me", "PUT", "update-notify-sent-by-me", {"notifySentByMe": True}),
+        ("message-status", "PUT", "update-webhook-message-status", {"value": url}),
+        ("connected", "PUT", "update-webhook-connected", {"value": url}),
+        ("disconnected", "PUT", "update-webhook-disconnected", {"value": url}),
+        # Leitura automática DESLIGADA: o cliente não pode ver "lida" só porque a Z-API recebeu.
+        ("auto-read-off", "PUT", "update-auto-read-message", {"value": False}),
+    ]
+    result = {}
+    for label, method, path, body in steps:
+        code, _ = call(method, path, body)
+        result[label] = code
+    code, status = call("GET", "status")
+    print("Z-API webhook setup (HTTP status per step):", json.dumps(result))
+    print("Z-API instance:", json.dumps({"http": code, "connected": status.get("connected") is True,
+                                         "phone_online": status.get("smartphoneConnected") is True}))
+    if any(c != 200 for c in result.values()):
+        print("Z-API setup incomplete: check the instance ID, token and account security token; the Worker deploy itself is fine.")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

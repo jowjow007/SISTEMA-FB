@@ -23,6 +23,8 @@ export const loadMessage=(db,convId,id)=>stmt(db,`SELECT m.*,x.hidden_at FROM wa
 export function publicMessage(m){
  const {hidden_at,hidden_by,forwarded,corrects,...r}=m;
  const out={...r,forwarded:!!forwarded,corrects:corrects||null};
+ // Anexo do espelho da Z-API: o endereço do arquivo na Z-API não vai para a tela (o arquivo sai só pelo FB SAC).
+ if(typeof out.media_id==='string'&&out.media_id.startsWith('zapi:'))out.media_id='zapi';
  if(!hidden_at)return out;
  return {...out,body:'',kind:'text',media_id:null,media_name:null,media_stored:0,media_size:null,media_mime:null,error_code:null,hidden:{at:hidden_at,by:hidden_by}};
 }

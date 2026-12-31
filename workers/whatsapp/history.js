@@ -71,7 +71,7 @@ export async function importLote(db,env,u,chats,numero='cobranca'){
  await ensureHistory(db);
  const at=numero===ATENDIMENTO,number=at?ATENDIMENTO:env.META_PHONE_NUMBER_ID,t=now();
  const heads=chats.map(c=>({phone:c.phone,name:c.name,cid:uuid(),vid:uuid(),until:Math.max(...c.messages.map(m=>m.t))}));
- const rows=chats.flatMap(c=>c.messages.map(m=>({id:m.id,pid:(at?'hist.at.':'hist.')+c.phone+'.'+m.k,phone:c.phone,d:m.d,kind:m.kind,body:m.body,t:m.t})));
+ const rows=chats.flatMap(c=>c.messages.map(m=>({id:m.id,pid:(at?'hist.at.':'hist.')+c.phone+'.'+m.k,k:m.k,phone:c.phone,d:m.d,kind:m.kind,body:m.body,t:m.t})));
  const files=chats.flatMap(c=>c.messages.filter(m=>m.file).map(m=>m.id));
  const before=(await stmt(db,'SELECT count(*) AS n FROM json_each(?) j JOIN wa_messages m ON m.id=json_extract(j.value,\'$.id\')',JSON.stringify(rows)).first()).n;
  await db.batch([
@@ -88,7 +88,8 @@ export async function importLote(db,env,u,chats,numero='cobranca'){
    ON CONFLICT(conversation_id) DO UPDATE SET until=max(wa_hist.until,excluded.until)`,t,JSON.stringify(heads),number),
   stmt(db,`INSERT OR IGNORE INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,media_id,created_at,status,author_uid)
    SELECT json_extract(j.value,'$.id'),c.id,json_extract(j.value,'$.pid'),json_extract(j.value,'$.d'),json_extract(j.value,'$.kind'),json_extract(j.value,'$.body'),NULL,json_extract(j.value,'$.t'),'historico',NULL
-   FROM json_each(?) j JOIN wa_contacts t ON t.phone=json_extract(j.value,'$.phone') JOIN wa_conversations c ON c.contact_id=t.id AND c.phone_number_id=?`,JSON.stringify(rows),number),
+   FROM json_each(?) j JOIN wa_contacts t ON t.phone=json_extract(j.value,'$.phone') JOIN wa_conversations c ON c.contact_id=t.id AND c.phone_number_id=?
+   WHERE NOT EXISTS(SELECT 1 FROM wa_messages z WHERE z.provider_id='zapi.'||json_extract(j.value,'$.k'))`,JSON.stringify(rows),number),
   stmt(db,'INSERT INTO wa_audit VALUES (?,?,?,?,?)',uuid(),u.uid,'history_batch',String(rows.length),t)
  ]);
  const after=(await stmt(db,'SELECT count(*) AS n FROM json_each(?) j JOIN wa_messages m ON m.id=json_extract(j.value,\'$.id\') AND m.status=\'historico\'',JSON.stringify(rows)).first()).n;

@@ -3,6 +3,8 @@ O adaptador de mensagens e o fluxo de setores/assunção humana foram adaptados 
 
 A tela de atendimento (tools/whatsapp/homologacao.*) reproduz o visual e o fluxo da caixa de WhatsApp do Rito (painel/src/pages/WhatsApp.tsx, AtendimentoWhatsapp.tsx, NumerosWhatsapp.tsx e estilos do painel, mesmo commit): puxar a conversa, assinatura com o nome de quem responde, setores, respostas rápidas com atalho e simulador de cliente. Foi reescrita em HTML/JS sem React; a marca e o nome "Rito" não são usados.
 
+Atendimento pela Z-API (31/12/2026, workers/whatsapp/zapi.js): a leitura dos avisos da Z-API (ReceivedCallback, MessageStatusCallback, conectar/desconectar) segue o adaptador de Z-API do Rito (mesmo commit acima, api/src/wa-provedores.js e api/src/webhook-whatsapp.js, licença MIT reproduzida abaixo) e a documentação pública da Z-API (https://developer.z-api.io). Ideias de funcionamento, sem código copiado, tiradas do DeskcommCRM (https://github.com/melgarafael/DeskcommCRM, licença MIT): receber também as mensagens "enviadas por mim" sem duplicar, status de entrega que só avança e deixar de fora grupos, canais e status.
+
 Terceiros incluídos na tela:
 - Inter Tight (https://github.com/rsms/inter) e Bricolage Grotesque (https://github.com/ateliertriay/bricolage): SIL Open Font License 1.1, texto completo em tools/whatsapp/FONTES-OFL.txt.
 - Ícones Lucide (https://lucide.dev), desenhos copiados em SVG: licença ISC, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022.

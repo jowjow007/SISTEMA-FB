@@ -3,6 +3,7 @@
 // no R2 antes de subir para a Meta, para o escritório ter a própria cópia. O arquivo só é entregue a
 // quem já pode ver a conversa, nunca em link público.
 import {metaIdDe} from './numeros.js';
+import {arquivoZapi} from './zapi.js';
 const stmt=(db,q,...a)=>db.prepare(q).bind(...a);
 const MB=1048576;
 // Tipos aceitos pela Meta para envio (tabela oficial da Cloud API), com o limite usado aqui.
@@ -52,23 +53,30 @@ async function metaFile(env,mediaId,fetcher,phoneId){
  }
  throw new MediaError('redirects');
 }
+async function zapiFile(info,fetcher){
+ const i=info.indexOf(' '),tipo=i>0&&info.slice(0,i)!=='-'?info.slice(0,i):'',url=i>=0?info.slice(i+1):info;
+ const r=await arquivoZapi(url,fetcher),header=baseMime(r.headers.get('Content-Type'));
+ return {response:r,mime:baseMime(tipo)||(header==='application/octet-stream'?'':header),sha256:null};
+}
 // Guarda um anexo recebido. Idempotente: se já está no R2, não baixa de novo.
 export async function storeInbound(env,messageId,fetcher=fetch){
  const db=env.DB;await ensureMedia(db);
  const m=await stmt(db,`SELECT m.id,m.conversation_id,m.media_id,p.filename,(SELECT phone_number_id FROM wa_conversations c WHERE c.id=m.conversation_id) AS numero,(SELECT 1 FROM wa_media w WHERE w.message_id=m.id) stored
-  FROM wa_messages m LEFT JOIN wa_media_pending p ON p.message_id=m.id WHERE m.id=? AND m.direction='in'`,messageId).first();
+  FROM wa_messages m LEFT JOIN wa_media_pending p ON p.message_id=m.id WHERE m.id=? AND (m.direction='in' OR m.media_id LIKE 'zapi:%')`,messageId).first();
  if(!m?.media_id)return 'none';
  if(m.stored)return 'stored';
- if(!env.MEDIA||!env.META_ACCESS_TOKEN)return 'unavailable';
+ // Atendimento pela Z-API (31/12/2026): media_id = 'zapi:<tipo> <endereço>'; o arquivo fica só 30 dias na Z-API.
+ const zapi=String(m.media_id).startsWith('zapi:');
+ if(!env.MEDIA||(!zapi&&!env.META_ACCESS_TOKEN))return 'unavailable';
  try{
-  const f=await metaFile(env,m.media_id,fetcher,metaIdDe(env,m.numero)),key='in/'+m.conversation_id+'/'+m.id;
+  const f=zapi?await zapiFile(m.media_id.slice(5),fetcher):await metaFile(env,m.media_id,fetcher,metaIdDe(env,m.numero)),key='in/'+m.conversation_id+'/'+m.id;
   const len=Number(f.response.headers.get('Content-Length'));
   let body,size;
   if(len>0&&typeof FixedLengthStream==='function'){const s=new FixedLengthStream(len);f.response.body.pipeTo(s.writable);body=s.readable;size=len;}
   else{body=await f.response.arrayBuffer();size=body.byteLength;if(size>100*MB)throw new MediaError('too_large');}
   await env.MEDIA.put(key,body,{httpMetadata:{contentType:f.mime||'application/octet-stream'}});
   await db.batch([
-   stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,f.mime||'application/octet-stream',size,m.filename?safeName(m.filename):null,f.sha256,'whatsapp',Date.now()),
+   stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,f.mime||'application/octet-stream',size,m.filename?safeName(m.filename):null,f.sha256,zapi?'zapi':'whatsapp',Date.now()),
    stmt(db,'DELETE FROM wa_media_pending WHERE message_id=?',m.id)
   ]);
   return 'stored';
@@ -96,7 +104,7 @@ export async function serveMedia(env,c,messageId,origin,fetcher=fetch){
  const fail=(msg,status)=>new Response(JSON.stringify({error:msg}),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...cors(origin)}});
  if(!row)return fail('Arquivo não encontrado',404);
  if(!row.r2_key&&row.media_id){try{await storeInbound(env,row.id,fetcher);}catch{}row=await find();}
- if(!row.r2_key||!env.MEDIA)return fail('Arquivo indisponível. A Meta só guarda anexos recebidos por 7 dias.',404);
+ if(!row.r2_key||!env.MEDIA)return fail(String(row.media_id||'').startsWith('zapi:')?'Arquivo indisponível. A Z-API só guarda anexos por 30 dias.':'Arquivo indisponível. A Meta só guarda anexos recebidos por 7 dias.',404);
  const obj=await env.MEDIA.get(row.r2_key);
  if(!obj)return fail('Arquivo indisponível',404);
  const mime=baseMime(row.mime),inline=INLINE.has(mime),name=row.filename||('anexo-'+row.id);

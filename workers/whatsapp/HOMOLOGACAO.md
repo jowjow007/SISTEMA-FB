@@ -76,3 +76,21 @@ O número do financeiro foi registrado na API oficial em uma conta nova do Whats
 - No portal a aba fica aberta escondida quando a pessoa troca de página: a tela só atualiza (a cada 5 s) quando está visível. Sem acesso, mostra o motivo e não desconecta o portal.
 - Ativar: (1) enviar este ramo (implanta o Worker); (2) publicar o portal com a pasta da aba; (3) Administração › Abas: nova aba "FB SAC", URL `tools/fb-sac/index.html`; liberar para quem atende. A tela de homologação (`/homologacao`) continua igual.
 - Testes: `tests/whatsapp/portal-login.test.mjs` e, local, `scratchpad/sac-e2e/server6.mjs` + `visual6.py` (portal falso, contas fictícias).
+
+## Atendimento pela Z-API — fase espelho (31/12/2026)
+- Objetivo: testar a Z-API no número do Atendimento SEM sair do Digisac. A Z-API entra por QR code como mais um aparelho conectado; o Digisac continua ligado e a equipe continua respondendo por ele.
+- Nesta fase o FB SAC só RECEBE: cada mensagem que chega ao número, e também a respondida pelo Digisac ou pelo celular ("notificar as enviadas por mim"), entra na conversa do Atendimento, a mesma do histórico importado. Nada sai pelo FB SAC; a conversa não reabre, não conta como "sem resposta", não entra no Radar e a assistente virtual não responde.
+- Fica de fora: grupos, canais, listas de transmissão, status, reações e contatos que só aparecem com identificação oculta (@lid; contados no diagnóstico como `sem_numero`).
+- Segurança: a Z-API não assina os avisos. O endereço cadastrado é `/webhook/zapi/<segredo>`, em que o segredo é o HMAC-SHA256 do token da instância (48 primeiros caracteres), e o corpo precisa trazer o ID da instância certo. Trocar o token troca o endereço (a implantação seguinte recadastra). `ZAPI_NUMERO` em `deploy_homologacao.py` trava o número: se outro celular ler o QR, nada é gravado (diagnóstico: `numero_errado`).
+- Anexos: a Z-API guarda só 30 dias; o arquivo vai para o R2 do FB SAC logo na chegada (fila com 5 tentativas). A tela nunca recebe o endereço da Z-API.
+- Histórico x Z-API: o código da mensagem é o mesmo do WhatsApp. O backup do celular importado depois não duplica o que já veio pela Z-API, e a Z-API não duplica o que já veio pelo backup. Para cobrir o intervalo entre o último backup (29/12/2026 19:02) e a conexão: novo backup do celular depois de conectar e importar de novo (o que já existe é ignorado).
+- Ativar, nesta ordem:
+  1. Preencher `ZAPI_NUMERO` (DDI + DDD + número do Atendimento) em `deploy_homologacao.py`.
+  2. Criar a instância na Z-API (o teste grátis dura 2 dias: criar só quando tudo estiver pronto). No painel da Z-API, em Segurança, gerar o Token de segurança da conta.
+  3. GitHub › ambiente `fb-sac-homologacao` › segredos: `ZAPI_INSTANCE_ID`, `ZAPI_TOKEN` e `ZAPI_CLIENT_TOKEN` (nunca colar em chat ou arquivo).
+  4. Enviar o ramo (implanta o Worker com os segredos e cadastra na Z-API: "Ao receber - enviadas por mim", notificar enviadas por mim, status da mensagem, conectar e desconectar, leitura automática DESLIGADA). O registro da implantação mostra só os códigos HTTP de cada passo e se a instância está conectada.
+  5. Só então, no painel da Z-API, ativar o Token de segurança da conta.
+  6. No celular do Atendimento: Aparelhos conectados (máximo 4; o Digisac já usa 1) › Conectar aparelho › ler o QR da Z-API.
+  7. Conferir: `GET /api/zapi-check` (só administração) mostra se está conectado, o número esperado e quantas mensagens chegaram; sem token nem conteúdo.
+- Desligar: no celular, desconectar o aparelho da Z-API (o Digisac não é afetado). Para tirar de vez, apagar os 3 segredos no GitHub e no Worker (Cloudflare › portal-fb-whatsapp-dev › Variáveis).
+- Testes: `tests/whatsapp/zapi.test.mjs` (dados fictícios; nenhuma chamada externa).

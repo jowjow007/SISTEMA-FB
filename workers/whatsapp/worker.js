@@ -18,6 +18,7 @@ import {inboxApi,ensureInbox,touchTeam,pull,releaseNote,changeSector,handOver,re
 import {siteApi,siteOrigin,sendSite,SITE} from './site.js';
 import {classifica,anotaAviso,igCheck} from './ig-check.js';
 import {INSTAGRAM,igReceives,sanitizedInstagram,processInstagram,sendInstagram} from './instagram.js';
+import {zapiWebhook,processZapi,zapiCheck} from './zapi.js';
 const uuid=()=>crypto.randomUUID(), now=()=>Date.now();
 const json=(value,status=200,origin='')=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Anexo','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}});
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -86,6 +87,12 @@ async function processEvent(env,eventId){
   const allowed=inboundAllowed(env);
   if(env.STAGE!=='homologacao')throw Error('Wrong stage');
   const stored=JSON.parse(e.payload);
+  // Atendimento pela Z-API (31/12/2026): espelho, só recebimento (ver zapi.js).
+  if(stored?.object==='zapi'){
+    await processZapi(env,stored);
+    await stmt(env.DB,'UPDATE wa_events SET processed_at=? WHERE id=?',now(),eventId).run();
+    return;
+  }
   if(stored?.object==='instagram'){
     await processInstagram(env,stored,persistInbound);
     try{await numerarAbertos(env.DB);}catch{}
@@ -132,6 +139,8 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname,origin=req.headers.get('Origin')||'';
   if(p==='/webhook/meta')try{return await webhook(req,env,url);}catch{return new Response('Retry',{status:503});}
+  const zw=/^\/webhook\/zapi\/([0-9a-f]{48})$/.exec(p);
+  if(zw)try{return await zapiWebhook(req,env,zw[1],storeEvent);}catch{return new Response('Retry',{status:503});}
   if(p==='/health')return json({ok:true,stage:env.STAGE||'development'});
   if(p.startsWith('/site/')){
    // Chat do site institucional (29/12/2026): sem login, só das origens em SITE_ORIGINS (ver site.js).
@@ -146,6 +155,7 @@ export default {
   try{
     await ensureInbox(db);await ensureAi(db);
     if(p==='/api/ig-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await igCheck(env));}
+    if(p==='/api/zapi-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await zapiCheck(env));}
     if(p==='/api/meta-check'){if(req.method!=='GET'||u.role!=='admin'||env.STAGE!=='homologacao')return respond({error:'Diagnóstico restrito à administração'},403);return respond(await metaCheck(env));}
     if(p.startsWith('/api/google/')){const {status,value}=await googleSettingsApi(req,env,u);return respond(value,status);}
     if(p.startsWith('/api/ops/')){const {status,value}=await operationsApi(req,env,u);return respond(value,status);}
