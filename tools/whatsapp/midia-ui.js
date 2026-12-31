@@ -49,7 +49,7 @@ export function createMediaUI({apiOrigin,token,el,icon,setStatus}){
   if(cache.has(m.id))return cache.get(m.id);
   const p=(async()=>{
    const r=await fetch(apiOrigin()+'/api/conversations/'+encodeURIComponent(m.conversation_id)+'/anexo/'+encodeURIComponent(m.id),
-    {headers:{Authorization:'Bearer '+await token()},cache:'no-store',signal:AbortSignal.timeout(120000)});
+    {headers:{Authorization:'Bearer '+await token()},cache:'no-store',signal:AbortSignal.timeout(Math.max(120000,(Number(m.media_size)||0)/100))});
    if(!r.ok){let msg='Arquivo indisponível.';try{msg=(await r.json()).error||msg;}catch{}throw new Error(msg);}
    const blob=await r.blob();let name=m.media_name||'';
    try{name=decodeURIComponent(r.headers.get('X-Nome-Arquivo')||'')||name;}catch{}
@@ -77,7 +77,7 @@ export function createMediaUI({apiOrigin,token,el,icon,setStatus}){
   }else if(m.kind==='audio'||m.kind==='video'){
    const b=el('button','midia-carregar');b.type='button';
    b.append(icon(m.kind==='audio'?'mic':'clipe'),(m.kind==='audio'?'Ouvir áudio':'Ver vídeo')+(m.media_size?' · '+fmtSize(m.media_size):''));
-   b.addEventListener('click',()=>{b.disabled=true;load(m).then(r=>{const p=document.createElement(m.kind);p.controls=true;p.src=r.url;p.className='midia-player';
+   b.addEventListener('click',()=>{b.disabled=true;if(m.media_size>30*1048576)b.lastChild.textContent='Carregando '+fmtSize(m.media_size)+'… pode demorar';load(m).then(r=>{const p=document.createElement(m.kind);p.controls=true;p.src=r.url;p.className='midia-player';
     p.addEventListener('error',()=>{const s=el('button','midia-acao','Baixar');s.type='button';s.addEventListener('click',()=>save(r));box.replaceChildren(el('span','midia-erro',(m.kind==='audio'?'Este áudio':'Este vídeo')+' não toca aqui. '),s);},{once:true});
     box.replaceChildren(p);p.play().catch(()=>{});}).catch(fail);});
    box.append(b);

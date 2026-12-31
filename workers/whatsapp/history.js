@@ -10,7 +10,10 @@ const MB=1048576;
 // Anexo do histórico: até 100 MB (31/12/2026, eram 64), o teto da Cloudflare para um pedido no workers.dev.
 // Em bytes decimais (100.000.000) para ficar abaixo desse teto qualquer que seja a conta dele; o arquivo vai
 // direto do pedido para o R2 (FixedLengthStream), sem ocupar a memória do Worker.
-export const LOTE_MAX=1*MB, ARQUIVO_MAX=100*1000*1000;
+// Arquivo maior que isso sobe em partes (importPartes), sem limite prático de tamanho.
+export const LOTE_MAX=1*MB, ARQUIVO_MAX=100*1000*1000, PARTE=20*MB, PARTES_MAX=10000;
+// Tamanho das partes: 20 MB; só cresce em arquivos com mais de ~195 GB (o R2 aceita até 10.000 partes iguais).
+export const tamanhoParte=size=>Math.max(PARTE,Math.ceil(size/PARTES_MAX));
 const KINDS=new Set(['text','image','sticker','audio','video','document','contacts']);
 const FILE_KINDS=new Set(['image','sticker','audio','video','document']);
 const PHONE=/^\d{10,15}$/, KEY=/^[\w.-]{1,100}$/;
@@ -108,7 +111,7 @@ export async function importArquivo(db,env,u,messageId,input){
  const size=input.size;
  if(!Number.isSafeInteger(size))return error('Tamanho do arquivo não informado.',411);
  if(!size)return error('Arquivo vazio');
- if(size>ARQUIVO_MAX)return error('Arquivo grande demais (máximo 100 MB).',413);
+ if(size>ARQUIVO_MAX)return error('Arquivo acima de 100 MB precisa subir em partes. Recarregue a página e tente de novo.',413);
  if(!input.body)return error('Arquivo vazio');
  const raw=baseMime(input.mime),mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(raw)?raw:'application/octet-stream';
  const key='hist/'+m.conversation_id+'/'+m.id;
@@ -124,6 +127,52 @@ export async function importArquivo(db,env,u,messageId,input){
   }
  }catch{return error('O arquivo chegou incompleto; tente de novo.',502);}
  await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,mime,Number(stored?.size)||size,safeName(input.name)||null,null,'historico',now()).run();
+ return response({ok:true});
+}
+
+// Arquivo grande em partes (31/12/2026): a Cloudflare não aceita um pedido com mais de 100 MB, então a tela corta o arquivo e o
+// R2 junta. iniciar → uma chamada por parte → concluir. O envio só vale para a mensagem que o abriu (a chave sai do ID dela), e o
+// anexo só é registrado se o arquivo juntado tiver o tamanho esperado. Envio abandonado: o R2 apaga sozinho em 7 dias.
+const ENVIO=/^[\w.~+\/=-]{1,2048}$/;
+export async function importPartes(db,env,u,messageId,acao,b,input){
+ await ensureHistory(db);
+ if(!env.MEDIA)return error('O depósito de anexos ainda não está configurado no servidor.',503);
+ const m=await stmt(db,`SELECT m.id,m.conversation_id,m.kind,(SELECT 1 FROM wa_media w WHERE w.message_id=m.id) AS stored
+  FROM wa_messages m WHERE m.id=? AND m.status='historico'`,messageId).first();
+ if(!m||!FILE_KINDS.has(m.kind))return error('Mensagem do histórico não encontrada',404);
+ if(m.stored)return response({ok:true,ja:true});
+ const key='hist/'+m.conversation_id+'/'+m.id,raw=baseMime(b?.mime),mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(raw)?raw:'application/octet-stream';
+ if(acao==='iniciar'){
+  if(!Number.isSafeInteger(b?.size)||b.size<1)return error('Tamanho do arquivo não informado.',411);
+  if(tamanhoParte(b.size)>ARQUIVO_MAX)return error('Arquivo grande demais para o depósito de anexos.',413);
+  const up=await env.MEDIA.createMultipartUpload(key,{httpMetadata:{contentType:mime}});
+  return response({envio:up.uploadId,parte:tamanhoParte(b.size)});
+ }
+ if(typeof b?.envio!=='string'||!ENVIO.test(b.envio))return error('Envio inválido');
+ const up=env.MEDIA.resumeMultipartUpload(key,b.envio);
+ if(acao==='parte'){
+  const size=input.size;
+  if(!Number.isInteger(b.n)||b.n<1||b.n>PARTES_MAX)return error('Parte inválida');
+  if(!Number.isSafeInteger(size)||size<1||!input.body)return error('Tamanho da parte não informado.',411);
+  if(size>ARQUIVO_MAX)return error('Parte grande demais.',413);
+  try{
+   let r;
+   if(typeof FixedLengthStream==='function'&&typeof input.body.pipeTo==='function'){
+    const s=new FixedLengthStream(size),piping=input.body.pipeTo(s.writable);
+    [r]=await Promise.all([up.uploadPart(b.n,s.readable),piping]);
+   }else{
+    const bytes=await new Response(input.body).arrayBuffer();if(bytes.byteLength!==size)throw Error('incompleta');
+    r=await up.uploadPart(b.n,bytes);
+   }
+   return response({partNumber:r.partNumber,etag:r.etag});
+  }catch{return error('Uma parte do arquivo chegou incompleta; tente de novo.',502);}
+ }
+ if(acao==='cancelar'){try{await up.abort();}catch{/* o R2 apaga sozinho depois */}return response({ok:true});}
+ const partes=Array.isArray(b.partes)?b.partes:[];
+ if(!Number.isSafeInteger(b.size)||b.size<1||partes.length!==Math.ceil(b.size/tamanhoParte(b.size))||partes.some((x,i)=>x?.partNumber!==i+1||typeof x.etag!=='string'||!x.etag||x.etag.length>300))return error('Faltam partes do arquivo; tente de novo.');
+ let obj;try{obj=await up.complete(partes.map(x=>({partNumber:x.partNumber,etag:x.etag})));}catch{return error('Não foi possível juntar as partes do arquivo; tente de novo.',502);}
+ if(obj.size!==b.size){await env.MEDIA.delete(key);return error('O arquivo chegou incompleto; tente de novo.',502);}
+ await stmt(db,'INSERT OR IGNORE INTO wa_media VALUES (?,?,?,?,?,?,?,?)',m.id,key,mime,obj.size,safeName(b.name)||null,null,'historico',now()).run();
  return response({ok:true});
 }
 
@@ -158,6 +207,13 @@ export async function historyApi(req,env,u,p){
   let info={};try{info=JSON.parse(decodeURIComponent(req.headers.get('X-Anexo')||'{}'));}catch{return error('Dados do anexo inválidos');}
   const len=req.headers.get('Content-Length');
   return await importArquivo(db,env,u,f[1],{body:req.body,size:len===null||!/^\d{1,12}$/.test(len)?NaN:Number(len),mime:req.headers.get('Content-Type'),name:info?.name});
+ }
+ const g=p.match(/^\/api\/historico\/partes\/(hist-[\w.-]{1,130})\/(iniciar|parte|concluir|cancelar)$/);
+ if(g&&req.method==='POST'){
+  const parte=g[2]==='parte',len=req.headers.get('Content-Length');let b;
+  if(!parte&&Number(len)>LOTE_MAX)return error('Pedido grande demais',413);
+  try{b=JSON.parse(parte?decodeURIComponent(req.headers.get('X-Anexo')||'{}'):await req.text());}catch{return error('Dados do anexo inválidos');}
+  return await importPartes(db,env,u,g[1],g[2],b,parte?{body:req.body,size:len===null||!/^\d{1,12}$/.test(len)?NaN:Number(len)}:null);
  }
  return error('Rota não encontrada',404);
 }

@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import worker from '../../workers/whatsapp/worker.js';
-import {readLote,histId} from '../../workers/whatsapp/history.js';
+import {readLote,histId,PARTE,tamanhoParte} from '../../workers/whatsapp/history.js';
 
 // Importação do histórico do celular antigo. Dados 100% fictícios; nenhuma chamada externa real.
 let keySeq=0;
@@ -20,8 +20,13 @@ function setup(){
  sql.prepare('INSERT INTO wa_contacts VALUES (?,?,?,?)').run('ct-a','5534900000001','Perfil Fictício',null);
  sql.prepare("INSERT INTO wa_conversations(id,contact_id,phone_number_id,status,last_inbound,updated_at) VALUES ('a','ct-a',?,'open',?,?)").run(number,now-60000,now-60000);
  sql.prepare("INSERT INTO wa_messages(id,conversation_id,provider_id,direction,kind,body,created_at) VALUES ('m-a','a','wamid.a','in','text','Oi de hoje',?)").run(now-60000);
- const store=new Map();
- const MEDIA={async put(k,v,o){const buf=v instanceof ArrayBuffer?v:await new Response(v).arrayBuffer();store.set(k,{buf,type:o?.httpMetadata?.contentType});},async get(k){const x=store.get(k);return x?{body:new Uint8Array(x.buf),size:x.buf.byteLength}:null;}};
+ const store=new Map(),envios=new Map();
+ const MEDIA={async put(k,v,o){const buf=v instanceof ArrayBuffer?v:await new Response(v).arrayBuffer();store.set(k,{buf,type:o?.httpMetadata?.contentType});},async get(k){const x=store.get(k);return x?{body:new Uint8Array(x.buf),size:x.buf.byteLength}:null;},async delete(k){store.delete(k);},
+  async createMultipartUpload(k,o){const id='envio-'+(envios.size+1);envios.set(id,{k,type:o?.httpMetadata?.contentType,partes:new Map()});return {uploadId:id};},
+  resumeMultipartUpload(k,id){const e=envios.get(id),ok=()=>{if(!e||e.k!==k)throw Error('NoSuchUpload');};return {
+   async uploadPart(n,v){ok();const b=new Uint8Array(await new Response(v).arrayBuffer());e.partes.set(n,b);return {partNumber:n,etag:'e'+n};},async abort(){ok();envios.delete(id);},
+   async complete(l){ok();const t=l.map(x=>{const b=e.partes.get(x.partNumber);if(!b||x.etag!=='e'+x.partNumber)throw Error('InvalidPart');return b;});if(t.slice(0,-1).some(b=>b.length!==t[0].length))throw Error('partes diferentes');
+    const buf=await new Blob(t).arrayBuffer();store.set(k,{buf,type:e.type});envios.delete(id);return {size:buf.byteLength};}};}};
  const project='fb-synthetic-test',origin='https://portal-test.example';
  const env={DB:db,STAGE:'homologacao',PORTAL_ORIGIN:origin,FIREBASE_PROJECT_ID:project,OPEN_INBOX:'true',META_SEND_ENABLED:'true',META_ACCESS_TOKEN:'fake',META_API_VERSION:'v27.0',AI_DRAFT_ENABLED:'false',META_PHONE_NUMBER_ID:number,TEST_RECIPIENTS:'',MEDIA};
  const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -38,7 +43,7 @@ function setup(){
  const req=(uid,path,{body,raw,type,headers={}}={})=>worker.fetch(new Request('https://worker.example/api/'+path,{method:body===undefined&&raw===undefined?'GET':'POST',
   headers:{Origin:origin,Authorization:'Bearer '+jwt(uid),...(body!==undefined?{'Content-Type':'application/json'}:type?{'Content-Type':type}:{}),...(raw!==undefined?{'Content-Length':String(raw.byteLength)}:{}),...headers},body:body!==undefined?JSON.stringify(body):raw}),env);
  const expect=async(uid,path,opts,status=200)=>{const res=await req(uid,path,opts);const data=res.headers.get('Content-Type')==='application/json'?await res.json():res;assert.equal(res.status,status,path+' '+JSON.stringify(data));return data;};
- return {sql,env,store,state,req,expect,now,restore(){globalThis.fetch=oldFetch;sql.close();}};
+ return {sql,env,store,envios,state,req,expect,now,restore(){globalThis.fetch=oldFetch;sql.close();}};
 }
 // Pacote no formato de scratchpad/wa-import/preparar.py (campos k, d, t, kind, body, file).
 function pacote(now){
@@ -246,7 +251,7 @@ test('Limite de 100 MB por anexo do histórico (31/12/2026): 65 MiB entra inteir
   // 1 byte acima de 100 MB: recusado pelo tamanho informado, com o motivo, e nada registrado
   const id2=histId('5534900000002','K3');
   const r=await h.expect('admin','historico/arquivo/'+id2,{raw:new Uint8Array(10),type:'audio/ogg',headers:{...info,'Content-Length':String(100*1000*1000+1)}},413);
-  assert.match(r.error,/máximo 100 MB/);
+  assert.match(r.error,/em partes/);
   assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media WHERE message_id=?').get(id2).n,0);
   assert.equal([...h.store.keys()].some(k=>k.endsWith('/'+id2)),false);
  }finally{h.restore();delete globalThis.FixedLengthStream;}
@@ -300,5 +305,40 @@ test('Radar: quem espera resposta e desde quando; falha e assistente que passou 
   // histórico importado não vira espera; encerrada também não
   await h.expect('admin','historico/lote',{body:{numero:'atendimento',chats:pacote(h.now)}});assert.equal((await esp()).length,0);
   h.sql.prepare("DELETE FROM wa_messages WHERE id='o3'").run();h.sql.prepare("UPDATE wa_conversations SET status='resolved' WHERE id='a'").run();assert.equal((await esp()).length,0);
+ }finally{h.restore();}
+});
+
+test('Arquivo acima de 100 MB (31/12/2026): sobe em partes, sem limite de tamanho, e só registra se chegar inteiro',async()=>{
+ const h=setup();
+ try{
+  await h.expect('admin','historico/lote',{body:{chats:pacote(h.now)}});
+  const id=histId('5534900000001','K2'),size=2*PARTE+1234,file=new Uint8Array(size);for(let i=0;i<size;i+=4099)file[i]=i%251;
+  const dados={size,mime:'video/mp4',name:'video-enorme.mp4'},r='historico/partes/'+id+'/';
+  await h.expect('agent',r+'iniciar',{body:dados},403);
+  await h.expect('admin','historico/partes/'+histId('5534900000001','K1')+'/iniciar',{body:dados},404);
+  await h.expect('admin',r+'iniciar',{body:{...dados,size:0}},411);
+  const ini=await h.expect('admin',r+'iniciar',{body:dados});assert.equal(ini.parte,PARTE);
+  const parte=(n,raw,st=200,envio=ini.envio,rota=r,headers={})=>h.expect('admin',rota+'parte',{raw,type:'application/octet-stream',headers:{'X-Anexo':encodeURIComponent(JSON.stringify({envio,n})),...headers}},st);
+  const partes=[];for(let n=1,de=0;de<size;n++,de+=PARTE)partes.push(await parte(n,file.slice(de,de+PARTE)));
+  assert.equal(partes.length,3);
+  await parte(1,new Uint8Array(5),200);partes[0]=await parte(1,file.slice(0,PARTE)); // repetir uma parte substitui a anterior
+  await parte(0,new Uint8Array(5),400);await parte(1,new Uint8Array(5),502,'envio-inexistente');await parte(1,new Uint8Array(5),413,ini.envio,r,{'Content-Length':'100000001'});
+  // o envio de uma mensagem não serve para outra
+  await parte(1,new Uint8Array(5),502,ini.envio,'historico/partes/'+histId('5534900000002','K3')+'/');
+  await h.expect('admin',r+'concluir',{body:{envio:ini.envio,partes:partes.slice(0,2),...dados}},400);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media').get().n,0);
+  await h.expect('admin',r+'concluir',{body:{envio:ini.envio,partes,...dados}});
+  const g=h.store.get('hist/a/'+id);assert.equal(Buffer.compare(Buffer.from(g.buf),Buffer.from(file)),0);assert.equal(g.type,'video/mp4');
+  const w=h.sql.prepare('SELECT * FROM wa_media WHERE message_id=?').get(id);assert.equal(w.size,size);assert.equal(w.filename,'video-enorme.mp4');assert.equal(w.origin,'historico');
+  assert.equal((await h.expect('admin',r+'iniciar',{body:dados})).ja,true,'já guardado não sobe de novo');
+  // chegou menor do que o informado: nada fica guardado nem registrado
+  const id2=histId('5534900000002','K3'),r2='historico/partes/'+id2+'/',d2={...dados,size:PARTE+50},i2=await h.expect('admin',r2+'iniciar',{body:d2});
+  const p2=[await parte(1,new Uint8Array(PARTE),200,i2.envio,r2),await parte(2,new Uint8Array(20),200,i2.envio,r2)];
+  await h.expect('admin',r2+'concluir',{body:{envio:i2.envio,partes:p2,...d2}},502);
+  assert.equal(h.store.has('hist/'+h.sql.prepare('SELECT conversation_id c FROM wa_messages WHERE id=?').get(id2).c+'/'+id2),false);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM wa_media').get().n,1);
+  const i3=await h.expect('admin',r2+'iniciar',{body:d2});await h.expect('admin',r2+'cancelar',{body:{envio:i3.envio}});assert.equal(h.envios.has(i3.envio),false);
+  assert.ok(tamanhoParte(1e12)*10000>=1e12,'1 TB cabe em 10.000 partes');
+  assert.equal(h.state.unexpected,0);
  }finally{h.restore();}
 });

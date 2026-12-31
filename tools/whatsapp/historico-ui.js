@@ -2,7 +2,8 @@
 // "… - CONVERSAS" (pacote _importacao/historico.json, gerado no computador do escritório; o próprio
 // pacote diz de qual número é: Financeiro ou Atendimento) e manda ao servidor do FB SAC em lotes; depois sobe só os arquivos que ainda faltam.
 // Pode parar e rodar de novo: o servidor não repete o que já entrou. Nada vai para os clientes.
-const LOTE_BYTES=350000,LOTE_MSGS=300,PARALELO=3;
+// Arquivo acima de 50 MB sobe em partes (a Cloudflare não aceita um pedido com mais de 100 MB), então não há limite de tamanho.
+const LOTE_BYTES=350000,LOTE_MSGS=300,PARALELO=3,EM_PARTES=50*1048576;
 const fmt=n=>Number(n||0).toLocaleString('pt-BR');
 const mb=n=>(Number(n||0)/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';
 const enc=new TextEncoder();
@@ -34,7 +35,28 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
   if(!running){$('histProgresso').hidden=true;resumo();}
   $('historico').showModal();
  }
- async function sendFile(id,info){
+ async function emPartes(id,info,andou){
+  const rota='/api/historico/partes/'+encodeURIComponent(id)+'/',size=info.f.size,dados={size,mime:info.mime||info.f.type||'application/octet-stream',name:info.name||info.f.name};
+  const ini=await api(rota+'iniciar',dados);if(ini.ja)return;
+  const {envio,parte}=ini,partes=[];
+  try{
+   for(let n=1,de=0;de<size;n++,de+=parte){
+    const corpo=info.f.slice(de,de+parte);
+    for(let t=1;;t++){
+     if(stopping)throw new Error('parado');
+     try{
+      const r=await fetch(apiOrigin()+rota+'parte',{method:'POST',headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/octet-stream','X-Anexo':encodeURIComponent(JSON.stringify({envio,n}))},body:corpo,signal:AbortSignal.timeout(600000)});
+      const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'o servidor recusou (código '+r.status+')');
+      partes.push({partNumber:d.partNumber,etag:d.etag});break;
+     }catch(e){if(t>=4)throw e;await new Promise(ok=>setTimeout(ok,t*2000));}
+    }
+    andou(Math.min(size,de+parte));
+   }
+   await api(rota+'concluir',{envio,partes,...dados});
+  }catch(e){api(rota+'cancelar',{envio}).catch(()=>{});throw e;}
+ }
+ async function sendFile(id,info,andou){
+  if(info.f.size>EM_PARTES)return emPartes(id,info,andou);
   const r=await fetch(apiOrigin()+'/api/historico/arquivo/'+encodeURIComponent(id),{method:'POST',
    headers:{Authorization:'Bearer '+await token(),'Content-Type':info.mime||info.f.type||'application/octet-stream','X-Anexo':encodeURIComponent(JSON.stringify({name:info.name||info.f.name}))},
    body:info.f,signal:AbortSignal.timeout(600000)});
@@ -64,16 +86,16 @@ export function createHistoryUI({$,api,apiOrigin,token,setStatus,onDone}){
   }
   const queue=faltam.filter(id=>fileOf.get(id)?.f),semArquivo=faltam.length-queue.length;
   const totalBytes=queue.reduce((n,id)=>n+(fileOf.get(id).f.size||0),0);
-  let done=0,doneBytes=0,falhas=0;const motivos=[];
-  const tick=()=>{$('histBarra').value=0.15+(totalBytes?doneBytes/totalBytes:1)*0.85;
-   show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+' · Arquivos: '+fmt(done)+' de '+fmt(queue.length)+' ('+mb(doneBytes)+' de '+mb(totalBytes)+')'+(falhas?' · '+fmt(falhas)+' com falha':''));};
+  let done=0,doneBytes=0,falhas=0;const motivos=[],andando=new Map(),subindo=()=>[...andando.values()].reduce((n,x)=>n+x,0);
+  const tick=()=>{$('histBarra').value=0.15+(totalBytes?(doneBytes+subindo())/totalBytes:1)*0.85;
+   show('Mensagens: '+fmt(sent)+' de '+fmt(totalMsgs)+' · Arquivos: '+fmt(done)+' de '+fmt(queue.length)+' ('+mb(doneBytes+subindo())+' de '+mb(totalBytes)+')'+(falhas?' · '+fmt(falhas)+' com falha':''));};
   tick();
   const worker=async()=>{
    while(queue.length&&!stopping){
-    const id=queue.shift(),info=fileOf.get(id);
-    try{try{await sendFile(id,info);}catch(e){if(stopping)throw e;await sendFile(id,info);}}
+    const id=queue.shift(),info=fileOf.get(id),andou=n=>{andando.set(id,n);tick();};
+    try{try{await sendFile(id,info,andou);}catch(e){if(stopping)throw e;andando.delete(id);await sendFile(id,info,andou);}}
     catch(e){falhas++;motivos.push(mb(info.f.size)+': '+(e.name==='TimeoutError'?'demorou demais para subir':e.message));}
-    done++;doneBytes+=info.f.size||0;tick();
+    andando.delete(id);done++;doneBytes+=info.f.size||0;tick();
    }
   };
   await Promise.all(Array.from({length:PARALELO},worker));
