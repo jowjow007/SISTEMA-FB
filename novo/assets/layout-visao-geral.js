@@ -329,7 +329,7 @@
     h += '<section class="pt-card"><div class="pt-card-cab"><h2>Situação</h2></div><ul class="pt-saude">' + itens.map(function (i) { return '<li class="' + (i[0] ? 'ok' : 'pend') + '"><span class="pt-s-ic">' + L(i[0] ? 'circle-check' : 'circle-alert') + '</span><div><b>' + esc(i[1]) + '</b><small>' + esc(i[2]) + '</small></div></li>'; }).join('') + '</ul></section>';
     h += '</div></div>';
     var versao = document.querySelector('#topbar .version-tag');
-    h += '<div class="pt-rodape"><span>Fonseca e Braga · Portal do escritório</span><span>Versão nova (teste)' + (versao ? ' · ' + esc(versao.textContent) : '') + '</span></div>';
+    h += '<div class="pt-rodape"><span>Fonseca e Braga · Portal do escritório</span><span>' + (versao ? esc(versao.textContent) : '') + '</span></div>';
     if (p._glHtml !== h) { p._glHtml = h; p.innerHTML = h; }
     // rodapé da lateral: estado real e mini indicadores
     var st = $('vg-situacao'), mi = $('vg-mini');
@@ -383,9 +383,6 @@
       var db = firebase.firestore();
       db.collection('users').doc(user.uid).get().then(function (d) {
         var perfil = d.exists ? d.data() : {};
-        // versão nova publicada em /novo/: o administrador e quem ele liberou (Administração › Usuários › ⋯ › Liberar a versão nova);
-        // os demais voltam ao portal de sempre
-        if (/\/novo\//.test(location.pathname) && perfil.versaoNova !== true && perfil.role !== 'admin') { location.replace('/'); return; }
         if (perfil.role === 'cliente' || perfil.role === 'conselheiro' || perfil.role === 'sindico') return;   // clientes: tela de sempre
         carregar(db, user, perfil);
         if (D.aplicar) D.aplicar();

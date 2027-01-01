@@ -6,8 +6,8 @@
 
 // v4 (revisão de segurança, 01/11/2026): trocar o nome faz o "activate" apagar o cache antigo, que podia guardar
 // cópias offline das páginas de Números e Condomínios com dados de clientes (versões anteriores do portal).
-const CACHE_NAME = 'portal-fb-cache-v5';
-const OFFLINE_FALLBACK = './index.html';
+const CACHE_NAME = 'portal-fb-cache-v6';   // v6 (01/01/2027): só a versão nova; apaga as cópias da antiga
+const OFFLINE_FALLBACK = './novo/index.html';
 const CACHE_CDN = 'portal-fb-cdn-v1';
 const CDN_FIXOS = [
   'https://www.gstatic.com/firebasejs/',
@@ -25,16 +25,16 @@ self.addEventListener('install', () => {
 
 // App para Windows: depois do login, o portal pede para guardar todas as ferramentas, para abrirem sem internet
 // mesmo as que a pessoa ainda não abriu. (Os dados não ficam aqui: ficam no cache do Firestore, ligado só no app.)
-const FERRAMENTAS = ['academia-teste', 'aniversariantes', 'assistente-ia', 'calculadoras', 'chat', 'cobrancas', 'condominios',
+const FERRAMENTAS = ['academia-teste', 'agenda', 'agenda-teste', 'aniversariantes', 'assistente-ia', 'calculadoras', 'chat', 'cobrancas', 'condominios',
   'conferencia-emails', 'contratos', 'documentos', 'gestao', 'gmail', 'matriz-demandas', 'minhas-anotacoes', 'noticias',
-  'numeros-escritorio', 'organograma', 'perfil', 'peticoes', 'pop', 'remuneracao', 'sessoes-julgamento', 'sistemas',
-  'sugestoes', 'treinamentos'];
-const PAGINAS_EXTRAS = ['./index.html', './', './firebase-config.js', './comunicados.js', './contrato-associacao.js', './manifest.json',
-  './tools/contratos/associacao.html', './tools/contratos/associacao-documento.html', './tools/documentos/historico.html',
-  './tools/gestao/termo-patrimonio.html', './tools/peticoes/historico.html', './assets/timbrado-bg.png'];
+  'numeros-escritorio', 'organograma', 'perfil', 'peticoes', 'pop', 'redacao', 'remuneracao', 'sessoes-julgamento', 'sistemas',
+  'sugestoes', 'treinamentos', 'validacoes'];
+const PAGINAS_EXTRAS = ['./index.html', './', './manifest.json', './novo/index.html', './novo/', './novo/firebase-config.js', './novo/comunicados.js',
+  './novo/contrato-associacao.js', './novo/tools/contratos/associacao.html', './novo/tools/contratos/associacao-documento.html',
+  './novo/tools/documentos/historico.html', './novo/tools/gestao/termo-patrimonio.html', './novo/tools/peticoes/historico.html', './novo/assets/timbrado-bg.png'];
 function guardarParaOffline() {
   const lista = PAGINAS_EXTRAS.slice();
-  FERRAMENTAS.forEach((f) => { lista.push('./tools/' + f + '/index.html', './tools/' + f + '/'); });
+  FERRAMENTAS.forEach((f) => { lista.push('./novo/tools/' + f + '/index.html', './novo/tools/' + f + '/'); });
   return caches.open(CACHE_NAME).then((cache) => Promise.all(lista.map((u) =>
     fetch(new Request(u, { cache: 'reload' })).then((res) => { if (res && res.ok) return cache.put(u, res); }).catch(() => {})
   )));

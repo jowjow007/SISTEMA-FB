@@ -182,18 +182,6 @@ def main():
             for ev, fn in (('request', lambda req: F.pedidos_producao.append(req.url[:120]) if any((urllib.parse.urlparse(req.url).hostname or '').endswith(x) for x in F.PRODUCAO) and (urllib.parse.urlparse(req.url).hostname or '') != 'fonts.googleapis.com' else None),):
                 b2.on(ev, fn)
             b2.on('page', lambda pg: pg.on('pageerror', lambda e: F.console.append('membro | ERRO | ' + str(e)[:220])))
-            # o /novo/ ainda manda quem não é admin para o portal atual (a troca para todos é em 28/12/2026); só neste navegador de
-            # teste o membro fictício fica no /novo/, para conferir o menu de quem não é administrador
-            def sem_trava(route):
-                resp = route.fetch(); corpo = resp.text()
-                assert "perfil.role !== 'admin'" in corpo
-                route.fulfill(response=resp, body=corpo.replace("perfil.role !== 'admin') { location.replace('/')", "false) { location.replace('/')"))
-            b2.route(re.compile(r'.*/novo/assets/layout-visao-geral\.js.*'), sem_trava)
-            def sem_trava_ds(route):   # a mesma trava dentro das ferramentas
-                resp = route.fetch(); corpo = resp.text()
-                assert "d.data().role !== 'admin') sair();" in corpo
-                route.fulfill(response=resp, body=corpo.replace("d.data().role !== 'admin') sair();", "false) sair();"))
-            b2.route(re.compile(r'.*/novo/assets/ds-teste\.js.*'), sem_trava_ds)
             b2.route(re.compile(r'.*/novo/tools/(condominios|gestao|agenda-teste|documentos)/.*'), lambda r: r.fulfill(status=200, content_type='text/html', body='<!doctype html><title>vazio</title>'))
             pm = abrir_novo(b2, 'membro@exemplo.test')
             F.esperar(pm, "window.__fbMenuCfg.inativa('treinamentos')", 15000); pm.wait_for_timeout(1500)

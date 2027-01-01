@@ -87,7 +87,6 @@
     'holerites-meus': { lado: 'eng', rot: 'Meus holerites', podeTopo: 1, ic: 'receipt-text' },
     logomarcas: { lado: 'eng', rot: 'Logomarcas e papéis de parede', podeTopo: 1, ic: 'layers' },
     'baixar-sistema': { lado: 'eng', rot: 'Baixar o sistema do escritório', podeTopo: 1, ic: 'monitor' },
-    'voltar-atual': { lado: 'eng', rot: 'Voltar ao portal atual', podeTopo: 1, ic: 'arrow-left' },
     sair: { lado: 'eng', rot: 'Sair', fixo: 1 }
   };
   // onde cada botão pode ficar: 'esq' e 'dir' (as duas partes do topo) ou 'eng'
@@ -103,7 +102,7 @@
   // 27/12/2026: as bolinhas de quem está online saíram do lado esquerdo e ficam embaixo do nome, no perfil (não são mais um botão do topo)
   var TOPO_PADRAO = ['tema', 'busca', 'assistente', 'agenda'].map(function (k) { return { botao: k }; });
   var TOPO_DIR_PADRAO = ['sistemas', 'comunicados', 'mencoes', 'globo', 'engrenagem', 'perfil-foto'].map(function (k) { return { botao: k }; });
-  var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'voltar-atual' }, { botao: 'sair' }];
+  var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'sair' }];
   var CATEGORIA_SOBRAS = 'escritorio';
   // confere e limpa uma organização (vinda do banco, do cache ou do organizador): só formatos conhecidos, nomes curtos, sem repetir aba
   var RX_PASTA = /^[a-z0-9][a-z0-9-]{0,60}$/, RX_DEST = /^[a-z0-9_][a-z0-9_.-]{0,60}$/, RX_IC = /^[a-z0-9-]{1,40}$/;
@@ -1156,7 +1155,7 @@
     return false;
   }
   // divisórias da engrenagem como as do portal: tema | abas | holerites, logomarcas, instalador | voltar | sair
-  var GRUPO_ENG = { 'tema-eng': 1, 'holerites-meus': 3, logomarcas: 3, 'baixar-sistema': 3, 'voltar-atual': 4, sair: 5 };
+  var GRUPO_ENG = { 'tema-eng': 1, 'holerites-meus': 3, logomarcas: 3, 'baixar-sistema': 3, sair: 5 };
   window.__fbMenuEngrenagem = function (dd) {
     var p = P(); if (!dd || !p || !p.perfil() || !CFG) return;
     var abas = p.abas(), achados = {}, porAba = {};
@@ -1171,7 +1170,6 @@
       else if (/^Meus holerites/.test(tx)) k = 'holerites-meus';
       else if (/^Logomarcas/.test(tx)) k = 'logomarcas';
       else if (/^Baixar o sistema/.test(tx)) k = 'baixar-sistema';
-      else if (/^Voltar ao portal atual/.test(tx)) k = 'voltar-atual';
       if (k) achados[k] = el;
     });
     ENG_ELS = achados;

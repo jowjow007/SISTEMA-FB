@@ -37,7 +37,7 @@ def main():
                 caso('versão nova (?v= trocado) entra na primeira abertura', abrir(c)[1] == 'nova')
                 troca[alvo] = b"window.__marca='sem-trocar';\n" + orig; a1, a2 = abrir(c)[1], abrir(c)[1]
                 caso('arquivo mudado sem trocar o ?v=: entra na abertura seguinte', (a1, a2) == ('nova', 'sem-trocar'), (a1, a2))
-                pg = c.new_page(); pg.goto(U + '/novo/index.html'); k = pg.evaluate("caches.open('portal-fb-cache-v5').then(c => c.keys()).then(k => k.filter(r => r.url.includes('rito/rito.js')).map(r => r.url.split('?')[1]))"); pg.close()
+                pg = c.new_page(); pg.goto(U + '/novo/index.html'); k = pg.evaluate("caches.keys().then(n => caches.open(n.find(x => x.indexOf('portal-fb-cache-') === 0))).then(c => c.keys()).then(k => k.filter(r => r.url.includes('rito/rito.js')).map(r => r.url.split('?')[1]))"); pg.close()
                 caso('guarda só a versão atual de cada arquivo', k == ['v=9999'], k)
             c.close()
         b.close()

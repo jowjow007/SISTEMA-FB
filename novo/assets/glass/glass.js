@@ -21,7 +21,7 @@
     'condominios|relatorios': 'chart-no-axes-combined', 'condominios|procedimentos': 'workflow',
     'treinamentos': 'presentation', 'pop': 'network', 'academia-teste': 'trophy', 'noticias': 'newspaper',
     'organograma': 'users-round', 'aniversariantes': 'cake', 'sugestoes': 'lightbulb',
-    'numeros-escritorio': 'chart-pie', 'financeiro': 'chart-column', 'gestao|colaboradores': 'users', 'gestao|holerites': 'receipt-text', 'remuneracao': 'wallet',
+    'numeros-escritorio': 'chart-pie', 'financeiro': 'chart-column', 'gestao|colaboradores': 'users', 'gestao|rescisao': 'file-signature', 'gestao|holerites': 'receipt-text', 'remuneracao': 'wallet',
     'documentos|cobrancas': 'file-chart-column', 'gestao|compras': 'shopping-cart', 'gestao|patrimonio': 'package',
     '__admin__': 'shield-check', 'gestao|senhas': 'key-round', 'monitor-pcs': 'monitor', 'admin-seguranca': 'database-backup', 'perfil': 'user-round',
     // 27/12/2026 (v424): páginas que apareciam só com a pasta

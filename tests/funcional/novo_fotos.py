@@ -24,9 +24,9 @@ def preparar():
     U, _ = F.semear()
     ja = [d.get('url', '') or '' for _, d in F.listar('tabs')]
     ids = []
-    for i, t in enumerate(sorted(os.listdir(os.path.join(F.RAIZ, 'tools')))):
+    for i, t in enumerate(sorted(x for x in os.listdir(os.path.join(F.RAIZ, 'novo', 'tools')) if x not in ['agenda', 'codigos'])):
         url = f'tools/{t}/index.html'
-        if not os.path.isfile(os.path.join(F.RAIZ, url)) or any(url in x for x in ja): continue
+        if not os.path.isfile(os.path.join(F.RAIZ, 'novo', url)) or any(url in x for x in ja): continue
         F.gravar(f'tabs/{t}', {'label': t.replace('-', ' ').title(), 'url': url, 'order': 20 + i}); ids.append(t)
     for k in ('admin', 'membro'):
         d = F.ler('users/' + U[k]); d['acesso'] = 'ativo'; d['pixChave'] = 'x'

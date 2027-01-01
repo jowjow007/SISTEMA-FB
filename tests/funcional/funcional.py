@@ -105,6 +105,8 @@ class Site(http.server.SimpleHTTPRequestHandler):
                 html = io.open(arq, encoding='utf-8-sig').read()
                 html = SDK_RE.sub(r'\1<script src="/__emuladores.js"></script>', html, count=1)
                 return self._enviar(html.encode('utf-8'), 'text/html; charset=utf-8')
+            if os.path.isfile(os.path.join(RAIZ, '404.html')):   # como o GitHub Pages (as páginas antigas de tools/ levam às novas)
+                return self._enviar(io.open(os.path.join(RAIZ, '404.html'), 'rb').read(), 'text/html; charset=utf-8')
         return super().do_GET()
 
     def _enviar(self, corpo, tipo):
