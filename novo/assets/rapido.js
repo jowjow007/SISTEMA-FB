@@ -68,8 +68,8 @@
     var win = doc.defaultView, st = doc.createElement('style');
     st.textContent = '[data-fb-seg]::after{content:attr(data-fb-seg);font-size:.9em;opacity:.75;font-variant-numeric:tabular-nums;}'
       + '.fb-faixa{position:fixed;left:0;right:0;top:0;height:3px;z-index:2147483000;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .18s;}'
-      + '.fb-faixa.on{opacity:1;}.fb-faixa i{position:absolute;top:0;bottom:0;width:34%;border-radius:3px;background:linear-gradient(90deg,transparent,#c8202f 45%,#ff6b73);animation:fbFaixa 1.15s ease-in-out infinite;}'
-      + '@keyframes fbFaixa{from{left:-36%}to{left:102%}}@media (prefers-reduced-motion:reduce){.fb-faixa i{animation:none;left:0;width:100%;opacity:.6;}}@media print{.fb-faixa{display:none}[data-fb-seg]::after{content:none}}';
+      + '.fb-faixa.on{opacity:1;}.fb-faixa i{position:absolute;top:0;bottom:0;width:34%;border-radius:3px;background:linear-gradient(90deg,transparent,#c8202f 45%,#ff6b73);}.fb-faixa.on i{animation:fbFaixa 1.15s ease-in-out infinite;}'
+      + '@keyframes fbFaixa{from{left:-36%}to{left:102%}}@media (prefers-reduced-motion:reduce){.fb-faixa.on i{animation:none;left:0;width:100%;opacity:.6;}}@media print{.fb-faixa{display:none}[data-fb-seg]::after{content:none}}';
     doc.head.appendChild(st);
     var faixa = doc.createElement('div'); faixa.className = 'fb-faixa'; faixa.setAttribute('aria-hidden', 'true'); faixa.innerHTML = '<i></i>'; doc.body.appendChild(faixa);
     doc.addEventListener('input', function (ev) { if (!ev.isComposing && ev.target && ev.target.tagName === 'INPUT') formatar(ev.target); }, true);

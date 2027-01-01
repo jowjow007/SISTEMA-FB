@@ -58,6 +58,9 @@ const firebaseConfig = {
 (function () {
   if (!/PortalFBApp\//.test(navigator.userAgent || '')) return;
   window.__portalApp = true;
+  // v464 (01/01/2027): F&B-Jur e Arquivos leem milhares de registros; guardar tudo isso no computador (o cache passou de 190 MB) deixava o
+  // app inteiro lento e prendia as consultas. Estas páginas usam só a internet, como no navegador; as outras continuam com o modo offline.
+  if (/\/tools\/(agenda-teste|arquivos)\//.test(location.pathname)) return;
   var DONO = 'fb-offline-uid';
   function ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function gravar(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -91,13 +94,29 @@ const firebaseConfig = {
 
   // apaga o cache desta conta (saída) ou de outra conta (troca), e recarrega limpo — só a janela principal decide
   if (window.top !== window) return;
+  var LIMPO = 'fb-offline-limpo-464';
+  // v464: apaga uma única vez o cache grande deixado pelas versões anteriores. Só depois que o servidor confirmou tudo o que foi gravado
+  // neste computador; sem internet ou sem resposta em 6 s, não mexe em nada e tenta na próxima vez que o app abrir.
+  function esvaziarUmaVez() {
+    var K = 'fb-offline-tentou';
+    try { if (sessionStorage.getItem(K)) return; sessionStorage.setItem(K, '1'); } catch (e) { return; }
+    if (navigator.onLine === false) return;
+    var db = firebase.firestore(), venceu = false, t = setTimeout(function () { venceu = true; }, 6000);
+    db.waitForPendingWrites().then(function () {
+      clearTimeout(t); if (venceu) return;
+      document.querySelectorAll('iframe').forEach(function (f) { f.remove(); });   // as ferramentas abertas também usam o cache
+      return db.terminate().then(function () { return db.clearPersistence(); }).then(function () { gravar(LIMPO, '1'); })
+        .catch(function () {}).then(function () { location.reload(); });
+    }).catch(function () { clearTimeout(t); });
+  }
   var vigiando = false;
   function vigiar() {
     if (vigiando || !window.firebase || !firebase.apps || !firebase.apps.length || typeof firebase.auth !== 'function') return vigiando;
     vigiando = true;
     firebase.auth().onAuthStateChanged(function (u) {
       var dono = ler(DONO), uid = u ? u.uid : null;
-      if (uid && !dono) { gravar(DONO, uid); return; }
+      if (uid && !dono) { gravar(DONO, uid); gravar(LIMPO, '1'); return; }
+      if (uid && dono === uid && ler(LIMPO) !== '1') { esvaziarUmaVez(); return; }
       if ((uid && dono && uid !== dono) || (!uid && dono)) {
         var db = firebase.firestore();
         db.terminate().then(function () { return db.clearPersistence(); }).catch(function () {})
