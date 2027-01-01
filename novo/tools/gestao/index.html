@@ -312,6 +312,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   @media (max-width:640px){.dc-topo .dc-valor{text-align:left;}}
   .dc-nome{font-size:1.02rem;} .dc-vinc{font-size:.7rem;font-weight:600;border:1px solid var(--line-strong);border-radius:999px;padding:2px 9px;margin-left:4px;color:var(--muted);} .dc-termo iframe{display:block;width:100%;height:72vh;min-height:420px;border:1px solid var(--line-strong);border-radius:10px;margin-top:12px;background:var(--panel);} .dc-valor{text-align:right;} .dc-valor b{font-size:1.1rem;font-variant-numeric:tabular-nums;}
   .dc-sits{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;} .dc-sit{font-size:.78rem;font-weight:600;border:1px solid currentColor;border-radius:999px;padding:3px 11px;}
+  .dc-pagar{border:1px solid var(--line-strong);border-radius:10px;padding:10px 12px;margin-top:12px;} .dc-pagar .dc-pe:first-child{margin-top:0;} .dc-total{margin:0;font-size:.9rem;} .dc-total>b{font-size:1.1rem;} .dc-total small{display:block;color:var(--muted);font-size:.76rem;margin-top:2px;}
+  .dc-pix{display:flex;flex-wrap:wrap;gap:16px;align-items:center;} .dc-pix:not(:empty){margin-top:12px;} .dc-pix>div:last-child{flex:1;min-width:220px;} .dc-qr{width:190px;height:190px;background:#fff;border-radius:10px;overflow:hidden;} .dc-qr svg{display:block;width:100%;height:100%;} .dc-cod{display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--muted);margin-bottom:8px;}
   .hl-form .dc-ler,.dc-lido{grid-column:1/-1;} .dc-lido{margin:0;font-size:.82rem;line-height:1.5;color:#4caf6e;} .dc-lido:empty{display:none;} .dc-lido.ruim{color:#e0963c;}
   .dc-sit.ok{color:#4caf6e;} .dc-sit.alerta{color:#e0963c;} .dc-sit.ruim,.dc-status.ruim{color:#e0614f;} .dc-obs,.dc-falta{font-size:.8rem;color:var(--muted);line-height:1.5;margin:8px 0;}
   .dc-doc{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-strong);padding:8px 0;font-size:.84rem;} .dc-doc>span{flex:1;min-width:0;}
@@ -1103,7 +1105,14 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   // abre no mês anterior: o pagamento é feito no começo do mês, pelo mês trabalhado
   let pgMes = (function(){ const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
   let pgUsuarios = [], pgDesligados = [], pgPagos = {};
-  let pgUnsub = null;
+  let pgUnsub = null, pgMesPedido = false;
+  // rescisão lançada em Rescisões com o usuário ainda ativo: vale o registro da saída, não o cadastro (senão a pessoa apareceria duas vezes)
+  let pgEmRescisao = {};
+  function pgPessoas(){ return pgUsuarios.filter(function(u){ return !pgEmRescisao[u.uid]; }).concat(pgDesligados); }
+  function pgLerDesligados(lista){
+    pgEmRescisao = {}; lista.forEach(function(u){ if (u.rescisaoLancada) pgEmRescisao[u.uid] = true; });
+    pgDesligados = lista.filter(function(u){ return !u.removidoDaLista && u.tipoColaborador !== 'clt'; }).map(function(u){ return Object.assign({}, u, { desligado: true }); });
+  }
   // acerto do desligamento: pagamentosColaboradores/acerto_{uid} (campo mesAcerto = mês da saída, sem o campo "mes",
   // para não contar como pago). Itens: { desc, valor (negativo = desconto), auto ('recesso'|'distrato'|'repasse-incluido'|'') }
   let pgAcertos = {}, pgAcUnsub = null;
@@ -1145,6 +1154,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   }
   function initPagamentos(){
     if (!souAdmin) { document.getElementById('pg-scroll').innerHTML = '<p style="color:var(--muted)">Somente o administrador vê os pagamentos.</p>'; return; }
+    if (!pgMesPedido) pgMes = pgMesPadrao();   // sem mês pedido por Rescisões, abre no mês trabalhado
     document.getElementById('pg-scroll').innerHTML =
       '<div class="mod-head"><div><h2>💳 Pagamentos do mês</h2><p>Quem não é CLT (estagiários, associados e sócios). O valor é proporcional aos dias no escritório quando a pessoa entrou ou saiu no mês. Só você vê esta tela.</p></div>' +
         '<div class="actions-cell">' + voltarColabHtml() + '<input type="month" id="pg-mes" value="' + pgMes + '"></div></div>' +
@@ -1160,8 +1170,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       renderPagamentos();
     }, function(err){ document.getElementById('pg-tbody').innerHTML = '<p class="pg-vazio">Erro: ' + escapeHtml(err.message) + '</p>'; });
     db.collection('colaboradoresDesligados').onSnapshot(function(snap){
-      pgDesligados = snap.docs.map(function(d){ return Object.assign({ uid: d.id, desligado: true }, d.data()); })
-        .filter(function(u){ return !u.removidoDaLista && u.tipoColaborador !== 'clt'; });
+      pgLerDesligados(snap.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); }));
       renderPagamentos();
     }, function(){ pgDesligados = []; });
     db.collection('pagamentosColaboradores').where('tipo', '==', 'adiantamento').onSnapshot(function(snap){
@@ -1190,7 +1199,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const tbody = document.getElementById('pg-tbody');
     if (!tbody) return;
     renderQuadroAdiant();
-    const linhas = pgUsuarios.concat(pgDesligados).map(function(u){
+    const linhas = pgPessoas().map(function(u){
         const c = calcularPagamento(u, pgMes), ac = somaAcerto(u.uid), adi = adiantDoMes(u.uid), ad = somaValores(adi);
         return { u: u, c: c, ac: ac, adi: adi, ad: ad, t: Math.round((c.valor + ac - ad) * 100) / 100 };
       })
@@ -1221,15 +1230,6 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
         ? '<div class="pg-sit pago"><span>✓ Pago em ' + formatDataBR(pg.pagoEm) + '</span><button type="button" class="pg-link" data-desfazer="' + u.uid + '">desfazer</button>' +
             (u.desligado ? '<button type="button" class="pg-link" data-tirar="' + u.uid + '">tirar da lista</button>' : '') + '</div>'
         : '<div class="pg-sit"><button type="button" class="btn primary small pg-pagar" data-pagar="' + u.uid + '">Marcar pago</button></div>';
-      const pix = u.pixChave
-        ? '<span class="pg-pilula"><span class="rot">PIX ' + escapeHtml(TIPOS_PIX[u.pixTipo] || '') + '</span><span class="val">' + escapeHtml(u.pixChave) + '</span>' +
-            '<button type="button" class="pg-copiar" data-copiar="' + escapeHtml(u.pixChave) + '" title="Copiar chave PIX">⧉ Copiar</button></span>'
-        : '<span class="pg-pilula falta">sem chave PIX</span>';
-      const temConta = u.banco || u.agencia || u.conta;
-      const conta = temConta
-        ? '<span class="pg-pilula"><span class="rot">' + escapeHtml(u.banco || 'Conta') + '</span><span class="val">Ag. ' + escapeHtml(u.agencia || '—') + ' · C/C ' + escapeHtml(u.conta || '—') + '</span>' +
-            '<button type="button" class="pg-copiar" data-copiar="' + escapeHtml((u.displayName || '') + '\nBanco: ' + (u.banco || '') + '\nAgência: ' + (u.agencia || '') + '\nConta: ' + (u.conta || '') + (u.cpf ? '\nCPF: ' + u.cpf : '')) + '" title="Copiar dados da conta">⧉ Copiar</button></span>'
-        : '';
       return '<div class="pg-card' + (pg ? ' pago' : '') + '">' +
         '<div class="pg-linha">' +
           '<div class="pg-nome"><b>' + escapeHtml(u.displayName || u.email || '') + '</b><small>' + escapeHtml(tipoLbl[u.tipoColaborador] || 'Cargo não definido') +
@@ -1239,10 +1239,23 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
           '<div class="pg-num pg-total">' + formatBRL(pg ? pg.valor : x.t) + detalheTotal(x, pg, ac) + '</div>' +
           situacao +
         '</div>' +
-        '<div class="pg-dados">' + pix + conta + botaoAcerto(u, pg, ac) + pilulasAdiant(u, pg, x.adi) +
+        '<div class="pg-dados">' + pilulasBanco(u) + botaoAcerto(u, pg, ac) + pilulasAdiant(u, pg, x.adi) +
           '<button type="button" class="pg-link pg-editar" data-editar-banco="' + u.uid + '">✎ editar dados bancários</button></div>' +
       '</div>';
     }).join('') : '<p class="pg-vazio">Ninguém para pagar neste mês.</p>';
+  }
+  // chave PIX e conta, com botão de copiar (Pagamentos e Rescisões)
+  function pilulasBanco(u){
+    const pix = u.pixChave
+      ? '<span class="pg-pilula"><span class="rot">PIX ' + escapeHtml(TIPOS_PIX[u.pixTipo] || '') + '</span><span class="val">' + escapeHtml(u.pixChave) + '</span>' +
+          '<button type="button" class="pg-copiar" data-copiar="' + escapeHtml(u.pixChave) + '" title="Copiar chave PIX">⧉ Copiar</button></span>'
+      : '<span class="pg-pilula falta">sem chave PIX</span>';
+    const temConta = u.banco || u.agencia || u.conta;
+    const conta = temConta
+      ? '<span class="pg-pilula"><span class="rot">' + escapeHtml(u.banco || 'Conta') + '</span><span class="val">Ag. ' + escapeHtml(u.agencia || '—') + ' · C/C ' + escapeHtml(u.conta || '—') + '</span>' +
+          '<button type="button" class="pg-copiar" data-copiar="' + escapeHtml((u.displayName || '') + '\nBanco: ' + (u.banco || '') + '\nAgência: ' + (u.agencia || '') + '\nConta: ' + (u.conta || '') + (u.cpf ? '\nCPF: ' + u.cpf : '')) + '" title="Copiar dados da conta">⧉ Copiar</button></span>'
+      : '';
+    return pix + conta;
   }
   // quem saiu no mês (excluído do portal com data de saída): botão para lançar o acerto além do proporcional
   function botaoAcerto(u, pg, ac){
@@ -1295,7 +1308,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   document.addEventListener('click', function(e){
     const t = e.target.closest('[data-copiar],[data-pagar],[data-desfazer],[data-tirar],[data-editar-banco],[data-acerto],[data-adiant],[data-adiant-novo],[data-ver-mes]');
     if (!t || !souAdmin) return;
-    const achar = function(uid){ return pgUsuarios.concat(pgDesligados).find(function(u){ return u.uid === uid; }); };
+    const achar = function(uid){ return pgPessoas().find(function(u){ return u.uid === uid; }); };
+    const naFicha = t.closest('.dc-card'); if (naFicha) dcUsarMes(naFicha.dataset.id);   // mesmo botão dentro de Rescisões: usa o mês da saída
     if (t.dataset.copiar !== undefined) { copiarTexto(t, t.dataset.copiar); return; }
     if (t.dataset.pagar) {
       const u = achar(t.dataset.pagar); if (!u) return;
@@ -1603,7 +1617,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const dados = { pixTipo: document.getElementById('pgb-pix-tipo').value, pixChave: document.getElementById('pgb-pix').value.trim(),
       banco: document.getElementById('pgb-banco').value.trim(), agencia: document.getElementById('pgb-agencia').value.trim(),
       conta: document.getElementById('pgb-conta').value.trim(), dadosBancariosEm: firebase.firestore.FieldValue.serverTimestamp() };
-    const ref = db.collection(pgEditando.desligado ? 'colaboradoresDesligados' : 'users').doc(pgEditando.uid);
+    const ref = pgEditando.fichaId ? db.collection('pagamentosColaboradores').doc(pgEditando.fichaId)   // rescisão de quem não está no portal
+      : db.collection(pgEditando.desligado ? 'colaboradoresDesligados' : 'users').doc(pgEditando.uid);
     ref.update(dados).then(function(){ document.getElementById('pgb-backdrop').classList.remove('show'); })
       .catch(function(err){ const el = document.getElementById('pgb-err'); el.textContent = 'Erro: ' + err.message; el.style.display = 'block'; });
   });
@@ -1762,8 +1777,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
 
   // ============================================================
   // Módulo: Rescisões (só admin) — uma ficha por pessoa que saiu: CLT, estágio e associado, com os documentos guardados.
-  // CLT: lançado aqui. Estágio e associado: entram sozinhos pela exclusão do usuário (colaboradoresDesligados); o acerto e o
-  // "pago" continuam em Pagamentos, e o distrato / rescisão do estágio é a tela de Contratos › associação, aberta na ficha.
+  // CLT: lançado aqui. Estágio e associado: lançados aqui (com o usuário ainda ativo; rescisaoLancada) ou sozinhos, pela exclusão do
+  // usuário (colaboradoresDesligados); o acerto, o PIX e o "pago" são os mesmos de Pagamentos, no mês da saída. O distrato / rescisão do estágio é a tela de Contratos › associação, aberta na ficha.
   // Ficha: pagamentosColaboradores/rescisao_{id}, tipo 'rescisao' (sem "mes": não entra nos Pagamentos do mês).
   // Arquivos: holeritesDocs com tipo 'tributo', sem uid e com o campo "desligamento" (as regras deixam só o admin baixar),
   // em partes base64, como os holerites. Não precisou de regra nova. O nome da pessoa e do arquivo ficam só na ficha.
@@ -1772,7 +1787,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     seguro: 'Seguro-desemprego', exame: 'Exame demissional', decimo: 'Recibo do 13º', ferias: 'Recibo de férias', outro: 'Outro documento' };
   const DC_MOTIVOS = { semjusta: 'Dispensa sem justa causa', pedido: 'Pedido de demissão', acordo: 'Acordo (CLT, art. 484-A)', justa: 'Justa causa', termo: 'Fim do contrato por prazo determinado' };
   const DC_VINC = { clt: 'CLT', estagiario: 'Estágio', associado: 'Associado', socio: 'Sócio' };
-  let dcFichas = [], dcGravadas = [], dcPagos = {}, dcPessoas = [], dcSaidos = [], dcEdita = null, dcPronto = 0, dcTermoDe = '', dcLido = null;
+  let dcFichas = [], dcGravadas = [], dcPagos = {}, dcPessoas = [], dcSaidos = [], dcEdita = null, dcPronto = 0, dcTermoDe = '', dcLido = null, dcUsuarios = [];
   function dcEl(id){ return document.getElementById(id); }
   function dcEsperados(motivo, vinculo){
     if (vinculo === 'estagiario') return ['comprovante', 'realizacao'];
@@ -1794,12 +1809,17 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const el = dcEl('dc-scroll');
     if (!souAdmin) { el.innerHTML = '<p style="color:var(--muted)">Somente o administrador vê as rescisões.</p>'; return; }
     el.innerHTML =
-      '<div class="mod-head"><div><h2>Rescisões</h2><p>Uma ficha para cada pessoa que saiu, com os documentos guardados. Estagiários e associados aparecem aqui quando o usuário é excluído do portal com a data de saída. Só administradores veem.</p></div>' +
-        '<div class="actions-cell">' + '<button type="button" class="btn primary" id="dc-novo">+ Rescisão de CLT</button></div></div>' +
+      '<div class="mod-head"><div><h2>Rescisões</h2><p>Uma ficha para cada pessoa que saiu, com os documentos guardados. Quem foi excluído do portal com a data de saída já aparece aqui. Só administradores veem.</p></div>' +
+        '<div class="actions-cell">' + '<button type="button" class="btn primary" id="dc-novo">+ Rescisão de CLT</button>' +
+          '<button type="button" class="btn primary" id="dc-novo-assoc">+ Rescisão de associado</button><button type="button" class="btn primary" id="dc-novo-est">+ Rescisão de estagiário</button></div></div>' +
       '<div id="dc-form-box"></div><div id="dc-lista"><p class="pg-vazio">Carregando…</p></div>';
     dcEl('dc-novo').addEventListener('click', function(){ dcAbrirForm(null); });
+    dcEl('dc-novo-assoc').addEventListener('click', function(){ dcAbrirSaida('associado', null); });
+    dcEl('dc-novo-est').addEventListener('click', function(){ dcAbrirSaida('estagiario', null); });
     db.collection('users').onSnapshot(function(s){
-      dcPessoas = s.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); }).filter(function(u){ return u.tipoColaborador === 'clt' && !u.contaTeste; });
+      dcUsuarios = s.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); });
+      dcPessoas = dcUsuarios.filter(function(u){ return u.tipoColaborador === 'clt' && !u.contaTeste; });
+      dcPintar();
     }, function(){});
     db.collection('colaboradoresDesligados').onSnapshot(function(s){
       dcSaidos = s.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); })
@@ -1832,6 +1852,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   }
   function dcAbrirPagamentos(f){
     pgMes = String(f.saida).slice(0, 7);
+    pgMesPedido = true;
     const ja = initedModulo.pagamentos; selectSubtab('pagamentos');
     const c = dcEl('pg-mes'); if (ja && c) { c.value = pgMes; ouvirPagos(); renderPagamentos(); }
   }
@@ -1899,6 +1920,113 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     lote.set(ref, { tipo: 'tributo', uid: null, desligamento: fid, competencia: '', colaboradorNome: '', vencimento: '', valor: 0, arquivoNome: 'documento de desligamento',
       arquivoTipo: a.type || 'application/pdf', tamanho: a.size, partes: n, enviadoPorUid: meuUid, enviadoPorNome: meuNome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp() });
     return { id: ref.id, tipo: tipo, nome: a.name, mime: a.type || 'application/pdf', tamanho: a.size, partes: n, em: hojeISO(), por: meuNome };
+  }
+  // de quem é o PIX: registro da saída, cadastro ou, para quem não está no portal, a própria ficha
+  function dcPessoa(f){
+    const acha = function(l){ return f.uid ? l.filter(function(x){ return x.uid === f.uid; })[0] : null; };
+    const s = acha(dcSaidos), u = acha(dcUsuarios);
+    if (f.vinculo === 'clt' && u) return u;
+    return s ? Object.assign({}, s, { desligado: true }) : u || Object.assign({}, f, { displayName: f.nome, fichaId: f.id });
+  }
+  // põe Pagamentos no mês da saída desta pessoa, com os dados que esta tela já tem: os botões de lá (acerto, pago, desfazer) valem aqui
+  function dcUsarMes(id){
+    const f = dcFichas.filter(function(x){ return x.id === id; })[0]; if (!f || f.vinculo === 'clt' || !f.saida) return;
+    const mes = String(f.saida).slice(0, 7), c = dcEl('pg-mes');
+    if (pgMes !== mes) { pgMes = mes; if (c) { c.value = mes; ouvirPagos(); } }
+    pgPagos = {}; pgAcertos = {}; pgAdiant = [];
+    Object.keys(dcPagos).forEach(function(k){ const x = dcPagos[k];
+      if (x.mes === mes) pgPagos[x.uid] = x; else if (x.mesAcerto === mes) pgAcertos[x.uid] = x; else if (x.tipo === 'adiantamento') pgAdiant.push(x); });
+    pgLerDesligados(dcSaidos); renderPagamentos();
+  }
+  // valor a pagar a estagiário ou associado: proporcional do mês da saída + acerto − adiantamentos (a mesma conta de Pagamentos)
+  function dcConta(f, s){
+    const mes = String(f.saida).slice(0, 7), ac = dcPagos['acerto_' + f.uid];
+    const adi = Object.keys(dcPagos).map(function(k){ return dcPagos[k]; }).filter(function(x){ return x.tipo === 'adiantamento' && x.uid === f.uid && x.mesDesconto === mes && x.status !== 'descontado'; });
+    const r = { c: calcularPagamento(s, mes), ac: ac, acerto: ac ? somaValores(ac.itens) : 0, adiantado: somaValores(adi), pg: dcPagos[mes + '_' + f.uid] };
+    r.total = Math.round((r.c.valor + r.acerto - r.adiantado) * 100) / 100; return r;
+  }
+  function dcPagarHtml(f, saido){
+    if (f.vinculo === 'clt' ? f.nova || f.pagoEm : !f.saida || !saido || saido.removidoDaLista) return '';
+    const u = dcPessoa(f), clt = f.vinculo === 'clt', k = clt ? null : dcConta(f, saido);
+    if (k && k.pg) return '<div class="dc-pe"><button type="button" class="pg-link" data-desfazer="' + f.uid + '">desfazer pagamento</button>' + ((k.pg.acerto || []).length ? '<button type="button" class="pg-link" data-acerto="' + f.uid + '">ver acerto</button>' : '') + '</div>';
+    const pix = u.pixChave && (clt || k.total > 0) ? '<button type="button" class="btn small secondary" data-dc="pix">Pagar por PIX</button>' : '';
+    const banco = '<button type="button" class="pg-link" data-dc="banco">' + (u.pixChave ? 'editar' : 'incluir') + ' dados do PIX</button>';
+    return '<div class="dc-pagar">' + (clt ? '' : '<p class="dc-total">A pagar: <b>' + formatBRL(k.total) + '</b><small>mês da saída ' + formatBRL(k.c.valor) + ' (' + k.c.dias + ' de ' + k.c.nDias + ' dias)' + (k.ac ? ' + acerto ' + formatBRL(k.acerto) : '') +
+        (k.adiantado ? ' − adiantamento ' + formatBRL(k.adiantado) : '') + (k.c.base ? '' : ' · <b class="pg-alerta">sem remuneração no cadastro</b>') + '</small></p>') +
+      '<div class="dc-pe">' + pilulasBanco(u) + banco + '</div><div class="dc-pe">' + (clt ? '' : '<button type="button" class="btn small secondary" data-acerto="' + f.uid + '">' + (k.ac ? 'Mudar acerto' : 'Lançar acerto') + '</button>') + pix +
+      (clt ? '' : '<button type="button" class="btn small secondary" data-pagar="' + f.uid + '">Marcar como pago</button>') + '</div><div class="dc-pix"></div></div>';
+  }
+  // PIX "copia e cola" do Banco Central (BR Code estático, com valor). O portal só monta o código: quem paga é a pessoa, no app do banco.
+  function dcChavePix(tipo, chave){
+    const c = String(chave || '').trim(), d = c.replace(/\D/g, '');
+    if (!tipo) tipo = c.indexOf('@') > 0 ? 'email' : /^[0-9a-f-]{36}$/i.test(c) ? 'aleatoria' : d.length === 14 ? 'cnpj' : 'cpf';
+    const erro = function(m){ throw new Error(m + ' Corrija em "editar dados do PIX".'); };
+    if (tipo === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c.toLowerCase() : erro('A chave não é um e-mail válido.');
+    if (tipo === 'aleatoria') return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(c) ? c.toLowerCase() : erro('A chave aleatória está incompleta.');
+    if (tipo === 'telefone') { const n = d.length > 11 && d.indexOf('55') === 0 ? d.slice(2) : d; return n.length === 10 || n.length === 11 ? '+55' + n : erro('O telefone da chave precisa do DDD e do número.'); }
+    if (tipo === 'cnpj') return d.length === 14 ? d : erro('O CNPJ da chave precisa de 14 números.');
+    const dv = function(n){ let t = 0; for (let i = 0; i < n; i++) t += +d[i] * (n + 1 - i); return t * 10 % 11 % 10; };
+    return d.length === 11 && !/^(\d)\1+$/.test(d) && dv(9) === +d[9] && dv(10) === +d[10] ? d : erro('A chave está como CPF, mas o número não é um CPF válido.');
+  }
+  function dcCodigoPix(chave, valor, nome, cidade){
+    const campo = function(id, v){ return id + String(v.length).padStart(2, '0') + v; };
+    const limpo = function(t, n){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, n).trim(); };
+    const s = campo('00', '01') + campo('26', campo('00', 'br.gov.bcb.pix') + campo('01', chave)) + campo('52', '0000') + campo('53', '986') + (valor ? campo('54', valor.toFixed(2)) : '') +
+      campo('58', 'BR') + campo('59', limpo(nome, 25) || 'RECEBEDOR') + campo('60', limpo(cidade, 15)) + campo('62', campo('05', '***')) + '6304';
+    let crc = 0xFFFF;
+    for (let i = 0; i < s.length; i++) { crc ^= s.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) crc = (crc & 0x8000 ? crc << 1 ^ 0x1021 : crc << 1) & 0xFFFF; }
+    return s + crc.toString(16).toUpperCase().padStart(4, '0');
+  }
+  let dcQrLib = null;
+  function dcCarregarQr(){
+    return dcQrLib || (dcQrLib = new Promise(function(ok, falha){
+      const e = document.createElement('script'); e.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'; e.crossOrigin = 'anonymous';
+      e.integrity = 'sha512-ZDSPMa/JM1D+7kdg2x3BsruQ6T/JpJo3jWDWkCZsP+5yVyp1KfESqLI+7RqB5k24F7p2cV7i2YHh/890y6P6Sw==';
+      e.onload = ok; e.onerror = function(){ dcQrLib = null; falha(new Error('sem o gerador de QR Code')); }; document.head.appendChild(e);
+    }));
+  }
+  function dcPix(f, card){
+    const q = card.querySelector('.dc-pix'); if (q.innerHTML) { q.innerHTML = ''; return; }
+    const u = dcPessoa(f), nome = u.displayName || f.nome;
+    const valor = f.vinculo === 'clt' ? valorDigitado(card.querySelector('.dc-pago').value) : dcConta(f, u).total;
+    let cod; try { if (!(valor > 0)) throw new Error('Informe o valor a pagar.'); cod = dcCodigoPix(dcChavePix(u.pixTipo, u.pixChave), valor, nome, 'UBERLANDIA'); }
+    catch (e) { q.innerHTML = '<p class="dc-obs pg-alerta">' + escapeHtml(e.message) + '</p>'; return; }
+    q.innerHTML = '<div class="dc-qr" role="img" aria-label="QR Code do PIX"></div><div><b>PIX de ' + formatBRL(valor) + ' para ' + escapeHtml(nome) + '</b>' +
+      '<p class="dc-obs">No app do banco, leia o QR Code ou cole o código. Confira o nome e o valor antes de confirmar. Depois, guarde o comprovante e marque como pago aqui.</p>' +
+      '<code class="dc-cod">' + escapeHtml(cod) + '</code><button type="button" class="btn small primary" data-copiar="' + escapeHtml(cod) + '">Copiar código PIX</button></div>';
+    dcCarregarQr().then(function(){
+      const g = qrcode(0, 'M'); g.addData(cod); g.make(); const el = q.querySelector('.dc-qr'); if (el) el.innerHTML = g.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+    }).catch(function(){ const el = q.querySelector('.dc-qr'); if (el) el.remove(); });
+  }
+  // Estagiário ou associado: grava a saída com o usuário ainda ativo (o mesmo retrato que a exclusão do usuário grava).
+  function dcAbrirSaida(tipo, f){
+    dcEdita = null; dcLido = null;
+    const ps = dcUsuarios.filter(function(u){ return u.tipoColaborador === tipo && !u.contaTeste && ['cliente', 'conselheiro', 'sindico'].indexOf(u.role) < 0 && !dcSaidos.some(function(s){ return s.uid === u.uid; }); })
+      .sort(function(a, b){ return (a.displayName || '').localeCompare(b.displayName || ''); });
+    dcEl('dc-form-box').innerHTML = '<form class="hl-form" id="dc-form">' +
+      (f ? '<label>' + DC_VINC[tipo] + '<input value="' + escapeHtml(f.nome) + '" disabled></label>'
+         : '<label>' + (tipo === 'estagiario' ? 'Estagiário(a)' : 'Associado(a)') + '<select id="dc-uid"><option value="">Escolha…</option>' + ps.map(function(p){ return '<option value="' + p.uid + '">' + escapeHtml(p.displayName || p.email || '') + '</option>'; }).join('') + '</select></label>') +
+      '<label>Ingresso<input type="date" id="dc-adm" value="' + escapeHtml(f ? f.admissao : '') + '"></label><label>Saída<input type="date" id="dc-saida" value="' + escapeHtml(f ? f.saida : '') + '"></label>' +
+      '<div class="hl-enviar"><button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="dc-cancelar">Cancelar</button></div>' +
+      '<p class="dc-obs" style="grid-column:1/-1;margin:0;">' + (ps.length || f ? 'O acesso ao portal continua até você excluir o usuário em Administração › Usuários.' : 'Ninguém ativo com esse cargo. O cargo é definido em Colaboradores.') + '</p><div class="msg-err" id="dc-err" style="grid-column:1/-1;"></div></form>';
+    const sel = dcEl('dc-uid'), pessoa = function(){ return ps.filter(function(x){ return x.uid === sel.value; })[0]; };
+    if (sel) sel.addEventListener('change', function(){ const p = pessoa(); dcEl('dc-adm').value = (p && p.dataIngresso) || ''; });
+    dcEl('dc-cancelar').addEventListener('click', dcFecharForm);
+    dcEl('dc-form').addEventListener('submit', function(e){
+      e.preventDefault();
+      const err = function(m){ const x = dcEl('dc-err'); x.textContent = m; x.style.display = 'block'; }, u = f ? null : pessoa(), adm = dcEl('dc-adm').value, saida = dcEl('dc-saida').value;
+      if (!f && !u) return err('Escolha a pessoa.');
+      if (!adm) return err('Informe a data de ingresso.');
+      if (!saida) return err('Informe a data de saída.');
+      if (adm > saida) return err('O ingresso está depois da saída.');
+      if (u && !valorBase(u) && !confirm('Esta pessoa está sem remuneração no cadastro: o proporcional do mês vai ficar R$ 0,00.\n\nPara calcular, cancele e preencha a remuneração em Colaboradores. Lançar mesmo assim?')) return;
+      const ref = db.collection('colaboradoresDesligados').doc(f ? f.uid : u.uid), agora = firebase.firestore.FieldValue.serverTimestamp(), d = { dataIngresso: adm, dataSaida: saida };
+      if (u) { ['displayName', 'email', 'cpf', 'oab', 'rg', 'estadoCivil', 'nacionalidade', 'endereco', 'telefone', 'tipoColaborador', 'remuneracao', 'pixTipo', 'pixChave', 'banco', 'agencia', 'conta'].forEach(function(k){ d[k] = u[k] || ''; });
+        Object.assign(d, { custos: u.custos || null, rescisaoLancada: true, desligadoEm: agora, desligadoPor: meuUid }); }
+      const b = dcEl('dc-form').querySelector('[type=submit]'); b.disabled = true;
+      (u ? ref.set(d) : ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuUid }))).then(dcFecharForm).catch(function(e2){ b.disabled = false; err('Não foi possível salvar: ' + e2.message); });
+    });
+    dcEl('dc-form-box').scrollIntoView({ block: 'nearest' });
   }
   function dcAbrirForm(f){
     dcLido = null;
@@ -1980,13 +2108,17 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
         (falta.length ? '<p class="dc-falta"><b>Ainda não guardados:</b> ' + falta.map(function(k){ return escapeHtml(DC_DOCS[k]); }).join(' · ') + '</p>' : '<p class="dc-falta">Todos os documentos principais estão guardados.</p>') +
         '<div class="dc-envio"><select class="dc-tipo" aria-label="Tipo do documento">' + Object.keys(DC_DOCS).map(function(k){ return '<option value="' + k + '"' + (k === proximo ? ' selected' : '') + '>' + DC_DOCS[k] + '</option>'; }).join('') + '</select>' +
           '<input type="file" class="dc-arq" accept=".pdf,image/*" aria-label="Arquivo"><button type="button" class="btn primary small" data-dc="guardar">Guardar documento</button><span class="dc-status" role="status"></span></div>' +
-        (!clt ? '<div class="dc-pe">' + (f.saida && saido && !saido.removidoDaLista ? '<button type="button" class="btn small secondary" data-dc="pagamentos">Acerto e pagamento</button>' : '') +
-            (saido ? '<button type="button" class="btn small secondary" data-dc="termo">' + (f.vinculo === 'estagiario' ? 'Rescisão do estágio' : 'Distrato') + '</button>' : '') + '</div><div class="dc-termo"></div></section>'
+        dcPagarHtml(f, saido) +
+        (!clt ? '<div class="dc-pe">' +
+            (saido ? '<button type="button" class="btn small secondary" data-dc="termo">' + (f.vinculo === 'estagiario' ? 'Rescisão do estágio' : 'Distrato') + '</button>' : '') +
+            (f.saida && saido && !saido.removidoDaLista ? '<button type="button" class="pg-link" data-dc="pagamentos">abrir em Pagamentos</button>' : '') +
+            (saido && saido.rescisaoLancada && !dcPagos['acerto_' + f.uid] && !dcPagos[String(f.saida).slice(0, 7) + '_' + f.uid] ? '<span class="spacer"></span><button type="button" class="pg-link" data-dc="datas">editar datas</button>' +
+              (docs.length || !dcUsuarios.some(function(u){ return u.uid === f.uid; }) ? '' : '<button type="button" class="pg-link" data-dc="desistir">excluir rescisão</button>') : '') + '</div><div class="dc-termo"></div></section>'
         : f.nova ? '<div class="dc-pe"><button type="button" class="btn primary small" data-dc="editar">Completar dados do TRCT</button></div></section>' :
         '<div class="dc-pe">' + (f.pagoEm ? '<button type="button" class="pg-link" data-dc="desfazer">desfazer pagamento</button>'
             : '<label>Pago em <input type="date" class="dc-data" value="' + hoje + '"></label><label>Valor (R$) <input class="dc-pago" inputmode="decimal" value="' + fmtNum(f.liquido) + '"></label><button type="button" class="btn small secondary" data-dc="pagar">Marcar como pago</button>') +
           '<span class="spacer"></span><button type="button" class="pg-link" data-dc="editar">editar dados</button>' + (docs.length ? '' : '<button type="button" class="pg-link" data-dc="apagar">excluir ficha</button>') + '</div></section>');
-    }).join('') : '<p class="pg-vazio">Nenhuma rescisão ainda. Para CLT, clique em "+ Rescisão de CLT".</p>';
+    }).join('') : '<p class="pg-vazio">Nenhuma rescisão ainda. Use os botões acima para lançar.</p>';
     Object.keys(abertos).forEach(function(id){
       const c = el.querySelector('.dc-card[data-id="' + id + '"]'); if (!c) return;
       c.querySelector('.dc-tipo').value = abertos[id].tipo; c.querySelector('.dc-arq').replaceWith(abertos[id].arq);
@@ -2030,6 +2162,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
     }).catch(function(e){ alert('Não foi possível baixar: ' + e.message); }).finally(function(){ btn.disabled = false; });
   }
+  document.addEventListener('input', function(e){ if (e.target.classList.contains('dc-pago')) e.target.closest('.dc-card').querySelector('.dc-pix').innerHTML = ''; });   // mudou o valor: fecha o PIX do valor antigo
   document.addEventListener('click', function(e){
     const b = e.target.closest('[data-dc]'); if (!b || !souAdmin) return;
     const card = b.closest('.dc-card'), f = dcFichas.filter(function(x){ return x.id === card.dataset.id; })[0]; if (!f) return;
@@ -2039,6 +2172,14 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     if (acao === 'guardar') return dcGuardar(f, card, b);
     if (acao === 'termo') return dcTermo(f, card);
     if (acao === 'pagamentos') return dcAbrirPagamentos(f);
+    if (acao === 'pix') return dcPix(f, card);
+    if (acao === 'banco') return abrirEdicaoBanco(dcPessoa(f));
+    if (acao === 'datas') return dcAbrirSaida(f.vinculo, f);
+    if (acao === 'desistir') {
+      if (!confirm('Excluir a rescisão de ' + f.nome + '? A pessoa volta ao normal em Pagamentos.')) return;
+      b.disabled = true; const lote = db.batch(); lote.delete(db.collection('colaboradoresDesligados').doc(f.uid)); if (!f.nova) lote.delete(ref);
+      lote.commit().catch(falhou); return;
+    }
     if (acao === 'baixar') return x && dcBaixar(x, b);
     if (acao === 'editar') return dcAbrirForm(f);
     if (acao === 'pagar') {

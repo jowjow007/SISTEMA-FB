@@ -160,6 +160,9 @@ def main():
         # ---- 5) desfazer devolve o adiantamento
         pg.locator('.pg-card', has_text='Ana Fictícia').locator('[data-desfazer]').click()
         F.esperar(pg, "document.body.innerText.toLowerCase().indexOf('adiantamentos a descontar (4)') >= 0", 8000)
+        for _ in range(40):   # a tela muda antes de a gravação chegar ao banco
+            if F.ler(f"pagamentosColaboradores/2026-11_{U['ana']}") is None: break
+            pg.wait_for_timeout(200)
         a1 = F.ler('pagamentosColaboradores/' + pago['adiantamentos'][0]['id']) or {}
         ok(F.ler(f"pagamentosColaboradores/2026-11_{U['ana']}") is None and a1.get('status') == 'aberto' and 'descontadoNoMes' not in a1,
            'desfazer: pagamento apagado e adiantamento volta a "aberto"', a1)

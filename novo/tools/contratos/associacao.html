@@ -471,7 +471,7 @@
     }).join('') : '<tr><td colspan="4" style="color:var(--muted);">Nenhum cadastro marcado como Associado.</td></tr>';
   }
   function renderDesligados(){
-    const uids = Object.keys(desligados).filter(function(uid){ return !usuarios[uid] && (!SO_UM || uid === SO_UM); })
+    const uids = Object.keys(desligados).filter(function(uid){ return (!usuarios[uid] || desligados[uid].rescisaoLancada) && (!SO_UM || uid === SO_UM); })
       .sort(function(a, b){ return String(desligados[b].dataSaida || '').localeCompare(String(desligados[a].dataSaida || '')); });
     $('desl-lista').innerHTML = uids.length ? uids.map(function(uid){
       // saiu antes do Portal: o nome veio do histórico do Astrea (Agenda › Pessoas que já saíram); não há termo pendente
@@ -990,7 +990,8 @@
       diretorUid: incluiDir ? config.diretorUid : '', diretorNome: incluiDir ? d.NOME : '', diretorOab: incluiDir ? d.OAB : '',
       modeloVersao: config.versao || '',
       // excluído do Portal: não entra mais, a assinatura dele é colhida por fora (PDF → ZapSign ou física)
-      assinaturaFora: !!destinoUid && !usuarios[destinoUid] && !!desligados[destinoUid],
+      // (rescisão lançada com o usuário ainda ativo: também por link, porque o acesso vai acabar)
+      assinaturaFora: !!destinoUid && !!desligados[destinoUid] && (!usuarios[destinoUid] || !!desligados[destinoUid].rescisaoLancada),
       dados: { campos: campos }
     };
   }

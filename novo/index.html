@@ -1509,7 +1509,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v460</span>
+      <span class="version-tag">v461</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -6849,10 +6849,13 @@
   // saída e dados bancários) em colaboradoresDesligados/{uid}: ele continua em Gestão › Pagamentos até
   // o admin marcar o pagamento e tirá-lo da lista.
   function registrarDesligamento(uid){
-    return db.collection('users').doc(uid).get().then(function(doc){
+    return db.collection('users').doc(uid).get().then(async function(doc){
       if (!doc.exists) return true;
       const u = doc.data();
       if (ehContaCliente(u.role)) return true;
+      // rescisão já lançada em Pessoas › Rescisões: mantém a data de saída, o PIX e o acerto de lá
+      const jaLancada = await db.collection('colaboradoresDesligados').doc(uid).get().then(function(d){ return d.exists && d.data().rescisaoLancada === true; });
+      if (jaLancada) return true;
       const hoje = new Date();
       const padrao = String(hoje.getDate()).padStart(2, '0') + '/' + String(hoje.getMonth() + 1).padStart(2, '0') + '/' + hoje.getFullYear();
       const resp = prompt('Data de saída de ' + (u.displayName || 'colaborador') + ' (para o pagamento proporcional do mês). Depois, em Gestão › Pagamentos, lance o acerto do desligamento (recesso do estágio, valor do distrato, descontos):', padrao);
@@ -6877,7 +6880,7 @@
       alert('Você não pode excluir a si mesmo.');
       return;
     }
-    registrarDesligamento(uid).then(function(seguir){ if (seguir) excluirUsuarioDeVez(btn, uid, nome); });
+    registrarDesligamento(uid).then(function(seguir){ if (seguir) excluirUsuarioDeVez(btn, uid, nome); }).catch(function(err){ alert('Não foi possível excluir: ' + err.message); });
   };
   function excluirUsuarioDeVez(btn, uid, nome){
 
