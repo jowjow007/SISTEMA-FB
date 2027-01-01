@@ -252,7 +252,7 @@
       ['admin-sub-usuarios', 'admin-sub-abas'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
       var pd = $('rt-adm-pend'); if (pd) pd.hidden = true;
       q.hidden = false;
-      if (!q.querySelector('iframe')) { var f = document.createElement('iframe'); f.className = 'rt-org-quadro'; f.title = 'Organizar o menu do portal'; f.src = 'organizar-menu.html?v=6'; q.appendChild(f); }
+      if (!q.querySelector('iframe')) { var f = document.createElement('iframe'); f.className = 'rt-org-quadro'; f.title = 'Organizar o menu do portal'; f.src = 'organizar-menu.html?v=7'; q.appendChild(f); }
       alturaOrg();
     }
     window.addEventListener('resize', alturaOrg);

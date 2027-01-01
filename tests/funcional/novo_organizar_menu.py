@@ -70,7 +70,8 @@ def main():
           return { home: v(ts.querySelector('.vg-home')), mapa: v(document.getElementById('pt-nav-mapa')), proxies: px.map(p => p.dataset.vgFixo),
             area: ar ? ar.dataset.area : '', grupo: ar ? ar.closest('.vg-cat').dataset.cat : '', areaVis: v(ar), semFim: !document.querySelector('#vg-menu > .vg-fim-bloco'), semInicio: ts.classList.contains('vg-sem-inicio') }; })()""")
         caso('padrão: Início no alto; Todas as páginas dentro de Escritório › Aprender', fim0 == {'home': True, 'mapa': False, 'proxies': ['paginas'], 'area': 'aprender', 'grupo': 'escritorio', 'areaVis': True, 'semFim': True, 'semInicio': False}, fim0)
-        caso('padrão: topo como sempre (nenhuma ordem aplicada)', pa.evaluate("!document.querySelector('#topbar [data-vg-ord]') && !document.querySelector('#topbar .vg-topo-atalho')"))
+        F.esperar(pa, "!!document.querySelector('#topbar .vg-topo-atalho:not([hidden])')", 40000)
+        caso('padrão: o único atalho do topo é Senhas, ao lado de Sistemas liberados (01/01/2027)', pa.evaluate("Array.from(document.querySelectorAll('#topbar .vg-topo-atalho')).map(b => b.dataset.vgChave).join()") == 'f:gestao|senhas' and pa.evaluate("window.__fbMenuCfg.config().topoDir.slice(0, 2).map(x => x.botao || x.d).join()") == 'sistemas,senhas')
 
         # ---------- 2. organizador na Administração
         pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)
@@ -159,7 +160,7 @@ def main():
         fr.evaluate("(() => { const b = window.__organizar.estado().especiais[1].itens.find(x => x.rec === 'globo'); document.querySelector('[data-acao=\"tirar\"][data-alvo=\"' + b.id + '\"]').click(); })()")
         fr.wait_for_timeout(300)
         ordem_dir = fr.evaluate("window.__organizar.estado().especiais[1].itens.map(x => x.rec || x.f)")
-        caso('ícones da direita na ordem nova', ordem_dir == ['mencoes', 'sistemas', 'engrenagem', 'perfil-foto', 'baixar-sistema'], ordem_dir)
+        caso('ícones da direita na ordem nova', ordem_dir == ['sistemas', 'mencoes', 'gestao', 'engrenagem', 'perfil-foto', 'baixar-sistema'], ordem_dir)
         caso('Dados do escritório foi para "Tirados do portal"', fr.evaluate("window.__organizar.estado().removidos.some(x => x.rec === 'globo')"))
         # Início vai para o fim de Jurídico pelo botão Mover (só aparecem os grupos do menu lateral)
         fr.evaluate("(() => { const f = window.__organizar.estado().grupos[0].itens.find(x => x.tipo === 'fixo' && x.fixo === 'inicio'); document.querySelector('[data-acao=\"mover\"][data-alvo=\"' + f.id + '\"]').click(); })()")
@@ -212,8 +213,8 @@ def main():
         pos = pa.evaluate(X)
         ok_esq = None not in (pos['calc'], pos['busca'], pos['assist'], pos['agenda'], pos['fin']) and pos['calc'] < pos['busca'] < pos['assist'] < pos['agenda'] < pos['fin']
         caso('topo na tela segue a ordem salva (Calculadoras antes da Busca, Financeiro depois da Agenda)', ok_esq, pos)
-        ok_dir = None not in (pos['men'], pos['sis'], pos['eng'], pos['perfil'], pos['baixar']) and pos['fin'] < pos['men'] < pos['sis'] < pos['eng'] < pos['perfil'] < pos['baixar']
-        caso('ícones da direita na ordem salva (Menções, Sistemas, engrenagem, perfil, Baixar)', ok_dir, pos)
+        ok_dir = None not in (pos['men'], pos['sis'], pos['eng'], pos['perfil'], pos['baixar']) and pos['fin'] < pos['sis'] < pos['men'] < pos['eng'] < pos['perfil'] < pos['baixar']
+        caso('ícones da direita na ordem salva (Sistemas, Menções, engrenagem, perfil, Baixar)', ok_dir, pos)
         caso('Comunicados escondido no topo (foi para a engrenagem)', pa.evaluate("getComputedStyle(document.getElementById('comunicados-btn')).display === 'none'"))
         caso('Dados do escritório escondido no topo', pa.evaluate("getComputedStyle(document.querySelector('#user-menu-wrap > .company-badge-wrap')).display === 'none'"))
         fx_tela = pa.evaluate("""(() => { const v = e => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;

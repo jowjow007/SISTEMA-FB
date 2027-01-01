@@ -246,7 +246,7 @@ def novo_contexto(browser, worker_cb=None):
             pedidos_producao.append(req.url[:120])
     ctx.on('request', registrar)
     ctx.on('page', lambda pg: pg.on('console', lambda m: console.append(pg.url.split('/')[-2][:20] + ' | ' + m.type + ' | ' + m.text[:220])))
-    ctx.on('page', lambda pg: pg.on('pageerror', lambda e: console.append(pg.url.split('/')[-2][:20] + ' | ERRO | ' + str(e)[:220])))
+    ctx.on('page', lambda pg: pg.on('pageerror', lambda e: console.append(pg.url.split('/')[-2][:20] + ' | ERRO | ' + str(e)[:220] + ' @ ' + str(getattr(e, 'stack', '') or '').replace('\n', ' ')[:600])))
     return ctx
 
 

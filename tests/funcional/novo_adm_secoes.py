@@ -154,7 +154,7 @@ def main():
             # Sistemas aberto fora da Administração continua em tela cheia, como antes
             pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').indexOf('tools/sistemas/') >= 0); window.__fbPortal.selectTab(t.id); })()"); pa.wait_for_timeout(2000)
             c = pa.evaluate(CAB)
-            caso('Sistemas aberto fora da Administração mostra as 9 sub-abas no cabeçalho (31/12/2026)', not c['telaCheia'] and c['cabVis'] and len(c['pil']) == 9, c)
+            caso('Sistemas aberto fora da Administração mostra as 9 sub-abas na 2ª linha, com as páginas de Aprender na 1ª (01/01/2027)', not c['telaCheia'] and c['cabVis'] and len(c['pil']) == 6 and c['nomeAtivo'] == 'Sistemas' and all(x in c['e2'] for x in ('ASTREA', 'E-mail', 'Digisac', 'ZapSign', 'Agenda', 'BRCondos', 'AlmahCondo', 'Tribunais', 'Contatos Úteis')), c)
 
             # ---------- 6. tema claro
             pa.evaluate("window.__fbPortal.selectTab('__admin__')"); pa.wait_for_timeout(1200)

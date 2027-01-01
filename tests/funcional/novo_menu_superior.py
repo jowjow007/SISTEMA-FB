@@ -93,7 +93,7 @@ def testar(pg):
     lateral(pg, 'agenda-teste', 'relatorios'); caso('de volta pela lateral: só o relatório', ate(pg, "L.tit==='Relatórios da agenda'&&!L.l1.length"), pg.evaluate(LER))
     # Escritório: cada área mostra só as suas páginas
     recarregar(pg)
-    for f, d, l1, l2 in (('gestao', 'compras', ['Compras*', 'Patrimônio'], 2), ('gestao', 'colaboradores', ['Colaboradores*', 'Rescisões'], 0), ('gestao', 'rescisao', ['Colaboradores', 'Rescisões*'], 0), ('gestao', 'senhas', ['Senhas*', 'Computadores', 'Segurança'], 2), ('monitor-pcs', '', ['Senhas', 'Computadores*', 'Segurança'], 0)):
+    for f, d, l1, l2 in (('gestao', 'compras', ['Compras*', 'Patrimônio'], 2), ('gestao', 'colaboradores', ['Equipe e Organograma', 'Colaboradores*', 'Rescisões', 'Aniversariantes'], 0), ('gestao', 'rescisao', ['Equipe e Organograma', 'Colaboradores', 'Rescisões*', 'Aniversariantes'], 0), ('gestao', 'senhas', ['Senhas diversas*', 'Senhas restritas'], 0), ('monitor-pcs', '', [], 0)):
         ate(pg, "!!document.querySelector('#vg-menu .vg-promo[data-vg-pasta=gestao]')"); lateral(pg, f, d)
         caso('Escritório › %s %s' % (f, d), ate(pg, "JSON.stringify(L.l1)===%r&&L.l2.length===%d" % (json.dumps(l1, ensure_ascii=False, separators=(',', ':')), l2)), pg.evaluate(LER)); foto(pg, '3_esc_' + (d or f))
 def testar2(pg):
@@ -103,7 +103,7 @@ def testar2(pg):
     clicar(pg, 'Formatar parecer', '2'); caso('aba do Formatador troca pela linha de baixo', ate(pg, "L.l2.includes('Formatar parecer*')"), pg.evaluate(LER))
     lateral(pg, 'treinamentos'); ok = ate(pg, "L.l1.length>=4&&L.l2.length===4"); clicar(pg, 'Vídeos', '2'); caso('Treinamentos: páginas de Aprender em cima e as 4 abas embaixo', ok and ate(pg, "L.l2.includes('Vídeos*')"), pg.evaluate(LER)); foto(pg, '4_trein')
     recarregar(pg); lateral(pg, 'documentos'); ok = ate(pg, "L.l1.length>=7&&!L.l1.some(x=>/Cobran/.test(x))"); clicar(pg, 'Recibo'); caso('Documentos: só os modelos (Cobranças mora no Financeiro)', ok and ate(pg, "L.l1.includes('Recibo*')"), pg.evaluate(LER)); foto(pg, '5_docs')
-    recarregar(pg); lateral(pg, 'sistemas'); ok = ate(pg, "L.l1.length===9"); clicar(pg, 'Contatos Úteis'); caso('Sistemas com as 9 no topo', ok and ate(pg, "L.l1.includes('Contatos Úteis*')"), pg.evaluate(LER)); foto(pg, '6_sistemas')
+    recarregar(pg); lateral(pg, 'sistemas'); ok = ate(pg, "L.l1.includes('Sistemas*')&&L.l2.length===9"); clicar(pg, 'Contatos Úteis', '2'); caso('Sistemas: páginas de Aprender em cima e as 9 dele embaixo', ok and ate(pg, "L.l2.includes('Contatos Úteis*')"), pg.evaluate(LER)); foto(pg, '6_sistemas')
 def testar3(pg):
     # o emulador aceita 6 ligações por endereço e o portal ocupa todas com as ferramentas já abertas: fecha as outras antes
     FIN = "[...document.querySelectorAll('iframe')].find(f=>f.src.includes('tools/financeiro/')).contentWindow"

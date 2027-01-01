@@ -105,7 +105,7 @@ def main():
             pa.evaluate("document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"] > .rt-area-seta').click()"); pa.wait_for_timeout(700)
             sub = pa.evaluate("(() => { " + V + " const ar = document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"]'); const px = ar.querySelector('.vg-fixo-proxy');"
                               " const its = Array.from(ar.querySelectorAll('.rt-subs > *')).filter(v); return { vis: v(px), ultimo: its[its.length - 1] === (px && (px.closest('.vg-linha') || px)), nomes: its.map(e => e.innerText.trim()) }; })()")
-            caso('Aprender aberto: Todas as páginas visível como último item do submenu', sub['vis'] and sub['ultimo'] and 'Todas as páginas' in sub['nomes'][-1], sub)
+            caso('Aprender aberto: Todas as páginas e Sistemas no fim do submenu (01/01/2027)', sub['vis'] and sub['nomes'][-2:] == ['Todas as páginas', 'Sistemas'], sub)
             foto(pa, 'v420-01-aprender')
             pa.evaluate("document.querySelector('#vg-menu .rt-area[data-area=\"aprender\"] .vg-fixo-proxy').click()"); pa.wait_for_timeout(900)
             caso('Todas as páginas abre o mapa de dentro de Aprender', pa.evaluate("(() => { " + V + " return v(document.getElementById('pt-mapa')); })()"))
@@ -115,7 +115,7 @@ def main():
               const tira = l => l.forEach(x => { if (x.itens) { const i = x.itens.findIndex(y => y.fixo === 'paginas'); if (i >= 0) x.itens.splice(i, 1); tira(x.itens); } });
               tira(c.menu); c.menu[c.menu.length - 1].itens.push({ fixo: 'paginas' });
               const onde = cf => { for (const g of cf.menu) for (const x of g.itens) { if (x.fixo === 'paginas') return 'grupo:' + g.id; if (x.area) for (const y of x.itens) if (y.fixo === 'paginas') return 'area:' + x.area; } return ''; };
-              const velho = Object.assign({}, c); delete velho.fixos; const novo = Object.assign({}, c, { fixos: 2 });
+              const velho = Object.assign({}, c); delete velho.fixos; const novo = Object.assign({}, c, { fixos: 3 });
               return [onde(window.__fbMenuCfg.limpar(velho)), onde(window.__fbMenuCfg.limpar(novo)), c.menu[c.menu.length - 1].id]; }""")
             caso('organização salva antes (Todas as páginas no fim) passa para Aprender; a nova fica onde foi posta', mig[0] == 'area:aprender' and mig[1] == 'grupo:' + mig[2], mig)
 
@@ -168,7 +168,7 @@ def main():
             t0 = time.time(); F.esperar(fr, "!document.querySelector('.veu')", 90000)
             print('  (gravação confirmada em %.1f s)' % (time.time() - t0))
             doc = F.ler('configPortal/menuNovo') or {}
-            caso('gravado: inativos = Treinamentos; fixos: 2', doc.get('inativos') == [{'f': 'treinamentos'}] and doc.get('fixos') == 2, {k: doc.get(k) for k in ('inativos', 'fixos')})
+            caso('gravado: inativos = Treinamentos; fixos: 3', doc.get('inativos') == [{'f': 'treinamentos'}] and doc.get('fixos') == 3, {k: doc.get(k) for k in ('inativos', 'fixos')})
             F.esperar(pa, "window.__fbMenuCfg.inativa('treinamentos')", 10000)
             ok_menu = pa.evaluate("(() => { " + V + " const b = Array.from(document.querySelectorAll('#vg-menu .tab-btn')).filter(x => (window.__fbPortal.abas().find(a => a.id === x.dataset.tabId || a.id === x.dataset.id) || {}).url === 'tools/treinamentos/index.html' || /Treinamentos/.test(x.textContent));"
                                   " return { n: b.length, vis: b.filter(v).length, cls: b.every(x => x.classList.contains('vg-inativa') || x.classList.contains('vg-promo')) }; })()")

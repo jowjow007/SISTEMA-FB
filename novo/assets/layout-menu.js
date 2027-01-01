@@ -47,13 +47,10 @@
       { f: 'financeiro' }, { f: 'documentos', d: 'cobrancas', rot: 'Relatório de Cobranças' }, { f: 'gestao', d: 'holerites', rot: 'Holerites' }, { f: 'remuneracao' }
     ] },
     { id: 'escritorio', rot: 'Escritório', itens: [
-      { area: 'equipe', rot: 'Equipe', ic: 'users-round', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }] },
-      { f: 'sugestoes' },
-      { area: 'config', rot: 'Configurações', ic: 'settings-2', itens: [{ f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' }, { f: 'admin-seguranca' }] },
-      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'rescisao', rot: 'Rescisões' }] },
+      { area: 'equipe', rot: 'Equipe', ic: 'users-round', itens: [{ f: 'organograma' }, { f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'rescisao', rot: 'Rescisões' }, { f: 'aniversariantes' }] },
+      { f: 'sugestoes' }, { f: 'monitor-pcs' }, { f: 'admin-seguranca' },
       { area: 'compras', rot: 'Compras e patrimônio', ic: 'shopping-cart', itens: [{ f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
-      { f: 'sistemas' },
-      { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] }
+      { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }, { fixo: 'paginas' }, { f: 'sistemas' }] }
     ] },
     { id: 'chat', rot: 'Chat', itens: [{ f: 'chat' }] },
     { id: 'minhas-anotacoes', rot: 'Minhas Anotações', itens: [{ f: 'minhas-anotacoes' }] },
@@ -102,6 +99,9 @@
   // 27/12/2026: as bolinhas de quem está online saíram do lado esquerdo e ficam embaixo do nome, no perfil (não são mais um botão do topo)
   var TOPO_PADRAO = ['tema', 'busca', 'assistente', 'agenda'].map(function (k) { return { botao: k }; });
   var TOPO_DIR_PADRAO = ['sistemas', 'comunicados', 'mencoes', 'globo', 'engrenagem', 'perfil-foto'].map(function (k) { return { botao: k }; });
+  // Senhas é uma página (Gestão › Senhas), mas fica no topo, ao lado de Sistemas liberados (01/01/2027)
+  var SENHAS = { f: 'gestao', d: 'senhas', rot: 'Senhas' };
+  function depoisDeSistemas(l, x) { var p = -1; l.forEach(function (y, i) { if (y.botao === 'sistemas') p = i; }); l.splice(p + 1, 0, x); return l; }
   var ENG_PADRAO = [{ botao: 'tema-eng' }, { f: 'perfil' }, { botao: 'sugestoes-eng' }, { botao: 'holerites-meus' }, { botao: 'logomarcas' }, { botao: 'baixar-sistema' }, { botao: 'sair' }];
   var CATEGORIA_SOBRAS = 'escritorio';
   // confere e limpa uma organização (vinda do banco, do cache ou do organizador): só formatos conhecidos, nomes curtos, sem repetir aba
@@ -148,10 +148,13 @@
     // Todas as páginas fica dentro de Aprender (pedido de 27/12/2026: "é uma espécie de aprendizado"). Organização salva antes
     // disso (sem o campo fixos: 2) com Todas as páginas no fim do último grupo: era só o lugar padrão de antes, então vai para
     // Aprender; o que o administrador puser em outro lugar depois fica onde ele pôs.
-    if (c.fixos !== 2 && vistos['fixo:paginas']) {
+    if (!(c.fixos >= 2) && vistos['fixo:paginas']) {
       var ult = menu[menu.length - 1].itens, u = ult[ult.length - 1];
       if (u && u.fixo === 'paginas') { ult.pop(); delete vistos['fixo:paginas']; }
     }
+    // organização salva antes de 01/01/2027 (fixos menor que 3): recebe uma vez as mudanças pedidas nesse dia; o que o
+    // administrador mudar e salvar depois fica como ele deixar
+    var senhasNoTopo = !(c.fixos >= 3) && reorganizar20270101(menu, vistos);
     // sem lugar dito: Início no alto do 1º grupo, como sempre; Todas as páginas no fim de Aprender (sem Aprender, no fim do último grupo)
     if (!vistos['fixo:inicio']) { menu[0].itens.unshift({ fixo: 'inicio' }); vistos['fixo:inicio'] = 1; }
     if (!vistos['fixo:paginas']) { (lugarAprender(menu) || menu[menu.length - 1]).itens.push({ fixo: 'paginas' }); vistos['fixo:paginas'] = 1; }
@@ -215,7 +218,42 @@
       for (i = 0; i < l.length; i++) { if (l[i].botao && pd.indexOf(l[i].botao) > minha) { pos = i; break; } }
       l.splice(pos, 0, { botao: k });
     });
-    return { versao: 3, fixos: 2, menu: menu, topo: topo, topoDir: topoDir, engrenagem: eng, tirados: tirados, inativos: inativos };
+    if (senhasNoTopo && !vistos['gestao|senhas']) { vistos['gestao|senhas'] = 1; depoisDeSistemas(topoDir, { f: SENHAS.f, d: SENHAS.d, rot: SENHAS.rot }); }
+    return { versao: 3, fixos: 3, menu: menu, topo: topo, topoDir: topoDir, engrenagem: eng, tirados: tirados, inativos: inativos };
+  }
+  // 01/01/2027, pedido do escritório: Pessoas entra em Equipe (com Aniversariantes por último); Todas as páginas e Sistemas
+  // entram em Aprender; a área Configurações sai: Senhas vira um ícone no topo e o que mais houver nela (Computadores,
+  // Segurança) fica solto no mesmo grupo. Só muda o lugar: cada página continua só para quem já tem acesso.
+  // Devolve true quando Senhas estava na lateral (quem chama a põe no topo).
+  function reorganizar20270101(menu, vistos) {
+    function area(nome, id) {
+      var r = null;
+      menu.forEach(function (g) { g.itens.forEach(function (x) { if (!r && x.area && (norm(x.rot) === nome || x.area === id)) r = { lista: g.itens, x: x }; }); });
+      return r;
+    }
+    function tirar(teste) {   // tira da lateral (de grupo ou de área) o item que passa no teste
+      var achado = null;
+      var de = function (l) {
+        for (var i = 0; i < l.length && !achado; i++) { if (l[i].area) de(l[i].itens); else if (teste(l[i])) achado = l.splice(i, 1)[0]; }
+      };
+      menu.forEach(function (g) { if (!achado) de(g.itens); });
+      return achado;
+    }
+    var aba = function (f) { return function (x) { return x.f === f && !x.d; }; };
+    var eq = area('equipe', 'equipe'), ps = area('pessoas', 'pessoas');
+    if (ps && !eq) { ps.x.rot = 'Equipe'; eq = ps; }
+    else if (ps && ps.x !== eq.x) { eq.x.itens = eq.x.itens.concat(ps.x.itens); ps.lista.splice(ps.lista.indexOf(ps.x), 1); }
+    if (eq) { var an = tirar(aba('aniversariantes')) || { f: 'aniversariantes' }; vistos['aniversariantes|'] = 1; eq.x.itens.push(an); }
+    var apr = lugarAprender(menu);
+    if (apr) {
+      tirar(function (x) { return x.fixo === 'paginas'; }); vistos['fixo:paginas'] = 1; apr.itens.push({ fixo: 'paginas' });
+      var si = tirar(aba('sistemas')) || { f: 'sistemas' }; vistos['sistemas|'] = 1; apr.itens.push(si);
+    }
+    var tinha = !!tirar(function (x) { return x.f === SENHAS.f && x.d === SENHAS.d; });
+    if (tinha) delete vistos['gestao|senhas'];
+    var cf = area('configuracoes', 'config');
+    if (cf) cf.lista.splice.apply(cf.lista, [cf.lista.indexOf(cf.x), 1].concat(cf.x.itens));
+    return tinha;
   }
   // área (ou grupo) "Aprender", onde Todas as páginas fica quando não tem lugar dito
   function lugarAprender(menu) {
@@ -226,7 +264,7 @@
     });
     return area || grupo;
   }
-  function padrao() { return limparCfg(JSON.parse(JSON.stringify({ versao: 3, menu: MENU_PADRAO, topo: TOPO_PADRAO, topoDir: TOPO_DIR_PADRAO, engrenagem: ENG_PADRAO, tirados: [] }))); }
+  function padrao() { return limparCfg(JSON.parse(JSON.stringify({ versao: 3, fixos: 3, menu: MENU_PADRAO, topo: TOPO_PADRAO, topoDir: depoisDeSistemas(TOPO_DIR_PADRAO.slice(), SENHAS), engrenagem: ENG_PADRAO, tirados: [] }))); }
   // organização em uso: cópia do banco guardada neste navegador (o menu já abre certo) ou o padrão; o banco confirma em seguida
   var CFG = null, CFG_META = null, MENU = null, MENU_PLANO = null;
   var ROT_CFG = {}, POS_FIXO = {}, INATIVAS = {};
@@ -332,7 +370,7 @@
       var temArea = g.itens.some(function (x) { return x.area; });
       g.itens.forEach(function (x) {
         if (r) return;
-        if (x.area) { var y = x.itens.filter(eh)[0]; if (y) r = { it: y, irmaos: x.itens, grupo: g }; }
+        if (x.area) { var y = x.itens.filter(eh)[0]; if (y) r = { it: y, irmaos: x.itens, grupo: g, area: x.area }; }
         else if (eh(x)) r = { it: x, irmaos: temArea || g.itens.length > MAX_GRUPO ? [x] : g.itens, grupo: g };
       });
     });
@@ -350,10 +388,17 @@
     if (a.irmaos.some(function (x) { return x.f === 'agenda-teste'; })) return null;
     // a ferramenta recarregando (ex.: voltando de Sessões) ainda não respondeu: vale a última permissão conhecida, para a barra não sumir
     var sabido = function (x) { var t = x.d ? abaDaPasta(x.f) : null; return !!t && destinoLiberado(t.id, x.f, x.d) === null && S.disp[t.id + '|' + x.d] === true; };
-    return a.irmaos.filter(function (x) { return x.f && (x === a.it || botaoLateral(x) || sabido(x)); }).map(function (x) {
+    var l = a.irmaos.filter(function (x) { return x.f && (x === a.it || botaoLateral(x) || sabido(x)); }).map(function (x) {
       var b = botaoLateral(x), nome = x.rot || (b ? b.innerText.trim() || b.title : '') || rotuloDestino(x.f, x.d), s = (SECOES[x.f] || []).filter(function (k) { return k[0] === x.d; })[0];
       return { chave: x.f + '|' + (x.d || ''), rot: s && s[2] && nome === s[1] ? s[2] : nome, ativo: x === a.it, abrir: function () { var t = abaDaPasta(x.f); if (t) P().selectTab(t.id, { destino: x.d || '' }); } };
     });
+    // Todas as páginas não é uma ferramenta: entra na barra na posição em que está na área (ex.: Aprender)
+    var fp = POS_FIXO.paginas;
+    if (fp && a.area && fp.a === a.area) {
+      var antes = a.irmaos.slice(0, fp.i).map(function (x) { return x.f + '|' + (x.d || ''); });
+      l.splice(l.filter(function (x) { return antes.indexOf(x.chave) >= 0; }).length, 0, { chave: 'fixo|paginas', rot: FIXOS.paginas.rot, ativo: false, abrir: function () { acionarFixo('paginas'); } });
+    }
+    return l;
   };
   // página que é só um pedaço de outra ferramenta e mora em outro lugar da lateral (Relatórios da agenda, Relatório de Cobranças):
   // aparece só ela, sem as abas da ferramenta de origem. Quem chegou pela barra do FBJUR continua com a barra dele.
@@ -371,7 +416,7 @@
     else if (t.closest('#tabstrip')) PELA_BARRA = '';
   }, true);
   // a casca do protótipo (assets/proto/proto.js) monta "Todas as páginas" e o botão Novo a partir desta mesma configuração
-  window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); },
+  window.__fbMenuCfg = { menu: function () { return MENU_PLANO; }, noTopo: function () { return noTopoComDestino(); }, sobrasEm: function () { return CATEGORIA_SOBRAS; }, areas: function () { return MENU; }, destinos: function (f) { return destinosDe(f); }, nomeAba: function (t) { return nomeAba(t); }, pasta: function (u) { return pasta(u); },
     // Administração › Organizar menu (organizar-menu.html): lê a organização em uso, grava a nova e mostra a tela de cada item
     config: function () { return JSON.parse(JSON.stringify(CFG)); }, padrao: function () { return padrao(); }, meta: function () { return CFG_META ? JSON.parse(JSON.stringify(CFG_META)) : null; },
     botoes: function () { return JSON.parse(JSON.stringify(BOTOES)); }, soPromovidos: function () { return Object.keys(SO_PROMOVIDOS); }, sobras: function () { return CATEGORIA_SOBRAS; },
@@ -398,7 +443,9 @@
     return (c.nav || c.sel || []).map(function (x) { return { id: x[0], rot: x[1], sel: x[2] || '', sub: c.sel ? x[3] || '' : '', nav: !!c.nav }; });
   }
   function destino(f, id) { return destinosDe(f).filter(function (d) { return d.id === id; })[0] || null; }
-  function promovidos(f) { var r = []; MENU_PLANO.forEach(function (c) { c.itens.forEach(function (i) { if (i.f === f && i.d) r.push(i); }); }); return r; }
+  function promovidos(f) { var r = []; MENU_PLANO.forEach(function (c) { c.itens.forEach(function (i) { if (i.f === f && i.d) r.push(i); }); }); return r.concat(noTopoComDestino().filter(function (i) { return i.f === f; })); }
+  // páginas internas levadas ao topo ou à engrenagem (ex.: Senhas): o botão delas continua na lateral, escondido no computador
+  function noTopoComDestino() { return CFG.topo.concat(CFG.topoDir, CFG.engrenagem).filter(function (x) { return x.f && x.d; }); }
   function temItemPrincipal(f) { return MENU_PLANO.some(function (c) { return c.itens.some(function (i) { return i.f === f && !i.d; }); }); }
   function promovidoDe(f, d) {   // item promovido que contém o destino d (ex.: "notificacao.prontas" -> Gerar Notificação)
     if (!d) return null;
@@ -929,7 +976,8 @@
     // abas levadas para o topo ou a engrenagem (atalhos montados por aplicarTopo e pela engrenagem): saem da lateral no
     // computador; no celular (sem topo de atalhos nem engrenagem) continuam no menu, no fim de Escritório
     CFG.topo.concat(CFG.topoDir, CFG.engrenagem).forEach(function (x) {
-      if (!x.f || x.d) return; var t = porPasta[x.f]; if (!t || usados[t.id]) return;
+      if (x.f && x.d) { var ant = sobras.lastChild; porItem(x, sobras); if (sobras.lastChild !== ant) sobras.lastChild.classList.add('vg-fora-lateral'); return; }
+      if (!x.f) return; var t = porPasta[x.f]; if (!t || usados[t.id]) return;
       usados[t.id] = 1; if (botoes[t.id]) { botoes[t.id].classList.add('vg-fora-lateral'); poeNasSobras(botoes[t.id]); }
     });
     Object.keys(botoes).forEach(function (id) {
@@ -1045,8 +1093,8 @@
     if (el) setTimeout(function () { el.click(); }, 0);   // depois do clique atual (que fecharia o menu recém-aberto)
   }
   function topoNaOrdemPadrao() {
-    var pd = padrao(), k = function (l) { return l.map(chaveItem).join(','); };
-    return k(CFG.topo) === k(pd.topo) && k(CFG.topoDir) === k(pd.topoDir);
+    var k = function (l) { return l.map(chaveItem).join(','); };   // só os botões do portal: com Senhas no topo a ordem é aplicada
+    return k(CFG.topo) === k(TOPO_PADRAO) && k(CFG.topoDir) === k(TOPO_DIR_PADRAO);
   }
   var topoObs = null, tTopo = 0;
   function aplicarTopo() {
@@ -1241,7 +1289,7 @@
     if (!limpo) return Promise.reject(new Error('A organização veio vazia ou com formato desconhecido.'));
     var u = firebase.auth().currentUser;
     return firebase.firestore().collection('configPortal').doc('menuNovo').set({
-      versao: 3, fixos: 2, menu: limpo.menu, topo: limpo.topo, topoDir: limpo.topoDir, engrenagem: limpo.engrenagem, tirados: limpo.tirados, inativos: limpo.inativos,
+      versao: 3, fixos: 3, menu: limpo.menu, topo: limpo.topo, topoDir: limpo.topoDir, engrenagem: limpo.engrenagem, tirados: limpo.tirados, inativos: limpo.inativos,
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), por: { uid: u ? u.uid : '', nome: String(perf.displayName || perf.email || '').slice(0, 80) }
     }).then(function () { aplicarNova(limpo); return JSON.parse(JSON.stringify(limpo)); });
   }

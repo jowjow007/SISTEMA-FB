@@ -104,9 +104,11 @@
   function paginas() {
     var c = CFG(); if (!c) return [];
     var promovidos = {}; c.menu().forEach(function (g) { g.itens.forEach(function (it) { if (it.d) promovidos[it.f + '|' + it.d] = 1; }); });
+    var topo = c.noTopo ? c.noTopo() : [], casa = c.sobrasEm ? c.sobrasEm() : '';   // páginas que ficam no topo (ex.: Senhas) continuam nesta lista
+    topo.forEach(function (it) { promovidos[it.f + '|' + it.d] = 1; });
     return c.menu().map(function (g) {
       var itens = [];
-      g.itens.forEach(function (it) {
+      (g.id === casa ? g.itens.concat(topo) : g.itens).forEach(function (it) {
         var b = botaoDoItem(it); if (!visivel(b)) return;
         var chave = it.admin ? '__admin__' : (it.d ? it.f + '|' + it.d : it.f);
         var subs = [];
