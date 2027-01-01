@@ -166,7 +166,7 @@
     'simples x compostos': 'trending-up', 'converter taxa': 'arrow-left-right',
     'clientes/calculadoras': 'users-round', 'comece por aqui': 'flag', 'pops': 'book-open', 'astrea': 'scale', 'brcondos': 'building-2', 'almahcondos': 'building-2',
     'almahcondo': 'building-2', 'notificacoes': 'bell', 'gerar notificacao': 'file-plus', 'fluxos': 'workflow',
-    'colaboradores': 'users', 'patrimonio': 'package', 'controle de compras': 'shopping-cart', 'senhas diversas': 'key-round', 'senhas restritas': 'lock',
+    'colaboradores': 'users', 'rescisoes': 'file-text', 'patrimonio': 'package', 'controle de compras': 'shopping-cart', 'senhas diversas': 'key-round', 'senhas restritas': 'lock',
     'pagamentos': 'wallet', 'holerites e guias': 'receipt-text', 'lista de compras': 'clipboard-list', 'compras recebidas': 'package-check',
     'manual': 'book-open', 'videos': 'video', 'documentos': 'files', 'e-mail': 'mail', 'digisac': 'messages-square', 'zapsign': 'file-signature',
     'tribunais': 'landmark', 'contatos uteis': 'contact-round',

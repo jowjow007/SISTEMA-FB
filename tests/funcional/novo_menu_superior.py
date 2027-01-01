@@ -93,7 +93,7 @@ def testar(pg):
     lateral(pg, 'agenda-teste', 'relatorios'); caso('de volta pela lateral: só o relatório', ate(pg, "L.tit==='Relatórios da agenda'&&!L.l1.length"), pg.evaluate(LER))
     # Escritório: cada área mostra só as suas páginas
     recarregar(pg)
-    for f, d, l1, l2 in (('gestao', 'compras', ['Compras*', 'Patrimônio'], 2), ('gestao', 'colaboradores', [], 0), ('gestao', 'senhas', ['Senhas*', 'Computadores', 'Segurança'], 2), ('monitor-pcs', '', ['Senhas', 'Computadores*', 'Segurança'], 0)):
+    for f, d, l1, l2 in (('gestao', 'compras', ['Compras*', 'Patrimônio'], 2), ('gestao', 'colaboradores', ['Colaboradores*', 'Rescisões'], 0), ('gestao', 'rescisao', ['Colaboradores', 'Rescisões*'], 0), ('gestao', 'senhas', ['Senhas*', 'Computadores', 'Segurança'], 2), ('monitor-pcs', '', ['Senhas', 'Computadores*', 'Segurança'], 0)):
         ate(pg, "!!document.querySelector('#vg-menu .vg-promo[data-vg-pasta=gestao]')"); lateral(pg, f, d)
         caso('Escritório › %s %s' % (f, d), ate(pg, "JSON.stringify(L.l1)===%r&&L.l2.length===%d" % (json.dumps(l1, ensure_ascii=False, separators=(',', ':')), l2)), pg.evaluate(LER)); foto(pg, '3_esc_' + (d or f))
 def testar2(pg):
@@ -119,6 +119,16 @@ def testar3(pg):
         print('   áreas:', r['l2']); clicar(pg, limpo(r['l2'])[1], '2'); caso('Financeiro troca de área', ate(pg, "L.l2[1].endsWith('*')"), pg.evaluate(LER))
         caso('as telas da área continuam na página do Financeiro', pg.evaluate(dentro("(()=>{const n=d.getElementById('pchips');return !!n&&!n.classList.contains('gl-na-casca')&&n.getClientRects().length>0&&n.children.length>0})()"))); foto(pg, '8_financeiro2')
         lateral(pg, 'documentos', 'cobrancas'); caso('Relatório de Cobranças: menu do Financeiro, sem os modelos de documento', ate(pg, "L.tit==='Relatório de Cobranças'&&L.l1.length===4&&L.l1[1].endsWith('*')&&!L.l2.length"), pg.evaluate(LER)); foto(pg, '8_cobrancas')
+def testar4(pg):
+    # organização salva antes da página Rescisões existir: entra logo depois de Colaboradores, onde quer que ele esteja; apagada, não volta
+    item = lambda d: {'f': 'gestao', 'd': d, 'rot': d.title()}
+    base = {'versao': 3, 'fixos': 2, 'menu': [{'id': 'g1', 'rot': 'Casa', 'itens': [{'f': 'chat'}, {'area': 'gente', 'rot': 'Gente', 'ic': 'users', 'itens': [item('colaboradores'), item('compras')]}]}]}
+    VER = "()=>[...document.querySelectorAll('#vg-menu .vg-promo[data-vg-pasta=gestao]')].filter(b=>b.style.display!=='none').map(b=>b.dataset.vgDest)"
+    for nome, cfg, esp in (('organização antiga ganha Rescisões depois de Colaboradores', base, ['colaboradores', 'rescisao', 'compras']),
+                           ('Rescisões apagada pelo administrador não volta', dict(base, inativos=[item('rescisao')]), ['colaboradores', 'compras'])):
+        F.gravar('configPortal/menuNovo', cfg); recarregar(pg); pg.wait_for_timeout(2500); recarregar(pg)
+        F.esperar(pg, "JSON.stringify((" + VER + ")())===" + json.dumps(json.dumps(esp, separators=(',', ':'))), 40000)
+        r = pg.evaluate(VER); caso(nome, r == esp, r); foto(pg, '10_' + str(len(esp)))
 def celular(pg):
     pg.set_viewport_size({'width': 390, 'height': 844}); recarregar(pg); ir(pg, 'condominios', 'notificacao')
     ok = ate(pg, "L.l1.length===4&&L.l2.length===4"); foto(pg, '9_celular'); sobra = pg.evaluate("document.documentElement.scrollWidth-innerWidth")
@@ -134,5 +144,6 @@ if __name__ == '__main__':
             if os.environ.get('PARTE', '1') == '1': testar(pg)
             if os.environ.get('PARTE', '2') == '2': testar2(pg); celular(pg)
             if os.environ.get('PARTE', '3') == '3': pg.set_viewport_size({'width': 1536, 'height': 864}); testar3(pg)
+            if os.environ.get('PARTE', '4') == '4': testar4(pg)
             caso('sem erro de script', not erros, erros[:3]); print('%d/%d' % (sum(R), len(R)))
         b.close()

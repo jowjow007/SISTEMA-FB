@@ -307,6 +307,15 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
 @media (max-width:600px){html.gl-embutido .mod-scroll{padding-left:16px;padding-right:16px}html.gl-embutido nav.subtabs{padding-left:16px}}
   .pg-total small{display:block;font-size:.66rem;font-weight:500;color:var(--muted);white-space:normal;}
   .pg-acerto{font-weight:600;}
+  .dc-card{background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;padding:16px 18px;margin-bottom:14px;}
+  .dc-topo{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;} .dc-topo small,.dc-doc small{display:block;color:var(--muted);font-size:.76rem;margin-top:2px;overflow-wrap:anywhere;}
+  @media (max-width:640px){.dc-topo .dc-valor{text-align:left;}}
+  .dc-nome{font-size:1.02rem;} .dc-vinc{font-size:.7rem;font-weight:600;border:1px solid var(--line-strong);border-radius:999px;padding:2px 9px;margin-left:4px;color:var(--muted);} .dc-termo iframe{display:block;width:100%;height:72vh;min-height:420px;border:1px solid var(--line-strong);border-radius:10px;margin-top:12px;background:var(--panel);} .dc-valor{text-align:right;} .dc-valor b{font-size:1.1rem;font-variant-numeric:tabular-nums;}
+  .dc-sits{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;} .dc-sit{font-size:.78rem;font-weight:600;border:1px solid currentColor;border-radius:999px;padding:3px 11px;}
+  .dc-sit.ok{color:#4caf6e;} .dc-sit.alerta{color:#e0963c;} .dc-sit.ruim,.dc-status.ruim{color:#e0614f;} .dc-obs,.dc-falta{font-size:.8rem;color:var(--muted);line-height:1.5;margin:8px 0;}
+  .dc-doc{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-strong);padding:8px 0;font-size:.84rem;} .dc-doc>span{flex:1;min-width:0;}
+  .dc-envio,.dc-pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.8rem;} .dc-envio{border:1px dashed var(--line-strong);border-radius:10px;padding:10px;} .dc-pe{margin-top:12px;}
+  .dc-envio select,.dc-envio input,.dc-pe input{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;padding:6px 9px;max-width:100%;min-width:0;} .dc-pago{width:110px;text-align:right;} .dc-pe .spacer{flex:1;}
   .pga-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px;}
   .pga-rec{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0 0;padding:10px;border:1px dashed var(--line-strong);border-radius:10px;}
   .pga-rec label{display:flex;flex-direction:column;gap:5px;font-size:.74rem;color:var(--muted);font-weight:600;}
@@ -851,7 +860,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     { id: 'senhas-restritas', label: 'Senhas restritas', type: 'senhas', colecao: 'senhasRestritas', perm: 'senhasRestritas' },
     // abertas pelos botões da barra de "Colaboradores" (não aparecem na barra de sub-abas)
     { id: 'pagamentos', label: 'Pagamentos', type: 'pagamentos', interna: true },
-    { id: 'holerites', label: 'Holerites e guias', type: 'holerites', interna: true }
+    { id: 'holerites', label: 'Holerites e guias', type: 'holerites', interna: true },
+    { id: 'rescisao', label: 'Rescisões', type: 'rescisao', interna: true }   // item próprio da lateral (Escritório › Pessoas)
   ];
 
   // O Portal (index.html raiz) pode restringir quais sub-abas este usuário
@@ -923,6 +933,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   function fbModuloDisponivel(base){
     if (base === 'colaboradores') return podeColaboradores && ATIVAS.some(function(t){ return t.id === 'colaboradores'; });
     if (base === 'holerites') return temAcesso('lancarHolerites') && ATIVAS.some(function(t){ return t.id === 'holerites'; });
+    if (base === 'rescisao') return souAdmin && ATIVAS.some(function(t){ return t.id === 'rescisao'; });
     if (base === 'senhas') return ATIVAS.some(function(t){ return t.type === 'senhas' && temAcesso(t.perm); });
     if (base === 'compras' || base === 'patrimonio') return ATIVAS.some(function(t){ return t.id === base; });
     return false;
@@ -938,7 +949,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       if (b === backBtn) { b.style.display = fbModulo ? 'none' : ''; return; }
       const t = ATIVAS.filter(function(x){ return x.id === b.dataset.subtabId; })[0];
       if (!fbModulo || !t) return;
-      const mostra = fbModulo === 'senhas' ? (t.type === 'senhas' && temAcesso(t.perm)) : (t.id === fbModulo && !t.interna && t.type !== 'senhas');
+      const mostra = fbModulo === 'rescisao' ? t.id === 'rescisao' : fbModulo === 'senhas' ? (t.type === 'senhas' && temAcesso(t.perm)) : (t.id === fbModulo && !t.interna && t.type !== 'senhas');
       b.style.display = mostra ? '' : 'none';
     });
   }
@@ -995,6 +1006,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     if (t.type === 'senhas') panel.innerHTML = '<div class="mod-scroll" id="sn-scroll-' + t.id + '"></div>';
     if (t.type === 'pagamentos') panel.innerHTML = '<div class="mod-scroll" id="pg-scroll"></div>';
     if (t.type === 'holerites') panel.innerHTML = '<div class="mod-scroll" id="hl-scroll"></div>';
+    if (t.type === 'rescisao') panel.innerHTML = '<div class="mod-scroll" id="dc-scroll"></div>';
     panelsEl.appendChild(panel);
   });
 
@@ -1031,6 +1043,9 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     } else if (t && t.type === 'holerites' && !initedModulo.holerites) {
       initedModulo.holerites = true;
       quandoPerfilPronto(initHolerites);
+    } else if (t && t.type === 'rescisao' && !initedModulo.rescisao) {
+      initedModulo.rescisao = true;
+      quandoPerfilPronto(initDesligamentos);
     } else if (t && t.type === 'patrimonio' && !initedModulo.patrimonio) {
       initedModulo.patrimonio = true;
       quandoPerfilPronto(initPatrimonio);
@@ -1704,7 +1719,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const tbody = document.getElementById('hl-tbody');
     if (!tbody) return;
     const ft = document.getElementById('hl-f-tipo').value, fc = document.getElementById('hl-f-comp').value;
-    const lista = hlDocs.filter(function(d){ return (!ft || d.tipo === ft) && (!fc || d.competencia === fc); })
+    const lista = hlDocs.filter(function(d){ return !d.desligamento && (!ft || d.tipo === ft) && (!fc || d.competencia === fc); })
       .sort(function(a, b){ return (b.competencia || '').localeCompare(a.competencia || '') || (a.colaboradorNome || '').localeCompare(b.colaboradorNome || ''); });
     tbody.innerHTML = lista.length ? lista.map(function(d){
       return '<tr><td>' + escapeHtml((d.competencia || '').split('-').reverse().join('/')) + '</td><td>' + escapeHtml(HL_TIPOS[d.tipo] || d.tipo) + '</td>' +
@@ -1742,6 +1757,239 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       batch.delete(ref);
       return batch.commit();
     }).catch(function(err){ alert('Não foi possível excluir: ' + err.message); });
+  });
+
+  // ============================================================
+  // Módulo: Rescisões (só admin) — uma ficha por pessoa que saiu: CLT, estágio e associado, com os documentos guardados.
+  // CLT: lançado aqui. Estágio e associado: entram sozinhos pela exclusão do usuário (colaboradoresDesligados); o acerto e o
+  // "pago" continuam em Pagamentos, e o distrato / rescisão do estágio é a tela de Contratos › associação, aberta na ficha.
+  // Ficha: pagamentosColaboradores/rescisao_{id}, tipo 'rescisao' (sem "mes": não entra nos Pagamentos do mês).
+  // Arquivos: holeritesDocs com tipo 'tributo', sem uid e com o campo "desligamento" (as regras deixam só o admin baixar),
+  // em partes base64, como os holerites. Não precisou de regra nova. O nome da pessoa e do arquivo ficam só na ficha.
+  // ============================================================
+  const DC_DOCS = { trct: 'TRCT', comprovante: 'Comprovante de pagamento', termo: 'Distrato ou rescisão assinada', realizacao: 'Termo de realização do estágio', aviso: 'Aviso prévio', fgts: 'FGTS: guia e comprovante (multa de 40%)',
+    seguro: 'Seguro-desemprego', exame: 'Exame demissional', decimo: 'Recibo do 13º', ferias: 'Recibo de férias', outro: 'Outro documento' };
+  const DC_MOTIVOS = { semjusta: 'Dispensa sem justa causa', pedido: 'Pedido de demissão', acordo: 'Acordo (CLT, art. 484-A)', justa: 'Justa causa', termo: 'Fim do contrato por prazo determinado' };
+  const DC_VINC = { clt: 'CLT', estagiario: 'Estágio', associado: 'Associado', socio: 'Sócio' };
+  let dcFichas = [], dcGravadas = [], dcPagos = {}, dcPessoas = [], dcSaidos = [], dcEdita = null, dcPronto = 0, dcTermoDe = '';
+  function dcEl(id){ return document.getElementById(id); }
+  function dcEsperados(motivo, vinculo){
+    if (vinculo === 'estagiario') return ['comprovante', 'realizacao'];
+    if (vinculo !== 'clt') return ['comprovante'];
+    return ['trct', 'comprovante', 'aviso', 'fgts', 'seguro', 'exame', 'decimo', 'ferias'].filter(function(k){
+      if (k === 'seguro') return motivo === 'semjusta';
+      if (k === 'fgts') return motivo === 'semjusta' || motivo === 'acordo';
+      if (k === 'aviso') return motivo !== 'termo' && motivo !== 'justa';
+      return true;
+    });
+  }
+  // CLT, art. 477, § 6º: 10 dias contados do fim do contrato
+  function dcPrazo(saida){
+    const d = isoParaData(saida); if (!d) return '';
+    d.setDate(d.getDate() + 10);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function initDesligamentos(){
+    const el = dcEl('dc-scroll');
+    if (!souAdmin) { el.innerHTML = '<p style="color:var(--muted)">Somente o administrador vê as rescisões.</p>'; return; }
+    el.innerHTML =
+      '<div class="mod-head"><div><h2>Rescisões</h2><p>Uma ficha para cada pessoa que saiu, com os documentos guardados. Estagiários e associados aparecem aqui quando o usuário é excluído do portal com a data de saída. Só administradores veem.</p></div>' +
+        '<div class="actions-cell">' + '<button type="button" class="btn primary" id="dc-novo">+ Rescisão de CLT</button></div></div>' +
+      '<div id="dc-form-box"></div><div id="dc-lista"><p class="pg-vazio">Carregando…</p></div>';
+    dcEl('dc-novo').addEventListener('click', function(){ dcAbrirForm(null); });
+    db.collection('users').onSnapshot(function(s){
+      dcPessoas = s.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); }).filter(function(u){ return u.tipoColaborador === 'clt' && !u.contaTeste; });
+    }, function(){});
+    db.collection('colaboradoresDesligados').onSnapshot(function(s){
+      dcSaidos = s.docs.map(function(d){ return Object.assign({ uid: d.id }, d.data()); })
+        .filter(function(u){ return u.origem !== 'astrea' && ['cliente', 'conselheiro', 'sindico'].indexOf(u.role) < 0; });   // 'astrea': saiu antes do portal, só o nome do histórico
+      dcPronto |= 1; dcPintar();
+    }, function(err){ dcEl('dc-lista').innerHTML = '<p class="pg-vazio">Erro: ' + escapeHtml(err.message) + '</p>'; });
+    // só mostra o que o servidor confirmou: documento de rescisão não pode parecer guardado antes de estar
+    db.collection('pagamentosColaboradores').onSnapshot({ includeMetadataChanges: true }, function(s){
+      if (s.metadata.hasPendingWrites) return;
+      dcPagos = {}; dcGravadas = [];
+      s.docs.forEach(function(d){ const x = Object.assign({ id: d.id }, d.data()); dcPagos[d.id] = x; if (x.tipo === 'rescisao') dcGravadas.push(x); });
+      dcPronto |= 2; dcPintar();
+    }, function(err){ dcEl('dc-lista').innerHTML = '<p class="pg-vazio">Erro: ' + escapeHtml(err.message) + '</p>'; });
+  }
+  // fichas gravadas + quem saiu e ainda não tem ficha (nova: true; é criada ao guardar o primeiro documento ou completar os dados)
+  function dcMontar(){
+    const tem = {}; dcGravadas.forEach(function(f){ if (f.uid) tem[f.uid] = 1; });
+    dcFichas = dcGravadas.map(function(f){
+      const s = f.uid && f.vinculo && f.vinculo !== 'clt' ? dcSaidos.filter(function(x){ return x.uid === f.uid; })[0] : null;
+      return Object.assign({}, f, { vinculo: f.vinculo || 'clt' }, s ? { nome: s.displayName || f.nome, admissao: s.dataIngresso || '', saida: s.dataSaida || f.saida } : {});
+    }).concat(dcSaidos.filter(function(s){ return !tem[s.uid]; }).map(function(s){
+      return { id: 'rescisao_' + s.uid, uid: s.uid, nova: true, vinculo: s.tipoColaborador || '', nome: s.displayName || s.email || '', admissao: s.dataIngresso || '', saida: s.dataSaida || '', docs: [] };
+    })).sort(function(a, b){ return String(b.saida || '').localeCompare(String(a.saida || '')) || a.nome.localeCompare(b.nome); });
+  }
+  // estágio e associado: situação do pagamento vem de Pagamentos (mês da saída)
+  function dcSitPagamentos(f){
+    const pg = dcPagos[String(f.saida).slice(0, 7) + '_' + f.uid], ac = dcPagos['acerto_' + f.uid], n = ac ? (ac.itens || []).length : 0;
+    if (pg) return '<span class="dc-sit ok">Pago em ' + formatDataBR(pg.pagoEm) + ' · ' + formatBRL(pg.valor) + '</span>';
+    return '<span class="dc-sit alerta">Pagamento de ' + escapeHtml(nomeMes(String(f.saida).slice(0, 7))) + ' em aberto</span><span class="dc-sit ' + (n ? 'ok">Acerto lançado' : 'alerta">Acerto ainda não lançado') + '</span>';
+  }
+  function dcAbrirPagamentos(f){
+    pgMes = String(f.saida).slice(0, 7);
+    const ja = initedModulo.pagamentos; selectSubtab('pagamentos');
+    const c = dcEl('pg-mes'); if (ja && c) { c.value = pgMes; ouvirPagos(); renderPagamentos(); }
+  }
+  function dcAbrirForm(f){
+    dcEdita = f && !f.nova ? f : null;
+    const pre = f && f.nova ? f.uid : '';
+    const v = dcEdita || {}, usados = dcGravadas.map(function(x){ return x.uid; });
+    const ps = dcPessoas.concat(dcSaidos.filter(function(s){ return s.tipoColaborador === 'clt' && !dcPessoas.some(function(p){ return p.uid === s.uid; }); }))
+      .filter(function(p){ return usados.indexOf(p.uid) < 0; })
+      .sort(function(a, b){ return (a.displayName || '').localeCompare(b.displayName || ''); });
+    dcEl('dc-form-box').innerHTML = '<form class="hl-form" id="dc-form">' +
+      (dcEdita ? '<label>Colaborador(a)<input id="dc-nome" maxlength="120" value="' + escapeHtml(v.nome || '') + '"></label>'
+         : '<label>Colaborador(a) CLT<select id="dc-uid"><option value="">Escolha…</option>' + ps.map(function(p){ return '<option value="' + p.uid + '">' + escapeHtml(p.displayName || p.email || '') + '</option>'; }).join('') +
+           '<option value="outro">Outra pessoa (digitar o nome)</option></select></label><label id="dc-nome-box" style="display:none;">Nome<input id="dc-nome" maxlength="120"></label>') +
+      '<label>Motivo<select id="dc-motivo">' + Object.keys(DC_MOTIVOS).map(function(k){ return '<option value="' + k + '"' + (v.motivo === k ? ' selected' : '') + '>' + DC_MOTIVOS[k] + '</option>'; }).join('') + '</select></label>' +
+      '<label>Admissão<input type="date" id="dc-adm" value="' + escapeHtml(v.admissao || '') + '"></label>' +
+      '<label>Afastamento (campo 26 do TRCT)<input type="date" id="dc-saida" value="' + escapeHtml(v.saida || '') + '"></label>' +
+      '<label>Valor líquido do TRCT (R$)<input id="dc-liq" inputmode="decimal" placeholder="0,00" value="' + (v.liquido ? fmtNum(v.liquido) : '') + '"></label>' +
+      '<label class="hl-arq">Observação (opcional)<input id="dc-obs" maxlength="500" value="' + escapeHtml(v.obs || '') + '"></label>' +
+      '<div class="hl-enviar"><button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="dc-cancelar">Cancelar</button></div><div class="msg-err" id="dc-err" style="grid-column:1/-1;"></div></form>';
+    const sel = dcEl('dc-uid');
+    if (sel) sel.addEventListener('change', function(){
+      dcEl('dc-nome-box').style.display = sel.value === 'outro' ? '' : 'none';
+      const p = ps.filter(function(x){ return x.uid === sel.value; })[0];
+      if (p) { if (p.dataIngresso) dcEl('dc-adm').value = p.dataIngresso; if (p.dataSaida) dcEl('dc-saida').value = p.dataSaida; }
+    });
+    if (sel && pre) { sel.value = pre; sel.dispatchEvent(new Event('change')); }
+    dcEl('dc-cancelar').addEventListener('click', dcFecharForm);
+    dcEl('dc-form').addEventListener('submit', function(e){ e.preventDefault(); dcSalvarForm(ps); });
+    dcEl('dc-form-box').scrollIntoView({ block: 'nearest' });
+  }
+  function dcFecharForm(){ dcEdita = null; dcEl('dc-form-box').innerHTML = ''; }
+  function dcSalvarForm(ps){
+    const err = function(m){ const e = dcEl('dc-err'); e.textContent = m; e.style.display = 'block'; };
+    const sel = dcEl('dc-uid'), p = sel ? ps.filter(function(x){ return x.uid === sel.value; })[0] : null;
+    const nome = p ? (p.displayName || p.email || '') : dcEl('dc-nome').value.trim();
+    const d = { nome: nome, motivo: dcEl('dc-motivo').value, admissao: dcEl('dc-adm').value, saida: dcEl('dc-saida').value, liquido: valorDigitado(dcEl('dc-liq').value), obs: dcEl('dc-obs').value.trim() };
+    if (!nome) return err('Escolha o(a) colaborador(a).');
+    if (!d.saida) return err('Informe a data de afastamento.');
+    if (d.admissao && d.admissao > d.saida) return err('A admissão está depois do afastamento.');
+    if (!d.liquido) return err('Informe o valor líquido do TRCT.');
+    const col = db.collection('pagamentosColaboradores'), agora = firebase.firestore.FieldValue.serverTimestamp();
+    const ref = dcEdita ? col.doc(dcEdita.id) : col.doc('rescisao_' + (p ? p.uid : col.doc().id));
+    const grava = dcEdita ? ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuNome }))
+      : ref.set(Object.assign(d, { tipo: 'rescisao', vinculo: 'clt', uid: p ? p.uid : '', cpf: p ? (p.cpf || '') : '', docs: [], criadoEm: agora, criadoPor: meuNome }));
+    const b = dcEl('dc-form').querySelector('[type=submit]'); b.disabled = true;
+    grava.then(dcFecharForm).catch(function(e){ b.disabled = false; err('Não foi possível salvar: ' + e.message); });
+  }
+  function dcPintar(){
+    const el = dcEl('dc-lista'); if (!el || dcPronto !== 3) return;
+    dcMontar();
+    const quadro = el.querySelector('.dc-termo iframe');   // distrato aberto: não recarrega por baixo de quem está preenchendo
+    if (quadro && dcTermoDe && dcFichas.some(function(f){ return f.uid === dcTermoDe; })) { dcAdiado = true; return; }
+    // não redesenha por cima do que está sendo preenchido nem de um envio em andamento
+    const abertos = {}; Array.prototype.forEach.call(el.querySelectorAll('.dc-card'), function(c){
+      const a = c.querySelector('.dc-arq'); if (a && a.files.length) abertos[c.dataset.id] = { tipo: c.querySelector('.dc-tipo').value, arq: a };
+    });
+    el.innerHTML = dcFichas.length ? dcFichas.map(function(f){
+      const docs = f.docs || [], tem = {}; docs.forEach(function(x){ tem[x.tipo] = true; });
+      const prazo = dcPrazo(f.saida), hoje = hojeISO(), clt = f.vinculo === 'clt', saido = dcSaidos.filter(function(s){ return s.uid === f.uid; })[0];
+      const sit = !clt ? (f.saida ? dcSitPagamentos(f) : '') : f.nova ? '<span class="dc-sit alerta">Faltam os dados do TRCT</span>' : f.pagoEm ? '<span class="dc-sit ok">Pago em ' + formatDataBR(f.pagoEm) + ' · ' + formatBRL(f.valorPago) + '</span>' + (f.pagoEm > prazo ? '<span class="dc-sit ruim">Pago depois do prazo (' + formatDataBR(prazo) + ')</span>' : '')
+        : '<span class="dc-sit ' + (hoje > prazo ? 'ruim">Prazo de pagamento venceu em ' : 'alerta">Pagar e entregar os documentos até ') + formatDataBR(prazo) + '</span>';
+      const falta = dcEsperados(f.motivo, f.vinculo).filter(function(k){ return !tem[k]; });
+      const proximo = !clt ? (falta[0] || 'outro') : !tem.trct ? 'trct' : !tem.comprovante ? 'comprovante' : (falta[0] || 'outro');
+      return '<section class="dc-card" data-id="' + f.id + '">' +
+        '<div class="dc-topo"><div><b class="dc-nome">' + escapeHtml(f.nome) + '</b> <span class="dc-vinc">' + escapeHtml(DC_VINC[f.vinculo] || 'Cargo não definido') + '</span><small>' + (clt && f.motivo ? escapeHtml(DC_MOTIVOS[f.motivo] || '') + ' · ' : '') + (f.saida ? (f.admissao ? formatDataBR(f.admissao) + ' a ' : 'saída em ') + formatDataBR(f.saida) : 'sem data de saída') + '</small></div>' +
+          (clt && f.liquido ? '<div class="dc-valor"><small>Líquido do TRCT</small><b>' + formatBRL(f.liquido) + '</b></div>' : '') + '</div>' +
+        '<div class="dc-sits">' + sit + '</div>' + (f.obs ? '<p class="dc-obs">' + escapeHtml(f.obs) + '</p>' : '') +
+        '<div class="dc-docs">' + (docs.length ? docs.map(function(x){
+          return '<div class="dc-doc"><span><b>' + escapeHtml(DC_DOCS[x.tipo] || x.tipo) + '</b><small>' + escapeHtml(x.nome) + ' · guardado em ' + formatDataBR(x.em) + ' por ' + escapeHtml(x.por || '') + '</small></span>' +
+            '<button type="button" class="pg-link" data-dc="baixar" data-doc="' + x.id + '">baixar</button><button type="button" class="pg-link" data-dc="tirar" data-doc="' + x.id + '">excluir</button></div>';
+        }).join('') : '<p class="pga-vazio">Nenhum documento guardado ainda.</p>') + '</div>' +
+        (falta.length ? '<p class="dc-falta"><b>Ainda não guardados:</b> ' + falta.map(function(k){ return escapeHtml(DC_DOCS[k]); }).join(' · ') + '</p>' : '<p class="dc-falta">Todos os documentos principais estão guardados.</p>') +
+        '<div class="dc-envio"><select class="dc-tipo" aria-label="Tipo do documento">' + Object.keys(DC_DOCS).map(function(k){ return '<option value="' + k + '"' + (k === proximo ? ' selected' : '') + '>' + DC_DOCS[k] + '</option>'; }).join('') + '</select>' +
+          '<input type="file" class="dc-arq" accept=".pdf,image/*" aria-label="Arquivo"><button type="button" class="btn primary small" data-dc="guardar">Guardar documento</button><span class="dc-status" role="status"></span></div>' +
+        (!clt ? '<div class="dc-pe">' + (f.saida && saido && !saido.removidoDaLista ? '<button type="button" class="btn small secondary" data-dc="pagamentos">Acerto e pagamento</button>' : '') +
+            (saido ? '<button type="button" class="btn small secondary" data-dc="termo">' + (f.vinculo === 'estagiario' ? 'Rescisão do estágio' : 'Distrato') + '</button>' : '') + '</div><div class="dc-termo"></div></section>'
+        : f.nova ? '<div class="dc-pe"><button type="button" class="btn primary small" data-dc="editar">Completar dados do TRCT</button></div></section>' :
+        '<div class="dc-pe">' + (f.pagoEm ? '<button type="button" class="pg-link" data-dc="desfazer">desfazer pagamento</button>'
+            : '<label>Pago em <input type="date" class="dc-data" value="' + hoje + '"></label><label>Valor (R$) <input class="dc-pago" inputmode="decimal" value="' + fmtNum(f.liquido) + '"></label><button type="button" class="btn small secondary" data-dc="pagar">Marcar como pago</button>') +
+          '<span class="spacer"></span><button type="button" class="pg-link" data-dc="editar">editar dados</button>' + (docs.length ? '' : '<button type="button" class="pg-link" data-dc="apagar">excluir ficha</button>') + '</div></section>');
+    }).join('') : '<p class="pg-vazio">Nenhuma rescisão ainda. Para CLT, clique em "+ Rescisão de CLT".</p>';
+    Object.keys(abertos).forEach(function(id){
+      const c = el.querySelector('.dc-card[data-id="' + id + '"]'); if (!c) return;
+      c.querySelector('.dc-tipo').value = abertos[id].tipo; c.querySelector('.dc-arq').replaceWith(abertos[id].arq);
+    });
+  }
+  let dcAdiado = false;
+  function dcTermo(f, card){
+    const abrir = dcTermoDe !== f.uid || !card.querySelector('.dc-termo iframe');
+    Array.prototype.forEach.call(document.querySelectorAll('.dc-termo'), function(d){ d.innerHTML = ''; });
+    dcTermoDe = abrir ? f.uid : '';
+    if (!abrir) { if (dcAdiado) { dcAdiado = false; dcPintar(); } return; }
+    card.querySelector('.dc-termo').innerHTML = '<iframe title="Distrato ou rescisão do estágio" src="../contratos/associacao.html?so=' + encodeURIComponent(f.uid) + '"></iframe>';
+  }
+  function dcGuardar(f, card, btn){
+    const st = card.querySelector('.dc-status'), a = card.querySelector('.dc-arq').files[0], tipo = card.querySelector('.dc-tipo').value;
+    const erro = function(m){ st.textContent = m; st.className = 'dc-status ruim'; };
+    if (!a) return erro('Escolha o arquivo.');
+    if (!/\.pdf$/i.test(a.name) && a.type.indexOf('image/') !== 0) return erro('Envie PDF ou imagem.');
+    if (a.size > HL_MAX) return erro('Arquivo maior que 7 MB.');
+    btn.disabled = true; st.className = 'dc-status'; st.textContent = 'Guardando…';
+    lerArquivoBase64(a).then(function(b64){
+      if (!b64) throw new Error('o arquivo está vazio');
+      const ref = db.collection('holeritesDocs').doc(), lote = db.batch(); let n = 0;
+      for (let i = 0; i < b64.length; i += HL_PARTE, n++) lote.set(ref.collection('partes').doc(String(n)), { n: n, dados: b64.slice(i, i + HL_PARTE) });
+      lote.set(ref, { tipo: 'tributo', uid: null, desligamento: f.id, competencia: '', colaboradorNome: '', vencimento: '', valor: 0, arquivoNome: 'documento de desligamento',
+        arquivoTipo: a.type || 'application/pdf', tamanho: a.size, partes: n, enviadoPorUid: meuUid, enviadoPorNome: meuNome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+      // ficha e arquivo na mesma gravação: ou entram os dois ou nenhum
+      const novoDoc = { docs: firebase.firestore.FieldValue.arrayUnion({ id: ref.id, tipo: tipo, nome: a.name, mime: a.type || 'application/pdf', tamanho: a.size, partes: n, em: hojeISO(), por: meuNome }) };
+      if (f.nova) Object.assign(novoDoc, { tipo: 'rescisao', vinculo: f.vinculo, uid: f.uid, nome: f.nome, admissao: f.admissao, saida: f.saida, criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: meuNome });
+      const fref = db.collection('pagamentosColaboradores').doc(f.id);
+      if (f.nova) lote.set(fref, novoDoc, { merge: true }); else lote.update(fref, novoDoc);
+      dcTermoDe = '';   // o quadro do distrato fecha para a lista se atualizar
+      card.querySelector('.dc-arq').value = '';
+      return lote.commit();
+    }).catch(function(e){ const c = dcEl('dc-lista').querySelector('.dc-card[data-id="' + f.id + '"]'); const s = c && c.querySelector('.dc-status'); if (s) { s.className = 'dc-status ruim'; s.textContent = 'Não foi guardado: ' + e.message + '. Escolha o arquivo de novo.'; } btn.disabled = false; });
+  }
+  function dcBaixar(x, btn){
+    btn.disabled = true;
+    db.collection('holeritesDocs').doc(x.id).collection('partes').get().then(function(s){
+      if (s.size !== x.partes) throw new Error('o arquivo está incompleto');
+      const bin = atob(s.docs.map(function(d){ return d.data(); }).sort(function(a, b){ return a.n - b.n; }).map(function(d){ return d.dados; }).join(''));
+      const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: x.mime || 'application/pdf' })), a = document.createElement('a');
+      a.href = url; a.download = x.nome || 'documento.pdf'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    }).catch(function(e){ alert('Não foi possível baixar: ' + e.message); }).finally(function(){ btn.disabled = false; });
+  }
+  document.addEventListener('click', function(e){
+    const b = e.target.closest('[data-dc]'); if (!b || !souAdmin) return;
+    const card = b.closest('.dc-card'), f = dcFichas.filter(function(x){ return x.id === card.dataset.id; })[0]; if (!f) return;
+    const ref = db.collection('pagamentosColaboradores').doc(f.id), FV = firebase.firestore.FieldValue, acao = b.dataset.dc;
+    const x = (f.docs || []).filter(function(d){ return d.id === b.dataset.doc; })[0];
+    const falhou = function(er){ b.disabled = false; alert('Não foi possível salvar: ' + er.message); };
+    if (acao === 'guardar') return dcGuardar(f, card, b);
+    if (acao === 'termo') return dcTermo(f, card);
+    if (acao === 'pagamentos') return dcAbrirPagamentos(f);
+    if (acao === 'baixar') return x && dcBaixar(x, b);
+    if (acao === 'editar') return dcAbrirForm(f);
+    if (acao === 'pagar') {
+      const d = card.querySelector('.dc-data').value, v = valorDigitado(card.querySelector('.dc-pago').value);
+      if (!d || !v) return alert('Informe a data e o valor do pagamento.');
+      if (d > hojeISO()) return alert('A data do pagamento está no futuro.');
+      if (Math.abs(v - f.liquido) >= 0.01 && !confirm('O valor pago (' + formatBRL(v) + ') é diferente do líquido do TRCT (' + formatBRL(f.liquido) + '). Salvar mesmo assim?')) return;
+      b.disabled = true; ref.update({ pagoEm: d, valorPago: v, pagoPor: meuNome }).catch(falhou); return;
+    }
+    if (acao === 'desfazer') { if (confirm('Desfazer o pagamento marcado? Os documentos continuam guardados.')) ref.update({ pagoEm: FV.delete(), valorPago: FV.delete(), pagoPor: FV.delete() }).catch(falhou); return; }
+    if (acao === 'apagar') { if (confirm('Excluir a ficha de ' + f.nome + '?')) ref.delete().catch(falhou); return; }
+    if (acao === 'tirar' && x) {
+      dcTermoDe = '';
+      if (!confirm('Excluir "' + x.nome + '"? Ele é prova da rescisão e não dá para desfazer.')) return;
+      b.disabled = true;
+      const dref = db.collection('holeritesDocs').doc(x.id);
+      dref.collection('partes').get().then(function(s){
+        const lote = db.batch(); s.docs.forEach(function(d){ lote.delete(d.ref); }); lote.delete(dref);
+        lote.update(ref, { docs: FV.arrayRemove(x) }); return lote.commit();
+      }).catch(falhou);
+    }
   });
 
   // ============================================================

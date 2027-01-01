@@ -50,7 +50,7 @@
       { area: 'equipe', rot: 'Equipe', ic: 'users-round', itens: [{ f: 'organograma' }, { f: 'aniversariantes' }] },
       { f: 'sugestoes' },
       { area: 'config', rot: 'Configurações', ic: 'settings-2', itens: [{ f: 'gestao', d: 'senhas', rot: 'Senhas' }, { f: 'monitor-pcs' }, { f: 'admin-seguranca' }] },
-      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }] },
+      { area: 'pessoas', rot: 'Pessoas', ic: 'id-card', itens: [{ f: 'gestao', d: 'colaboradores', rot: 'Colaboradores' }, { f: 'gestao', d: 'rescisao', rot: 'Rescisões' }] },
       { area: 'compras', rot: 'Compras e patrimônio', ic: 'shopping-cart', itens: [{ f: 'gestao', d: 'compras', rot: 'Compras' }, { f: 'gestao', d: 'patrimonio', rot: 'Patrimônio' }] },
       { f: 'sistemas' },
       { area: 'aprender', rot: 'Aprender', ic: 'graduation-cap', itens: [{ f: 'treinamentos' }, { f: 'pop' }, { f: 'academia-teste' }, { f: 'noticias' }] }
@@ -190,6 +190,17 @@
     var inativos = (Array.isArray(c.inativos) ? c.inativos : []).slice(0, 80).map(function (x) {
       return x && typeof x === 'object' && !x.admin && !ehFixo(x) ? aba(x) : null;
     }).filter(Boolean);
+    // 01/01/2027: organização salva antes da página Rescisões existir: ela entra logo depois de Colaboradores
+    if (!vistos['gestao|rescisao']) {
+      var porRescisao = function (l) {
+        for (var j = 0; j < l.length; j++) {
+          if (l[j].area && porRescisao(l[j].itens)) return true;
+          if (l[j].f === 'gestao' && l[j].d === 'colaboradores') { l.splice(j + 1, 0, aba({ f: 'gestao', d: 'rescisao', rot: 'Rescisões' })); return true; }
+        }
+        return false;
+      };
+      menu.some(function (g) { return porRescisao(g.itens); });
+    }
     // botão que não está em lugar nenhum (ex.: botão novo do portal) fica no lugar de sempre: na engrenagem, antes de Sair,
     // ou na sua parte do topo, na posição do padrão
     Object.keys(BOTOES).forEach(function (k) {
@@ -294,7 +305,7 @@
     'remuneracao': { sel: [['mes', 'Lançamento do mês', '[data-aba="mes"]'], ['pessoas', 'Pessoas e cargos', '[data-aba="pessoas"]'], ['cargos', 'Cargos e percentuais', '[data-aba="cargos"]']] },
     'sugestoes': { sel: [['abertas', 'Abertas', '[data-view="abertas"]'], ['historico', 'Implantadas e excluídas', '[data-view="historico"]']] },
     'gestao': { nav: [['colaboradores', 'Colaboradores'], ['holerites', 'Holerites'], ['compras', 'Compras'], ['compras.lista', 'Lista de compras', '[data-cp-view="aprovacao"]'],
-      ['compras.recebidas', 'Compras recebidas', '[data-cp-view="recebidas"]'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas']] }
+      ['compras.recebidas', 'Compras recebidas', '[data-cp-view="recebidas"]'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas'], ['rescisao', 'Rescisões']] }
   };
   // ferramentas que só existem pelos itens promovidos (sem item principal): sem destino, abrem o primeiro liberado
   var SO_PROMOVIDOS = { condominios: 1, gestao: 1, 'agenda-teste': 1 };
@@ -304,7 +315,7 @@
   // nomes das seções (3º campo = nome curto na barra, para caber ao lado do título; o título continua com o nome inteiro)
   var SECOES = {
     condominios: [['consultar', 'Condomínios Atendidos', 'Condomínios'], ['notificacao', 'Notificações'], ['relatorios', 'Relatórios Condominiais', 'Relatórios'], ['sessoes', 'Sessões de Julgamento', 'Sessões'], ['procedimentos', 'Procedimentos do Setor', 'Procedimentos']],
-    gestao: [['colaboradores', 'Colaboradores'], ['holerites', 'Holerites'], ['compras', 'Compras'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas']]
+    gestao: [['colaboradores', 'Colaboradores'], ['holerites', 'Holerites'], ['compras', 'Compras'], ['patrimonio', 'Patrimônio'], ['senhas', 'Senhas'], ['rescisao', 'Rescisões']]
   };
   function rotSecao(f, d) {
     var pr = promovidos(f).filter(function (i) { return i.d === d; })[0], s = (SECOES[f] || []).filter(function (x) { return x[0] === d; })[0];
