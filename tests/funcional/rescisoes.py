@@ -14,6 +14,18 @@ def ok(c, m, det=''):
     print(('  OK   ' if c else '  FALHA ') + m + (('  [' + str(det)[:300] + ']') if (det and not c) else ''), flush=True)
     if not c: falhas.append(m)
 T = lambda s: s.replace('\xa0', ' ')
+def pdf(textos):
+    c = ''.join('BT /F1 8 Tf %d %d Td (%s) Tj ET\n' % (x, y, t) for x, y, t in textos).encode('cp1252')
+    obs = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Kids[3 0 R]/Count 1>>', b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+           b'<</Length %d>>stream\n' % len(c) + c + b'endstream', b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']
+    r, pos = b'%PDF-1.4\n', []
+    for i, o in enumerate(obs, 1): pos.append(len(r)); r += b'%d 0 obj\n' % i + o + b'\nendobj\n'
+    x = len(r); return r + b'xref\n0 6\n0000000000 65535 f \n' + b''.join(b'%010d 00000 n \n' % k for k in pos) + b'trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF' % x
+def trct_pdf(nome, cpf, causa, adm, saida, bruto, ded, liq):   # mesmas posições do modelo oficial, dados fictícios
+    return pdf([(117, 799, 'TERMO DE RESCISÃO DO CONTRATO DE TRABALHO'), (47, 769, '01 CNPJ/CEI'), (215, 768, '02 Razão Social / Nome'), (215, 757, 'EMPRESA FICTÍCIA'), (172, 690, '11 Nome'), (47, 689, '10 PIS/PASEP'),
+        (172, 677, nome), (47, 666, '12 Endereço'), (482, 644, '18 CPF'), (482, 632, cpf), (172, 620, '20 Nome da Mãe'), (172, 608, 'MÃE FICTÍCIA'), (47, 620, '19 Data de Nascimento'), (47, 608, '01/01/1990'),
+        (47, 550, '22 Causa do Afastamento'), (47, 532, causa), (47, 516, '23 Remuneração Mês Ant.'), (175, 515, '24 Data de Admissão'), (260, 515, '25 Data do Aviso Prévio'), (370, 515, '26 Data de Afastamento'),
+        (78, 503, '1.700,00'), (175, 503, adm), (260, 503, '20/11/2026'), (370, 503, saida), (386, 239, 'TOTAL BRUTO'), (510, 238, bruto), (386, 92, 'TOTAL DEDUÇÕES'), (514, 91, ded), (388, 70, 'VALOR LÍQUIDO'), (510, 69, liq)])
 def main():
     requests.delete(f'{F.AUTH}/emulator/v1/projects/{F.PROJ}/accounts'); requests.delete(f'{F.FS}/emulator/v1/projects/{F.PROJ}/databases/(default)/documents')
     F.regras_firestore(io.open(os.path.join(F.RAIZ, 'firestore.rules'), encoding='utf-8').read())
@@ -37,7 +49,26 @@ def main():
         ok(True, 'abre pelo destino da lateral (gestao/rescisao)')
         pg.click('#dc-novo'); pg.wait_for_timeout(500); pg.click('#dc-form [type=submit]')
         ok('Escolha' in pg.inner_text('#dc-err'), 'sem pessoa não salva')
-        pg.select_option('#dc-uid', U['clt'])
+        def ler(dados, nome='TRCT lido.pdf'):
+            pg.set_input_files('#dc-trct', {'name': nome, 'mimeType': 'application/pdf', 'buffer': dados})
+            F.esperar(pg, "(() => { const t = document.getElementById('dc-lido').textContent; return t && !t.includes('Lendo'); })()", 20000); return T(pg.inner_text('#dc-lido'))
+        campos = lambda: [pg.input_value('#dc-' + c) for c in ('uid', 'motivo', 'adm', 'saida', 'liq')]
+        bom = trct_pdf('SECRETARIA FICTICIA', '52998224725', 'DESPEDIDA SEM JUSTA CAUSA, PELO EMPREGADOR', '05/02/2025', '25/12/2026', '3.500,00', '289,55', '3.210,45')
+        tx = ler(bom); r = campos()
+        ok(r == [U['clt'], 'semjusta', '2025-02-05', '2026-12-25', '3.210,45'] and 'Confira' in tx and 'R$ 3.500,00' in tx and 'Atenção' not in tx and not pg.is_visible('#dc-err'), 'TRCT preenche pessoa (sem acento), motivo, datas e líquido', (r, tx))
+        if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'trct.png'))
+        tx = ler(trct_pdf('OUTRA PESSOA FICTICIA', '11144477735', 'RESCISÃO CONTRATUAL A PEDIDO DO EMPREGADO', '01/03/2024', '10/12/2026', '1.000,00', '100,00', '950,00')); r = campos()
+        ok(r == ['outro', 'pedido', '2024-03-01', '2026-12-10', '950,00'] and pg.input_value('#dc-nome') == 'OUTRA PESSOA FICTICIA' and 'não dá o líquido' in tx and 'Não achei essa pessoa' in tx, 'quem não está no portal entra pelo nome; conta errada avisa', (r, tx))
+        ok('imagem escaneada' in ler(pdf([])), 'PDF escaneado avisa para preencher à mão')
+        ok('não parece ser um TRCT' in ler(pdf([(50, 700, 'Um boleto qualquer')])), 'outro PDF não é aceito como TRCT')
+        ok('Não consegui ler' in ler(b'%PDF-1.4 quebrado'), 'PDF com defeito avisa')
+        ler(bom); pg.click('#dc-form [type=submit]'); pg.wait_for_selector('.dc-card', timeout=15000)
+        ok(pg.locator('.dc-doc').count() == 1 and 'TRCT lido.pdf' in pg.inner_text('.dc-doc') and 'R$ 3.210,45' in T(pg.inner_text('.dc-card')), 'salvar cria a ficha já com o TRCT guardado', pg.inner_text('.dc-card'))
+        with pg.expect_download(timeout=20000) as dl: pg.click('[data-dc="baixar"]')
+        ok(open(dl.value.path(), 'rb').read() == bom, 'TRCT guardado baixa igual ao original')
+        pg.click('#dc-novo'); ok('já tem ficha' in ler(bom), 'não cria ficha repetida'); pg.click('#dc-cancelar')
+        pg.click('[data-dc="tirar"]'); F.esperar(pg, "!document.querySelector('.dc-doc')", 15000); pg.click('[data-dc="apagar"]'); F.esperar(pg, "!document.querySelector('.dc-card')", 15000)
+        pg.click('#dc-novo'); pg.select_option('#dc-uid', U['clt'])
         ok(pg.input_value('#dc-adm') == '2025-02-03', 'admissão vem do cadastro')
         pg.fill('#dc-saida', '2026-12-25'); pg.fill('#dc-liq', '3.210,45'); pg.click('#dc-form [type=submit]')
         pg.wait_for_selector('.dc-card', timeout=10000); tx = T(pg.inner_text('.dc-card'))
