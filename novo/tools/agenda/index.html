@@ -146,6 +146,7 @@ svg.i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 .ag .h small{display:block;color:var(--gl-muted-2);font-weight:500;font-size:12px;}
 .ag .c{border-left:2px solid var(--c);padding-left:12px;min-width:0;}
 .ag .tp{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c);}
+.cod{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;}
 .ag .tp svg{width:14px;height:14px;}
 .ag .t{font-weight:700;font-size:14.5px;margin:2px 0;overflow-wrap:anywhere;}
 .ag .t.feita{text-decoration:line-through;opacity:.65;}
@@ -402,6 +403,38 @@ function faixaVisivel(){
   return {ini:ini, fim:fim};
 }
 
+// ================= número das atividades (v475) =================
+// O mesmo número do F&B-Jur: Prz-12, Tar-13, Aud-14, Com-15 (campo seq, uma numeração só). Evento do Google não tem.
+var PRE_AT = {prazo:'Prz-', tarefa:'Tar-', audiencia:'Aud-', compromisso:'Com-'};
+function codAt(a){ return a && a.seq && !a.externo ? (PRE_AT[a.tipo] || 'Atv-') + a.seq : ''; }
+function codAtHtml(a){ var c = codAt(a); return c ? ' <span class="cod">' + esc(c) + '</span>' : ''; }
+// "Tar-123", "tar 123", "prazo 123" → só ela; "123" → ela e o que mais a busca achar
+function numeroBuscado(q){ var m = /^(?:(tar|prz|aud|com|atv)[a-z]*|(prazo))?[\s.\-–—]*(\d{1,7})$/.exec(norm(q || '').trim()); return m ? {n:+m[3], so:!!(m[1] || m[2])} : null; }
+// a achada pelo número pode estar fora do período na tela: vem do banco e é acompanhada enquanto a busca estiver aberta
+var ACH = null, achN = 0, achParar = null, achLendo = false;
+function porNumero(n){ var r = null; AT.forEach(function(a){ if (a.seq === n) r = a; }); return r || (ACH && ACH.seq === n ? ACH : null); }
+function buscarNumero(){
+  var b = numeroBuscado(S.q), n = b ? b.n : 0; if (n === achN || !db) return;
+  if (achParar){ achParar(); achParar = null; } achN = n; achLendo = !!n; if (!n) return;
+  achParar = db.collection('agTeste_atividades').where('seq', '==', n).limit(1).onSnapshot(function(s){ if (achN !== n) return; achLendo = false;
+    ACH = s.empty ? null : Object.assign({id:s.docs[0].id}, s.docs[0].data()); rotulosCasos(); desenhar(); redesenharPainel();
+  }, function(e){ console.error(e); achLendo = false; desenhar(); });
+}
+// o que é criado aqui recebe o número logo depois de gravado. Sem contador (o administrador ainda não numerou), fica sem;
+// se falhar, o F&B-Jur numera quando quem criou ou o administrador abrir.
+function numerar(ids){
+  var rc = db.collection('agTeste_contadores').doc('atv');
+  function um(i){
+    if (i >= ids.length) return Promise.resolve(); var ra = db.collection('agTeste_atividades').doc(ids[i]), tent = 0;
+    function tx(){ return db.runTransaction(function(t){ return Promise.all([t.get(rc), t.get(ra)]).then(function(r){
+        if (!r[0].exists) throw {semContador:true}; if (!r[1].exists || r[1].data().seq) return;
+        var n = (r[0].data().n || 0) + 1; t.update(rc, {n:n}); t.update(ra, {seq:n}); }); })
+      .catch(function(e){ if (e && !e.semContador && ++tent < 8 && /permission-denied|aborted|failed-precondition|unavailable|deadline/.test(String(e.code || ''))) return new Promise(function(k){ setTimeout(k, 80 + Math.random() * 300 * tent); }).then(tx); throw e; }); }
+    return tx().then(function(){ return um(i + 1); });
+  }
+  return um(0).catch(function(e){ if (!(e && e.semContador)) console.error(e); });
+}
+
 // ================= quem aparece =================
 function minha(a, uid){
   if (a.responsavel === uid) return true;
@@ -418,8 +451,10 @@ function itens(){
     l.push(a);
   });
   if (S.ver === 'eu' || S.ver === EU) GEV.forEach(function(g){ l.push(g); });
-  if (S.q){ var q = norm(S.q).split(/\s+/).filter(Boolean);
-    l = l.filter(function(a){ var t = norm([a.titulo, a.descricao, CASO_ROT[a.casoId] || '', TIPOS[tipoDe(a)].rot, a.local].join(' ')); return q.every(function(p){ return t.indexOf(p) >= 0; }); }); }
+  if (S.q){ var q = norm(S.q).split(/\s+/).filter(Boolean), nb = numeroBuscado(S.q), num = nb ? porNumero(nb.n) : null;
+    if (nb && nb.so) return num ? [num] : [];   // pelo número, vale de qualquer pessoa e de qualquer data
+    l = l.filter(function(a){ var t = norm([a.titulo, a.descricao, CASO_ROT[a.casoId] || '', TIPOS[tipoDe(a)].rot, a.local].join(' ')); return q.every(function(p){ return t.indexOf(p) >= 0; }); });
+    if (num && !l.some(function(a){ return a.id === num.id; })) l.push(num); }
   return l;
 }
 function porDia(){
@@ -458,7 +493,7 @@ function desenhar(){
     corpo.innerHTML = dias.map(function(d){
       var k = iso(d), l = m[k] || [], f = d.getDay() === 0 || d.getDay() === 6;
       return '<div class="col' + (f ? ' fds' : '') + (k === hoje ? ' hoje' : '') + (k === S.sel ? ' sel' : '') + '" data-d="' + k + '"><span class="n">' + d.getDate() + '</span>'
-        + l.map(function(a){ var x = infoT(chaveT(a)); return '<button type="button" class="chip' + (a.concluida ? ' feita' : '') + '" style="--c:' + esc(x.cor) + '" data-id="' + esc(a.id) + '"><small>' + (a.hora ? esc(a.hora) + ' · ' : '') + esc(x.rot) + '</small>' + esc(a.titulo || '(sem título)') + '</button>'; }).join('')
+        + l.map(function(a){ var x = infoT(chaveT(a)); return '<button type="button" class="chip' + (a.concluida ? ' feita' : '') + '" style="--c:' + esc(x.cor) + '" data-id="' + esc(a.id) + '"><small>' + (a.hora ? esc(a.hora) + ' · ' : '') + esc(x.rot) + codAtHtml(a) + '</small>' + esc(a.titulo || '(sem título)') + '</button>'; }).join('')
         + '</div>';
     }).join('');
   }
@@ -474,10 +509,12 @@ function desenharLado(m){
   $('s-dias').innerHTML = h;
   var lista = $('ag-lista');
   if (S.q){
-    var todos = itens().filter(function(a){ return a.data; }).sort(function(x, y){ return x.data.localeCompare(y.data) || ordenar(x, y); });
+    var nb = numeroBuscado(S.q), num = nb ? porNumero(nb.n) : null;
+    var todos = itens().filter(function(a){ return a.data || a === num; }).sort(function(x, y){ return (y === num) - (x === num) || (x.data || '').localeCompare(y.data || '') || ordenar(x, y); });
     $('ag-tit').textContent = 'Resultados da busca';
     $('ag-sub').textContent = todos.length + (todos.length === 1 ? ' encontrado' : ' encontrados') + ' entre ' + dataBR(faixa ? faixa.ini : '') + ' e ' + dataBR(faixa ? faixa.fim : '') + ' (período na tela).';
-    lista.innerHTML = todos.length ? todos.map(function(a){ return linhaAg(a, true); }).join('') : '<p class="vazio" style="color:var(--gl-muted)">Nada encontrado neste período.</p>';
+    if (nb && nb.so) $('ag-sub').textContent = num ? 'Busca pelo número, em todas as datas.' : achLendo ? 'Procurando o número…' : 'Nenhuma atividade com esse número.';
+    lista.innerHTML = todos.length ? todos.map(function(a){ return linhaAg(a, true); }).join('') : '<p class="vazio" style="color:var(--gl-muted)">' + (nb && nb.so ? (achLendo ? 'Procurando…' : 'Nada encontrado.') : 'Nada encontrado neste período.') + '</p>';
     return;
   }
   var l = m[S.sel] || [];
@@ -495,9 +532,9 @@ function linhaAg(a, comData){
   if (S.ver !== 'eu' && a.responsavel && a.responsavel !== EU && !a.externo) meta.push(nome(a.responsavel));
   if (a.concluida) meta.push('Concluída');
   var podeX = podeExcluir(a);
-  return '<div class="ag" tabindex="0" role="button" data-id="' + esc(a.id) + '" style="--c:' + esc(x.cor) + '" aria-label="' + esc(x.rot + ': ' + (a.titulo || '') + (a.hora ? ', ' + a.hora : '')) + '">'
-    + '<div class="h">' + (comData ? '<small style="color:var(--gl-ink);font-weight:600">' + dataBR(a.data).slice(0, 5) + '</small>' : '') + (a.hora ? esc(a.hora) : (a.diaInteiro ? '<small>Dia inteiro</small>' : '<small>—</small>')) + (dur ? '<small>' + dur + '</small>' : '') + '</div>'
-    + '<div class="c"><div class="tp">' + (t === 'google' ? ic('g') + ' ' : '') + esc(x.rot) + (t === 'reuniao' ? ' ' + ic('pessoas') : '') + '</div>'
+  return '<div class="ag" tabindex="0" role="button" data-id="' + esc(a.id) + '" style="--c:' + esc(x.cor) + '" aria-label="' + esc(x.rot + (codAt(a) ? ' ' + codAt(a) : '') + ': ' + (a.titulo || '') + (a.hora ? ', ' + a.hora : '')) + '">'
+    + '<div class="h">' + (comData ? '<small style="color:var(--gl-ink);font-weight:600">' + (a.data ? dataBR(a.data).slice(0, 5) : 'sem data') + '</small>' + (a.data && a.data.slice(0, 4) !== hoje.slice(0, 4) ? '<small>' + esc(a.data.slice(0, 4)) + '</small>' : '') : '') + (a.hora ? esc(a.hora) : (a.diaInteiro ? '<small>Dia inteiro</small>' : '<small>—</small>')) + (dur ? '<small>' + dur + '</small>' : '') + '</div>'
+    + '<div class="c"><div class="tp">' + (t === 'google' ? ic('g') + ' ' : '') + esc(x.rot) + codAtHtml(a) + (t === 'reuniao' ? ' ' + ic('pessoas') : '') + '</div>'
     + '<div class="t' + (a.concluida ? ' feita' : '') + '">' + esc(a.titulo || '(sem título)') + '</div>'
     + '<div class="m">' + (meta.length ? '<span>' + esc(meta.join(' · ')) + '</span>' : '') + (link && !a.concluida ? '<a href="' + esc(link) + '" target="_blank" rel="noopener" data-link="1">Entrar agora ' + ic('ext') + '</a>' : '') + '</div></div>'
     + (podeX ? '<span class="x"><button type="button" class="btn perigo" data-excluir="' + esc(a.id) + '">' + ic('lixo') + 'Excluir</button></span>' : '')
@@ -526,7 +563,7 @@ $('v-mes').onclick = function(){ S.vis = 'mes'; S.ref = deIso(S.sel); S.ref = ne
 $('v-sem').onclick = function(){ S.vis = 'sem'; S.ref = deIso(S.sel); guardarEstado(); carregar(); desenhar(); };
 $('c-util').onchange = function(){ S.util = this.checked; guardarEstado(); desenhar(); };
 var tq = null;
-$('q').oninput = function(){ clearTimeout(tq); var v = this.value; tq = setTimeout(function(){ S.q = v.trim(); desenhar(); }, 150); };
+$('q').oninput = function(){ clearTimeout(tq); var v = this.value; tq = setTimeout(function(){ S.q = v.trim(); buscarNumero(); desenhar(); }, 150); };
 $('c-corpo').addEventListener('click', function(ev){
   var ch = ev.target.closest('.chip'); if (ch){ abrirDetalhe(ch.dataset.id); return; }
   var d = ev.target.closest('[data-d]'); if (d) irPara(d.dataset.d, false);
@@ -629,7 +666,8 @@ function carregar(){
 var pedidosCaso = {};
 function rotulosCasos(){
   var falta = [];
-  AT.forEach(function(a){ if (a.casoId && !(a.casoId in CASO_ROT) && !pedidosCaso[a.casoId]) falta.push(a.casoId); });
+  function ver(a){ if (a.casoId && !(a.casoId in CASO_ROT) && !pedidosCaso[a.casoId]) falta.push(a.casoId); }
+  AT.forEach(ver); if (ACH) ver(ACH);
   falta.slice(0, 200).forEach(function(id){ pedidosCaso[id] = 1;
     db.collection('agTeste_casos').doc(id).get().then(function(d){ if (d.exists){ CASO_ROT[id] = rotuloCaso(Object.assign({id:id}, d.data())); agendarDesenho(); } }).catch(function(){}); });
 }
@@ -643,7 +681,7 @@ function carregarCasos(){
 
 // ================= detalhes =================
 var aberto = null;   // {tipo:'det'|'form', id}
-function achar(id){ if (AT.has(id)) return AT.get(id); return GEV.filter(function(g){ return g.id === id; })[0] || null; }
+function achar(id){ if (AT.has(id)) return AT.get(id); if (ACH && ACH.id === id) return ACH; return GEV.filter(function(g){ return g.id === id; })[0] || null; }
 function abrirPainel(html, foco){
   var p = $('painel'); p.innerHTML = html; p.classList.add('on'); $('fundo').classList.add('on');
   var alvo = p.querySelector(foco || '.ico'); if (alvo) setTimeout(function(){ alvo.focus(); }, 30);
@@ -657,7 +695,7 @@ function desenharDetalhe(id, foco){
   var link = a.link && /^https:\/\//.test(a.link) ? a.link : '';
   var parts = (a.participantes || []).map(nome).concat(a.convidados || []);
   var xi = infoT(chaveT(a));
-  var h = '<div class="p-cab" style="--c:' + esc(xi.cor) + '">' + ic(t === 'google' ? 'g' : 'cal') + '<div><h2 id="p-tit">' + esc(a.titulo || '(sem título)') + '</h2><div class="tp">' + (t === 'google' ? 'Evento do Google · agenda ' : '') + esc(xi.rot) + (a.concluida ? ' · concluída' : '') + '</div></div>'
+  var h = '<div class="p-cab" style="--c:' + esc(xi.cor) + '">' + ic(t === 'google' ? 'g' : 'cal') + '<div><h2 id="p-tit">' + esc(a.titulo || '(sem título)') + '</h2><div class="tp">' + (t === 'google' ? 'Evento do Google · agenda ' : '') + esc(xi.rot) + codAtHtml(a) + (a.concluida ? ' · concluída' : '') + '</div></div>'
     + '<button type="button" class="ico" data-acao="fechar" aria-label="Fechar">' + ic('x') + '</button></div><div class="p-corpo"><div class="campos">'
     + '<div><small>Data</small><b>' + (a.data ? dataBR(a.data) : '—') + '</b></div>'
     + '<div><small>Horário</small><b>' + (a.hora ? esc(a.hora) + (a.horaFim ? '–' + esc(a.horaFim) : '') : (a.diaInteiro ? 'Dia inteiro' : '—')) + '</b></div>'
@@ -883,13 +921,13 @@ function salvarForm(){
     if (r && r !== 'falhou' && r !== 'tirar'){ dados.google = {id:r.id, dono:EU, cal:calG}; if (meet && r.hangoutLink) dados.link = r.hangoutLink; }
     if (r === 'tirar') dados.google = null;
     if (r === 'falhou' && meet && !dados.link) dados.link = novaSala();   // sem Google: sala Jitsi, para a reunião não ficar sem link
-    var lote = db.batch();
+    var lote = db.batch(), criadas = [];
     if (novo){
       var n = Object.assign({etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:dados.prioridade || 'Baixa', paiId:null, checklist:[], comentarios:[],
         historico:[{uid:EU, em:agora(), txt:'criou ' + (t === 'reuniao' ? 'a reunião' : genero(t) === 'a' ? 'a ' + TIPOS[t].rot.toLowerCase() : 'o ' + TIPOS[t].rot.toLowerCase()) + ' para ' + nome(dados.responsavel) + ', data ' + dataBR(data) + ' (pela Agenda)'}],
         criadoPor:EU, criadoEm:agora(), pubId:null}, dados);
-      lote.set(ref, n);
-      tarefas.forEach(function(x){ var tid = 'a_' + db.collection('agTeste_atividades').doc().id;
+      lote.set(ref, n); criadas.push(id);
+      tarefas.forEach(function(x){ var tid = 'a_' + db.collection('agTeste_atividades').doc().id; criadas.push(tid);
         lote.set(db.collection('agTeste_atividades').doc(tid), {tipo:'tarefa', titulo:x.titulo.trim(), data:x.data, hora:'', casoId:'', descricao:'', etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:'Baixa', paiId:id,
           checklist:[], comentarios:[], historico:[{uid:EU, em:agora(), txt:'criou a tarefa no prazo "' + tit + '" para ' + nome(x.resp) + ', conclusão em ' + dataBR(x.data) + ' (pela Agenda)'}], responsavel:x.resp, criadoPor:EU, criadoEm:agora(), pubId:null}); });
     } else {
@@ -904,6 +942,7 @@ function salvarForm(){
       lote.update(ref, dados);
     }
     return lote.commit().then(function(){
+      if (criadas.length) numerar(criadas);
       F = null; toast((novo ? (t === 'reuniao' ? 'Reunião agendada' : TIPOS[t].rot + (genero(t) === 'a' ? ' criada' : ' criado')) : 'Alterações salvas') + (r && r !== 'falhou' && r !== 'tirar' ? ' e enviad' + (genero(t) === 'a' || t === 'reuniao' ? 'a' : 'o') + ' à agenda "' + (gCal(calG) ? nomeCal(gCal(calG)) : 'Minha agenda') + '" do Google.' : r === 'falhou' ? '. O Google Agenda não recebeu (veja o aviso).' : '.'));
       if (data !== S.sel) irPara(data);
       abrirDetalhe(id); setTimeout(function(){ if (aberto && aberto.id === id) desenharDetalhe(id); }, 400);
@@ -924,7 +963,7 @@ function iniciarAgora(){
     if (janela) janela.location.href = dados.link;
     return db.collection('agTeste_atividades').doc(id).set(Object.assign({etiquetas:[], concluida:false, concluidaEm:null, coluna:'A Fazer', prioridade:'Baixa', paiId:null, checklist:[], comentarios:[],
       historico:[{uid:EU, em:agora(), txt:'iniciou uma reunião (pela Agenda)'}], criadoPor:EU, criadoEm:agora(), pubId:null}, dados));
-  }).then(function(){ irPara(iso(d)); abrirDetalhe(id); toast('Reunião iniciada. Copie o link para chamar os participantes.'); }, function(e){ if (janela) janela.close(); falhaGravar(e); });
+  }).then(function(){ numerar([id]); irPara(iso(d)); abrirDetalhe(id); toast('Reunião iniciada. Copie o link para chamar os participantes.'); }, function(e){ if (janela) janela.close(); falhaGravar(e); });
 }
 
 // ================= Google Agenda =================
