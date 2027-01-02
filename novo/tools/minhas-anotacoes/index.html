@@ -368,10 +368,10 @@ a.auto-link:hover{color:var(--ds-info)}
 <div class="modal-backdrop" id="detalheBackdrop">
   <div class="modal detalhe-tarefa" role="dialog" aria-modal="true" aria-labelledby="detalheTitulo">
     <h3 id="detalheTitulo">Tarefa</h3>
-    <div class="det-meta" id="detalheMeta"></div>
-    <div class="det-texto" id="detalheTexto"></div>
-    <h3 style="font-size:.9rem;margin-top:14px;">Histórico</h3>
-    <ul class="det-hist" id="detalheHist"></ul>
+    <div class="det-cartao"><div class="det-meta" id="detalheMeta"></div>
+    <div class="det-texto" id="detalheTexto"></div></div>
+    <div class="det-cartao hist"><h3 style="font-size:.9rem;margin-top:14px;">Histórico</h3>
+    <ul class="det-hist" id="detalheHist"></ul></div>
     <div class="modal-foot">
       <span id="detalheAcoes" style="display:flex;gap:8px;margin-right:auto;"></span>
       <button type="button" class="btn ghost small" id="detalheFechar">Fechar</button>
@@ -1021,6 +1021,12 @@ a.auto-link:hover{color:var(--ds-info)}
     detEls.meta.innerHTML = '<span>Situação: <b>' + (agendada ? 'Agendada' : enviadaStatusLabel(e.status)) + '</b></span>' +
       (e.dataVencimento ? '<span>Prazo: <b>' + formatarDataBR(e.dataVencimento) + '</b></span>' : '');
     detEls.texto.innerHTML = linkify(e.texto);
+    if (noCelular()){   // ficha do desenho aprovado: situação, quem enviou, quando e prazo
+      const dado = function(a, b){ return b ? '<div class="mfb-dado"><span>' + a + '</span><b>' + escapeHtml(b) + '</b></div>' : ''; };
+      const cor = { pendente: 'warn', reprovada: 'prazo', aguardando_aprovacao: 'tar', aprovada: 'ok' }[e.status] || 'tar';
+      detEls.meta.innerHTML = '<span class="mfb-chip ' + cor + '">' + (agendada ? 'Agendada' : e.status === 'pendente' && !souRemetente ? 'Para fazer' : enviadaStatusLabel(e.status).replace(' ✓', '')) + '</span>';
+      detEls.texto.innerHTML = '<div class="tt">' + linkify(e.texto) + '</div>' + (souRemetente ? dado('Enviada para', e.destinatarioNome) : dado('Enviada por', e.remetenteNome)) + dado(souRemetente ? 'Enviada' : 'Recebida', tsMs(e.criadoEm) ? quandoCurto(tsMs(e.criadoEm)).replace(/^./, function(c){ return c.toUpperCase(); }) : '') + dado('Prazo', e.dataVencimento ? formatarDataBR(e.dataVencimento) : '');
+    }
     detEls.hist.innerHTML = historicoDe(e).map(function(x){
       return '<li class="h-' + x.tipo + '"><div class="h-top"><b>' + escapeHtml(x.autorNome || '') + '</b> · ' + (ROTULO_HIST[x.tipo] || x.tipo) +
         (x.extra ? ' ' + escapeHtml(x.extra) : '') + (x.ms ? ' · ' + dataHoraBR(x.ms) : '') + '</div>' +
@@ -1654,7 +1660,50 @@ a.auto-link:hover{color:var(--ds-info)}
     return out;
   }
 
+  // ---------- celular (02/01/2027): Recebidas e todas as listas em cartões, como no desenho aprovado ----------
+  window.__celMudou = function(){ render(); };   // o portal avisa quando entra ou sai do modo celular
+  const noCelular = function(){ return document.documentElement.classList.contains('fb-cel'); };
+  const cel = { busca: null, abertas: {}, feitas: {} };   // busca: null = campo fechado; abertas: tarefa com os botões à mostra
+  window.__mfbBuscar = function(){ cel.busca = cel.busca === null ? '' : null; document.documentElement.classList.toggle('mfb-busca', cel.busca !== null); render(); const c = document.getElementById('mfb-busca-in'); if (c) c.focus(); };
+  window.__mfbTarefa = function(ev, id){ if (ev.target.closest('a')) return; cel.abertas[id] = !cel.abertas[id]; render(); };
+  window.__mfbFeitas = function(id){ cel.feitas[id] = !cel.feitas[id]; render(); };
+  function renderCelular(){
+    const q = semAcento(cel.busca || '').trim(), casa = function(x){ return !q || semAcento(x).indexOf(q) >= 0; }, seg = function(t, k){ return (t[k] && t[k].seconds) || 0; };
+    const grupo = function(tit, dir, corpo){ return '<section class="mfb-grp"><header><h2>' + escapeHtml(tit) + '</h2>' + dir + '</header>' + corpo + '</section>'; };
+    const foco = document.activeElement && document.activeElement.id === 'mfb-busca-in' ? document.activeElement.selectionStart : -1;
+    let out = cel.busca === null ? '' : '<input type="search" id="mfb-busca-in" class="mfb-campo" placeholder="Pesquisar tarefa" aria-label="Pesquisar tarefa" value="' + escapeHtml(cel.busca) + '">';
+    const rec = recebidas.filter(function(r){ return r.status !== 'aprovada' && casa(r.texto + ' ' + (r.remetenteNome || '')); }).sort(function(a, b){ return seg(b, 'criadoEm') - seg(a, 'criadoEm'); });
+    const fazer = rec.filter(function(r){ return r.status === 'pendente' || r.status === 'reprovada'; });
+    const prontas = recebidas.filter(function(r){ return r.status === 'aprovada' && casa(r.texto + ' ' + (r.remetenteNome || '')); }).sort(function(a, b){ return seg(b, 'aprovadoEm') - seg(a, 'aprovadoEm'); });
+    const linha = function(r){ const ms = tsMs(r.criadoEm), st = { reprovada: 'Devolvida', aguardando_aprovacao: 'Esperando aprovação', aprovada: 'Concluída' }[r.status];
+      return '<button type="button" class="mfb-li solta" onclick="__abrirDetalheEnvio(\'' + r.id + '\')">' + window.parent.FBTelas.util.avatar(r.remetenteNome || '?') + '<span class="tx"><b>' + escapeHtml(r.texto || '') + '</b><small>De ' + escapeHtml((r.remetenteNome || '').split(' ')[0]) + ' · ' + (st || (ms ? quandoCurto(ms) : 'agora')) + '</small></span>' + SETA + '</button>'; };
+    if (rec.length || prontas.length) out += grupo('Recebidas', fazer.length ? '<b class="mfb-n">' + fazer.length + '</b>' : '', rec.map(linha).join('') + (cel.feitas.rec || q ? prontas.slice(0, 60).map(linha).join('') : '') +
+      (prontas.length && !q ? '<button type="button" class="mfb-mais" onclick="__mfbFeitas(\'rec\')">' + (cel.feitas.rec ? 'Esconder as concluídas' : 'Ver as concluídas (' + prontas.length + ')') + '</button>' : ''));
+    listas.filter(function(g){ return g.fixa; }).concat(listas.filter(function(g){ return !g.fixa; })).forEach(function(g){
+      const todas = tarefas.filter(function(t){ return t.grupoId === g.id; }), l = todas.filter(function(t){ return casa(t.texto); }), outras = listas.filter(function(x){ return x.id !== g.id; });
+      if (q && !l.length) return;
+      const ab = l.filter(function(t){ return !t.concluida; }).sort(function(a, b){ return seg(a, 'criadoEm') - seg(b, 'criadoEm'); });
+      const fe = l.filter(function(t){ return t.concluida; }).sort(function(a, b){ return seg(b, 'concluidaEm') - seg(a, 'concluidaEm'); });
+      const ver = cel.feitas[g.id] || q ? fe : fe.slice(0, 2);
+      const row = function(t){ return tarefaRowHtml(t, t.concluida, outras, g).replace('<div class="tarefa-row', '<div class="tarefa-row mfb-ck' + (cel.abertas[t.id] ? ' aberta' : '')).replace('<div class="tarefa-texto', '<div onclick="__mfbTarefa(event,\'' + t.id + '\')" class="tarefa-texto'); };
+      out += grupo(g.nome, '<small>' + (todas.length ? todas.filter(function(t){ return t.concluida; }).length + ' de ' + todas.length : '') + '</small>' + (g.fixa ? '' : '<button type="button" class="mfb-x" aria-label="Excluir a lista ' + escapeHtml(g.nome) + '" onclick="__excluirLista(\'' + g.id + '\',\'' + escapeHtml(g.nome).replace(/'/g, "\\'") + '\')">✕</button>'),
+        (ab.length || ver.length ? '<div class="mfb-in">' + ab.map(row).join('') + ver.map(row).join('') + '</div>' : '') +
+        (fe.length > 2 && !q ? '<button type="button" class="mfb-mais" onclick="__mfbFeitas(\'' + g.id + '\')">' + (cel.feitas[g.id] ? 'Esconder as concluídas' : 'Ver todas as concluídas (' + fe.length + ')') + '</button>' : '') +
+        (q ? '' : '<button type="button" class="mfb-bt" onclick="__abrirComposer(\'' + g.id + '\')"' + (composerAberto['list:' + g.id] ? ' hidden' : '') + '>' + MAIS + 'Adicionar tarefa</button>' +
+        '<div class="add-tarefa-row" id="composer-' + g.id + '" style="display:' + (composerAberto['list:' + g.id] ? 'flex' : 'none') + ';"><textarea rows="1" id="composer-input-' + g.id + '" maxlength="2000" placeholder="Escreva a tarefa" aria-label="Nova tarefa" oninput="__ajustarAltura(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey){event.preventDefault();__criarTarefa(\'' + g.id + '\');}"></textarea><button type="button" class="btn small" onclick="__criarTarefa(\'' + g.id + '\')">Adicionar</button></div>'));
+    });
+    if (q && out.indexOf('mfb-grp') < 0) out += '<p class="mfb-vazio">Nenhuma tarefa com essas palavras.</p>';
+    else if (!listas.length && !rec.length) out += '<p class="mfb-vazio">Nenhuma lista ainda. Toque no + para criar a primeira.</p>';
+    els.semSelecao.style.display = 'none'; els.listaDetalhe.style.display = 'block'; els.listaDetalhe.innerHTML = out;
+    window.__mfbEnviadas = podeEnviarTarefa() ? enviadas.filter(function(e){ return e.status !== 'aprovada'; }).length : 0;
+    const c = document.getElementById('mfb-busca-in'); if (c){ c.oninput = function(){ cel.busca = c.value; renderCelular(); }; if (foco >= 0){ c.focus(); try { c.setSelectionRange(foco, foco); } catch(e){} } }
+  }
+  const SETA = '<svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>', MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  function quandoCurto(ms){ const d = new Date(ms), h = new Date(), hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h'), dias = Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    return dias === 0 ? 'hoje, ' + hora : dias === 1 ? 'ontem, ' + hora : d.toLocaleDateString('pt-BR'); }
+
   function renderMain(){
+    if (noCelular()) return renderCelular();
     if (selectedListaId === LISTA_RECEBIDAS_ID){
       els.semSelecao.style.display = 'none';
       els.listaDetalhe.style.display = 'block';

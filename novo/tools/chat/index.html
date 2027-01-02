@@ -441,6 +441,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       <div class="type-tabs" id="type-tabs">
         <button class="type-tab active" type="button" data-tipo="todos">Todos</button>
         <button class="type-tab" type="button" data-tipo="naolidas">Não lidas</button>
+        <button class="type-tab" type="button" data-tipo="grupos" style="display:none;">Grupos</button>
       </div>
       <div class="tag-filter-row" id="tag-filter-row"></div>
       <div class="sidebar-actions-row">
@@ -1361,6 +1362,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       if (arquivada !== verArquivadas) return false;
       if (soPrioritarias && !(tagsPorConversa[c.id] && tagsPorConversa[c.id].fixada)) return false;
       if (filtroTipo === 'naolidas' && !((c.naoLidoPor && c.naoLidoPor[myUid]) > 0) && c.id !== activeId) return false;
+      if (filtroTipo === 'grupos' && c.tipo !== 'grupo') return false;   // pílula do celular
       var tagIds = (tagsPorConversa[c.id] && tagsPorConversa[c.id].etiquetasIds) || [];
       if (filtroAtivo.length && !filtroAtivo.some(function(id){ return tagIds.indexOf(id) !== -1; })) return false;
       if (!termo) return true;
@@ -1439,6 +1441,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
       els.convList.innerHTML = '<div class="conv-empty">' + (verArquivadas
         ? 'Nenhuma conversa arquivada.'
         : filtroTipo === 'naolidas' ? 'Nenhuma conversa não lida.'
+        : filtroTipo === 'grupos' ? 'Você ainda não participa de nenhum grupo.'
         : soPrioritarias ? 'Nenhuma conversa prioritária. Marque com a estrela (Fixar).'
         : 'Nenhuma conversa ainda. Toque em "Nova conversa" para começar.') + '</div>';
       return;
@@ -1540,6 +1543,7 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
     acoesSheet.innerHTML = '<div class="titulo">' + escapeHtml(nome) + '</div>'
       + (naConversa ? '' : '<button type="button" data-op="' + (naoLidas ? 'lida' : 'naolida') + '">' + icoSvg('check', 18) + (naoLidas ? 'Marcar como lida' : 'Marcar como não lida') + '</button>')
       + (naConversa ? '<button type="button" data-op="naolida">' + icoSvg('check', 18) + 'Marcar como não lida</button>' : '')
+      + (naConversa && document.documentElement.classList.contains('fb-cel') ? '<button type="button" data-op="procurar">' + document.querySelector('#btn-busca-conv svg').outerHTML + 'Procurar nesta conversa</button>' : '')
       + (naConversa ? '<button type="button" data-op="ver-arquivadas">' + icoSvg('archive', 18) + (verArquivadas ? 'Voltar para as conversas ativas' : 'Ver as conversas arquivadas') + '</button>' : '')
       + (naConversa && c.tipo === 'grupo' ? '<button type="button" data-op="editar">' + icoSvg('tag', 18) + 'Editar grupo</button>' : '')
       + '<button type="button" data-op="fixar">' + icoSvg(prefs.fixada ? 'starFilled' : 'starOutline', 18) + (prefs.fixada ? 'Desafixar' : 'Fixar') + '</button>'
@@ -1557,6 +1561,8 @@ html.gl-embutido .sidebar-head > #tag-filter-row:not(:empty){padding:10px 0}
           if (confirm((prefs.fixada ? 'Desafixar' : 'Fixar') + ' a conversa "' + nome + '"?')) alternarFixada(id);
         } else if (op === 'arquivar'){
           if (confirm((prefs.arquivada ? 'Desarquivar' : 'Arquivar') + ' a conversa "' + nome + '"?')) alternarArquivada(id);
+        } else if (op === 'procurar'){
+          document.getElementById('btn-busca-conv').click();
         } else if (op === 'etiquetas'){
           abrirEtiquetasDaConversa(id);
         } else if (op === 'excluir'){

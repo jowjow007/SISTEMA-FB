@@ -1048,6 +1048,15 @@ function render(){
 }
 function rerender(){ render(); if (aberto && atv(aberto)) desenharDetalhe(); }
 
+// ---------- app no celular: as telas do esboço ficam em assets/celular/jur.js (só até 860 px) e usam as funções daqui ----------
+function CEL(tela, a, b){ var c = window.__fbjurCel; if (!c || !document.documentElement.classList.contains('fb-cel')) return false; return c[tela](a, b); }
+window.__fbjur = {get D(){ return D; }, get EU(){ return EU; }, get F(){ return F; }, get F_PROC(){ return F_PROC; }, get F_PUB(){ return F_PUB; }, get SUB(){ return VER_ET ? 'etiquetas' : SUB; }, get PRONTO(){ return PRONTO; }, get aberto(){ return aberto; }, get LIM(){ return LIM; },
+  get pubFoco(){ return pubFoco; }, set pubFoco(v){ pubFoco = v; }, set abaCaso(v){ abaCaso = v; }, get abaCaso(){ return abaCaso; }, get AVISO(){ return AVISO_MIGRACAO; }, get HOJE(){ return HOJE; }, get ARQ(){ return TEM_ARQUIVOS; }, COLS:COLS, TIPOS:TIPOS,
+  db:function(){ return db; }, $:$, $$:$$, esc:esc, norm:norm, soDig:soDig, casa:casa, fmtCnj:fmtCnj, dataBR:dataBR, mais:mais, quando:quando, toast:toast, render:render, historico:historico, usuario:usuario, canon:canon, etiqueta:etiqueta, filhas:filhas, casoDe:casoDe, caso:caso, cliente:cliente,
+  nomesClientes:nomesClientes, rotuloCaso:rotuloCaso, textoBuscaCaso:textoBuscaCaso, casoDaPub:casoDaPub, achar:achar, salvar:salvar, tratar:tratar, acaoPub:acaoPub, abrirPub:abrirPub, abrirDetalhe:abrirDetalhe, abrirCaso:abrirCaso, abrirArquivos:abrirArquivos, formCaso:formCaso, formAtividade:formAtividade,
+  buscarDjen:buscarDjen, conferirPubsAstrea:conferirPubsAstrea, abrirHistPubAstrea:abrirHistPubAstrea, textoRico:textoRico, infoAstrea:infoAstrea, tagsHtml:tagsHtml, podeComentar:podeComentar, podeConcluir:podeConcluir, podeCriarTarefa:podeCriarTarefa, podeTratarPub:podeTratarPub, podeCadastro:podeCadastro, podeCriarPrazo:podeCriarPrazo, ehAdmin:ehAdmin, encadeia:encadeia, redesenhar:desenharDetalhe};
+window.__celMudou = function(){ if (PRONTO){ fecharTudo(); render(); } };
+
 // ================= AGENDA =================
 var TODOS_TIPOS = ['prazo', 'tarefa', 'audiencia', 'compromisso'];
 var F = {visao:'lista', pessoas:['__eu'], atrib:{resp:true, env:false, criou:false}, tipos:TODOS_TIPOS.slice(), status:'abertas', tags:[], busca:'', ini:(+HOJE.slice(0, 4) - 1) + '-01-01', fim:HOJE.slice(0, 4) + '-12-31', escopo:'escritorio', ref:''};   // do começo do ano passado (atrasadas) ao fim deste ano
@@ -1115,6 +1124,7 @@ function rotuloPessoas(){ var ps = F.pessoas; if (!ps.length) return 'Todos resp
 var ROT_STATUS = {abertas:'ativ. a concluir', feitas:'concluídas', canceladas:'canceladas', todas:'atividades', atrasadas:'atrasadas'};
 var selecionadas = [];
 function renderAgenda(){
+  if (CEL('agenda')) return;
   PS = pessoasSel();
   var cal = CAL[F.visao], fx = cal ? faixaVisao() : [F.ini, F.fim];
   var precisaHist = F.status !== 'abertas' && F.status !== 'atrasadas';
@@ -1451,7 +1461,8 @@ function desenharDetalhe(){
       (a.tipo === 'tarefa' ? '' : '<div><label>Prioridade</label><select id="o-prio"' + (ed ? '' : ' disabled') + '>' + PRIORIDADES.map(function(p){ return '<option' + (p === a.prioridade ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>') + '</div>' +
       (ed ? '<div class="form-acoes"><button class="btn" id="o-salvar">Salvar</button></div>' : '');
   } else { h += '<div class="hist">' + a.historico.map(function(x){ return '<div><b>' + esc(usuario(x.uid).nome) + '</b> ' + esc(x.txt) + ' <small>· ' + quando(x.em) + '</small></div>'; }).join('') + '</div>'; }
-  fundo.innerHTML = h + '</div></div>'; fundo.scrollTop = rol; ligarDetalhe(fundo, a);
+  var hc = CEL('detalhe', a, {pai:pai, fs:fs, ed:ed, co:co, atras:atras, k:k, pub:pub}); fundo.classList.toggle('mfb-cheio', !!hc);
+  fundo.innerHTML = hc || h + '</div></div>'; fundo.scrollTop = rol; ligarDetalhe(fundo, a); if (hc) CEL('ligar', fundo, a);
 }
 function ligarDetalhe(fundo, a){
   function q(s){ return $(s, fundo); } function each(s, fn){ $$(s, fundo).forEach(fn); }
@@ -1958,6 +1969,7 @@ function menuProc(anc){
     });
 }
 function renderProcessos(){
+  if (CEL('processos')) return;
   var b = norm(F_PROC.busca), bd = soDig(F_PROC.busca), ps = F_PROC.pessoas.map(canon);
   var lista = D.casos.filter(function(k){
     if (F_PROC.tipo !== 'todos' && k.tipo !== F_PROC.tipo) return false;
@@ -2177,6 +2189,7 @@ function abrirCaso(id, aba){
   if ($('#k-cnj-novo', f)) $('#k-cnj-novo', f).onclick = function(){ carregarCnj(k, true); };
   if ($('#k-cnj-mais', f)) $('#k-cnj-mais', f).onclick = function(){ DJ[k.id].lim += 200; abrirCaso(k.id); };
   if ($('#k-linha-mais', f)) $('#k-linha-mais', f).onclick = function(){ LINHA[k.id].lim += 300; abrirCaso(k.id); };
+  CEL('caso', f, k);
 }
 var LINHA = {};
 // ================= v410: ANDAMENTOS PELO DATAJUD (CNJ) =================
@@ -2552,6 +2565,7 @@ function conferirPubsAstrea(){
   };
 }
 function renderPublicacoes(){
+  if (CEL('publicacoes')) return;
   var b = norm(F_PUB.busca), st = F_PUB.status === 'todas' ? '' : F_PUB.status, uf = F_PUB.uf || '';
   var lista = D.publicacoes.filter(function(p){ if (st && p.status !== st) return false; if (uf && ufPub(p) !== uf) return false; var k = casoDaPub(p);
     return !b || norm(p.texto + ' ' + p.numero + ' ' + soDig(p.numero) + ' ' + p.orgao + ' ' + (k ? rotuloCaso(k) : '')).indexOf(b) >= 0; })
@@ -2669,7 +2683,7 @@ function desenharPub(){
       var ach = D.casos.filter(function(c){ return (d.length >= 4 && soDig(c.numero).indexOf(d) >= 0) || norm(rotuloCaso(c) + ' ' + (c.titulo || '')).indexOf(q) >= 0; }).slice(0, 8);
       r.innerHTML = ach.length ? ach.map(function(c){ return '<button type="button" data-pb-vinc="' + c.id + '"><small>' + (c.numero ? 'PROCESSO' : 'CASO') + '</small> ' + esc(rotuloCaso(c)) + (c.numero ? '<br><span class="sutil">' + esc(fmtCnj(c.numero)) + '</span>' : '') + '</button>'; }).join('') : '<div class="sutil" style="padding:8px;">Nada encontrado.</div>';
       $$('[data-pb-vinc]', r).forEach(function(b){ b.onclick = function(){ p.casoId = b.getAttribute('data-pb-vinc'); tratar(p, 'vinculo', {txt:rotuloCaso(achar('casos', p.casoId))}); salvar(); render(); desenharPub(); toast('Processo vinculado à publicação.'); }; }); };
-    vb.focus(); }
+    if (!window.__fbjurCel) vb.focus(); }
   if ($('#pb-cad', f)) $('#pb-cad', f).onclick = function(){ formCaso(null, {numero:p.numero, tribunal:p.tribunal || '', orgao:p.orgao || '', titulo:p.classe || '', partes:p.partes || [], area:/^TRT|^TST/.test(p.tribunal || '') ? 'Trabalhista' : 'Cível'}); };
 }
 function vincularPubHtml(p, pode){

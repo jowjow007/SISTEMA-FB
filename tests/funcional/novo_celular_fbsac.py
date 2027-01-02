@@ -6,6 +6,7 @@ T = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location('topo', os.path.join(T, 'novo_fbsac_topo.py')); P = importlib.util.module_from_spec(sp); sp.loader.exec_module(P)
 F, NF, caso, foto = P.F, P.NF, P.caso, P.foto
 def main():
+    temas = (os.environ.get('TEMA') or 'light,dark').split(',')
     site = F.subir_site(); srv = subprocess.Popen(['node', P.SAC_SRV, P.SAC_RAIZ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8'); print(srv.stdout.readline().strip())
     try:
         with sync_playwright() as p:
@@ -16,12 +17,12 @@ def main():
                 h = dict(r.headers); h['authorization'] = 'Bearer ' + tok; h['origin'] = 'http://127.0.0.1:8781'
                 x = route.fetch(url=r.url.replace(P.SAC_API, 'http://127.0.0.1:8782'), headers=h); hh = dict(x.headers); hh['access-control-allow-origin'] = F.BASE; route.fulfill(response=x, headers=hh)
             ctx.route(P.SAC_API + '/**', sac); pa = P.abrir_novo(ctx, 'admin@exemplo.test')
-            for tema in ('light', 'dark'):
+            for tema in temas:
                 pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(500)
                 if (pa.evaluate("document.documentElement.getAttribute('data-theme')") or 'dark') != tema: pa.click('#rt-tema')
                 pa.set_viewport_size({'width': 390, 'height': 844}); P.abrir_pasta(pa, 'fb-sac', 2500); fs = P.quadro(pa, 'fb-sac')
                 F.esperar(fs, "!document.getElementById('app').hidden && !!document.querySelector('.cartao')", 20000); pa.wait_for_timeout(900)
-                if fs.query_selector('.inbox.com-conversa .voltar'): fs.click('.inbox.com-conversa .voltar'); pa.wait_for_timeout(400)
+                if fs.query_selector('.inbox.com-conversa .voltar'): fs.evaluate("document.getElementById('voltarLista').click()"); pa.wait_for_timeout(400)
                 caso('lista sem rolagem lateral (%s)' % tema, fs.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")); foto(pa, 'sac-lista-' + tema)
                 fs.evaluate("[...document.querySelectorAll('.cartao')].find(c => c.textContent.includes('Patrícia Gomes')).click()"); fs.wait_for_function("document.querySelectorAll('.msg').length > 0"); pa.wait_for_timeout(700)
                 fs.evaluate("document.getElementById('body').scrollIntoView({block:'end'})"); pa.wait_for_timeout(300); foto(pa, 'sac-conversa-' + tema)

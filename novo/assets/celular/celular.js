@@ -3,7 +3,7 @@
    Não muda dados nem permissões: cada atalho abre a aba pelo próprio portal e some quando a pessoa não a tem. */
 (function () {
   'use strict';
-  var V = '1', raiz = document.documentElement, MQ = window.matchMedia('(max-width:860px)');
+  var V = '2', raiz = document.documentElement, MQ = window.matchMedia('(max-width:860px)');
   var AVISO_ASTREA = true;   // enquanto a migração do Astrea não termina; para tirar a faixa e os triângulos, trocar por false
   var $ = function (id) { return document.getElementById(id); };
   var ic = function (n) { return window.FBIcone ? window.FBIcone(n) : ''; };
@@ -23,6 +23,7 @@
   function ir(onde) {
     if (onde === '#comunicados') { var c = $('comunicados-btn'); if (c) c.click(); return; }
     if (onde === '#agenda') { window.__ptAgenda.abrir(); marcar(); return; }
+    if (onde === '#inicio') { $('mbn-home').click(); return; }
     if (onde === '#perfil') { $('mbn-perfil').click(); return; }
     var p = String(onde || '').split('/'); if (p[0]) abrir(p[0], p[1]);
   }
@@ -98,8 +99,8 @@
   function montar() {
     var app = $('app-screen'), top = $('topbar'), ts = $('tabstrip'); if (!app || !top || $('mfb-nav')) return;
     var t = document.createElement('div'); t.id = 'mfb-topo';
-    t.innerHTML = '<img class="mfb-logo so-inicio" src="assets/icons/icon-192.png" alt=""><button type="button" class="so-dentro" data-a="inicio" aria-label="Voltar ao Início">' + ic('arrow-left') + '</button><span class="mfb-t" id="mfb-t">Portal F&amp;B</span>'
-      + '<button type="button" data-a="busca" aria-label="Pesquisar no portal">' + ic('search') + '</button><button type="button" data-a="avisos" id="mfb-sino" aria-label="Avisos">' + ic('bell') + '<span class="mfb-n" id="mfb-n-avisos"></span></button><button type="button" class="mfb-foto so-inicio" data-a="perfil" id="mfb-foto" aria-label="Meu perfil"></button>';
+    t.innerHTML = '<img class="mfb-logo so-inicio" src="assets/icons/icon-192.png" alt=""><button type="button" class="so-dentro" data-a="voltar" id="mfb-voltar" aria-label="Voltar ao Início">' + ic('arrow-left') + '</button><span id="mfb-av"></span><span class="mfb-tt" id="mfb-tt"><span class="mfb-t" id="mfb-t">Portal F&amp;B</span><small id="mfb-s"></small></span><span id="mfb-acoes"></span>'
+      + '<button type="button" class="mfb-padrao" data-a="busca" aria-label="Pesquisar no portal">' + ic('search') + '</button><button type="button" class="mfb-padrao" data-a="avisos" id="mfb-sino" aria-label="Avisos">' + ic('bell') + '<span class="mfb-n" id="mfb-n-avisos"></span></button><button type="button" class="mfb-foto so-inicio" data-a="perfil" id="mfb-foto" aria-label="Meu perfil"></button>';
     top.insertBefore(t, top.firstChild);
     var b = function (a, icone, rot, n) { return '<button type="button" data-a="' + a + '" id="mfb-b-' + a + '"><span class="mfb-ic">' + ic(icone) + (n ? '<span class="mfb-n" id="mfb-n-' + a + '"></span>' : '') + '</span>' + rot + '</button>'; };
     var nav = document.createElement('nav'); nav.id = 'mfb-nav'; nav.setAttribute('aria-label', 'Principal');
@@ -109,7 +110,7 @@
     var v = document.createElement('div'); v.id = 'mfb-veu'; document.body.appendChild(v);
     var av = document.createElement('div'); av.id = 'mfb-avisos'; av.setAttribute('role', 'dialog'); av.setAttribute('aria-label', 'Avisos'); document.body.appendChild(av);
     v.addEventListener('click', function () { av.classList.remove('on'); });   // o "Criar" já fecha com clique fora
-    [t, nav, mc, av].forEach(function (el) { el.addEventListener('click', function (ev) { var x = ev.target.closest('[data-a]'); if (x) { ev.stopPropagation(); acao(x.dataset.a); } }); });
+    [t, nav, mc, av].forEach(function (el) { el.addEventListener('click', function (ev) { var x = ev.target.closest('[data-a]'); if (x) { ev.stopPropagation(); acao(x.dataset.a, x); } }); });
     document.addEventListener('click', function (ev) { var x = ev.target.closest('[data-cel]'); if (x) ir(x.dataset.cel); });
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { av.classList.remove('on'); if (ativo()) fecharMenu(); } });
     var ob = function (el, op, f) { if (el) new MutationObserver(f).observe(el, op); };
@@ -128,10 +129,13 @@
     (vv || window).addEventListener('resize', teclado); window.addEventListener('resize', teclado); teclado();
   }
   function fecharMenu() { var p = window.__fbPortal; if (p) p.fecharMenuMobile(); }
-  function acao(a) {
+  function acao(a, el) {
     var av = $('mfb-avisos'), menuAberto = $('tabstrip').classList.contains('mobile-open'); av.classList.remove('on');
-    if (window.__ptAgenda && !/busca|avisos|comunicados|mencoes|menu/.test(a)) window.__ptAgenda.fechar();
-    if (a === 'inicio') $('mbn-home').click();
+    if (window.__ptAgenda && !/busca|avisos|comunicados|mencoes|menu|acao|nome/.test(a)) window.__ptAgenda.fechar();
+    if (a === 'voltar') { if (TOPO && TOPO.voltar) TOPO.voltar(); else if (veioDoMenu) $('mbn-menu').click(); else $('mbn-home').click(); }
+    else if (a === 'acao') { var x = TOPO && TOPO.acoes[+el.dataset.i]; if (x) x.fn(); }
+    else if (a === 'nome') { if (TOPO && TOPO.nome) TOPO.nome(); }
+    else if (a === 'inicio') $('mbn-home').click();
     else if (a === 'chat') abrir('chat');
     else if (a === 'notas') abrir('minhas-anotacoes');
     else if (a === 'perfil') $('mbn-perfil').click();
@@ -168,35 +172,60 @@
       mostrar('mfb-b-chat', !!aba('chat')); mostrar('mfb-b-notas', !!aba('minhas-anotacoes'));
       mostrar('mfb-b-novo', ['cliente', 'sindico', 'conselheiro'].indexOf(p.perfil().role) < 0);
     }
-    var tit = agenda ? 'Agenda' : dentro ? (t === '__admin__' ? 'Administração' : ($('gl-cab-tit') || {}).textContent || (tb && tb.label) || '') : 'Portal F&B', e = $('mfb-t');
+    var c0 = dentro && !agenda && !menu && tb && window.FBTelas ? window.FBTelas.topo(pasta, p.quadro(t)) : null; topoDaTela(c0);
+    if (menu && window.FBTelas && window.FBTelas.menu) window.FBTelas.menu();
+    if (menu) veioDoMenu = true; else if (!dentro) veioDoMenu = false;
+    var tit = c0 ? c0.titulo : agenda ? 'Agenda' : dentro ? (t === '__admin__' ? 'Administração' : ($('gl-cab-tit') || {}).textContent || (tb && tb.label) || '') : 'Portal F&B', e = $('mfb-t');
     if (e.textContent !== tit) e.textContent = tit;
   }
+  // topo próprio da tela (telas.js): título, linha de baixo, foto e até três botões; "cheia" esconde a barra de baixo
+  var TOPO = null, veioDoMenu = false;
+  function topoDaTela(c) {
+    TOPO = c; var b = document.body, cl = function (n, v) { if (b.classList.contains(n) !== !!v) b.classList.toggle(n, !!v); };
+    cl('mfb-tela', c); cl('mfb-cheia', c && c.cheia); cl('mfb-grande', c && c.grande);
+    var h = function (id, x) { var e = $(id); if (e._h !== x) { e._h = x; e.innerHTML = x; } };
+    h('mfb-av', c && c.avatar ? c.avatar + (c.ponto ? '<i class="' + c.ponto + '"></i>' : '') : ''); h('mfb-s', c && c.sub ? esc(c.sub) : '');
+    $('mfb-tt').classList.toggle('apertado', !!c && !c.cheia && (c.acoes || []).length > 2); $('mfb-tt').classList.toggle('longo', !!c && !c.grande && String(c.titulo || '').length > 15 && (c.acoes || []).length > 1); $('mfb-s').className = c && c.bem ? 'bem' : ''; var tt = $('mfb-tt'); if (c && c.nome) { tt.dataset.a = 'nome'; tt.setAttribute('role', 'button'); } else { delete tt.dataset.a; tt.removeAttribute('role'); }
+    h('mfb-acoes', c ? (c.acoes || []).map(function (x, i) { return '<button type="button" data-a="acao" data-i="' + i + '" aria-label="' + esc(x.rot) + '"' + (x.on ? ' class="on"' : '') + '>' + ic(x.icone) + '</button>'; }).join('') : '');
+    var v = $('mfb-voltar'), r = c && c.voltar ? 'Voltar' : veioDoMenu ? 'Voltar ao menu' : 'Voltar ao Início'; if (v.getAttribute('aria-label') !== r) v.setAttribute('aria-label', r);
+  }
+  // folha que sobe de baixo com uma lista de opções: [{icone, rot, sub, fn}]
+  function folha(titulo, itens) {
+    var av = $('mfb-avisos'); av.setAttribute('aria-label', titulo);
+    av.innerHTML = '<h2>' + esc(titulo) + '</h2>' + (itens.length ? itens.map(function (x, i) { return '<button type="button" data-f="' + i + '"><span class="mfb-b' + (x.on ? ' prazo' : '') + '">' + ic(x.icone || 'chevron-right') + '</span><span>' + esc(x.rot) + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</span></button>'; }).join('') : '<div class="mfb-vazio">Nenhuma outra opção aqui.</div>');
+    todosF(av, '[data-f]', function (b) { b.onclick = function (ev) { ev.stopPropagation(); av.classList.remove('on'); itens[+b.dataset.f].fn(); }; });
+    av.classList.add('on');
+  }
+  function todosF(e, s, f) { Array.prototype.forEach.call(e.querySelectorAll(s), f); }
   function corDoTopo() { var m = document.querySelector('meta[name="theme-color"]'); if (!m) return; if (!m._orig) m._orig = m.content; var v = !ativo() ? m._orig : raiz.getAttribute('data-theme') === 'light' ? '#e1dfe4' : '#17181c'; if (m.content !== v) m.content = v; }
 
   // ---------------------------------------------------------------- relevo dentro das ferramentas (mesma origem)
   function vestir(ifr) {
     try {
       var d = ifr.contentDocument; if (!d || !d.head || !/\/tools\//.test(d.location.pathname)) return;
-      d.documentElement.classList.toggle('fb-cel', ativo());
+      var era = d.documentElement.classList.contains('fb-cel'); d.documentElement.classList.toggle('fb-cel', ativo());
+      if (era !== ativo() && ifr.contentWindow.__celMudou) ifr.contentWindow.__celMudou();
+      if (era && !ativo() && window.FBTelas) window.FBTelas.desfazer(d);
       if (ativo() && !d.getElementById('fb-mfb-css')) { var l = d.createElement('link'); l.id = 'fb-mfb-css'; l.rel = 'stylesheet'; l.href = new URL('assets/celular/ferramentas.css?v=' + V, document.baseURI).href; d.head.appendChild(l); }
+      if (ativo() && window.FBTelas) window.FBTelas.vestir(ifr, V);
       if (ativo()) blocos(d);
     } catch (e) {}
   }
   // cartões de cada ferramenta (cada uma tem o seu nome de classe): reconhece pela cor de cartão e dá o relevo.
   // Cada elemento é olhado uma vez só, aos poucos, quando o aparelho está livre.
-  var SEM_BLOCOS = /tools\/(chat|fb-sac|financeiro)\//, FORA = '#doc-pages,.doc-page,.preview,.paper,.folha,.pagina-a4,table,svg,button,a,label,[role=tablist],[role=tab]';
+  var SEM_BLOCOS = /tools\/(chat|fb-sac|financeiro|minhas-anotacoes|agenda-teste|validacoes|conferencia-emails|assistente-ia|codigos|arquivos)\//, FORA = '#doc-pages,.doc-page,.preview,.paper,.folha,.pagina-a4,table,svg,button,a,label,[role=tablist],[role=tab]';
   function blocos(d) {
     var w = d.defaultView; if (!w || d._mfb || SEM_BLOCOS.test(d.location.pathname)) return; d._mfb = 1;
     var livre = w.requestIdleCallback ? function (f) { w.requestIdleCallback(f, { timeout: 900 }); } : function (f) { w.setTimeout(f, 60); };
     var marcado = 0;
     var olhar = function () {
       marcado = 0; if (!ativo() || d.hidden) return;
-      var p = d.createElement('i'); p.style.cssText = 'position:absolute;background:var(--mfb-bg)'; d.body.appendChild(p); var cor = w.getComputedStyle(p).backgroundColor; p.remove();
+      var p = d.createElement('i'); p.style.cssText = 'position:absolute;background:var(--mfb-bg)'; d.body.appendChild(p); var cor = w.getComputedStyle(p).backgroundColor, liso = ''; if (d.documentElement.dataset.tela) { p.style.background = 'var(--mfb-fundo)'; liso = w.getComputedStyle(p).backgroundColor; } p.remove();
       var l = d.querySelectorAll('div:not([data-mfb]),section:not([data-mfb]),article:not([data-mfb]),form:not([data-mfb]),details:not([data-mfb]),li:not([data-mfb])'), n = Math.min(l.length, 400), i, r, c, vale = [];
       for (i = 0; i < n; i++) {
         r = l[i].getBoundingClientRect(); if (!r.width && !r.height) { vale.push([l[i], null]); continue; }
         c = w.getComputedStyle(l[i]);
-        vale.push([l[i], c.backgroundColor === cor && r.width >= 120 && r.width < w.innerWidth && r.height >= 44 && !/fixed|sticky/.test(c.position) && (parseFloat(c.borderTopLeftRadius) >= 3 || parseFloat(c.borderTopWidth) >= 1) && !l[i].closest(FORA) ? 1 : 0]);
+        vale.push([l[i], (c.backgroundColor === cor || liso && c.backgroundColor === liso && parseFloat(c.borderTopWidth) >= 1 && parseFloat(c.borderBottomWidth) >= 1) && !/(^| )mfb-/.test(l[i].className) && r.width >= 120 && r.width < w.innerWidth && r.height >= 44 && !/fixed|sticky/.test(c.position) && (parseFloat(c.borderTopLeftRadius) >= 3 || parseFloat(c.borderTopWidth) >= 1) && !l[i].closest(FORA) ? 1 : 0]);
       }
       vale.forEach(function (x) { if (x[1] == null) return; var pai = x[1] && x[0].parentElement && x[0].parentElement.closest('[data-mfb="1"],[data-mfb="2"],.card,.panel,.painel'); x[0].setAttribute('data-mfb', !x[1] ? 0 : pai ? 2 : 1); });
       if (l.length > 400) pedir();
@@ -210,7 +239,7 @@
   function trocar() { raiz.classList.toggle('fb-cel', MQ.matches); if (!MQ.matches) { var a = $('mfb-avisos'); if (a) a.classList.remove('on'); document.body.classList.remove('mfb-teclado'); } quadros(); corDoTopo(); marcar(); if (API.aoTrocar) API.aoTrocar(); }
   if (MQ.addEventListener) MQ.addEventListener('change', trocar); else MQ.addListener(trocar);
 
-  var API = window.FBCelular = { ativo: ativo, inicio: inicio, lerFeitas: lerFeitas, numeros: function (chat, notas) { N.chat = chat; N.notas = notas; numeros(); marcar(); } };
+  var API = window.FBCelular = { ativo: ativo, marcar: marcar, folha: folha, abrir: abrir, aba: aba, ir: ir, inicio: inicio, lerFeitas: lerFeitas, numeros: function (chat, notas) { N.chat = chat; N.notas = notas; numeros(); marcar(); } };
   // depois dos demais scripts da casca (ícones, menu e "Novo" já existem)
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 })();
