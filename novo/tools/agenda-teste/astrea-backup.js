@@ -88,6 +88,69 @@
   function porCodigo(L){ var m = {}; (L || []).forEach(function(r){ m[tx(r['Código'])] = r; }); return m; }
   function mais(d, dias){ var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + dias); return x.toISOString().slice(0, 10); }
 
+  // ---------------- comentários das tarefas (01/01/2027) ----------------
+  // O Astrea exporta todos os comentários da tarefa colados com "; ". Quando o próprio texto também tem "; ", sabemos quantos
+  // comentários são (um autor e uma data para cada um), mas não onde cada um acaba. separarComentarios acha as divisas com provas:
+  // a linha automática traz o nome de quem fez (tem de ser o autor), o protocolo traz a data (nunca depois do comentário), ninguém
+  // chama a si mesmo, e o jeito como os textos começam e terminam. DIVISAS: pontos conferidos por leitura, só posições, sem texto.
+  var DIVISAS = {'5991472518955008':[4311], '6088268626296832':[660], '5588350676795392':[72], '6663496327790592':[377], '6691337849044992':[2427]};
+  var SIS_INI = /^(Tarefa (criada|'|conclu|reaberta)|Data (alterada de|definida para|retirada|removida)|Descri[çc][ãa]o alterada de|T[íi]tulo alterad|Respons[áa]vel alterad|Prioridade alterad)/;
+  var SIS_FIM = / por '([^'\n]+)'\.?(?: Respons[áa]vel: '[^'\n]*'\.?)?\s*$/, SIS_RESP = /^Respons[áa]vel alterado de '[^'\n]*' para '[^'\n]*'\.?\s*$/;
+  var COMECOS = /^(Dr\b|Dra\b|Dr[sa]s|Doutor|Prezad|Gentileza|Favor\b|Por favor|Bom dia|Boa tarde|Boa noite|Ok\b|OK\b|Ciente|Feit[oa]|Segue|Conforme|Realizad|Petição|Protocolo|Link|Em contato|Em conversa|Mensagem|Aguard|Tarefa|Reagend|Peço|Solicit|Contato|Cliente|Informo|Enviad|Encaminh|Conclu|Ocorr[eê]ncia (foi|encerrad|devid)|Retorno|Posto isso|Assim, conclu|Foi |Já |Documentos? (salv|envi|assin|pend)|Pasta |Unidades? |E-mail|Estou |Não |Notifica|Aprovad|Avoco|PROTOCOLO)/;
+  function semAc(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+  function notaDivisa(a, b){
+    var p = 0, fim = a.replace(/\s+$/, ''), u = fim.slice(-1), ini = b.replace(/^\s+/, ''), c = ini[0] || '';
+    if (!ini) return -6;
+    if (!fim) p += 4;
+    if (/(^|\s)(Dr|Dra|Drª|Dr\(a\)|Sra?)\.?$/.test(fim) && /^@\[/.test(ini)) return -15;
+    if (SIS_INI.test(ini)) p += 12;
+    if (SIS_FIM.test(fim) || SIS_RESP.test(fim.slice(Math.max(0, fim.lastIndexOf('Respons'))))) p += 12;
+    if (/[.!?…]/.test(u)) p += 3; else if (/[)"”]/.test(u)) p += 1; else if (/,/.test(u)) p += /(Att|Atenciosamente|Cordialmente|Abs|Obrigad[ao]),$/i.test(fim) ? 2 : -3; else if (/:/.test(u)) p -= /:\s$/.test(a) ? 1 : 3;
+    var ult = fim.slice(Math.max(0, fim.search(/\S+$/)));
+    if (/^https?:/.test(ult)) p += 3;
+    if (/\]\(\d+\)$/.test(ult)) p += 1;
+    if (/\n\s*$/.test(a)) p += 3;
+    if (/^\s*\n/.test(b)) p -= 4; else if (/^\s/.test(b)) p -= 2;
+    if (/^@\[/.test(ini)) p += 6; else if (COMECOS.test(ini)) p += 4; else if (/^https?:/.test(ini)) p += 2; else if (/^\[\d\d:\d\d, /.test(ini)) p += 3;
+    else if (/[A-ZÀ-Ý]/.test(c)) p += 2; else if (/[a-zà-ý]/.test(c)) p -= 4; else if (/\d/.test(c)) p -= 1; else if (/^[-–•(*]/.test(c)) p -= 2;
+    if (/^(e|ou|e\/ou|bem como|que|mas|contudo|caso|a|o|as|os|de|da|do|arts?\.|inciso|§)\s/i.test(ini) && /[a-zà-ý§]/.test(c)) p -= 3;
+    if (/^(arts?\.|REsp|AgRg|AgInt|AREsp|TJ[A-Z]{2},|STJ,|STF,|TST,|CPC|CC\/|CDC|CLT)/.test(ini)) p -= 4;
+    var lin = a.slice(a.lastIndexOf('\n') + 1);
+    if ((lin.match(/\(/g) || []).length > (lin.match(/\)/g) || []).length) p -= 4;
+    if (/^(\(?([a-z]|[ivx]+|\d{1,2})[.)])\s/.test(ini)) p -= /^\(?1[.)]/.test(ini) ? 1 : 4;
+    if (/^\s*(\(?[a-zA-Z0-9]{1,4}[.)º-]|[-–•*>●])\s*/.test(lin) && !/[.!?]$/.test(fim)) p -= 2;
+    if (/^\s*\d{3,5}$/.test(a) || (/^\d{3,5}(\s|;|$)/.test(ini) && /\d{3,5}$/.test(fim))) p -= 4;
+    return p;
+  }
+  function notaComentario(x, nomes, dia, cod){
+    var p = 0, t = x.trim(); if (!t) return -25;
+    if (!SIS_INI.test(t)){
+      if (cod && t.indexOf('](' + cod + ')') >= 0) p -= 8;
+      var ab = /^(?:bom dia|boa tarde|boa noite|ol[áa]|prezad[oa])?[,.! ]*(?:dr|dra|drª|doutora?)\.?ª?\s+([A-ZÀ-Ýa-zà-ý]{4,})/i.exec(t);
+      if (ab && Object.keys(nomes || {}).some(function(n){ return semAc(n).split(' ')[0] === semAc(ab[1]); })) p -= 12;
+    }
+    if (SIS_RESP.test(t)) p += 15;
+    else if (/^Respons[áa]vel alterado de '[^'\n]*' para '[^'\n]*'\.\s/.test(t + ' ')) p -= 30;
+    else if (SIS_INI.test(t)){ var m = SIS_FIM.exec(t); if (!m) p -= 30; else if (nomes) p += nomes[m[1].trim()] ? 15 : -30; if (/ por '[^'\n]+'\.? ?; /.test(t)) p -= 30; }
+    else if (SIS_FIM.test(t)) p -= 30;
+    if (dia){ var re = /\b(20\d\d)([01]\d)([0-3]\d)\d{4,6}\b/g, q, igual = 0, depois = 0; while ((q = re.exec(t))){ var d = q[1] + '-' + q[2] + '-' + q[3]; if (d > dia) depois = 1; else if (d === dia) igual = 1; } p += depois ? -40 : igual ? 3 : 0; }
+    return p;
+  }
+  // autores: códigos do Astrea; dias: AAAA-MM-DD (Brasília); nomes: {código: {nome:1}}; certos: posições já conferidas. Devolve a lista de textos.
+  function separarComentarios(texto, autores, dias, nomes, certos){
+    var n = autores.length, seps = [], i = -1, j, k, a, b, x; while ((i = texto.indexOf('; ', i + 1)) >= 0) seps.push(i);
+    var m = seps.length + 1; if (n <= 1) return [texto];
+    if (m <= n) return texto.split('; '); // m < n: o Astrea cortou o texto no limite da planilha; vale o que veio, na ordem
+    var ini = [0].concat(seps.map(function(p){ return p + 2; })), fim = seps.concat([texto.length]), sob = m - n;
+    var v = seps.map(function(p, j){ return notaDivisa(texto.slice(ini[j], p), texto.slice(ini[j + 1], fim[j + 1])) + ((certos || []).indexOf(p) >= 0 ? 200 : 0); });
+    var melhor = [], de = [], sg = function(k, a, b){ return notaComentario(texto.slice(ini[a], fim[b]), nomes && nomes[autores[k]], dias && dias[k], autores[k]); };
+    for (k = 0; k < n; k++){ melhor.push({}); de.push({}); }
+    for (b = 0; b <= sob; b++) melhor[0][b] = sg(0, 0, b);
+    for (k = 1; k < n; k++) for (b = k; b <= sob + k; b++) for (a = k; a <= b; a++){ x = melhor[k - 1][a - 1] + v[a - 1] + sg(k, a, b); if (!(melhor[k][b] >= x)){ melhor[k][b] = x; de[k][b] = a; } }
+    var r = []; b = m - 1; for (k = n - 1; k >= 0; k--){ a = k ? de[k][b] : 0; r.unshift(texto.slice(ini[a], fim[b])); b = a - 1; }
+    return r;
+  }
+
   // ---------------- plano ----------------
   // ctx: {norm, soDig, hashAst, tribunalCnj, existente:{casos, clientes, atividades, publicacoes}, pubAstreaIds:{id:1}, agora}
   function preparar(T, ctx){
@@ -320,31 +383,40 @@
     function dataJava(v){ var m = /\w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) UTC (\d{4})/.exec(tx(v)); if (!m) return '';
       var mes = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3; if (mes < 0) return '';
       return new Date(Date.UTC(+m[6], mes, +m[2], +m[3], +m[4], +m[5])).toISOString(); }
+    function diaBr(v){ var d = dataJava(v); return d ? new Date(Date.parse(d) - 3 * 36e5).toISOString().slice(0, 10) : ''; }
+    function lista(v){ return tx(v).split(';').map(tx); }
+    // nome de cada pessoa como aparece nas linhas automáticas ("por 'Fulana'"), aprendido nas tarefas que não deixam dúvida
+    var nomes = {};
+    (T['Tarefas'] || []).forEach(function(r){ var aut = lista(r['Autor comentário']), ps = tx(r['Comentários']).split('; '); if (ps.length !== aut.length) return;
+      ps.forEach(function(x, i){ if (!SIS_INI.test(x)) return; var m = SIS_FIM.exec(x); if (m) (nomes[aut[i]] = nomes[aut[i]] || {})[m[1].trim()] = 1; }); });
     (T['Tarefas'] || []).forEach(function(r){ var cod = tx(r['Código']), alvo = atDe[cod], todo = tx(r['Comentários']); if (!todo || !alvo) return;
-      var aut = tx(r['Autor comentário']).split(';').map(tx), dts = tx(r['Data comentário']).split(';').map(tx), partes = todo.split('; ');
+      var aut = lista(r['Autor comentário']), dts = lista(r['Data comentário']);
       var reserva = momento(r['Data da última alteração']) || momento(r['Data de criação']);
+      var partes = separarComentarios(todo, aut, dts.map(diaBr), nomes, DIVISAS[cod]);
       substituir[alvo] = substituir[alvo] || {}; substituir[alvo]['act' + cod] = 1;
-      if (aut.length > 1 && partes.length === aut.length){
-        partes.forEach(function(x, i){ if (!tx(x)) return; addCm(alvo, {id:'act' + cod + '_' + i, uid:usu(aut[i]) || usu(r['Quem criou']), em:dataJava(dts[i]) || reserva, txt:corta(tx(x), 5000), astrea:true}); });
-      } else {
-        // não dá para separar com segurança (o texto tem "; " dentro): um comentário só, em nome de quem comentou primeiro
-        addCm(alvo, {id:'act' + cod + '_0', uid:usu(aut[0]) || usu(r['Quem criou']), em:dataJava(dts[0]) || reserva, txt:corta(todo, 5000), astrea:true}); } });
+      partes.forEach(function(x, i){ if (!tx(x)) return; addCm(alvo, {id:'act' + cod + '_' + i, uid:usu(aut[i]) || usu(r['Quem criou']), em:dataJava(dts[i]) || reserva, txt:corta(tx(x), 50000), astrea:true}); }); });
     // tarefa nova ligada ao prazo (pai) quando o prazo está na Agenda
     P.atividades.forEach(function(a){ if (a.tipo !== 'tarefa') return; var pz = paiDe[a.cod]; var pai = pz && (atDe[pz] || (exAt.porAst[pz] || exAt.porId['astb_' + pz] || {}).id); if (pai){ a.dados.paiId = pai; a.dados.paiAstrea = true; } });
     // comentários do Astrea
     (T['Comentários'] || []).forEach(function(r){ var alvo = atDe[tx(r['Código da origem'])]; if (!alvo || !tx(r['Texto'])) return;
-      addCm(alvo, {id:'ac' + tx(r['Código']), uid:usu(r['Quem criou']), em:momento(r['Data de criação']), txt:corta(tx(r['Texto']), 5000), astrea:true}); });
+      addCm(alvo, {id:'ac' + tx(r['Código']), uid:usu(r['Quem criou']), em:momento(r['Data de criação']), txt:corta(tx(r['Texto']), 50000), astrea:true}); });
     var exPorId = {}; X.atividades.forEach(function(a){ exPorId[a.id] = a; });
     Object.keys(cmPorAt).forEach(function(atId){
-      var ex = exPorId[atId], jaIds = {}, jaTxt = {};
-      var sai = substituir[atId] || {}, antigos = ((ex && ex.comentarios) || []).filter(function(c){ return !(c.astrea && sai[c.id]); });
-      var trocou = ((ex && ex.comentarios) || []).length - antigos.length;
-      antigos.forEach(function(c){ jaIds[c.id] = 1; jaTxt[chaveTit(c.txt)] = 1; });
-      var novos = cmPorAt[atId].filter(function(c){ var t = chaveTit(c.txt); if (jaIds[c.id] || jaTxt[t]) return false; jaIds[c.id] = jaTxt[t] = 1; return true; });
-      if (!novos.length && !trocou) return; P.comentarios += novos.length; if (trocou) P.comentariosRefeitos = (P.comentariosRefeitos || 0) + 1;
+      // os comentários das tarefas do Astrea ficam iguais aos de lá (inclusive os repetidos); os escritos no portal não são tocados
+      var ex = exPorId[atId], sai = substituir[atId] || {}, doAstrea = {}, jaIds = {}, jaTxt = {}, atuais = (ex && ex.comentarios) || [];
+      function dia(c){ var t = Date.parse(c.em || ''); return isNaN(t) ? '' : new Date(t - 3 * 36e5).toISOString().slice(0, 10); }
+      var antigos = atuais.filter(function(c){ if (c.astrea && sai[String(c.id).replace(/_\d+$/, '')]){ doAstrea[c.id] = c; return false; } return true; });
+      antigos.forEach(function(c){ jaIds[c.id] = 1; var k = chaveTit(c.txt) + '|' + dia(c); jaTxt[k] = (jaTxt[k] || 0) + 1; });
+      var novos = cmPorAt[atId].filter(function(c){ if (jaIds[c.id]) return false; var k = chaveTit(c.txt) + '|' + dia(c); if (jaTxt[k]){ jaTxt[k]--; return false; } jaIds[c.id] = 1; return true; });
+      var eram = Object.keys(doAstrea), iguais = eram.length === novos.filter(function(c){ return /^act/.test(c.id) && doAstrea[c.id]; }).length &&
+        novos.every(function(c){ var o = doAstrea[c.id]; return o && o.txt === c.txt && o.em === c.em; });
+      if (iguais) return;
+      P.comentarios += novos.filter(function(c){ return !doAstrea[c.id]; }).length; if (eram.length) P.comentariosRefeitos = (P.comentariosRefeitos || 0) + 1;
+      novos = novos.map(function(c){ var o = doAstrea[c.id]; return o && o.deCopia ? Object.assign({}, c, {deCopia:o.deCopia}) : c; });
+      function ordem(l){ return l.map(function(c, i){ return {c:c, i:i, t:Date.parse(c.em || '') || 0}; }).sort(function(a, b){ return a.t - b.t || a.i - b.i; }).map(function(x){ return x.c; }); }
       var nova = P.atividades.filter(function(a){ return a.id === atId; })[0];
       if (nova) nova.dados.comentarios = (nova.dados.comentarios || []).concat(novos);
-      else { var en = P.atividadesEnriq.filter(function(e){ return e.id === atId; })[0]; if (en) en.mud.comentarios = antigos.concat(novos); }
+      else { var en = P.atividadesEnriq.filter(function(e){ return e.id === atId; })[0]; if (en) en.mud.comentarios = ordem(antigos.concat(novos)); }
     });
     P.atividadesEnriq = P.atividadesEnriq.filter(function(e){ return Object.keys(e.mud).length; });
 

@@ -32,15 +32,23 @@ def at(i, tipo, tit, data, **k):
          'historico': [{'uid': U['chefe'], 'em': '2026-12-03T12:00:00Z', 'txt': 'importou do Astrea'}]}
     d.update(k); F.gravar(f'agTeste_atividades/ast_{i}', d)
 mx = [{'uid': U['ana'], 'em': '2026-12-10T12:00:00Z', 'txt': 'mudou a data'}]
-at(1, 'prazo', 'Prazo remarcado', '2026-12-10'); at(2, 'tarefa', 'Tarefa feita', '2026-12-11'); at(3, 'prazo', 'Prazo cancelado', '2026-12-12')
+at(1, 'prazo', 'Prazo remarcado', '2026-12-10'); at(2, 'tarefa', 'Tarefa feita', '2026-12-11', comentarios=[{'id': 'act700002', 'uid': U['chefe'], 'em': '2026-12-01T12:00:00Z', 'txt': 'tudo junto', 'astrea': True}, {'id': 'act700002_1', 'uid': U['chefe'], 'em': '2026-12-01T12:00:00Z', 'txt': 'texto antigo', 'astrea': True}, {'id': 'mportal', 'uid': U['ana'], 'em': '2026-12-09T12:00:00Z', 'txt': 'Feito.'}]); at(3, 'prazo', 'Prazo cancelado', '2026-12-12')
 at(4, 'prazo', 'Prazo mexido no portal', '2026-12-28', historico=mx)
 at(5, 'tarefa', 'Concluída só no portal', '2026-12-13', concluida=True, concluidaEm='2026-12-20T12:00:00Z', historico=mx)
 at(6, 'tarefa', 'Fechada antes do total', '2026-11-20')
 PZ = ['Código', 'Nome', 'Data de vencimento', 'Dia inteiro', 'Processo', 'Comentários', 'Responsável', 'Status', 'Data da última alteração', 'Quem alterou o status', 'Etiquetas']
-TF = ['Código', 'Descrição', 'Realizada', 'Data de vencimento', 'Processo', 'Prioridade', 'Responsável', 'Quem criou', 'Data fim', 'Data de criação', 'Etiquetas', 'Prazos']
+TF = ['Código', 'Descrição', 'Realizada', 'Data de vencimento', 'Processo', 'Prioridade', 'Responsável', 'Quem criou', 'Data fim', 'Data de criação', 'Etiquetas', 'Prazos', 'Comentários', 'Autor comentário', 'Data comentário']
 PC = ['Código', 'Titulo', 'Tipo', 'Status', 'Clientes', 'Responsável', 'Data de criação', 'Data de encerramento', 'Número do processo']
 def pz(i, n, d, st='Em progresso', r='800001', e='900001'): return [str(700000 + i), n, d, 'Sim', '600001', '', r, st, d if st != 'Em progresso' else '', r, e]
-def tf(i, n, d, f='Não', r='800001', pr=''): return [str(700000 + i), n, f, d + ' 06:00', '600001', 'Baixa', r, r, d if f == 'Sim' else '', '01/11/2026 12:00', '900001', pr]
+def tf(i, n, d, f='Não', r='800001', pr='', cm=()): return [str(700000 + i), n, f, d + ' 06:00', '600001', 'Baixa', r, r, d if f == 'Sim' else '', '01/11/2026 12:00', '900001', pr, '; '.join(c[2] for c in cm), '; '.join(c[0] for c in cm), '; '.join(c[1] for c in cm)]
+# comentários como o Astrea exporta: tudo colado com "; ", e há textos com "; " dentro
+def dj(d, h): return 'Tue Dec %02d %s UTC 2026' % (d, h)
+CM = [('800002', dj(1, '13:00:00'), "Tarefa criada em '1 de dezembro' por 'Chefe Fictício'. Responsável: 'Ana Fictícia'."),
+      ('800002', dj(1, '13:05:00'), 'Dra. Ana, gentileza pedir ao cliente: contrato assinado; comprovante de endereço; e cópia do RG.'),
+      ('800001', dj(2, '14:00:00'), 'Contato realizado: 2026120212345; 2026120212346'),
+      ('800001', dj(3, '14:00:00'), 'Feito.'), ('800001', dj(4, '14:00:00'), 'Feito.'),
+      ('800001', dj(4, '15:00:00'), "Data alterada de '4 de dezembro' para '11 de dezembro' por 'Ana Fictícia'. "),
+      ('800002', dj(5, '01:00:00'), '@[Ana Fictícia](800001) pode concluir ' + 'x' * 6000)]
 tmp = tempfile.mkdtemp()
 def zipa(nome, T):
     c = os.path.join(tmp, nome)
@@ -57,7 +65,7 @@ TOT = zipa('BACKUP_TOTAL_1_2026-11-30.zip', {'Usuário': us, 'Etiquetas': [['Có
 DIF = zipa('BACKUP_DIFFERENTIAL_1_2026-12-21.zip', {'Usuário': [us[0]], 'Etiquetas': [], 'Contatos': [['Código', 'Nome']],
   'Processos': [PC, caso[:7] + ['20/12/2026', ''], ['600002', 'Caso Novo Fictício', 'Caso', 'Ativo', '500001', '800001', '15/12/2026', '', '']],
   'Prazos': [PZ, pz(1, 'Prazo remarcado', '2026-12-30', r='800002', e='900002'), pz(3, 'Prazo cancelado', '2026-12-12', 'Cancelado'), pz(4, 'Prazo mexido no portal', '2026-12-14'), pz(8, 'Prazo novo', '2027-01-05')],
-  'Tarefas': [TF, tf(2, 'Tarefa feita', '11/12/2026', 'Sim'), tf(5, 'Concluída só no portal', '13/12/2026'), tf(9, 'Tarefa nova', '04/01/2027', pr='700001')]})
+  'Tarefas': [TF, tf(2, 'Tarefa feita', '11/12/2026', 'Sim', cm=CM), tf(5, 'Concluída só no portal', '13/12/2026'), tf(9, 'Tarefa nova', '04/01/2027', pr='700001', cm=CM[5:6] + CM[:1])]})
 F.subir_site()
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR); erros = []
@@ -80,9 +88,19 @@ with sync_playwright() as p:
     ok(X['ast_4']['data'] == '2026-12-28', 'data mudada no portal fica'); ok(X['ast_5']['concluida'], 'concluída no portal continua concluída')
     ok(X['ast_6']['concluida'], 'fechada antes do TOTAL também fecha')
     n = X['astb_700009']; ok(len(X) == 8 and n['responsavel'] == U['ana'] and n['etiquetas'] == ['e1'] and n['paiId'] == 'ast_1' and n['casoId'] == 'caso_x', 'novas: responsável, etiqueta, prazo e processo certos')
+    q = X['ast_2']['comentarios']; da = [c for c in q if c.get('astrea')]
+    ok([(c['txt'], c['uid']) for c in da] == [(c[2].strip(), U['ana'] if c[0] == '800001' else U['chefe']) for c in CM], 'comentários separados como no Astrea: textos, autores, ordem, repetidos e sem corte')
+    ok([c['em'] for c in da][1:3] == ['2026-12-01T13:05:00.000Z', '2026-12-02T14:00:00.000Z'], 'cada comentário com a sua data')
+    ok([c['id'] for c in q if not c.get('astrea')] == ['mportal'], 'comentário escrito no portal continua')
+    a.goto(F.BASE + '/' + AG + 'index.html'); F.esperar(a, "document.querySelector('#pag h1')", 20000); a.wait_for_timeout(1000)
+    a.evaluate("(function(){ var l = document.createElement('a'); l.href = '?agenda=ast_2'; document.body.appendChild(l); l.click(); l.remove(); })()"); a.wait_for_timeout(900)
+    if not a.query_selector('.cm') and a.query_selector('[data-aba=comentarios]'): a.click('[data-aba=comentarios]'); a.wait_for_timeout(400)
+    cm = a.evaluate("[...document.querySelectorAll('.cm')].map(function(x){ return x.innerText; }).join('\\n')")
+    ok('@Ana Fictícia pode concluir' in cm and '](800001)' not in cm, 'menção do Astrea aparece só com o nome')
+    a.goto(F.BASE + '/' + AG + 'index.html'); F.esperar(a, "document.querySelector('#pag h1')", 20000); a.wait_for_timeout(1000)
     novo = [v for v in K.values() if v['titulo'] == 'Caso Novo Fictício']
     ok(len(K) == 2 and K['caso_x']['status'] == 'arquivado' and novo[0]['clientes'] == ['astc_500001'], 'processo encerrado e caso novo ligado ao cliente')
-    a.click('#bk-c'); ler([DIF, TOT]); F.esperar(a, "document.getElementById('bk-ok').style.display !== 'none'", 15000)
+    ler([DIF, TOT]); F.esperar(a, "document.getElementById('bk-ok').style.display !== 'none'", 15000)
     ok(not a.query_selector('#bk-mud') and '0 novas' in a.inner_text('#bk-res'), 'segunda vez: nada novo nem diferente')
     ok(not erros, 'sem erros de script ' + '; '.join(erros[:3])); b.close()
 print('\nRESULTADO:', 'TUDO OK' if not falhas else '%d FALHA(S)' % len(falhas)); sys.exit(1 if falhas else 0)
