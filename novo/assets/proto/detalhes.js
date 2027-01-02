@@ -117,7 +117,9 @@
     content.appendChild(carga);
   }
   function pronto(ifr) { try { return ifr.__ptPronto || (ifr.contentDocument && ifr.contentDocument.readyState === 'complete' && ifr.contentDocument.body && ifr.contentDocument.body.childElementCount > 0); } catch (e) { return true; } }
-  function esconderCarga() { clearTimeout(cargaT); esperando = null; if (carga) carga.classList.remove('on'); }
+  function esconderCarga() { clearTimeout(cargaT); esperando = null;
+    // só quando está ligado: classList.remove avisa o MutationObserver mesmo sem mudar nada, e isso refazia a varredura 60 vezes por segundo, sem parar
+    if (carga && carga.classList.contains('on')) carga.classList.remove('on'); }
   function vigiarQuadro(ifr) {
     if (ifr.__ptVigiado) return; ifr.__ptVigiado = 1;
     ifr.addEventListener('load', function () {
@@ -184,8 +186,10 @@
     veuMenu();
   }
   function agendar() { if (!agendado) { agendado = true; requestAnimationFrame(varrer); } }
+  // janela do portal em segundo plano: pausa o brilho e a bolinha (o foco dentro de uma ferramenta conta como portal em uso)
+  function foco() { setTimeout(function () { document.documentElement.classList.toggle('fb-longe', !document.hasFocus()); }, 50); }
   function iniciar() {
-    iconeTema(false);
+    iconeTema(false); window.addEventListener('blur', foco); window.addEventListener('focus', foco);
     new MutationObserver(agendar).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     new MutationObserver(agendar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     agendar();

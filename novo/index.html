@@ -403,7 +403,7 @@
   .gear-notif-dot{
     display:none;position:absolute;top:2px;right:2px;width:8px;height:8px;
     background:#e53935;border-radius:50%;border:1.5px solid var(--panel);
-    animation:gearDotPulse 1.2s ease-in-out infinite;pointer-events:none;
+    animation:gearDotPulse 1.2s ease-in-out 10;pointer-events:none;
   }
   .gear-notif-dot.show{display:block;}
   #user-menu-btn{position:relative;overflow:visible;}
@@ -1244,9 +1244,9 @@
 <link rel="stylesheet" href="assets/layout-visao-geral.css?v=13">
 <link rel="stylesheet" href="assets/glass/glass.css?v=13">
 <link rel="stylesheet" href="assets/proto/proto.css?v=13">
-<link rel="stylesheet" href="assets/proto/detalhes.css?v=3">
+<link rel="stylesheet" href="assets/proto/detalhes.css?v=4">
 <link rel="stylesheet" href="assets/rito/rito.css?v=22">
-<link rel="stylesheet" href="assets/rito/lateral.css?v=2">
+<link rel="stylesheet" href="assets/rito/lateral.css?v=3">
 <link rel="stylesheet" href="assets/usuarios-cartoes.css?v=3">
 </head>
 <body>
@@ -5744,21 +5744,33 @@
     const chat = allowed.filter(function(t){ return (t.label || '').toLowerCase().indexOf('chat') !== -1; });
     const maisUsadas = allowed.filter(function(t){ return chat.indexOf(t) === -1 && uso[t.id] > 0; })
       .sort(function(a, b){ return (uso[b.id] || 0) - (uso[a.id] || 0); }).slice(0, 3);
-    const fila = chat.concat(maisUsadas);
+    // v468: a tela que a pessoa mais usa começa primeiro (ex.: F&B-Jur, que traz milhares de registros), já no login
+    const fila = maisUsadas.slice(0, 1).concat(chat, maisUsadas.slice(1));
+    // e as páginas das outras abas liberadas ficam guardadas (só o arquivo, sem abrir nem ler dados): o primeiro clique não espera a rede
+    if (VERSAO_PORTAL && 'serviceWorker' in navigator && !(navigator.connection && navigator.connection.saveData)) setTimeout(function(){
+      navigator.serviceWorker.ready.then(function(r){ if (r.active) r.active.postMessage({ tipo: 'preparar-telas', urls: allowed.map(buildToolUrl).filter(function(u){ return u.indexOf('_pv=') > 0; }).map(function(u){ return new URL(u, location.href).href; }) }); }).catch(function(){});
+    }, 8000);
     const proxima = function(){
       const t = fila.shift();
       if (!t) return;
       ensureIframe(t);
       setTimeout(proxima, 1500);
     };
-    setTimeout(proxima, 1500);
+    setTimeout(proxima, 300);
   }
 
   // Se a ferramenta tem sub-abas E o admin restringiu quais este usuário vê
   // (subtabs[tab.id] existe e é menor que o total), manda a lista permitida
   // via query string — a ferramenta em si é quem esconde as sub-abas fora da lista.
   // Sem restrição salva = acesso a todas (comportamento de hoje, sem quebrar nada).
+  // v468: o endereço leva a versão do portal (_pv). A mesma versão sai da cópia guardada na hora (sw.js); versão nova = endereço novo = vem da rede.
+  const VERSAO_PORTAL = ((document.querySelector('#topbar .version-tag') || {}).textContent || '').replace(/\D/g, '');
   function buildToolUrl(t){
+    const u = buildToolUrlBase(t);
+    if (!VERSAO_PORTAL || !/^(\.\/)?tools\/[^#]*$/.test(u)) return u;
+    return u + (u.indexOf('?') === -1 ? '?' : '&') + '_pv=' + VERSAO_PORTAL;
+  }
+  function buildToolUrlBase(t){
     if (!t.subtabs || !t.subtabs.length) return t.url;
     // (as ferramentas conferem as sub-abas restritas no próprio cadastro; o parâmetro só organiza as comuns)
     const permitidasValidas = subabasPermitidas(t).map(function(s){ return s.id; });
@@ -7129,7 +7141,10 @@
 
   // v464: cerca de 20 desenhos por segundo (eram 60 ou mais), na mesma velocidade de giro: o globo sozinho ocupava o computador o tempo todo
   var ultimo = 0;
+  var svgGlobo = g.closest('svg');
   function draw(agora){
+    // v468: globo fora da tela (é o caso do visual atual no computador) não desenha; confere de novo a cada 2 s
+    if (!svgGlobo.getClientRects().length){ ultimo = 0; setTimeout(draw, 2000); return; }
     requestAnimationFrame(draw);
     agora = agora || 0; if (agora && agora - ultimo < 48) return;
     var passos = ultimo ? Math.min(6, (agora - ultimo) / 16.7) : 1; ultimo = agora;
@@ -7287,7 +7302,7 @@
 <script src="assets/layout-menu.js?v=33"></script>
 <script src="assets/proto/proto.js?v=6"></script>
 <script src="assets/rapido.js?v=2"></script>
-<script src="assets/proto/detalhes.js?v=2"></script>
+<script src="assets/proto/detalhes.js?v=3"></script>
 <script src="assets/rito/rito.js?v=15"></script>
 </body>
 </html>

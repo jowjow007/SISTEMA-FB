@@ -27,6 +27,8 @@ with sync_playwright() as p:
     F.esperar(pg, PRONTA, 25000); pg.wait_for_timeout(4000); idas = []; pg.on('load', lambda _: idas.append(1))
     ok(pg.evaluate(f"localStorage.getItem('{K}')") == '1', 'computador novo: já nasce sem nada para limpar')
     ok(pg.evaluate("window.__portalOffline") is True, 'as outras telas continuam com o modo sem internet')
+    print('   quadros com o mesmo cache:', [f.url.split('/tools/')[-1][:30] for f in pg.frames if '/tools/' in f.url], flush=True)
+    pg.evaluate("document.querySelectorAll('iframe').forEach(f => f.remove())"); pg.wait_for_timeout(6000)   # só a janela principal: ninguém mais envia por ela
     # cache de versão antiga + gravação feita sem internet, ainda só neste computador
     pg.evaluate(f"async () => {{ localStorage.removeItem('{K}'); sessionStorage.removeItem('fb-offline-tentou'); await firebase.firestore().disableNetwork(); firebase.firestore().collection('perfis').doc('{U}').set({{displayName:'Gravado sem internet'}}, {{merge:true}}); await new Promise(r => setTimeout(r, 1500)); }}")
     ok(F.ler(f'perfis/{U}')['displayName'] == 'Chefe Fictício', '(a gravação ainda não chegou ao servidor)')
@@ -46,7 +48,8 @@ with sync_playwright() as p:
     nome = "document.getAnimations().filter(a => a.animationName === 'fbFaixa').length"
     ok(pg.evaluate(nome) == 0 and q.evaluate(nome) == 0, 'faixa de espera parada quando não há espera')
     pg.evaluate("document.querySelector('.fb-faixa').classList.add('on')"); ok(pg.evaluate(nome) == 1, 'faixa anda quando há espera')
-    g = "document.querySelector('#globe-lines path').getAttribute('d')"; a1 = pg.evaluate(g); pg.wait_for_timeout(400); ok(a1 and a1 != pg.evaluate(g), 'o globo continua girando')
+    g = "document.querySelector('#globe-lines path').getAttribute('d')"; a1 = pg.evaluate(g); pg.wait_for_timeout(400); ok(a1 == pg.evaluate(g), 'globo fora da tela não gasta desenho')
+    pg.evaluate("(() => { const v = document.querySelector('#globe-lines').closest('svg'); v.style.cssText = 'position:fixed;left:0;top:0;width:44px;height:44px;display:block;'; document.body.appendChild(v); })()"); pg.wait_for_timeout(2500); a1 = pg.evaluate(g); pg.wait_for_timeout(400); ok(a1 != pg.evaluate(g), 'na tela, o globo gira')
     b.close()
 erros = [e for e in erros if 'already been terminated' not in e]   # chamadas no instante entre fechar o banco e recarregar
 ok(not erros, 'sem erros de script ' + str(erros[:3])); print('\nResultado: %d falha(s)' % len(falhas)); sys.exit(1 if falhas else 0)

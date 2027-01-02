@@ -9,6 +9,37 @@
 const CACHE_NAME = 'portal-fb-cache-v6';   // v6 (01/01/2027): só a versão nova; apaga as cópias da antiga
 const OFFLINE_FALLBACK = './novo/index.html';
 const CACHE_CDN = 'portal-fb-cdn-v1';
+// Telas por versão do portal (01/01/2027, v468): a casca abre cada ferramenta com _pv=<versão>. A página e os scripts/estilos dela saem da
+// cópia desta versão na hora e são conferidos no servidor por trás; quando o portal muda de versão, o endereço muda e tudo vem da rede.
+const CACHE_TELAS = 'portal-fb-telas-v1';
+function chaveTela(url, pv) { return url.origin + url.pathname + '?_pv=' + pv; }
+function pvDe(endereco) { try { const u = new URL(endereco); return u.origin === self.location.origin && u.pathname.indexOf('/novo/') >= 0 ? (/^\d{1,6}$/.exec(u.searchParams.get('_pv') || '') || [''])[0] : ''; } catch (e) { return ''; } }
+function buscarTela(endereco, chave, pv) {
+  return fetch(endereco, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
+    if (!res || !res.ok || res.redirected) return res;
+    const copia = res.clone();
+    return caches.open(CACHE_TELAS).then((c) => c.put(chave, copia).then(() => c.keys()).then((ks) => Promise.all(
+      ks.filter((k) => +new URL(k.url).searchParams.get('_pv') < +pv).map((k) => c.delete(k))))).catch(() => null).then(() => res);
+  });
+}
+function tela(event, req, url, pv) {
+  const chave = chaveTela(url, pv);
+  const guardada = caches.open(CACHE_TELAS).then((c) => c.match(chave)).catch(() => undefined);
+  const rede = guardada.then(() => buscarTela(url.origin + url.pathname, chave, pv));
+  event.waitUntil(rede.catch(() => null));
+  event.respondWith(guardada.then((g) => g || rede.catch((e) => caches.match(req, { ignoreSearch: true }).then((c) => { if (c) return c; throw e; }))));
+}
+// guarda, uma por vez, as páginas das abas liberadas que ainda não estão aqui (só os arquivos do site; nenhum dado)
+function prepararTelas(urls) {
+  return caches.open(CACHE_TELAS).then((cache) => (urls || []).slice(0, 60).reduce((p, u) => p.then(() => {
+    const pv = pvDe(u); if (!pv) return null;
+    const url = new URL(u), chave = chaveTela(url, pv);
+    return cache.match(chave).then((ja) => (ja ? null : buscarTela(url.origin + url.pathname, chave, pv).then((res) => (res && res.ok ? res.text() : '')).then((html) => {
+      const arqs = []; html.replace(/<(?:script|link)[^>]*?(?:src|href)="([^"?#:]+\.(?:js|css))"/g, (m, a) => { arqs.push(new URL(a, url)); return m; });
+      return Promise.all(arqs.map((a) => cache.match(chaveTela(a, pv)).then((tem) => (tem || a.origin !== self.location.origin ? null : buscarTela(a.href, chaveTela(a, pv), pv)))));
+    })));
+  }).catch(() => null), Promise.resolve()));
+}
 const CDN_FIXOS = [
   'https://www.gstatic.com/firebasejs/',
   'https://cdnjs.cloudflare.com/ajax/libs/',
@@ -42,13 +73,14 @@ function guardarParaOffline() {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data && event.data.tipo === 'preparar-telas') event.waitUntil(prepararTelas(event.data.urls));
   if (event.data && event.data.tipo === 'guardar-para-offline') event.waitUntil(guardarParaOffline());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== CACHE_CDN && k !== CACHE_MIDIA).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== CACHE_CDN && k !== CACHE_MIDIA && k !== CACHE_TELAS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -112,6 +144,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // nao mexe em ferramentas/embeds de outros dominios
   // vídeos (Treinamentos e comunicados) vão direto à rede: são grandes e chegam em pedaços (Range/206)
   if (req.destination === 'video' || req.destination === 'audio' || /\.(mp4|webm|m4v)$/i.test(url.pathname)) return;
+
+  // telas abertas pela casca (_pv no endereço) e os scripts/estilos sem versão própria que elas pedem
+  const pv = pvDe(req.url) || (!url.search && /^(script|style)$/.test(req.destination) ? pvDe(req.referrer) : '');
+  if (pv && (req.mode === 'navigate' || req.destination === 'script' || req.destination === 'style')) { tela(event, req, url, pv); return; }
 
   // 'reload' ignora o cache HTTP do navegador e força ir buscar no servidor -
   // sem isso, o fetch() abaixo podia ser satisfeito por uma cópia guardada

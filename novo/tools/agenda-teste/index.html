@@ -369,6 +369,8 @@
 <link rel="stylesheet" href="../../assets/ds-teste.css?v=40">
 <script src="../../assets/ds-teste.js?v=39" defer></script>
 
+<style>#pag .linha{content-visibility:auto;contain-intrinsic-size:auto 96px;}@media print{#pag .linha{content-visibility:visible;}}
+#carga{position:fixed;right:18px;bottom:18px;z-index:40;padding:8px 14px;border-radius:999px;background:var(--panel);color:var(--muted,inherit);border:1px solid var(--line,rgba(128,128,128,.35));font-size:.8rem;box-shadow:0 4px 16px rgba(0,0,0,.18);}</style>
 </head>
 <body>
 <nav class="subnav" id="subnav">
@@ -607,7 +609,7 @@ var carregados = {}, tRender = null;
 function agendarRender(){
   clearTimeout(tRender);
   tRender = setTimeout(function(){
-    if (!PRONTO) return;
+    if (!PRONTO) return previa();
     var foco = document.activeElement;
     if (foco && foco.closest && foco.closest('.fundo-modal, .menu') && /INPUT|TEXTAREA|SELECT/.test(foco.tagName)) return agendarRender();   // não atrapalha quem está digitando
     if (foco && foco.closest && foco.closest('#pag') && /INPUT|TEXTAREA/.test(foco.tagName)) return agendarRender();
@@ -624,7 +626,7 @@ function aplicarDoc(k, mapa, id, dados){
 function tirarDocs(k, ids){ if (!ids.length) return; var t = {}; ids.forEach(function(id){ t[id] = 1; delete BASE[k][id]; }); D[k] = D[k].filter(function(o){ return !t[o.id]; }); }
 // consulta = só uma parte da coleção (ex.: atividades a concluir). Quem sai da consulta pode só ter mudado (ex.: foi concluída):
 // confere no servidor antes de tirar da tela.
-function ouvir(k, consulta, marca){
+function ouvir(k, consulta, marca, aoChegar){
   (consulta || db.collection(COLS[k])).onSnapshot(function(snap){
     var mapa = mapaDe(k), sairam = [];
     snap.docChanges().forEach(function(ch){
@@ -634,7 +636,7 @@ function ouvir(k, consulta, marca){
     if (!consulta) tirarDocs(k, sairam);
     else sairam.forEach(function(id){ db.collection(COLS[k]).doc(id).get().then(function(d){
       if (d.exists) aplicarDoc(k, mapaDe(k), id, d.data()); else tirarDocs(k, [id]); inval(); agendarRender(); }).catch(function(){}); });
-    inval(); carregados[marca || k] = true; checarPronto(); agendarRender();
+    inval(); carregados[marca || k] = true; checarPronto(); agendarRender(); if (aoChegar){ aoChegar(); aoChegar = null; }
   }, function(e){ falhaAcesso(e); });
 }
 // histórico (atividades concluídas há mais de 30 dias): só é baixado quando alguém precisa (período, processo, tarefas de um prazo)
@@ -711,9 +713,36 @@ function montarUsuarios(){
 }
 function checarPronto(){
   if (PRONTO) return;
-  if (['config', 'clientes', 'casos', 'atividades', 'atividadesRecentes', 'publicacoes'].every(function(k){ return carregados[k]; })){ PRONTO = true; iniciarTela(); }
+  if (['config', 'pessoas', 'clientes', 'casos', 'atividades', 'atividadesRecentes', 'publicacoes'].every(function(k){ return carregados[k]; })){
+    PRONTO = true; window.__fbjurParcial = false; var c = $('#carga'); if (c) c.remove(); iniciarTela(); }
+  else if (!window.__fbjurParcial) previa();
 }
-function falhaAcesso(e){
+// v468: a agenda aparece assim que as atividades chegam; clientes, processos e publicações continuam chegando por trás. Até lá dá para ver e
+// filtrar; o que depende do resto (abrir, criar, concluir, trocar de tela) espera e, quando é abrir ou trocar de tela, acontece sozinho no fim.
+function previa(){
+  if (PRONTO || !carregados.config || !carregados.pessoas || !carregados.atividades) return;
+  var foco = document.activeElement; if (window.__fbjurParcial && foco && /INPUT|TEXTAREA|SELECT/.test(foco.tagName)) return agendarRender();
+  if (!window.__fbjurParcial){ window.__fbjurParcial = true;
+    document.body.insertAdjacentHTML('beforeend', '<div id="carga" role="status">Trazendo clientes e processos…</div>'); }
+  montarUsuarios(); telaPrevia();
+}
+var NOME_SUB = {clientes:'clientes', processos:'processos', publicacoes:'publicações', relatorios:'relatórios'};
+function telaPrevia(){
+  if (SUB === 'agenda' && !VER_ET) return render();
+  $$('#subnav button').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-sub') === SUB); });
+  $('#pag').innerHTML = '<div class="vazio">Carregando ' + (NOME_SUB[SUB] || 'a tela') + '…</div>';
+}
+document.addEventListener('click', function(e){
+  if (!window.__fbjurParcial || !e.target.closest) return;
+  if (e.target.closest('.filtros, .periodo, .chips-f, .menu, [data-mais], #b-tema')) return;
+  var nav = e.target.closest('#subnav [data-sub]'), li = e.target.closest('#pag [data-id]');
+  if (!nav && !li && !e.target.closest('button, a, input, [data-est], [data-aniv], [data-chk], .tag')) return;
+  e.preventDefault(); e.stopPropagation();
+  if (nav){ SUB = nav.getAttribute('data-sub'); VER_ET = false; abrirDepois = null; try { localStorage.setItem(CHAVE + '_sub', SUB); } catch (x) {} telaPrevia(); return; }
+  if (li && !e.target.closest('button, input, .tag')){ abrirDepois = li.getAttribute('data-id'); toast('Abrindo…'); return; }
+  toast('Só um instante: terminando de carregar.');
+}, true);
+function falhaAcesso(e){ window.__fbjurParcial = false; var cg = $('#carga'); if (cg) cg.remove();
   console.error(e);
   $('#pag').innerHTML = '<div class="vazio">' + (e && e.code === 'permission-denied' ? 'Você ainda não tem acesso à Agenda (teste). Peça ao administrador para liberar a aba e incluir você na equipe do teste.' : 'Não foi possível carregar: ' + esc(e && e.message || e)) + '</div>';
 }
@@ -929,14 +958,15 @@ function render(){
   var nn = D.publicacoes.filter(function(p){ return p.status === 'nova'; }).length; $('#qtd-pub').textContent = nn || ''; $('#qtd-pub').style.display = nn ? '' : 'none';
   if (VER_ET) renderEtiquetas(); else if (SUB === 'clientes') renderClientes(); else if (SUB === 'processos') renderProcessos(); else if (SUB === 'publicacoes') renderPublicacoes(); else if (SUB === 'relatorios') renderRelatorios(); else renderAgenda();
   $('#t-perm').textContent = PERFIL_TXT[perfil()];
-  if (MEU_ROLE === 'admin' && !$('#t-numerar').disabled) botaoNumerar();
+  if (PRONTO && MEU_ROLE === 'admin' && !$('#t-numerar').disabled) botaoNumerar();
 }
 function rerender(){ render(); if (aberto && atv(aberto)) desenharDetalhe(); }
 
 // ================= AGENDA =================
 var TODOS_TIPOS = ['prazo', 'tarefa', 'audiencia', 'compromisso'];
-var F = {visao:'lista', pessoas:['__eu'], atrib:{resp:true, env:false, criou:false}, tipos:TODOS_TIPOS.slice(), status:'abertas', tags:[], busca:'', ini:'2026-01-01', fim:'2026-12-31', escopo:'escritorio', ref:''};
+var F = {visao:'lista', pessoas:['__eu'], atrib:{resp:true, env:false, criou:false}, tipos:TODOS_TIPOS.slice(), status:'abertas', tags:[], busca:'', ini:(+HOJE.slice(0, 4) - 1) + '-01-01', fim:HOJE.slice(0, 4) + '-12-31', escopo:'escritorio', ref:''};   // do começo do ano passado (atrasadas) ao fim deste ano
 try { Object.assign(F, JSON.parse(localStorage.getItem(CHAVE + '_filtros')) || {}); } catch (e) {}
+if (F.fim === (+HOJE.slice(0, 4) - 1) + '-12-31' && /-01-01$/.test(F.ini)) F.fim = HOJE.slice(0, 4) + '-12-31';   // virada do ano: o período padrão guardado escondia os prazos do ano novo
 if (F.resp !== undefined){ F.pessoas = F.resp === 'todos' ? [] : F.resp && F.resp !== 'meu' ? [F.resp] : ['__eu']; delete F.resp; }   // filtro antigo (uma pessoa só)
 if (!Array.isArray(F.pessoas)) F.pessoas = ['__eu'];
 if (!Array.isArray(F.tipos) || !F.tipos.length) F.tipos = TODOS_TIPOS.slice();
@@ -971,7 +1001,7 @@ function passa(a, semStatus, ini, fim){
     if (norm(a.titulo + ' ' + (k ? rotuloCaso(k) + ' ' + codCaso(k) + ' ' + k.numero + ' ' + soDig(k.numero) : '') + ' ' + (pai ? pai.titulo : '')).indexOf(norm(F.busca)) < 0) return false; }
   return true;
 }
-function ordemAt(x, y){ return (x.data + (x.hora || '99')).localeCompare(y.data + (y.hora || '99')); }
+function ordemAt(x, y){ var a = x.data + (x.hora || '99'), b = y.data + (y.hora || '99'); return a < b ? -1 : a > b ? 1 : 0; }
 function visiveis(ini, fim){ PS = pessoasSel(); return D.atividades.filter(function(a){ return passa(a, false, ini, fim); }).sort(ordemAt); }
 var CAL = {dia:1, semana:1, mes:1};
 var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -2610,16 +2640,29 @@ $('#t-numerar').onclick = function(){
 auth.onAuthStateChanged(function(user){
   if (!user){ $('#pag').innerHTML = '<div class="vazio">Entre no Portal para usar a Agenda.</div>'; return; }
   EU = user.uid;
-  db.collection('users').doc(EU).get().then(function(d){ var u = d.data() || {}; MEU_ROLE = u.role || '';
+  // v468: cadastro, nomes e agenda são pedidos ao mesmo tempo (antes, um esperava o outro); o resto é pedido assim que a agenda chega
+  ouvirConfig();
+  ouvir('atividades', db.collection(COLS.atividades).where('concluida', '==', false), '', function(){
+    ouvir('casos'); ouvir('clientes'); ouvir('atividades', db.collection(COLS.atividades).where('concluidaEm', '>=', mais(-30)), 'atividadesRecentes'); ouvir('publicacoes'); });
+  Promise.all([db.collection('users').doc(EU).get(), nomesDosPerfis()]).then(function(r){ var u = r[0].data() || {}; MEU_ROLE = u.role || '';
       TEM_ARQUIVOS = u.acesso === 'ativo' && (MEU_ROLE === 'admin' || ((u.role === 'gestor' || u.role === 'membro') && (u.tabs || []).indexOf('arquivos') >= 0));
-      return db.collection('perfis').get(); })
-    .then(function(snap){ snap.forEach(function(d){ NOMES[d.id] = (d.data() || {}).displayName || 'Colaborador'; });
-      db.collection('organograma').get().then(function(o){ o.forEach(function(d){ EQUIPE.push(d.id); }); }).catch(function(){});
-      ouvirConfig(); ouvir('clientes'); ouvir('casos'); ouvir('publicacoes');
-      ouvir('atividades', db.collection(COLS.atividades).where('concluida', '==', false));
-      ouvir('atividades', db.collection(COLS.atividades).where('concluidaEm', '>=', mais(-30)), 'atividadesRecentes'); })
+      NOMES = r[1]; montarUsuarios(); carregados.pessoas = true; checarPronto();
+      db.collection('organograma').get().then(function(o){ o.forEach(function(d){ EQUIPE.push(d.id); }); }).catch(function(){}); })
     .catch(falhaAcesso);
 });
+// só o nome de cada pessoa, sem baixar as fotos dos perfis; se a consulta curta falhar, lê do jeito de sempre
+function nomesDosPerfis(){
+  function inteiro(){ return db.collection('perfis').get().then(function(snap){ var m = {}; snap.forEach(function(d){ m[d.id] = (d.data() || {}).displayName || 'Colaborador'; }); return m; }); }
+  try {
+    var dg = db._delegate, s = dg && dg._settings, id = dg && dg._databaseId;
+    if (!s || !s.host || !id || !window.fetch) return inteiro();
+    return auth.currentUser.getIdToken().then(function(t){ return fetch((s.ssl === false ? 'http://' : 'https://') + s.host + '/v1/projects/' + encodeURIComponent(id.projectId) + '/databases/' + encodeURIComponent(id.database || '(default)') + '/documents:runQuery',
+      {method:'POST', headers:{'Authorization':'Bearer ' + t, 'Content-Type':'application/json'}, body:JSON.stringify({structuredQuery:{from:[{collectionId:'perfis'}], select:{fields:[{fieldPath:'displayName'}]}}})}); })
+      .then(function(r){ if (!r.ok) throw new Error('perfis ' + r.status); return r.json(); })
+      .then(function(l){ var m = {}; l.forEach(function(x){ if (x.document) m[x.document.name.split('/').pop()] = ((x.document.fields || {}).displayName || {}).stringValue || 'Colaborador'; });
+        if (!m[EU]) throw new Error('perfis vazios'); return m; }).catch(inteiro);
+  } catch (e){ return inteiro(); }
+}
 $('#t-aba').onclick = function(){
   db.collection('tabs').doc('agenda-teste').set({label:'Agenda (teste)', url:'tools/agenda-teste/index.html', order:57}, {merge:true})
     .then(function(){ toast('Aba registrada. Agora libere "Agenda (teste)" para cada pessoa em Administração › Usuários › Editar abas.'); })
