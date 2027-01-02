@@ -114,7 +114,7 @@ def main():
             ok(F.esperar(po, "document.querySelectorAll('#num-linhas tr').length === 0", 5000), 'linhas aplicadas saem da lista')
 
             pa = ctx.new_page(); pa.set_viewport_size({'width': 1366, 'height': 900})
-            pa.goto(F.BASE + '/tools/arquivos/index.html?cli=c1')
+            pa.goto(F.BASE + '/novo/tools/arquivos/index.html?cli=c1')
             ok(F.esperar(pa, "[...document.querySelectorAll('.pasta.processo')].some(b => b.innerText.includes('2 arquivos'))", 20000), 'na aba Arquivos o processo da Maria aparece com os arquivos', pa.inner_text('#principal')[:400] if pa.query_selector('#principal') else '')
             pa.close()
 

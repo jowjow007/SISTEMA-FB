@@ -84,6 +84,9 @@
     // Códigos de acesso (27/12/2026): seções na pílula igual à chave do tema e os botões da página, à frente do título
     'codigos': { estilo: 'pilula', naLinha: true, abas: ['#abas > button'], acoes: '#trancar, #novo' },
     'conferencia-emails': { abas: ['#abas > button'], ocultar: '#topo' },
+    // Arquivos (02/01/2027): sem o segundo título; a busca e Links públicos na altura do título. As sugestões da busca continuam
+    // na página (ela acha os clientes e processos) e abrem logo embaixo do campo daqui.
+    'arquivos': { busca: '#busca-geral', sugestoes: '#sugest', acoes: '#b-links', icoNasAcoes: true, naLinha: true, larga: true, ocultar: '.topo' },
     'agenda-teste': { abas: ['#subnav > button'] },
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
     'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
@@ -299,7 +302,8 @@
     if (window.__fbSoPagina && window.__fbSoPagina()) { it.abas = []; it.soPagina = true; }
     if (c.ocultar) todos(d, c.ocultar).forEach(function (x) { x.classList.add('gl-na-casca'); });
     it.extras = it.soPagina ? [] : c.extras || [];
-    it.icoAcoes = c.icoAcoes || {};
+    it.icoAcoes = c.icoAcoes || {}; it.icoNasAcoes = !!c.icoNasAcoes; it.larga = !!c.larga;
+    it.sugestoes = it.busca && c.sugestoes ? d.querySelector(c.sugestoes) : null;
     // sob = situação pequena embaixo do título; numeros = segunda pílula à direita; mais = botão redondo à direita; menu = itens do ☰
     if (c.sob) { var sb = d.querySelector(c.sob); if (sb && (sb.textContent || '').trim()) it.sob = { txt: sb.textContent.trim(), st: sb.getAttribute('data-st') || '' }; }
     if (c.numeros) it.nums = todos(d, c.numeros).filter(liberado).map(function (b) { return { el: b, ativo: ativo(b), cor: b.getAttribute('data-cor') || '', qtd: b.getAttribute('data-qtd') || '' }; });
@@ -328,12 +332,13 @@
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; }),
       it.sob || 0, (it.nums || []).map(function (a) { return [rotulo(a.el), a.ativo, a.cor, a.qtd]; }), it.mais ? rotulo(it.mais) : 0, it.abas.map(function (a) { return !!a.soIcone; })]);
   }
-  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa'].indexOf(a.id) >= 0; }
+  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa', 'b-links'].indexOf(a.id) >= 0; }
   function desenhar(it, cx, st) {
     if (cx === undefined) cx = caixa(); st = st || E; if (!cx) return;
     var s = sinal(it);
     st.itens = it;
-    if (s === st.sinal) { if (it.busca && document.activeElement !== cx.querySelector('.gl-ext-busca input')) { var bi = cx.querySelector('.gl-ext-busca input'); if (bi && bi.value !== it.busca.value) bi.value = it.busca.value; } return; }
+    if (st === E) cx.classList.toggle('gl-larga', !!it.larga);
+    if (s === st.sinal) { if (it.busca && (it.sugestoes || document.activeElement !== cx.querySelector('.gl-ext-busca input'))) { var bi = cx.querySelector('.gl-ext-busca input'); if (bi && bi.value !== it.busca.value) bi.value = it.busca.value; } return; }
     st.sinal = s;
     var h = '';
     if (it.busca) h += '<label class="gl-ext-busca">' + IC('search') + '<input type="search" aria-label="' + esc(it.busca.placeholder || 'Buscar') + '" placeholder="' + esc(it.busca.placeholder || 'Buscar') + '" value="' + esc(it.busca.value) + '"></label>';
@@ -358,7 +363,7 @@
     if (it.acoes.length) h += '<div class="gl-ext-acoes">' + it.acoes.map(function (a, i) {
       var arq = a.tagName === 'LABEL' && a.querySelector('input[type=file]'), ic = a.id && it.icoAcoes[a.id];
       if (ic) return '<button type="button" data-a="' + i + '" class="gl-ext-ic" title="' + esc(rotulo(a)) + '" aria-label="' + esc(rotulo(a)) + '">' + IC(ic) + '</button>';
-      return '<button type="button" data-a="' + i + '" class="' + (principal(a) ? 'gl-primario' : 'gl-secundario') + '"' + (arq ? ' data-arquivo="1"' : '') + (a.disabled ? ' disabled' : '') + ' title="' + esc(a.title || rotulo(a)) + '">' + esc(rotulo(a)) + '</button>';
+      return '<button type="button" data-a="' + i + '" class="' + (principal(a) ? 'gl-primario' : 'gl-secundario') + '"' + (arq ? ' data-arquivo="1"' : '') + (a.disabled ? ' disabled' : '') + ' title="' + esc(a.title || rotulo(a)) + '">' + (it.icoNasAcoes ? icDoQuadro(a) : '') + esc(rotulo(a)) + '</button>';
     }).join('') + '</div>';
     if (it.estado && it.estado.txt) {
       var ics = { ok: 'circle-check', erro: 'circle-alert', espera: 'loader-circle' };
@@ -560,6 +565,23 @@
     var st = estadoDe(ev.target); if (!st || !st.itens || !st.itens.busca) return;
     var o = st.itens.busca; o.value = ev.target.value;
     o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+  });
+  // busca com sugestões (Arquivos): a lista da página fica alinhada ao campo daqui; setas, Enter e Esc valem para ela
+  function buscaComSugestoes(alvo) {
+    var st = alvo && alvo.matches && alvo.matches('.gl-ext-busca input') ? estadoDe(alvo) : null, it = st && st.itens;
+    return it && it.busca && it.sugestoes ? it : null;
+  }
+  function alinharSugestoes(it, campo) {
+    var q = it.ctx.quadro, r = campo.closest('.gl-ext-busca').getBoundingClientRect(), f = q.getBoundingClientRect(), e = f.width ? q.clientWidth / f.width : 1;
+    it.sugestoes.style.left = Math.max(8, (r.left - f.left) * e) + 'px'; it.sugestoes.style.width = Math.min(r.width * e, q.clientWidth - 16) + 'px';
+  }
+  document.addEventListener('focusin', function (ev) { var it = buscaComSugestoes(ev.target); if (it) alinharSugestoes(it, ev.target); });
+  document.addEventListener('input', function (ev) { var it = buscaComSugestoes(ev.target); if (it) alinharSugestoes(it, ev.target); });
+  document.addEventListener('focusout', function (ev) { var it = buscaComSugestoes(ev.target); if (it) it.busca.dispatchEvent(new Event('blur')); });
+  document.addEventListener('keydown', function (ev) {
+    var it = buscaComSugestoes(ev.target); if (!it || ev.isComposing || ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].indexOf(ev.key) < 0) return;
+    if (!it.busca.dispatchEvent(new KeyboardEvent('keydown', { key: ev.key, bubbles: true, cancelable: true }))) ev.preventDefault();
+    if (ev.target.value !== it.busca.value) ev.target.value = it.busca.value;
   });
   document.addEventListener('change', function (ev) {
     var st = estadoDe(ev.target); if (!st || ev.target.tagName !== 'SELECT' || !st.itens || !st.itens.sel) return;
