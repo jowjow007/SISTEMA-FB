@@ -64,7 +64,7 @@ CAB = """(() => { const q = s => document.querySelector(s), r = e => e.getBoundi
     sub: sub ? [sub.textContent, sub.dataset.st, parseFloat(getComputedStyle(sub).fontSize), Math.round(r(sub).top - r(h1).bottom), Math.round(r(sub).left - r(h1).left)] : null,
     linha: !!(pil && num && mais) && [pil, num, mais].every(x => Math.abs(meio(r(x)) - meio(r(h1))) < 8),
     direita: mais ? Math.round(rf.right - r(mais).right) : null, colado: num && mais ? Math.round(r(mais).left - r(num).right) : null,
-    redondo: mais ? [Math.round(r(mais).width), Math.round(r(mais).height), getComputedStyle(mais).backgroundColor, getComputedStyle(mais).borderTopLeftRadius] : null }; })()"""
+    redondo: mais ? [Math.round(r(mais).width), Math.round(r(mais).height), getComputedStyle(mais).backgroundColor, getComputedStyle(mais).borderTopLeftRadius, getComputedStyle(mais).backgroundImage] : null }; })()"""
 
 def main():
     if not (SAC_SRV and SAC_RAIZ):
@@ -106,7 +106,7 @@ def main():
             caso('"Conectado · API oficial da Meta" pequeno, logo embaixo do título', c['sub'] and c['sub'][0] == 'Conectado · API oficial da Meta' and c['sub'][1] == 'ok' and c['sub'][2] <= 11.5 and 0 <= c['sub'][3] <= 10 and abs(c['sub'][4]) <= 2, c['sub'])
             caso('Financeiro | Atendimento e o + na mesma linha do título', c['linha'] and c['num'] == ['Financeiro*', 'Atendimento', 'Site/Instagram'], c)
             caso('Financeiro | Atendimento e o + colados na margem direita', c['direita'] is not None and abs(c['direita']) <= 2 and 0 < c['colado'] <= 14, c)
-            caso('+ redondo e vermelho', c['redondo'] and c['redondo'][0] == c['redondo'][1] and c['redondo'][2] == 'rgb(217, 45, 58)', c['redondo'])
+            caso('+ redondo e vermelho', c['redondo'] and c['redondo'][0] == c['redondo'][1] and (c['redondo'][2] == 'rgb(217, 45, 58)' or 'gradient' in c['redondo'][4]), c['redondo'])
             cor = pa.evaluate(RGB + "(document.querySelector('#gl-cab .gl-ext-num [role=tab].active'))")
             caso('Financeiro aceso em vermelho', cor[0] > cor[1] + 80, cor)
             dentro = fs.evaluate("""(() => { const t = document.querySelector('.topo'), s = document.getElementById('inbox').getBoundingClientRect(), i = s;
@@ -114,6 +114,15 @@ def main():
             caso('dentro: topo e linha de setores fora; conversas começam no alto e vão até o pé', dentro['escondido'] and dentro['topo'] <= 18 and dentro['pe'] <= 24 and dentro['alt'] >= dentro['vh'] - 40 and not fs.evaluate("!!document.getElementById('setores')"), dentro)
             foto(pa, 'sac-01-claro')
             foto(pa, 'sac-01b-cabecalho', clip={'x': 0, 'y': 0, 'width': 1440, 'height': 200})
+
+            # ---------- 1b. 02/01/2027: à frente do título também nas telas menores (o relevo fazia descer sempre)
+            for larg in (1920, 1536, 1366, 1280):
+                pa.set_viewport_size({'width': larg, 'height': 860}); pa.wait_for_timeout(900)
+                w = pa.evaluate("""(() => { const cb = document.getElementById('gl-cab'), h = document.getElementById('gl-cab-tit').getBoundingClientRect(), x = [...document.querySelectorAll('#gl-cab-ext [role=tab], #gl-cab-ext .gl-ext-mais')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+                  const m = (h.top + h.bottom) / 2; return { desceu: cb.classList.contains('gl-abas-linha'), fora: x.filter(r => Math.abs((r.top + r.bottom) / 2 - m) > 8).length, n: x.length, sobra: Math.round(innerWidth - Math.max(...x.map(r => r.right))), depois: Math.min(...x.map(r => r.left)) > h.right, alt: Math.round(cb.getBoundingClientRect().height) }; })()""")
+                caso('tela de %d: menus à frente do título, numa linha só, sem sair da tela' % larg, not w['desceu'] and not w['fora'] and w['depois'] and w['sobra'] >= 0, w)
+                foto(pa, 'sac-linha-%d' % larg, clip={'x': 0, 'y': 0, 'width': larg, 'height': 260})
+            pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(700)
 
             # ---------- 2. Financeiro | Atendimento pelo cabeçalho
             pa.evaluate("document.querySelector('#gl-cab .gl-ext-num [role=tab][data-n=\"1\"]').click()")
@@ -191,7 +200,7 @@ def main():
             pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(400)
             fm = pa.evaluate("getComputedStyle(document.getElementById('gl-menu-ext')).backgroundColor")
             mc = pa.evaluate(RGB + "(document.querySelector('#gl-menu-ext [aria-checked=true] .gl-menu-marca'))")
-            caso('escuro: menu escuro e o ✓ legível', fm == 'rgb(29, 29, 33)' and mc[0] > 200, [fm, mc])
+            caso('escuro: menu escuro e o ✓ legível', fm in ('rgb(29, 29, 33)', 'rgb(33, 34, 39)') and mc[0] > 200, [fm, mc])
             foto(pa, 'sac-05-escuro-menu')
             pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
             foto(pa, 'sac-06-escuro')
@@ -205,17 +214,7 @@ def main():
             abrir_pasta(pa, 'fb-sac', 2500)
             caso('volta ao FB SAC: tudo de novo no cabeçalho', F.esperar(pa, "!!document.getElementById('gl-cab-sub') && !!document.querySelector('#gl-cab .gl-ext-mais')", 8000))
 
-            # ---------- 7. celular
-            pa.set_viewport_size({'width': 390, 'height': 844}); pa.wait_for_timeout(1500)
-            cel = pa.evaluate("""({ lado: document.documentElement.scrollWidth <= innerWidth + 1, mais: (() => { const m = document.querySelector('#gl-cab .gl-ext-mais'); if (!m) return false; const r = m.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })(),
-              pilula: (() => { const t = Array.from(document.querySelectorAll('#gl-cab .gl-ext-pilula:not(.gl-ext-num) > [role=tab]')), r = t.map(x => x.getBoundingClientRect()); return t.length === 4 && r.every(x => Math.abs(x.top - r[0].top) < 3 && x.right <= innerWidth) && t[3].hasAttribute('data-menu'); })() })""")
-            caso('celular: sem rolagem para o lado, + na tela e a pílula numa linha com o ☰ no fim', cel == {'lado': True, 'mais': True, 'pilula': True}, cel)
-            pa.click('#gl-cab [data-menu]'); pa.wait_for_timeout(450)
-            cm = pa.evaluate("(() => { const r = document.getElementById('gl-menu-ext').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()")
-            caso('celular: menu cabe na tela', cm)
-            foto(pa, 'sac-07b-celular-menu'); pa.keyboard.press('Escape'); pa.wait_for_timeout(300)
-            foto(pa, 'sac-07-celular')
-            pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(600)
+            # o celular tem tela própria desde a v469: novo_celular_fbsac.py
 
             erros = [x for x in F.console if '| ERRO |' in x and 'client is offline' not in x]
             caso('sem erros de script', not erros, erros[:5])

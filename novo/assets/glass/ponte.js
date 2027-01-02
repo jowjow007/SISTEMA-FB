@@ -87,8 +87,10 @@
     // Arquivos (02/01/2027): sem o segundo título; a busca e Links públicos na altura do título. As sugestões da busca continuam
     // na página (ela acha os clientes e processos) e abrem logo embaixo do campo daqui.
     'arquivos': { busca: '#busca-geral', sugestoes: '#sugest', acoes: '#b-links', icoNasAcoes: true, naLinha: true, larga: true, ocultar: '.topo' },
-    'agenda-teste': { abas: ['#subnav > button'] },
+    'agenda-teste': { abas: ['#subnav > button'], encaixe: true },
     // "Sugestões" da Matriz (formulário antigo que manda e-mail) fica de fora: o portal já tem Escritório › Sugestões
+    // Petições (02/01/2027): sem o segundo título; os botões da lista sobem para a linha do título
+    'redacao': { acoes: '#v-lista > header .acoes > button', ocultar: '#v-lista > header', naLinha: true },
     'matriz-demandas': { abas: ['#modeTabs > .mode-tab'], acoes: '#syncRefreshBtn', icoAcoes: { syncRefreshBtn: 'refresh-cw' }, ocultar: 'header.masthead' },
     'peticoes': { abas: ['body > header .view-tabs > button'], ocultar: 'body > header' },
     // o Relatório de Cobranças só entra nesta barra quando não tem lugar próprio na lateral (hoje fica no Financeiro)
@@ -165,7 +167,7 @@
     'informativo (whatsapp)': 'messages-square', 'historico': 'history',
     'contrato - pessoa fisica': 'user-round', 'contrato - pessoa juridica': 'building-2', 'contrato - condominio': 'building',
     'proposta - pessoa fisica/juridica': 'handshake', 'proposta - condominio': 'clipboard-list', 'contrato de associacao': 'users',
-    'calculadora': 'calculator', 'calculadoras': 'calculator', 'parcelas (price)': 'list-ordered', 'descobrir os juros': 'percent', 'debito em atraso': 'clock-alert',
+    'calculadora': 'calculator', 'calculadoras': 'calculator', 'parcelas (price)': 'list-ordered', 'descobrir os juros': 'percent', 'condominio': 'building-2', 'debito em atraso': 'clock-alert',
     'simples x compostos': 'trending-up', 'converter taxa': 'arrow-left-right',
     'clientes/calculadoras': 'users-round', 'comece por aqui': 'flag', 'pops': 'book-open', 'astrea': 'scale', 'brcondos': 'building-2', 'almahcondos': 'building-2',
     'almahcondo': 'building-2', 'notificacoes': 'bell', 'gerar notificacao': 'file-plus', 'fluxos': 'workflow',
@@ -332,7 +334,7 @@
       it.busca ? [it.busca.placeholder] : 0, it.icones.map(function (a) { return [a.title, a.className, a.innerHTML.length]; }), it.sel ? [it.sel.value, it.sel.options.length, it.sel.innerText.length] : 0, it.extras.map(function (x) { return x.rot; }),
       it.sob || 0, (it.nums || []).map(function (a) { return [rotulo(a.el), a.ativo, a.cor, a.qtd]; }), it.mais ? rotulo(it.mais) : 0, it.abas.map(function (a) { return !!a.soIcone; })]);
   }
-  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa', 'b-links'].indexOf(a.id) >= 0; }
+  function principal(a) { return /(^|\s)(primary|btn-primary)(\s|$)/.test(a.className) || ['nova-ocorrencia', 'btn-add', 'oc-liberar', 'btn-nova-conversa', 'b-links', 'b-nova', 'b-pdf-lista'].indexOf(a.id) >= 0; }
   function desenhar(it, cx, st) {
     if (cx === undefined) cx = caixa(); st = st || E; if (!cx) return;
     var s = sinal(it);
@@ -355,7 +357,7 @@
         // compacta: o nome fica no title e no aria-label (só a seção aberta mostra o nome na pílula)
         var nome = it.compacta || a.soIcone ? ' title="' + esc(r) + '" aria-label="' + esc(r) + '"' : '';
         if (a.menu) nome += ' aria-haspopup="menu" aria-expanded="' + MENU.aberto() + '" data-menu="1"';
-        return (a.sep && i ? '<span class="gl-pil-sep' + (i === ultSep ? ' gl-pil-quebra' : '') + '" aria-hidden="true"></span>' : '') + '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + (a.pend ? ' gl-pil-pend' : '') + '"' + nome + '>' + ic + (a.soIcone ? '' : '<span>' + esc(r) + '</span>') + '</button>';
+        return (a.sep && i ? '<span class="gl-pil-sep' + (i === ultSep ? ' gl-pil-quebra' : '') + '" aria-hidden="true"></span>' : '') + '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + a.ativo + '" tabindex="' + (a.ativo ? 0 : -1) + '" class="' + (a.ativo ? 'active' : '') + (a.pend ? ' gl-pil-pend' : '') + '"' + nome + (nome ? '' : ' title="' + esc(r) + '"') + '>' + ic + (a.soIcone ? '' : '<span>' + esc(r) + '</span>') + '</button>';
       }).join('') + it.extras.map(function (x, i) {
         return '<a class="gl-ext-link" data-x="' + i + '" href="' + esc(x.href) + '" target="_blank" rel="noopener">' + icAba(null, x.rot) + '<span>' + esc(x.rot) + '</span>' + (x.icone ? IC(x.icone, 'gl-ext-seta') : '') + '</a>';
       }).join('') + '</div>';
@@ -488,8 +490,9 @@
       cab.classList.remove('gl-abas-linha');
       var cx = $('gl-cab-ext'), filhos = cx ? [].slice.call(cx.children) : [];
       if (ab) filhos = filhos.concat([].slice.call(ab.querySelectorAll('[role=tab],.gl-ext-link')));
-      var t0 = filhos.length ? filhos[0].getBoundingClientRect().top : 0;
-      linha = !!E.itens.compacta || filhos.some(function (x) { return x.getBoundingClientRect().top > t0 + 4; }) || (!!cx && cx.scrollWidth > cx.clientWidth + 1);
+      // desceu = começa depois do pé do primeiro (a folga da moldura da pílula não conta)
+      var t0 = filhos.length ? filhos[0].getBoundingClientRect().bottom : 0;
+      linha = !!E.itens.compacta || filhos.some(function (x) { return x.getBoundingClientRect().top > t0 - 4; }) || (!!cx && cx.scrollWidth > cx.clientWidth + 1);
     } else if (DESK_ABAS.matches && ab && ab.children.length) {
       cab.classList.remove('gl-abas-linha');
       var t = ab.querySelectorAll('[role=tab],.gl-ext-link'), topo = function (x) { return x.getBoundingClientRect().top; };
@@ -500,8 +503,37 @@
     }
     if (cab.classList.contains('gl-abas-linha') !== linha) cab.classList.toggle('gl-abas-linha', linha);
   }
+  // v477: F&B-Jur com tudo na linha do título. A página sobe até o topo do quadro e a primeira linha dela (filtros e botões, que
+  // continuam sendo os da página) começa depois do título e das abas. Mede o que cabe: abas com nome; só ícones; ícones e
+  // filtros com nomes curtos; sem a estrela; e, por fim, a aba aberta também só com o ícone. Se nem assim couber, volta o desenho em duas linhas.
+  var ENC = { q: null, sinal: '' };
+  function soltarEncaixe() {
+    if (!ENC.q) return; var q = ENC.q, cab = $('gl-cab'); ENC.q = null; ENC.sinal = '';
+    q.classList.remove('gl-enc-q'); try { q.contentDocument.documentElement.classList.remove('gl-enc', 'gl-curto', 'gl-min'); } catch (e) {}
+    if (cab) cab.classList.remove('gl-enc', 'gl-enc-ic', 'gl-enc-min', 'gl-enc-so', 'gl-enc-sob');
+  }
+  function encaixar(q) {
+    var cab = $('gl-cab'), ext = $('gl-cab-ext'), f = q && q.quadro;
+    if (!f || !cab || !q.cfg || !q.cfg.encaixe || !DESK_ABAS.matches) return soltarEncaixe();
+    if (ENC.q && ENC.q !== f) soltarEncaixe();
+    var d = q.doc, h = d.documentElement, topo = d.querySelector('#pag > .topo'); if (!topo || h.classList.contains('fb-cel')) return soltarEncaixe();
+    // janela aberta na página: o título fica atrás dela, como o resto
+    cab.classList.toggle('gl-enc-sob', !!d.querySelector('.fundo-modal, dialog[open]'));
+    var s = [f.clientWidth, topo.textContent, topo.querySelectorAll('button,input').length, ext.textContent, $('gl-cab-tit').textContent].join('|');
+    if (s === ENC.sinal) return; ENC.sinal = s; ENC.q = f;
+    var fq = f.getBoundingClientRect(), soma = function (l, g) { return l.reduce(function (t, x) { var w = x.tagName === 'INPUT' ? (h.classList.contains('gl-min') ? 96 : h.classList.contains('gl-curto') ? 120 : 180) : x.getBoundingClientRect().width; return w ? t + w + g : t; }, 0); };
+    f.classList.add('gl-enc-q'); cab.classList.add('gl-enc'); cab.classList.remove('gl-abas-linha'); h.classList.add('gl-enc');
+    for (var n = 0; n < 5; n++) {
+      cab.classList.toggle('gl-enc-ic', n > 0); h.classList.toggle('gl-curto', n > 1); cab.classList.toggle('gl-enc-min', n > 2); cab.classList.toggle('gl-enc-so', n > 3); h.classList.toggle('gl-min', n > 3);
+      var esq = Math.round((ext.classList.contains('on') ? ext : $('gl-cab-acoes')).getBoundingClientRect().right - fq.left + 16);
+      var fi = topo.querySelector('.filtros'), ac = topo.querySelector('.acoes');
+      var quer = soma(fi ? [].slice.call(fi.children) : [], 8) + soma(ac ? [].slice.call(ac.children) : [], 8) + (fi ? 0 : 60) + 14;
+      if (esq + quer <= f.clientWidth) { h.style.setProperty('--gl-enc-l', esq + 'px'); return; }
+    }
+    f.classList.remove('gl-enc-q'); cab.classList.remove('gl-enc', 'gl-enc-ic', 'gl-enc-min', 'gl-enc-so'); h.classList.remove('gl-enc', 'gl-curto', 'gl-min'); modoAbas();
+  }
   var modoPendente = 0;
-  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); polegar(null); polegar(null, $('gl-cab-ext2'), E2); }); }
+  function pedirModo() { if (!modoPendente) modoPendente = requestAnimationFrame(function () { modoPendente = 0; modoAbas(); ENC.sinal = ''; encaixar(quadroAtivo()); polegar(null); polegar(null, $('gl-cab-ext2'), E2); }); }
   function agendar(ms) { clearTimeout(E.timer); E.timer = setTimeout(sincronizar, ms == null ? 120 : ms); }
   function sincronizar() {
     var it = ler(), q = it.ctx;
@@ -530,7 +562,10 @@
       if (c2) todos(q.doc, c2).forEach(function (b) { if (b.parentElement) b.parentElement.classList.toggle('gl-na-casca', l.length <= 1); });
       desenhar(it);
       if (seg || $('gl-cab-ext2')) desenhar(seg || vazio(), caixa2(), E2);
+      // só botões (Petições): ficam logo à frente do título, sem gastar outra linha
+      var x2 = $('gl-cab-ext2'); if (x2) x2.classList.toggle('gl-no-tit', !!(seg && q && q.cfg && q.cfg.naLinha && !seg.abas.length && seg.acoes.length));
     }
+    encaixar(q);
     if (MENU.aberto() && !(it.menu && it.menu.length && !adm)) MENU.fechar(false);
     var c = $('content'), largo = !!(q && q.pasta === 'fb-sac');
     // FB SAC (27/12/2026): painel mais largo, com a borda mais perto do menu lateral

@@ -58,6 +58,8 @@ with sync_playwright() as p:
         if m: F.esperar(m, "document.querySelector('#pag h1')", 20000)
         for t, q in ((a, 'admin'), (m, 'membro')):
             if not t: continue
+            t.click('#f-resp'); t.wait_for_timeout(200); ok(not t.evaluate("[...document.querySelectorAll('[data-pessoa]')].some(x => x.getAttribute('data-pessoa') === 'uidbeto')"), q + ': em "a concluir" quem já saiu não aparece'); t.click('#pp-c')
+            t.click('#f-status'); t.click('.menu input[value="todas"]'); t.click('#st-ok'); t.wait_for_timeout(500)
             t.click('#f-resp'); t.wait_for_timeout(200); x = t.inner_text('.pp')
             ok(x.upper().count('BETO EXEMPLO SILVA') == 1 and x.count('Carla Modelo') == 1 and 'SAÍRAM' in x.upper(), q + ': filtro mostra "Já saíram", cada pessoa uma vez')
             t.click('#pp-so-eu'); t.evaluate("document.querySelectorAll('[data-pessoa]').forEach(function(c){c.checked = c.getAttribute('data-pessoa') === 'uidbeto'})"); t.click('#pp-ok'); t.wait_for_timeout(400)

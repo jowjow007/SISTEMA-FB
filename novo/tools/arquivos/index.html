@@ -311,6 +311,7 @@
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"></path></svg>
         Novo
       </button>
+      <button class="item" data-v="pastas"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"></path></svg>Pastas</button>
       <button class="item" data-v="recentes"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>Recentes</button>
       <button class="item" data-v="lixeira" id="item-lixeira" style="display:none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>Lixeira</button>
       <h3>Clientes</h3>
@@ -533,7 +534,7 @@
   try { const q = new URLSearchParams(location.search); if (q.get('cli')) pedirAbrir(q.get('cli'), q.get('caso')); } catch (e) {}
   const CLI = {}, CASOS = {}, CASOS_DO_CLI = {};
   let LISTA_CLI = [], INDICE = null, dadosProntos = false;
-  const estado = { vista: 'recentes', cli: '', caso: '', pasta: '', busca: '', modo: 'grade', limite: POR_VEZ, todosProc: false, filtroCli: '', abaCli: 'todos',
+  const estado = { vista: 'pastas', cli: '', caso: '', pasta: '', busca: '', modo: 'grade', limite: POR_VEZ, todosProc: false, filtroCli: '', abaCli: 'todos',
     tipo: 'todos', junto: false, ordem: 'nome', porAno: false };
   try { const o = localStorage.getItem('fb-arquivos-ordem'); if (/^(nome|recentes|antigos|tamanho)$/.test(o || '')) estado.ordem = o; estado.porAno = localStorage.getItem('fb-arquivos-ano') === '1'; } catch (e) {}
   let ARQS = [], cancelarEscuta = null, carregandoCli = false;
@@ -597,17 +598,23 @@
     if (estado.abaCli === 'todos') return !c.virt || !!buscando;
     return !c.virt && (estado.abaCli === 'cond') === c.cond;
   }
+  // clientes do filtro e do tipo escolhidos à esquerda (a lista e a tela das pastas mostram os mesmos)
+  function clientesDaLista(){
+    const q = norm(estado.filtroCli.trim()), dig = soDig(q), palavras = q.split(/\s+/).filter(Boolean);
+    const lista = LISTA_CLI.filter(function(c){ return naAba(c, palavras.length); });
+    if (!palavras.length) return lista;
+    return lista.filter(function(c){ return palavras.every(function(w){ return c.chave.indexOf(w) >= 0; }) || (dig.length >= 3 && soDig(c.chave).indexOf(dig) >= 0); })
+      .sort(function(a, b){ return (nArqsCli(b.id) ? 1 : 0) - (nArqsCli(a.id) ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+  }
+  function refiltrar(){ pintarLateral(); if (estado.vista === 'pastas') { estado.limite = POR_VEZ; pintar(); } }
   function pintarLateral(){
     document.querySelectorAll('.lado .item[data-v]').forEach(function(b){ b.classList.toggle('ativo', estado.vista === b.dataset.v); });
     document.querySelectorAll('.abas-cli button').forEach(function(b){ b.classList.toggle('ativo', b.dataset.aba === estado.abaCli); });
     const el = $('lista-cli');
     if (!dadosProntos) { el.innerHTML = '<div class="dica">Carregando clientes…</div>'; ligarLateral(); return; }
-    const q = norm(estado.filtroCli.trim()), dig = soDig(q), palavras = q.split(/\s+/).filter(Boolean);
-    let lista = LISTA_CLI.filter(function(c){ return naAba(c, palavras.length); });
+    const lista = clientesDaLista();
     let html = '';
-    if (palavras.length) {
-      lista = lista.filter(function(c){ return palavras.every(function(w){ return c.chave.indexOf(w) >= 0; }) || (dig.length >= 3 && soDig(c.chave).indexOf(dig) >= 0); });
-      lista.sort(function(a, b){ return (nArqsCli(b.id) ? 1 : 0) - (nArqsCli(a.id) ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+    if (estado.filtroCli.trim()) {
       html = lista.length ? lista.slice(0, 150).map(botaoCli).join('') : '<div class="dica">Nenhum cliente com esse nome. O cadastro é o mesmo da Agenda.</div>';
     } else {
       const rec = recentesCli().map(function(id){ return LISTA_CLI.find(function(c){ return c.id === id; }); })
@@ -643,8 +650,8 @@
       b.addEventListener('drop', function(e){ b.classList.remove('sobre'); soltar(e, { cli: b.dataset.c, caso: '', pasta: '' }); });
     });
   }
-  $('filtro-cli').addEventListener('input', function(){ estado.filtroCli = this.value; pintarLateral(); });
-  document.querySelectorAll('.abas-cli button').forEach(function(b){ b.onclick = function(){ estado.abaCli = b.dataset.aba; pintarLateral(); }; });
+  $('filtro-cli').addEventListener('input', function(){ estado.filtroCli = this.value; refiltrar(); });
+  document.querySelectorAll('.abas-cli button').forEach(function(b){ b.onclick = function(){ estado.abaCli = b.dataset.aba; refiltrar(); }; });
   document.querySelectorAll('.lado .item[data-v]').forEach(function(b){ b.onclick = function(){ abrirVista(b.dataset.v); }; });
 
   // ---------- busca do topo: cliente, processo ou nº CNJ ----------
@@ -788,7 +795,9 @@
   function abrirVista(v){
     estado.vista = v; estado.cli = ''; estado.caso = ''; estado.pasta = ''; estado.busca = ''; SEL.clear(); estado.limite = POR_VEZ; estado.tipo = 'todos'; estado.junto = false; fecharPainel();
     pintarLateral();
-    if (v === 'lixeira') escutar(db.collection('arquivos').where('excluido', '==', true).limit(300));
+    // v477: a aba abre nas pastas dos clientes; os últimos enviados ficam em Recentes
+    if (v === 'pastas') { if (cancelarEscuta) cancelarEscuta(); cancelarEscuta = null; ARQS = []; carregandoCli = false; pintar(); $('principal').scrollTop = 0; }
+    else if (v === 'lixeira') escutar(db.collection('arquivos').where('excluido', '==', true).limit(300));
     else escutar(db.collection('arquivos').orderBy('enviadoEm', 'desc').limit(60), function(a){ return !a.excluido; });
   }
   function abrirCliente(id, caso, pasta){
@@ -907,7 +916,7 @@
     $('b-novo').disabled = estado.vista !== 'cliente';
     if (estado.vista === 'lixeira') return pintarLixeira(el);
     if (estado.vista === 'conteudo') {
-      el.innerHTML = '<div class="caminho"><button data-v="recentes">Clientes</button><span class="sep" aria-hidden="true">›</span><button class="atual">Dentro dos arquivos: “' + esc(estado.q) + '”</button></div>' +
+      el.innerHTML = '<div class="caminho"><button data-v="pastas">Pastas</button><span class="sep" aria-hidden="true">›</span><button class="atual">Dentro dos arquivos: “' + esc(estado.q) + '”</button></div>' +
         (carregandoCli ? '<div class="dica">Procurando dentro dos arquivos de todos os clientes…</div>'
           : ARQS.length ? '<p class="dica" style="padding:0 0 12px">' + plural(ARQS.length, 'arquivo tem', 'arquivos têm') + ' essas palavras no texto' + (ARQS.length >= 55 ? ' (mostrando os 60 mais relevantes; use mais palavras para afinar)' : '') + '.</p>' +
             ARQS.map(function(a){ return linhaResultado(a, TRECHOS[a.id] || '', true); }).join('')
@@ -915,6 +924,21 @@
       el.querySelectorAll('.caminho [data-v]').forEach(function(b){ b.onclick = function(){ abrirVista(b.dataset.v); }; });
       VISIVEIS = []; LISTA = ARQS.slice();
       return ligarResultados(el, ARQS);
+    }
+    if (estado.vista === 'pastas') {
+      const inicio = '<div class="caminho"><button class="atual">Pastas</button></div>';
+      VISIVEIS = []; LISTA = [];
+      if (!dadosProntos) { el.innerHTML = inicio + '<div class="dica">Carregando as pastas…</div>'; return; }
+      const filtrando = !!estado.filtroCli.trim(), todas = clientesDaLista().filter(function(c){ return filtrando || c.virt || !INDICE || nArqsCli(c.id); }), parte = todas.slice(0, estado.limite);
+      el.innerHTML = inicio + '<div class="ferramentas"><span class="info">' + esc(plural(todas.length, 'pasta', 'pastas') + (filtrando ? ' com esse nome' : '') + '. Clique numa para abrir.') + '</span></div>' +
+        (todas.length ? '<div class="grade-pastas">' + parte.map(function(c){
+          const n = nArqsCli(c.id);
+          return '<button class="pasta' + (INDICE && !n ? ' vazia' : '') + '" data-cli="' + esc(c.id) + '" title="' + esc(c.nome) + '">' + IC_PASTA + '<span class="tx"><b>' + esc(c.nome) + '</b><small>' + esc([c.cod, n ? plural(n, 'arquivo', 'arquivos') : ''].filter(Boolean).join(' · ')) + '</small></span></button>';
+        }).join('') + '</div>' + (todas.length > parte.length ? '<button class="btn sec mostrar-mais" id="b-mais">Mostrar mais ' + Math.min(POR_VEZ, todas.length - parte.length) + ' (de ' + (todas.length - parte.length) + ' restantes)</button>' : '')
+          : '<div class="vazio">' + (filtrando ? 'Nenhuma pasta com esse nome.' : 'Nenhum cliente com arquivos ainda.') + '</div>');
+      el.querySelectorAll('[data-cli]').forEach(function(b){ b.onclick = function(){ abrirCliente(b.dataset.cli); }; });
+      const mais = $('b-mais'); if (mais) mais.onclick = function(){ estado.limite += POR_VEZ; pintar(); };
+      return;
     }
     if (estado.vista === 'recentes') {
       el.innerHTML = '<div class="caminho"><button class="atual">Recentes</button></div>' + ferramentas('Os últimos arquivos enviados, de todos os clientes. Escolha um cliente à esquerda para ver as pastas dele.') +
@@ -927,7 +951,7 @@
     const partes = [{ rot: nomeCli(cli) || 'Cliente', caso: '', pasta: '' }];
     if (caso) partes.push({ rot: tituloCaso(caso), caso: caso, pasta: '' });
     if (pasta) pasta.split('/').forEach(function(s, i, todos){ partes.push({ rot: s, caso: caso, pasta: todos.slice(0, i + 1).join('/') }); });
-    let html = '<div class="caminho"><button data-v="recentes">Clientes</button>' + partes.map(function(p, i){
+    let html = '<div class="caminho"><button data-v="pastas">Pastas</button>' + partes.map(function(p, i){
       const atual = i === partes.length - 1;
       return '<span class="sep" aria-hidden="true">›</span><button class="' + (atual ? 'atual' : '') + '" data-ir-caso="' + esc(p.caso) + '" data-ir-pasta="' + esc(p.pasta) + '">' + esc(p.rot) + '</button>';
     }).join('') + '</div>';
@@ -1901,7 +1925,7 @@
       }
       pintarLateral();
       PRONTA = true;
-      if (PEDIDO) { abrirCliente(PEDIDO.cli, PEDIDO.caso); PEDIDO = null; } else abrirVista('recentes');
+      if (PEDIDO) { abrirCliente(PEDIDO.cli, PEDIDO.caso); PEDIDO = null; } else abrirVista('pastas');
       fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ TEXTO_LIGADO = !!s.textos; if (!s.ok) throw new Error(); })
         .catch(function(){ toast('O armazenamento (Cloudflare R2) não respondeu: enviar e abrir arquivos pode não funcionar.'); });
       carregarCadastros().then(function(){ pintarLateral(); pintar(); if (document.activeElement === $('busca-geral') || $('busca-geral').value.trim()) buscarGeral(); }).catch(function(e){

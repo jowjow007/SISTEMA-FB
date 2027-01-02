@@ -115,7 +115,7 @@ def x_condominios(pg): return ir(pg, 'condominios')
 def x_atendidos(pg): q = x_condominios(pg); q.evaluate("go('condominios')"); pg.wait_for_timeout(900); return q
 def x_sessoes(pg): return ir(pg, 'sessoes-julgamento')
 def x_sessao(pg): q = x_sessoes(pg); toca(q, '[data-recurso]'); return q
-def x_arquivos(pg): return ir(pg, 'arquivos', '', "document.querySelectorAll('.arq').length > 0")
+def x_arquivos(pg): return ir(pg, 'arquivos', '', "document.querySelectorAll('#lista-cli .cli').length > 0")
 def x_pasta(pg): q = x_arquivos(pg); F.esperar(q, "document.querySelector('[data-cli=cl0],[data-id=cl0],[data-c=cl0]')", 6000); q.evaluate("document.querySelector('[data-cli=cl0],[data-id=cl0],[data-c=cl0]').click()"); pg.wait_for_timeout(1200); return q
 def x_codigos(pg): q = ir(pg, 'codigos', '', "document.querySelectorAll('#grade .card').length > 0"); toca(q, '#grade .card .btn'); return q
 class Casca:   # telas da própria casca (Menu): mesmas conferências, sem quadro

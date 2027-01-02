@@ -781,6 +781,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js" integrity="sha384-qhzYx5B1KizZLjRTmJkBWYES6I+tL9Qz1J8BmFNo/18Ix+AtopUC1cuY3VW43Pe0" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
 <script src="../../firebase-config.js"></script>
+<script src="../../assets/saida-pessoa.js?v=1"></script>
 <script>
 (function(){
   "use strict";
@@ -1832,15 +1833,23 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     if (u.acesso === 'ativo' && u.uid !== meuUid) d.portal = saida > hojeISO() ? { estado: 'agendado' } : dcBloquear(lote, u);
     return d;
   }
+  // quem assume prazos, tarefas, processos etc. antes de tirar o acesso (assets/saida-pessoa.js). Saída futura: a pessoa trabalha até a data
+  function dcAssumir(u, saida, acao, nota){
+    if (!u || u.acesso !== 'ativo' || u.uid === meuUid || u.contaTeste || (saida && saida > hojeISO()) || window.FBSaida.EQUIPE.indexOf(u.role) < 0) return Promise.resolve(true);
+    return window.FBSaida.abrir({ db: db, eu: { uid: meuUid, email: (firebase.auth().currentUser || {}).email || '' }, uid: u.uid, nome: u.displayName || u.email || '', email: u.email || '', acao: acao || 'Lançar a saída', nota: nota });
+  }
   function dcReativar(lote, f){   // rescisão excluída: só devolve o acesso que ela mesma tirou
     const u = dcUsuario(f.uid); if (!u || u.acesso !== 'bloqueado' || !u.inativoRescisao) return;
     lote.update(db.collection('users').doc(u.uid), { acesso: 'ativo', inativoRescisao: firebase.firestore.FieldValue.delete() });
+    window.FBSaida.voltou(db, u.uid);
   }
   function dcAgendados(){
     dcFichas.forEach(function(f){
       const u = dcUsuario(f.uid);
       if (!f.portal || f.portal.estado !== 'agendado' || !f.saida || f.saida > hojeISO() || !u || u.acesso !== 'ativo' || u.uid === meuUid || dcInativando[f.id]) return;
-      dcInativando[f.id] = 1; dcInativar(f).catch(function(e){ console.warn('inativar na data:', e.message); });
+      // chegou a data: o acesso é tirado já (segurança) e, em seguida, pergunta quem assume; se fechar sem responder, o F&B-Jur continua cobrando
+      dcInativando[f.id] = 1; const v = Object.assign({}, u);
+      dcInativar(f).then(function(){ return dcAssumir(v, '', 'Concluir', 'A data de saída chegou e o acesso ao portal já foi tirado. Falta passar o que está em aberto.'); }).catch(function(e){ console.warn('inativar na data:', e.message); });
     });
   }
   function dcFichaBase(f){ return f.nova ? { tipo: 'rescisao', vinculo: f.vinculo, uid: f.uid, nome: f.nome, admissao: f.admissao, saida: f.saida, docs: [], criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: meuNome } : {}; }
@@ -1889,7 +1898,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     v.onclick = function(e){
       const b = e.target.closest('[data-canc]');
       if (e.target === v || (b && b.dataset.canc === 'fechar')) return dcFecharCancelar();
-      if (b) { b.disabled = true; dcInativar(f).catch(erro); }
+      if (b) { b.disabled = true; dcAssumir(dcUsuario(f.uid), '', 'Tirar o acesso').then(function(ok){ if (!ok) { b.disabled = false; return; } return dcInativar(f); }).catch(erro); }
     };
     v.onchange = function(e){
       const t = e.target, id = t.dataset.sist || t.value; if (!id) return;
@@ -2127,7 +2136,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
         lote.set(ref, d);
         lote.set(db.collection('pagamentosColaboradores').doc(fid), Object.assign({ tipo: 'rescisao', vinculo: tipo, uid: u.uid, nome: u.displayName || u.email || '', admissao: adm, saida: saida, docs: [], criadoEm: agora, criadoPor: meuNome }, dcSaida(lote, u, saida)));
       } else lote.update(ref, Object.assign(d, { alteradoEm: agora, alteradoPor: meuUid }));
-      lote.commit().then(function(){ dcFecharForm(); if (u) dcAbrirCancelar(fid); }).catch(function(e2){ b.disabled = false; err('Não foi possível salvar: ' + e2.message); });
+      dcAssumir(u, saida).then(function(ok){ if (!ok) { b.disabled = false; return; } return lote.commit().then(function(){ dcFecharForm(); if (u) dcAbrirCancelar(fid); }); }).catch(function(e2){ b.disabled = false; err('Não foi possível salvar: ' + e2.message); });
     });
     dcEl('dc-form-box').scrollIntoView({ block: 'nearest' });
   }
@@ -2179,12 +2188,13 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const nova = function(docs){ return Object.assign(d, { tipo: 'rescisao', vinculo: 'clt', uid: p ? p.uid : '', cpf: (p && p.cpf) || (dcLido && dcLido.cpf) || '', docs: docs, criadoEm: agora, criadoPor: meuNome }); };
     // ficha e TRCT na mesma gravação: ou entram os dois ou nenhum
     const lancar = function(lote, docs){ const u = p && dcUsuario(p.uid); lote.set(ref, Object.assign(nova(docs), dcSaida(lote, u, d.saida))); return lote.commit(); }, novaFicha = !dcEdita && !!p;
-    const grava = dcEdita ? ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuNome })) : !a ? Promise.resolve().then(function(){ return lancar(db.batch(), []); })
+    const grava = dcAssumir(!dcEdita && p ? dcUsuario(p.uid) : null, d.saida).then(function(ok){ if (!ok) throw { desistiu: true };
+      return dcEdita ? ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuNome })) : !a ? Promise.resolve().then(function(){ return lancar(db.batch(), []); })
       : lerArquivoBase64(a).then(function(b64){
           if (!b64) throw new Error('o arquivo está vazio');
           const lote = db.batch(); return lancar(lote, [dcPorNoLote(lote, a, b64, 'trct', ref.id)]);
-        });
-    grava.then(function(){ dcFecharForm(); if (novaFicha) dcAbrirCancelar(ref.id); }).catch(function(e){ b.disabled = false; err('Não foi possível salvar: ' + e.message); });
+        }); });
+    grava.then(function(){ dcFecharForm(); if (novaFicha) dcAbrirCancelar(ref.id); }).catch(function(e){ b.disabled = false; if (!e.desistiu) err('Não foi possível salvar: ' + e.message); });
   }
   function dcPintar(){
     const el = dcEl('dc-lista'); if (!el || dcPronto !== 3) return;

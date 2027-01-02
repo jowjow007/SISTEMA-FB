@@ -37,7 +37,7 @@ def main():
     for k in U: F.gravar(f'perfis/{U[k]}', {'displayName': k})
     F.subir_site()
     with sync_playwright() as p:
-        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1360, 'height': 950}, service_workers='block')
+        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1360, 'height': 950}, service_workers='block'); ctx.add_init_script("setInterval(()=>{const b=document.querySelector('dialog.fbs .fbs-ok');if(b&&!b.disabled)b.click()},150)")   # v477: ninguém tem nada em aberto aqui; segue a tela "quem assume" (testada em saida_usuarios)
         F.entrar(ctx, 'chefe@exemplo.test').close(); pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append(str(e)))
         pg.on('dialog', lambda d: (prompts.append(d.type + ': ' + d.message), d.accept()))
         pg.goto(F.BASE + '/novo/tools/gestao/index.html'); pg.wait_for_function("window.fbNav && window.fbNav.disponivel('rescisao') === true", timeout=25000); pg.evaluate("window.fbNav.abrir('rescisao')")

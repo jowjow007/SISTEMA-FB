@@ -40,7 +40,7 @@ def main():
     trct = b'%PDF-1.4\n' + os.urandom(1_300_000); comp = b'%PDF-1.4\ncomprovante ficticio\n%%EOF'
     srv = F.subir_site()
     with sync_playwright() as p:
-        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1360, 'height': 950}, accept_downloads=True)
+        b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1360, 'height': 950}, accept_downloads=True); ctx.add_init_script("setInterval(()=>{const b=document.querySelector('dialog.fbs .fbs-ok');if(b&&!b.disabled)b.click()},150)")   # v477: ninguém tem nada em aberto aqui; segue a tela "quem assume" (testada em saida_usuarios)
         F.entrar(ctx, 'chefe@exemplo.test').close()
         pg = ctx.new_page(); pg.on('dialog', F.aceitar); pg.on('pageerror', lambda e: erros.append(str(e)))
         pg.goto(F.BASE + '/novo/tools/gestao/index.html')

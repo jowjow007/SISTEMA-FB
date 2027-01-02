@@ -53,7 +53,7 @@ def main():
         if 'agenda-teste' not in (u.get('tabs') or []): print('  aviso: abas', u.get('tabs'))
         b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR); ctx = F.novo_contexto(b)
         pg = F.entrar(ctx, 'admin@exemplo.test'); F.esperar(pg, "document.getElementById('app-screen').style.display === 'flex'", 30000)
-        pg.on('pageerror', lambda e: erros.append(str(e)))
+        pg.on('pageerror', lambda e: erros.append(str(e) + ' ' + str(getattr(e, 'stack', ''))[:700]))
         pg.evaluate("localStorage.setItem('fb-portal-theme','light')"); pg.set_viewport_size({'width': 1440, 'height': 860})
         pg.goto(F.BASE + '/novo/index.html'); F.esperar(pg, "document.getElementById('app-screen').style.display === 'flex'", 30000); pg.wait_for_timeout(2500)
         for f in (lambda: F.dar_ciencia(pg), lambda: F.fechar_lembrete_diretoria(pg, 3000)):
@@ -95,4 +95,4 @@ def main():
         pg.set_viewport_size({'width': 1440, 'height': 860}); pg.click('#rt-tema')
         b.close()
     ok('sem erro de script', not erros, erros[:6]); print('TUDO CERTO' if not falhas else 'FALHAS: ' + ', '.join(falhas), flush=True); os._exit(1 if falhas else 0)
-main()
+if __name__ == "__main__": main()

@@ -1453,3 +1453,23 @@ Mostra os códigos de 6 dígitos dos sistemas sem o celular do escritório. As c
 - v434 (/novo/ › Organizar › 7): advogado do escritório (pessoa que aparece como "contrária" de 4+ clientes), o próprio cliente e a administradora (BR Condos) deixam de valer como parte contrária; passa para o próximo nome do campo. Nº CNJ digitado sem o "8." no nome da pasta também é conferido. Menos de 10 sinais e menos de 15% dos arquivos = conferir.
 - v437 (/novo/ › Organizar › 7): botão "Abrir lista conferida" lê um CSV local (`Cliente;Pasta;Arquivos;Processo`) e monta só as pastas dele, já marcadas, sem precisar procurar. Cada linha só vale se o cliente, o processo e a quantidade de arquivos soltos baterem; o resto é pulado e listado no registro. Sem regra nova.
 - v443 (/novo/ › Organizar › 7): na lista conferida, "Processo" pode ser só o nº CNJ, e a 5ª coluna opcional "Sai de" (Prc-/Cas-) tira a pasta do processo errado e põe no certo. Sem regra nova.
+
+## 20. Agenda do escritório sempre ligada (`novo/tools/agenda/`, rota `/agenda` do Worker `portal-fb-push`)
+
+A agenda comum do escritório no Google aparece na Agenda do portal para quem tem acesso a ela, sem ninguém entrar no Google.
+O Worker usa a conta de serviço que já manda as notificações do Chat; ela só alcança a agenda que for compartilhada com ela.
+A agenda particular de cada pessoa continua opcional ("Conectar também a minha agenda").
+
+1. Google Cloud, projeto `sistema-fb-4cce5` › APIs e serviços › Biblioteca › **Google Calendar API** › Ativar.
+2. Cloudflare › Worker `portal-fb-push` › Edit code › colar [`scripts/push-worker/worker.js`](scripts/push-worker/worker.js) › Deploy.
+3. Google Agenda › agenda do escritório › Configurações › **Integrar agenda** › copiar o **ID da agenda**; no Worker,
+   Settings › Variables and Secrets › `AGENDA_ESCRITORIO_ID` (Text) = esse ID › Deploy.
+4. No portal, Agenda › botão do Google: o administrador vê o que falta e o botão **Copiar o e-mail do robô**.
+5. Google Agenda › a mesma agenda › **Compartilhar com pessoas específicas** › colar o e-mail › **Fazer alterações nos eventos**.
+   Se essa opção não aparecer: admin.google.com › Apps › Google Workspace › Agenda › Configurações de compartilhamento ›
+   opções externas para agendas secundárias › permitir que pessoas de fora alterem.
+6. No portal, **Conferir de novo**.
+
+Limites: a conta de serviço não manda convite por e-mail nem cria Google Meet (nessa agenda o link é de uma sala Jitsi).
+Eventos particulares aparecem para a equipe como "Compromisso reservado". Evento criado direto no Google só o administrador exclui.
+Testes: `node tests/worker-push/agenda.test.mjs` e `tests/funcional/agenda_escritorio.py`.

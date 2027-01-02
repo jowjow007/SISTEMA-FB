@@ -1250,9 +1250,9 @@
 <link rel="stylesheet" href="assets/usuarios-cartoes.css?v=3">
 <link rel="stylesheet" href="assets/celular/cores.css?v=2">
 <link rel="stylesheet" href="assets/celular/celular.css?v=2">
-<script src="assets/celular/telas.js?v=2"></script><script src="assets/celular/telas2.js?v=2"></script>
-<script src="assets/celular/celular.js?v=3"></script>
-<link rel="stylesheet" href="assets/relevo/relevo.css?v=2" media="(min-width:861px)">
+<script src="assets/celular/telas.js?v=2"></script><script src="assets/celular/telas2.js?v=3"></script>
+<script src="assets/celular/celular.js?v=4"></script>
+<link rel="stylesheet" href="assets/relevo/relevo.css?v=3" media="(min-width:861px)">
 </head>
 <body>
 
@@ -1514,7 +1514,7 @@
       <div class="user-menu-dropdown" id="user-menu-dropdown"></div>
     </div>
     <div class="logout-wrap">
-      <span class="version-tag">v477</span>
+      <span class="version-tag">v478</span>
     </div>
   </div>
   <div id="body-wrap">
@@ -2005,6 +2005,7 @@
 <script src="comunicados.js"></script>
 <script src="chamadas.js"></script>
 <script src="contrato-associacao.js"></script>
+<script src="assets/saida-pessoa.js?v=1"></script>
 <script>
 (function(){
   "use strict";
@@ -6841,15 +6842,25 @@
     if (!confirm('Aprovar o acesso deste usuário ao portal?\nDepois, libere as abas em "Editar abas".')) return;
     db.collection('users').doc(uid).update({ acesso: 'ativo', acessoAprovadoPor: currentProfile.uid,
       acessoAprovadoEm: firebase.firestore.FieldValue.serverTimestamp() })
+      .then(function(){ return u.acesso === 'bloqueado' ? window.FBSaida.voltou(db, uid) : null; })
       .catch(function(err){ alert('Não foi possível aprovar: ' + err.message); });
   };
   window.__revokeUser = function(uid){
     if (uid === currentProfile.uid) { alert('Você não pode revogar o próprio acesso.'); return; }
-    if (!confirm('Revogar o acesso deste usuário? Ele perde o acesso aos dados na hora, mesmo com o portal aberto.\n(A conta de login continua existindo — para excluí-la de vez, use "Excluir".)')) return;
-    db.collection('users').doc(uid).update({ tabs: [], acesso: 'bloqueado', acessoRevogadoPor: currentProfile.uid,
-      acessoRevogadoEm: firebase.firestore.FieldValue.serverTimestamp() })
+    const u = ucUsuario(uid) || {};
+    // equipe: antes de tirar o acesso, diz quem assume prazos, tarefas, processos etc. (assets/saida-pessoa.js)
+    const antes = ehContaCliente(u.role) || u.contaTeste || u.acesso !== 'ativo'
+      ? Promise.resolve(confirm('Revogar o acesso deste usuário? Ele perde o acesso aos dados na hora, mesmo com o portal aberto.\n(A conta de login continua existindo — para excluí-la de vez, use "Excluir".)'))
+      : quemAssume(uid, 'Revogar o acesso', 'Ao terminar, a pessoa perde o acesso na hora, mesmo com o portal aberto. A conta de login continua existindo.');
+    antes.then(function(seguir){ if (!seguir) return;
+      return db.collection('users').doc(uid).update({ tabs: [], acesso: 'bloqueado', acessoRevogadoPor: currentProfile.uid,
+        acessoRevogadoEm: firebase.firestore.FieldValue.serverTimestamp() }); })
       .catch(function(err){ alert('Não foi possível revogar: ' + err.message); });
   };
+  function quemAssume(uid, acao, nota){
+    const u = ucUsuario(uid) || {};
+    return window.FBSaida.abrir({ db: db, eu: { uid: currentProfile.uid, email: (auth.currentUser || {}).email || '' }, uid: uid, nome: u.displayName || u.email || '', email: u.email || '', acao: acao, nota: nota });
+  }
   // Antes de apagar o cadastro: marca a UID como revogada, para uma sessão ainda aberta não recriar o próprio
   // cadastro pelo autocadastro. Melhor esforço: antes das regras novas publicadas, a coleção é recusada.
   function marcarAcessoRevogado(uid, nome){
@@ -6893,7 +6904,9 @@
       alert('Você não pode excluir a si mesmo.');
       return;
     }
-    registrarDesligamento(uid).then(function(seguir){ if (seguir) excluirUsuarioDeVez(btn, uid, nome); }).catch(function(err){ alert('Não foi possível excluir: ' + err.message); });
+    const u = ucUsuario(uid) || {};
+    registrarDesligamento(uid).then(function(seguir){ return !seguir ? false : ehContaCliente(u.role) || u.contaTeste ? true : quemAssume(uid, 'Continuar com a exclusão', 'A conta só é excluída depois que tudo passar para outra pessoa.'); })
+      .then(function(seguir){ if (seguir) excluirUsuarioDeVez(btn, uid, nome); }).catch(function(err){ alert('Não foi possível excluir: ' + err.message); });
   };
   function excluirUsuarioDeVez(btn, uid, nome){
 
@@ -7310,9 +7323,9 @@
 })();
 </script>
 <script src="assets/glass/icones.js?v=8"></script>
-<script src="assets/glass/glass.js?v=14"></script>
+<script src="assets/glass/glass.js?v=15"></script>
 <script src="assets/glass/abas.js?v=4"></script>
-<script src="assets/glass/ponte.js?v=20"></script>
+<script src="assets/glass/ponte.js?v=21"></script>
 <script src="assets/recorte-foto.js?v=3"></script>
 <script src="assets/radar.js?v=1"></script>
 <script src="assets/valor-hora.js?v=1"></script>
@@ -7320,8 +7333,8 @@
 <script src="assets/site-escritorio.js?v=2"></script>
 <script src="assets/site-numeros.js?v=1"></script>
 <script src="assets/tribunais.js?v=1"></script>
-<script src="assets/layout-visao-geral.js?v=20"></script>
-<script src="assets/layout-menu.js?v=33"></script>
+<script src="assets/layout-visao-geral.js?v=21"></script>
+<script src="assets/layout-menu.js?v=34"></script>
 <script src="assets/proto/proto.js?v=6"></script>
 <script src="assets/rapido.js?v=2"></script>
 <script src="assets/proto/detalhes.js?v=3"></script>

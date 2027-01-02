@@ -41,7 +41,7 @@ def p3(pg):
     N.toca(q, '#mfb-condo'); t('sessões: trocar de condomínio', len(folha(pg)) > 1, folha(pg)); pg.evaluate("document.querySelector('#mfb-avisos').classList.remove('on')"); N.toca(q, '[data-recurso]'); pil(q, 'Provas'); t('sessões: passo Provas', q.evaluate("document.querySelector('#mfb-pil-p [aria-pressed=true]').textContent") == 'Provas'); acao(pg, 'Mais'); t('recurso: ⋮', len(folha(pg)) > 1, folha(pg)); pg.evaluate("document.querySelector('#mfb-avisos').classList.remove('on')"); volta(pg); t('sessões: volta à lista', topo(pg) == 'Sessões de julgamento', topo(pg))
 
 def p4(pg):
-    q = N.x_arquivos(pg); q.click('#busca-geral'); q.type('#busca-geral', 'exemplo b'); pg.wait_for_timeout(900); t('arquivos: a busca sugere a pasta', q.evaluate("(() => { const s = document.getElementById('sugest'), r = s.getBoundingClientRect(); return r.height > 30 && r.left >= 8 && r.right <= innerWidth && /Exemplo B/.test(s.textContent) })()")); N.foto(pg, 'a-busca'); q.fill('#busca-geral', ''); pg.wait_for_timeout(500); N.toca(q, '.mfb-mais'); t('arquivos: Ver todos', q.evaluate("document.documentElement.classList.contains('mfb-todos')") or q.evaluate("document.querySelectorAll('.arq').length <= 3")); pil(q, 'Condomínios'); pil(q, 'Todos')
+    q = N.x_arquivos(pg); q.click('#busca-geral'); q.type('#busca-geral', 'exemplo b'); pg.wait_for_timeout(900); t('arquivos: a busca sugere a pasta', q.evaluate("(() => { const s = document.getElementById('sugest'), r = s.getBoundingClientRect(); return r.height > 30 && r.left >= 8 && r.right <= innerWidth && /Exemplo B/.test(s.textContent) })()")); N.foto(pg, 'a-busca'); q.fill('#busca-geral', ''); pg.wait_for_timeout(500); t('arquivos: abre nas pastas, sem os recentes', topo(pg) == 'Arquivos' and q.evaluate("document.getElementById('principal').offsetHeight === 0 && document.querySelector('#lista-cli .cli').offsetHeight > 20")); N.foto(pg, 'a-pastas'); pil(q, 'Recentes'); pg.wait_for_timeout(900); t('arquivos: Recentes a um toque', topo(pg) == 'Recentes' and q.evaluate("[...document.querySelectorAll('.arq')].filter(a => a.offsetHeight > 20).length > 0"), topo(pg)); N.foto(pg, 'a-recentes'); volta(pg); t('arquivos: voltar às pastas', topo(pg) == 'Arquivos', topo(pg)); pil(q, 'Condomínios'); pil(q, 'Todos')
     N.toca(q, '#lista-cli .cli', 1500); t('arquivos: abre a pasta do cliente', topo(pg).startswith('Cliente'), topo(pg)); N.toca(q, '#principal .pasta', 900); t('arquivos: abre a subpasta', topo(pg) == 'Documentos', topo(pg)); volta(pg); t('arquivos: voltar sobe um nível', topo(pg).startswith('Cliente'), topo(pg)); acao(pg, 'Mais'); t('arquivos: ⋮ com filtros e links', any('filtros' in x for x in folha(pg)) and any('Links' in x for x in folha(pg)), folha(pg)); opcao(pg, 'filtros'); t('arquivos: filtros aparecem', q.evaluate("document.querySelector('#principal .filtros').offsetHeight > 20")); volta(pg); t('arquivos: volta ao início', topo(pg) == 'Arquivos', topo(pg))
     acao(pg, 'Novo'); t('arquivos: + pergunta a pasta', len(folha(pg)) > 2, folha(pg)); pg.evaluate("document.querySelector('#mfb-avisos').classList.remove('on')")
     q = N.x_codigos(pg); t('códigos: anel com os segundos', q.evaluate("/^\\d+$/.test(document.querySelector('.mfb-ver .mfb-aro b').textContent)")); pil(q, 'Registro'); t('códigos: aba Registro', q.evaluate("!document.getElementById('p-registro').hidden")); pil(q, 'Códigos')
@@ -51,7 +51,11 @@ def p4(pg):
 if __name__ == '__main__':
     parte = os.environ.get('PARTE')
     if not parte:
-        N.dados(N.NF.preparar()); ps = [subprocess.Popen([sys.executable, os.path.abspath(__file__)], env=dict(os.environ, PARTE=str(i), SITE_PORTA=str(int(os.environ.get('SITE_PORTA', '8766')) + i))) for i in (1, 2, 3, 4)]
+        N.dados(N.NF.preparar()); ps = []
+        for par in ((1, 2), (3, 4)):   # duas por vez: quatro juntas derrubavam o login do servidor de teste
+            ps += [subprocess.Popen([sys.executable, os.path.abspath(__file__)], env=dict(os.environ, PARTE=str(i), SITE_PORTA=str(int(os.environ.get('SITE_PORTA', '8766')) + i))) for i in par]
+            [x.wait() for x in ps]
+        pass
         sys.exit(max(p.wait() for p in ps))
     F.subir_site()
     with sync_playwright() as p:

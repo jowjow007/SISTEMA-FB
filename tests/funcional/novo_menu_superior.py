@@ -9,10 +9,10 @@ F = carregar('func', 'funcional.py'); NF = carregar('nf', 'novo_fotos.py')
 from playwright.sync_api import sync_playwright
 FOTOS = os.environ.get('FOTOS', ''); SO = [x for x in os.environ.get('SO', '').split(',') if x]
 LER = """()=>{const v=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
- const t=s=>[...document.querySelectorAll(s)].filter(v).map(b=>(b.innerText||b.getAttribute('aria-label')||'').trim()+(b.classList.contains('active')?'*':''));
+ const t=s=>[...document.querySelectorAll(s)].filter(v).map(b=>(b.textContent||b.getAttribute('aria-label')||'').trim()+(b.classList.contains('active')?'*':''));
  return {tit:(document.getElementById('gl-cab-tit')||{}).textContent,l1:t('#gl-cab-ext [role=tab]'),l2:t('#gl-cab-ext2 [role=tab]')}}"""
 DENTRO = """()=>{const v=e=>{if(!e.getClientRects().length)return false;for(let n=e;n&&n.nodeType===1;n=n.parentElement){if(n.classList.contains('gl-na-casca'))return false}return getComputedStyle(e).visibility!=='hidden'};
- const r=[];document.querySelectorAll('nav,[role=tablist],[class*=tab],[class*=subnav],[class*=segmented],[class*=abas]').forEach(c=>{const b=[...c.children].filter(x=>(x.tagName==='BUTTON'||x.tagName==='A'||/tab/.test(x.className))&&v(x));if(b.length>=2)r.push((c.id||c.className)+': '+b.map(x=>x.innerText.trim().slice(0,26)).join(' | '))});return [...new Set(r)].slice(0,6)}"""
+ const r=[];document.querySelectorAll('nav,[role=tablist],[class*=tab],[class*=subnav],[class*=segmented],[class*=abas]').forEach(c=>{const b=[...c.children].filter(x=>(x.tagName==='BUTTON'||x.tagName==='A'||/tab/.test(x.className))&&v(x));if(b.length>=2)r.push((c.id||c.className)+': '+b.map(x=>x.textContent.trim().slice(0,26)).join(' | '))});return [...new Set(r)].slice(0,6)}"""
 def abrir_portal(p):
     U = NF.preparar()
     b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR); ctx = F.novo_contexto(b)
@@ -58,7 +58,7 @@ def ate(pg, cond, ms=20000):
     try: pg.wait_for_function('()=>{const L=(' + LER + ')();return ' + cond + '}', timeout=ms); return True
     except Exception: return False
 def clicar(pg, nome, linha=''):
-    pg.evaluate("([n,l])=>{const b=[...document.querySelectorAll('#gl-cab-ext'+l+' [role=tab]')].find(x=>x.innerText.trim()===n);b.click()}", [nome, linha])
+    pg.evaluate("([n,l])=>{const b=[...document.querySelectorAll('#gl-cab-ext'+l+' [role=tab]')].find(x=>x.textContent.trim()===n);b.click()}", [nome, linha])
 def lateral(pg, pasta, d=''):   # clica no item da lateral, como a pessoa faz (espera a ferramenta liberar o item)
     if d: js = "[...document.querySelectorAll('#vg-menu .vg-promo[data-vg-pasta=\"%s\"][data-vg-dest=\"%s\"]')].find(b=>b.style.display!=='none')" % (pasta, d)
     else: js = "(()=>{const t=window.__fbPortal.abas().find(x=>(x.url||'').indexOf('tools/%s/')>=0);return document.querySelector('#vg-menu .tab-btn[data-tab-id=\"'+t.id+'\"]:not(.vg-oculto)')})()" % pasta
@@ -76,10 +76,10 @@ def testar(pg):
     caso('item próprio da lateral (Todos os processos) continua indo para o lugar dele', ate(pg, "L.l1.includes('Processos e casos*')"), pg.evaluate(LER))
     # Condomínios: só o que está no grupo da lateral (Relatórios mora em outro lugar)
     recarregar(pg); lateral(pg, 'condominios', 'consultar'); SEC = ['Condomínios', 'Notificações', 'Sessões', 'Procedimentos']
-    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=2"); r = pg.evaluate(LER)
-    caso('Condomínios mostra as páginas do grupo no topo e as abas embaixo', ok and limpo(r['l1']) == SEC, r); foto(pg, '2_condominios')
+    ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length===0"); r = pg.evaluate(LER)
+    caso('Condomínios mostra as páginas do grupo no topo, sem linha de baixo (a calculadora foi para Calculadoras)', ok and limpo(r['l1']) == SEC, r); foto(pg, '2_condominios')
     TIT = {'Condomínios': 'Condomínios Atendidos', 'Sessões': 'Sessões de Julgamento', 'Procedimentos': 'Procedimentos do Setor'}
-    for nome, l2 in (('Notificações', 4), ('Sessões', -1), ('Procedimentos', 6), ('Condomínios', 2)):
+    for nome, l2 in (('Notificações', 4), ('Sessões', -1), ('Procedimentos', 6), ('Condomínios', 0)):
         clicar(pg, nome); ok = ate(pg, "L.l1.length===4&&L.tit===%r&&L.l1.includes(%r)&&(%d<0||L.l2.length===%d)" % (TIT.get(nome, nome), nome + '*', l2, l2)); r = pg.evaluate(LER)
         caso('Condomínios › ' + nome, ok, r); foto(pg, '2_cond_' + nome[:6])
     clicar(pg, 'Notificações'); ate(pg, "L.l2.length===4"); clicar(pg, 'Notificações prontas', '2')
@@ -112,7 +112,7 @@ def testar3(pg):
     pg.evaluate("()=>{document.querySelectorAll('iframe').forEach(f=>f.remove());return firebase.firestore().disableNetwork()}")   # o menu já está montado
     lateral(pg, 'financeiro'); print('   abriu', flush=True)
     F.esperar(pg, dentro("!!d.querySelector('#empresa,#ptabs button')"), 25000)
-    print('   quadro:', pg.evaluate(dentro("d.body.innerText.slice(0,160)")), flush=True)
+    print('   quadro:', pg.evaluate(dentro("d.body.textContent.slice(0,160)")), flush=True)
     pg.evaluate(dentro("d.getElementById('empresa')&&(d.getElementById('empresa').value='Empresa Fictícia',d.getElementById('f').requestSubmit(),1)"))
     ok = ate(pg, "L.l1.length===4&&L.l1[0].endsWith('*')&&L.l2.length>=3", 25000); r = pg.evaluate(LER); foto(pg, '8_financeiro'); caso('Financeiro (de verdade): páginas do grupo em cima e as áreas dele embaixo', ok, r)
     if ok:

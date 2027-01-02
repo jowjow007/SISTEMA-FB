@@ -12,7 +12,7 @@
   var T = function (rot, extra) { return Object.assign({ rot: rot, txt: rot }, extra || {}); };
   var CADASTRO = [
     { re: /tools\/condominios/, itens: [
-      S('Consultar Clientes', '[data-s="condominios"]', { filhos: [S('Clientes', '[data-condoview="grid"]'), S('Calculadoras', '[data-condoview="calc"]')] }),
+      S('Consultar Clientes', '[data-s="condominios"]', {}),
       S('Comece por Aqui', '[data-s="comece"]'), S('POPs', '[data-s="pops"]'), S('ASTREA', '[data-s="astrea"]'), S('BRCondos', '[data-s="brcondos"]'),
       S('AlmahCondos', '[data-s="almahcondos"]'), S('Padrão de Notificações', '[data-s="notificacoes"]'),
       S('Gerar Notificação', '[data-s="gerar-notificacao"]', { filhos: [S('Compor notificação', '[data-gerarview="compor"]'), S('Notificações prontas', '[data-gerarview="aprovacao"]')] }),

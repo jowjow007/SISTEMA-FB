@@ -15,7 +15,7 @@
   // ícone Lucide de cada ferramenta (pasta) ou item promovido (pasta|destino) — PROMPT seção 3
   var ICONE = {
     'minhas-anotacoes': 'notebook-pen', 'chat': 'messages-square', 'gmail': 'mail', 'conferencia-emails': 'mail-check', 'fb-sac': 'message-square-text',
-    'agenda-teste': 'calendar-clock', 'matriz-demandas': 'git-branch', 'peticoes': 'file-pen-line', 'documentos': 'files', 'contratos': 'file-signature',
+    'agenda-teste': 'scale', 'matriz-demandas': 'git-branch', 'peticoes': 'file-pen-line', 'documentos': 'files', 'contratos': 'handshake',
     'calculadoras': 'calculator', 'assistente-ia': 'sparkles', 'sistemas': 'external-link',
     'condominios|consultar': 'contact-round', 'condominios|notificacao': 'file-warning', 'condominios|sessoes': 'gavel',
     'condominios|relatorios': 'chart-no-axes-combined', 'condominios|procedimentos': 'workflow',
@@ -32,10 +32,11 @@
   };
   // aba ou área sem ícone cadastrado (ex.: criada em Administração › Abas ou no Organizar menu): escolhe pelo nome
   var ICONE_NOME = [
+    [/f\s*&?\s*b[\s-]*jur|controle juridico/, 'scale'],   // F&B-Jur: balança do Direito (02/01/2027)
     [/valida/, 'badge-check'], [/assinatura|assinar|zapsign/, 'signature'], [/tarefa|pendenc|to-?do/, 'list-todo'], [/publica|diario|djen/, 'scroll-text'],
     [/codigo|authenticator|autentica|2fa|token/, 'rectangle-ellipsis'], [/agenda|calend|prazo/, 'calendar'], [/arquivo|pasta|drive/, 'folder-open'],
     [/processo|caso/, 'briefcase-business'], [/cliente|contato/, 'users'], [/relatorio|indicador|numero|estatist/, 'chart-column'],
-    [/financ|cobran|boleto|pagament|honorar/, 'hand-coins'], [/contrato|propost/, 'file-signature'], [/peti|peca|formatad|redac/, 'file-pen-line'],
+    [/financ|cobran|boleto|pagament|honorar/, 'hand-coins'], [/contrato|propost/, 'handshake'], [/peti|peca|formatad|redac/, 'file-pen-line'],
     [/chat|mensag|recado/, 'messages-square'], [/whats|sac|atendiment/, 'message-square-text'], [/e-?mail|gmail|correio/, 'mail'],
     [/anota|nota/, 'notebook-pen'], [/treina|curso|aula|aprend|academia/, 'graduation-cap'], [/video/, 'video'], [/noticia|informativo/, 'newspaper'],
     [/senha|chave|acesso/, 'key-round'], [/compra/, 'shopping-cart'], [/patrimon|estoque/, 'package'], [/holerite|salario|folha/, 'receipt-text'],
@@ -62,10 +63,10 @@
     'peticoes': 'Petições, pareceres e notificações formatados no padrão do escritório. Preencha os campos, veja o preview em A4 e exporte para o Google Docs ou em PDF.',
     'documentos': 'Modelos do escritório, preenchidos e gerados no timbrado.',
     'contratos': 'Contratos e propostas de honorários para pessoa física, jurídica e condomínio.',
-    'calculadoras': 'Parcelas, juros, débitos em atraso e conversão de taxas.',
+    'calculadoras': 'Parcelas, juros, débitos em atraso e conversão de taxas, pauta de assembleia e datas.',
     'assistente-ia': 'Assistente de inteligência artificial para o dia a dia (não acessa dados internos).',
     'sistemas': 'Atalhos para os sistemas externos usados pelo escritório.',
-    'condominios|consultar': 'Cadastro dos condomínios clientes e as calculadoras do setor.',
+    'condominios|consultar': 'Cadastro dos condomínios clientes.',
     'condominios|notificacao': '',   // cada aba (Compor, Prontas, Padrão, Nomenclatura) tem a própria descrição
     'condominios|sessoes': 'Recursos de multa para síndico e conselho: sessões, ementário e conselheiros.',
     'condominios|relatorios': 'Relatórios dos condomínios atendidos pelo setor.',

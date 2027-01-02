@@ -17,7 +17,14 @@
 // quem está logado no portal com cadastro ativo da equipe (o Worker lê users/{uid} com o login da própria pessoa).
 // Sem as variáveis abaixo, responde lista vazia e o portal liga só com conexão direta.
 //
+// Rota /agenda (agenda do escritório sempre ligada): lê e grava em UMA agenda do Google, a comum do escritório, com a conta
+// de serviço. O dono compartilha essa agenda com o e-mail da conta de serviço ("Fazer alterações nos eventos"); nenhuma
+// outra agenda fica ao alcance. Só para a equipe ativa com acesso à Agenda do portal (o Worker lê agTeste_config com o login
+// da própria pessoa: as regras do portal decidem). Evento criado pelo portal: altera ou exclui quem pode editar o item;
+// evento criado direto no Google: só o administrador exclui. A chave e o token do Google nunca vão para o navegador.
+//
 // Variáveis (Settings > Variables and Secrets):
+//   AGENDA_ESCRITORIO_ID   (variável normal) "ID da agenda" do escritório (termina em @group.calendar.google.com)
 //   GOOGLE_SA_EMAIL        (Secret) "client_email" do JSON da conta de serviço
 //   GOOGLE_SA_PRIVATE_KEY  (Secret) "private_key" do mesmo JSON (com BEGIN/END PRIVATE KEY)
 //   FIREBASE_PROJECT_ID    (variável normal, opcional) padrão: sistema-fb-4cce5
@@ -63,14 +70,17 @@ async function importarChavePrivada(pem) {
 }
 
 // ---------- token da conta de serviço (guardado ~50 min por instância) ----------
-let tokenSA = null, tokenSAExpira = 0;
-async function tokenContaServico(env) {
-  if (tokenSA && Date.now() < tokenSAExpira) return tokenSA;
+const ESCOPO_PUSH = 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore';
+const ESCOPO_AGENDA = 'https://www.googleapis.com/auth/calendar.events';
+const tokensSA = {};   // um por escopo: o da agenda não lê o banco, o do banco não mexe na agenda
+async function tokenContaServico(env, escopo = ESCOPO_PUSH) {
+  const guardado = tokensSA[escopo];
+  if (guardado && Date.now() < guardado.expira) return guardado.token;
   const enc = new TextEncoder(), agora = Math.floor(Date.now() / 1000);
   const cab = b64url(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
   const corpo = b64url(enc.encode(JSON.stringify({
     iss: env.GOOGLE_SA_EMAIL,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
+    scope: escopo,
     aud: 'https://oauth2.googleapis.com/token', iat: agora, exp: agora + 3600
   })));
   const chave = await importarChavePrivada(env.GOOGLE_SA_PRIVATE_KEY);
@@ -81,8 +91,8 @@ async function tokenContaServico(env) {
   });
   const d = await r.json();
   if (!r.ok) throw new Error('Conta de serviço: ' + (d.error_description || d.error || r.status));
-  tokenSA = d.access_token; tokenSAExpira = Date.now() + 50 * 60 * 1000;
-  return tokenSA;
+  tokensSA[escopo] = { token: d.access_token, expira: Date.now() + 50 * 60 * 1000 };
+  return d.access_token;
 }
 
 // ---------- ID token do Firebase (quem está enviando) ----------
@@ -161,6 +171,83 @@ async function turn(env, projeto, uid, idToken, origin) {
   return json({ iceServers: lista, ttl }, 200, origin);
 }
 
+// ---------- agenda do escritório no Google ----------
+const DIA_RE = /^\d{4}-\d{2}-\d{2}$/, HORA_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/;
+function eventoLimpo(e) {
+  // só os campos que o portal usa; sem convidados, sem Meet (a conta de serviço não pode convidar ninguém)
+  const q = (x) => x && DIA_RE.test(x.date || '') ? { date: x.date } : x && HORA_RE.test(x.dateTime || '') ? { dateTime: x.dateTime, timeZone: 'America/Sao_Paulo' } : null;
+  const ini = q(e && e.start), fim = q(e && e.end), fbId = String((e && e.fbId) || '');
+  const titulo = String((e && e.summary) || '').trim().slice(0, 500);
+  if (!ini || !fim || !titulo || !/^[\w-]{1,200}$/.test(fbId)) return null;
+  // null apaga o outro formato quando o evento passa de dia inteiro para horário (e vice-versa)
+  const par = (x) => x.date ? { date: x.date, dateTime: null, timeZone: null } : { dateTime: x.dateTime, timeZone: x.timeZone, date: null };
+  return { summary: titulo, description: String(e.description || '').slice(0, 8000), location: String(e.location || '').slice(0, 1000), start: par(ini), end: par(fim), extendedProperties: { private: { fbId } } };
+}
+function semNulos(ev) { return JSON.parse(JSON.stringify(ev, (k, v) => v === null ? undefined : v)); }
+async function gcal(env, met, caminho, corpo) {
+  const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(env.AGENDA_ESCRITORIO_ID) + '/events' + caminho, {
+    method: met, headers: Object.assign({ Authorization: 'Bearer ' + await tokenContaServico(env, ESCOPO_AGENDA) }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined
+  });
+  const d = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (r.ok) return d;
+  const e = new Error((d.error && d.error.message) || ('Google ' + r.status)); e.google = r.status;
+  e.razao = (d.error && d.error.errors && d.error.errors[0] && d.error.errors[0].reason) || ''; throw e;
+}
+async function agenda(env, projeto, uid, idToken, corpo, origin) {
+  const [cad, conf] = await Promise.all([lerDoc(projeto, 'users/' + encodeURIComponent(uid), idToken), lerDoc(projeto, 'agTeste_config/geral', idToken)])
+    .catch((e) => { if (e.status === 403) return [null, null]; throw e; });
+  const membro = ((conf && conf.membros) || {})[uid];
+  if (!cad || cad.acesso !== 'ativo' || ['admin', 'gestor', 'membro'].indexOf(cad.role) < 0 || (cad.role !== 'admin' && membro === 'fora')) return json({ error: 'Sem acesso à Agenda.' }, 403, origin);
+  const admin = cad.role === 'admin', podeTudo = admin || membro === 'admin';
+  // o que falta ligar só é mostrado ao administrador
+  const desligada = (motivo) => json(Object.assign({ ligada: false }, admin ? { admin: true, motivo, robo: env.GOOGLE_SA_EMAIL || '' } : {}), 200, origin);
+  if (!env.AGENDA_ESCRITORIO_ID) return desligada('sem-id');
+  const acao = String(corpo.acao || ''), id = String(corpo.id || '');
+  if (['listar', 'criar', 'alterar', 'excluir'].indexOf(acao) < 0) return json({ error: 'Pedido inválido.' }, 400, origin);
+  if ((acao === 'alterar' || acao === 'excluir') && !/^[\w-]{1,1024}$/.test(id)) return json({ error: 'Pedido inválido.' }, 400, origin);
+  try {
+    if (acao === 'listar') {
+      const ini = Date.parse(corpo.ini), fim = Date.parse(corpo.fim);
+      if (!(fim > ini) || fim - ini > 100 * 86400000) return json({ error: 'Período inválido.' }, 400, origin);
+      const q = new URLSearchParams({ timeMin: new Date(ini).toISOString(), timeMax: new Date(fim).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '2500',
+        fields: 'summary,accessRole,items(id,iCalUID,status,visibility,summary,description,location,start,end,hangoutLink,htmlLink,conferenceData/entryPoints,attendees/email,extendedProperties/private)' });
+      const d = await gcal(env, 'GET', '?' + q);
+      if (d.accessRole === 'freeBusyReader' || d.accessRole === 'none') return desligada('so-ocupado');
+      const itens = (d.items || []).filter((e) => e.status !== 'cancelled').map((e) => {
+        const reservado = (e.visibility === 'private' || e.visibility === 'confidential') && !admin;
+        return reservado ? { id: e.id, iCalUID: e.iCalUID, start: e.start, end: e.end, summary: 'Compromisso reservado' } : e;
+      });
+      return json({ ligada: true, nome: d.summary || 'Escritório', agenda: env.AGENDA_ESCRITORIO_ID, escreve: d.accessRole === 'writer' || d.accessRole === 'owner', exclui: podeTudo, itens }, 200, origin);
+    }
+    if (acao === 'criar' || acao === 'alterar') {
+      const ev = eventoLimpo(corpo.evento);
+      if (!ev) return json({ error: 'Evento inválido.' }, 400, origin);
+      if (acao === 'criar') return json({ id: (await gcal(env, 'POST', '?sendUpdates=none', semNulos(ev))).id }, 200, origin);
+      if (!await podeMexer(env, projeto, uid, idToken, id, podeTudo, ev.extendedProperties.private.fbId)) return json({ error: 'Sem permissão para alterar este evento.' }, 403, origin);
+      return json({ id: (await gcal(env, 'PATCH', '/' + encodeURIComponent(id) + '?sendUpdates=none', ev)).id }, 200, origin);
+    }
+    if (!await podeMexer(env, projeto, uid, idToken, id, podeTudo, null)) return json({ error: 'Sem permissão para excluir este evento.' }, 403, origin);
+    await gcal(env, 'DELETE', '/' + encodeURIComponent(id) + '?sendUpdates=none');
+    return json({ ok: true }, 200, origin);
+  } catch (e) {
+    if (acao !== 'listar' && (e.google === 404 || e.google === 410)) return json({ error: 'O evento não está mais na agenda.', sumiu: true }, 404, origin);
+    if (e.razao === 'accessNotConfigured') return desligada('api-desligada');
+    if (acao === 'listar' && (e.google === 404 || e.google === 403) && !/limit/i.test(e.razao)) return desligada('nao-compartilhada');
+    throw e;
+  }
+}
+// quem pode mexer num evento criado pelo portal é quem pode editar o item no portal (responsável, criador ou administrador)
+async function podeMexer(env, projeto, uid, idToken, id, podeTudo, fbIdNovo) {
+  const ev = await gcal(env, 'GET', '/' + encodeURIComponent(id) + '?fields=id,status,extendedProperties/private');
+  if (ev.status === 'cancelled') { const e = new Error('cancelado'); e.google = 410; throw e; }
+  const fbId = ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.fbId;
+  if (fbIdNovo && fbId !== fbIdNovo) return false;   // não troca um evento por outro item, nem mexe em evento feito no Google
+  if (podeTudo) return true;
+  if (!fbId || !/^[\w-]{1,200}$/.test(fbId)) return false;
+  const a = await lerDoc(projeto, 'agTeste_atividades/' + encodeURIComponent(fbId), idToken).catch(() => null);
+  return !!a && (a.responsavel === uid || a.criadoPor === uid);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -175,6 +262,10 @@ export default {
     if (new URL(request.url).pathname.replace(/\/+$/, '') === '/turn') return turn(env, projeto, uid, idToken, origin);
     let corpo;
     try { corpo = await request.json(); } catch (e) { return json({ error: 'Corpo inválido.' }, 400, origin); }
+    if (new URL(request.url).pathname.replace(/\/+$/, '') === '/agenda') {
+      try { return await agenda(env, projeto, uid, idToken, corpo || {}, origin); }
+      catch (e) { console.warn('agenda', e.message); return json({ error: 'Não consegui falar com o Google agora.' }, 502, origin); }
+    }
     const conversaId = String(corpo.conversaId || ''), msgId = String(corpo.msgId || '');
     if (!/^[\w-]{1,200}$/.test(conversaId) || !/^[\w-]{1,200}$/.test(msgId)) return json({ error: 'Pedido inválido.' }, 400, origin);
     try {
