@@ -99,6 +99,9 @@
   .fer:disabled{opacity:.4;cursor:default;}
   .sep{width:1px;height:22px;background:var(--line-strong);margin:0 4px;}
   select#estilo{font-size:.82rem;padding:5px 8px;width:220px;}
+  .goo-item{display:block;width:100%;text-align:left;margin:0 0 6px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;color:var(--paper);font:inherit;font-size:.86rem;font-weight:600;cursor:pointer;}
+  .goo-item:hover,.goo-item:focus-visible{border-color:var(--red-bright);}
+  .goo-item:disabled{opacity:.5;cursor:default;}
   select#modelo{font-size:.82rem;padding:5px 8px;width:150px;font-weight:600;border-color:rgba(184,54,46,.55);}
   .gpdf{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start;}
   @media (max-width:820px){ .gpdf{grid-template-columns:1fr;} }
@@ -238,6 +241,7 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
       <div class="acoes" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn sec peq" id="b-aba" style="display:none;">Registrar aba no menu</button>
         <button class="btn pdf" id="b-pdf-lista" title="Guardar um PDF pronto (por exemplo, o que saiu do Formatador) direto no processo, na aba Arquivos dos clientes">Subir PDF</button>
+        <button class="btn sec" id="b-google" title="Trazer o texto de um Google Docs, de uma Planilha Google ou de um Word para uma petição nova">Importar do Google Docs</button>
         <button class="btn" id="b-nova">+ Nova petição</button>
       </div>
     </header>
@@ -307,6 +311,7 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
         <button class="fer" data-c="sem-coluna" title="Apagar a coluna" data-tab>− coluna</button>
         <button class="fer" data-c="sem-tabela" title="Apagar a tabela" data-tab>× tabela</button>
         <button class="fer" data-c="imagem" title="Inserir imagem (também dá para colar ou arrastar)">Imagem</button>
+        <button class="fer" data-c="google" title="Inserir aqui o conteúdo de um Google Docs, de uma Planilha Google ou de um Word">Do Google…</button>
         <button class="fer" data-c="quebra" title="Quebra de página">Quebra</button>
         <button class="fer" data-c="quebra-reinicia" title="Quebra de página e a numeração recomeça (razões, contrarrazões)">Quebra + nova numeração</button>
         <span class="sep"></span>
@@ -352,6 +357,7 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
 <script src="../../firebase-config.js"></script>
 <script src="vendor/editor.js"></script>
 <script src="pdf.js?v=1" charset="utf-8"></script>
+<script src="importar.js?v=1" charset="utf-8"></script>
 <script>
 (function(){
   "use strict";
@@ -617,8 +623,8 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
   // imp = peça vinda do Formatador (o texto já vem pronto, com os estilos daqui): a janela abre preenchida
   function janelaNova(imp){
     imp = imp && imp.html ? imp : null;
-    const f = janela('<h2>' + (imp ? 'Nova petição vinda do Formatador' : 'Nova petição') + '</h2>' +
-      (imp ? '<p style="font-size:.84rem;margin:0 0 12px;">A peça do Formatador entra pronta, com a numeração e os estilos do escritório. Escolha o cliente e o processo (para guardar o PDF no processo depois) e clique em <b>Criar e abrir</b>.' +
+    const f = janela('<h2>' + (imp ? (imp.google ? 'Nova petição com o texto importado' : 'Nova petição vinda do Formatador') : 'Nova petição') + '</h2>' +
+      (imp && imp.google ? '<p style="font-size:.84rem;margin:0 0 12px;">O texto já foi lido. Escolha o cliente e o processo (para guardar o PDF no processo depois) e clique em <b>Criar e abrir</b>.</p>' : imp ? '<p style="font-size:.84rem;margin:0 0 12px;">A peça do Formatador entra pronta, com a numeração e os estilos do escritório. Escolha o cliente e o processo (para guardar o PDF no processo depois) e clique em <b>Criar e abrir</b>.' +
         (imp.fbo ? ' O editor usa o timbrado Fonseca e Braga; o timbrado FBO continua só no Formatador.' : '') + '</p>' : '') +
       '<label class="campo">Título<input id="n-tit" maxlength="200" placeholder="Ex.: Contestação — Maria x Banco"></label>' +
       '<label class="campo">Tipo<select id="n-tipo">' + Object.keys(NOME_MODELO).map(function(k){ return '<option value="' + k + '">' + esc(NOME_MODELO[k]) + (imp ? '' : (k === 'livre' ? ' (página em branco)' : ' (com a estrutura do Formatador)')) + '</option>'; }).join('') + '</select></label>' +
@@ -666,6 +672,115 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
     };
   }
   $('b-nova').onclick = function(){ janelaNova(); };
+
+  // ---------- Importar do Google Docs, Planilhas Google ou Word (v477) ----------
+  // Lê o arquivo com a conta Google da própria pessoa (só leitura) e põe o texto no editor; o original no Google não muda.
+  const GOO = { id: '433488688713-trijtb823p9m822lnr07fi3muca629cv.apps.googleusercontent.com', escopo: 'https://www.googleapis.com/auth/drive.readonly', guarda: 'fb-redacao-gtoken',
+    doc: 'application/vnd.google-apps.document', plan: 'application/vnd.google-apps.spreadsheet', word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+  let gTok = null, gCliente = null, gPend = null;
+  function gCarregar(){
+    return new Promise(function(ok, falhou){
+      if (window.google && google.accounts) return ok();
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = function(){ falhou(new Error('não consegui abrir o login do Google. Confira a internet.')); }; document.head.appendChild(s);
+    });
+  }
+  async function gToken(){
+    if (!gTok) try { gTok = JSON.parse(sessionStorage.getItem(GOO.guarda) || 'null'); } catch (e) {}
+    if (gTok && gTok.uid === eu.uid && gTok.exp > Date.now() + 60000) return gTok.t;
+    await gCarregar();
+    return new Promise(function(ok, falhou){
+      gPend = { ok: ok, falhou: falhou };
+      if (!gCliente) gCliente = google.accounts.oauth2.initTokenClient({ client_id: GOO.id, scope: GOO.escopo,
+        callback: function(r){
+          if (r.error || (r.scope && r.scope.indexOf(GOO.escopo) < 0)) return gPend.falhou(new Error('o Google não liberou a leitura dos arquivos. Tente de novo e marque a permissão pedida.'));
+          gTok = { uid: eu.uid, t: r.access_token, exp: Date.now() + (r.expires_in || 3600) * 1000 }; try { sessionStorage.setItem(GOO.guarda, JSON.stringify(gTok)); } catch (e) {}
+          gPend.ok(gTok.t);
+        },
+        error_callback: function(e){ gPend.falhou(new Error(e && e.type === 'popup_failed_to_open' ? 'o navegador bloqueou a janela do Google. Libere as janelas (pop-ups) deste site.' : 'a janela do Google foi fechada antes de terminar.')); } });
+      const em = auth.currentUser && auth.currentUser.email;
+      gCliente.requestAccessToken(em ? { prompt: '', login_hint: em } : { prompt: '' });
+    });
+  }
+  async function gApi(caminho, bytes){
+    for (let vez = 0; ; vez++) {
+      const t = await gToken(), r = await fetch('https://www.googleapis.com/drive/v3/files' + caminho, { headers: { Authorization: 'Bearer ' + t } });
+      if (r.ok) return bytes ? r.arrayBuffer() : r.json();
+      if (r.status === 401 && !vez) { gTok = null; try { sessionStorage.removeItem(GOO.guarda); } catch (e) {} continue; }
+      if (r.status === 404) throw new Error('não achei esse arquivo na sua conta Google. Confira o link e se ele está compartilhado com você.');
+      const m = ((await r.json().catch(function(){ return {}; })).error || {}).message || '';
+      if (/too large/i.test(m)) throw new Error('o arquivo é grande demais para o Google entregar (limite de 10 MB). Baixe como Word pelo Google Docs e escolha o arquivo aqui.');
+      throw new Error('o Google respondeu: ' + (m || 'erro ' + r.status));
+    }
+  }
+  const podeGoogle = function(m){ return m === GOO.doc || m === GOO.plan || m === GOO.word; };
+  // em: 'nova' (lista de petições) ou 'aqui' (petição aberta, no lugar do cursor)
+  function janelaGoogle(em){
+    const A0 = A;
+    const f = janela('<h2>Importar do Google ou do Word</h2>' +
+      '<p style="font-size:.84rem;margin:0 0 12px;">' + (em === 'aqui' ? 'O conteúdo entra <b>no lugar do cursor</b> desta petição.' : 'O texto vira uma petição nova aqui no portal.') + ' O arquivo original não é alterado.</p>' +
+      '<label class="campo">Nome do arquivo no Google Docs ou Planilhas, ou o link dele<input id="g-q" maxlength="500" autocomplete="off" placeholder="Ex.: contestação maria, ou cole o link"></label>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><button class="btn" id="g-buscar">Procurar</button><button class="btn sec" id="g-word">Escolher um Word (.docx) do computador</button><input type="file" id="g-arq" accept=".docx" hidden></div>' +
+      '<div id="g-msg" class="muted" style="font-size:.82rem;min-height:1.3em;" aria-live="polite"></div><div id="g-lista" style="max-height:300px;overflow:auto;"></div>' +
+      '<div class="rodape"><button class="btn sec" id="g-cancela">Fechar</button></div>', true);
+    const q = function(s){ return f.querySelector(s); }, vivo = function(){ return document.body.contains(f); };
+    const msg = function(t, erro){ if (vivo()) { q('#g-msg').textContent = t; q('#g-msg').style.color = erro ? 'var(--red-bright)' : ''; } };
+    const ocupado = function(s){ if (vivo()) f.querySelectorAll('button:not(#g-cancela)').forEach(function(b){ b.disabled = s; }); };
+    async function fazer(fn){ ocupado(true); try { await fn(); } catch (e) { msg('Não deu certo: ' + e.message, true); } ocupado(false); }
+    function entregar(html, nome, avisos){
+      if (!vivo()) return;   // a pessoa fechou a janela enquanto carregava
+      const t = []; if (avisos && avisos.imagensFora) t.push(avisos.imagensFora + ' imagem(ns) ficaram de fora por tamanho ou formato: insira pelo botão Imagem.'); if (avisos && avisos.texto) t.push(avisos.texto);
+      if (html.length > 1500000) throw new Error('o texto é grande demais para uma petição só.');
+      if (em === 'aqui') {
+        if (!A || A !== A0 || !A.ed || !A.ed.isEditable) throw new Error('esta petição não está aberta para edição.');
+        f.remove(); A.ed.chain().focus().insertContent(html).run();
+      } else { f.remove(); janelaNova({ html: html, titulo: String(nome || '').replace(/\.docx$/i, '').slice(0, 200), modelo: 'livre', cliente: '', google: true }); }
+      toast(t.length ? t.join(' ') : 'Importado. Confira o texto; “Ajustar ao padrão” acerta números e títulos.');
+    }
+    async function abrirG(id, nome, mime, pv){
+      msg('Lendo “' + nome + '”…');
+      if (mime !== GOO.plan) {
+        const b = await gApi('/' + encodeURIComponent(id) + (mime === GOO.doc ? '/export?mimeType=' + encodeURIComponent(GOO.word) : '?alt=media&supportsAllDrives=true'), true);
+        const r = await FBImportar.docx(b); return entregar(r.html, nome, r.avisos);
+      }
+      const abas = await FBImportar.planilha(await gApi('/' + encodeURIComponent(id) + '/export?mimeType=application%2Fzip', true));
+      const usar = function(a){ entregar(a.html + '<p></p>', nome, { texto: a.fora.lin || a.fora.col ? 'A tabela é grande: ficaram de fora ' + [a.fora.lin ? a.fora.lin + ' linha(s)' : '', a.fora.col ? a.fora.col + ' coluna(s)' : ''].filter(Boolean).join(' e ') + '.' : '' }); };
+      if (abas.length === 1) return usar(abas[0]);
+      if (!vivo()) return;
+      msg('A planilha tem ' + abas.length + ' abas. Escolha qual entra:');
+      linhas(abas.map(function(a){ return { t: a.nome, s: a.linhas + ' linhas · ' + a.colunas + ' colunas', f: function(){ return usar(a); } }; }));
+    }
+    function linhas(ls){
+      const el = q('#g-lista'); el.innerHTML = ls.map(function(l, i){ return '<button class="goo-item" data-i="' + i + '">' + esc(l.t) + '<br><span class="muted" style="font-size:.76rem;font-weight:400;">' + esc(l.s) + '</span></button>'; }).join('');
+      el.querySelectorAll('[data-i]').forEach(function(b){ b.onclick = function(){ fazer(function(){ return ls[+b.dataset.i].f(); }); }; });
+    }
+    q('#g-buscar').onclick = function(){ fazer(async function(){
+      const t = q('#g-q').value.trim(); q('#g-lista').innerHTML = '';
+      if (t.length < 2) { msg('Escreva o nome do arquivo ou cole o link.'); return; }
+      const m = t.match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{20,})/);
+      msg('Procurando… Se abrir uma janela do Google, escolha a sua conta do escritório e permita.');
+      if (m) {
+        const a = await gApi('/' + m[1] + '?supportsAllDrives=true&fields=id,name,mimeType');
+        if (!podeGoogle(a.mimeType)) throw new Error('esse link não é de um Google Docs, Planilha Google ou Word (.docx).');
+        return abrirG(a.id, a.name, a.mimeType);
+      }
+      const nomes = t.split(/\s+/).slice(0, 8).map(function(w){ return "name contains '" + w.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }).join(' and ');
+      const r = await gApi('?pageSize=40&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives&fields=' + encodeURIComponent('files(id,name,mimeType,modifiedTime)') +
+        '&q=' + encodeURIComponent('trashed = false and ' + nomes + ' and (' + [GOO.doc, GOO.plan, GOO.word].map(function(x){ return "mimeType = '" + x + "'"; }).join(' or ') + ')'));
+      if (!vivo()) return;
+      const l = (r.files || []).sort(function(a, b){ return String(b.modifiedTime).localeCompare(String(a.modifiedTime)); });
+      msg(l.length ? 'Clique no arquivo para importar' + (l.length === 40 ? ' (mostrando 40; escreva mais do nome para diminuir)' : '') + ':' : 'Nenhum Google Docs, Planilha ou Word com esse nome.');
+      linhas(l.map(function(a){ return { t: a.name, s: (a.mimeType === GOO.doc ? 'Google Docs' : a.mimeType === GOO.plan ? 'Planilha Google' : 'Word') + ' · alterado em ' + new Date(a.modifiedTime).toLocaleDateString('pt-BR'), f: function(){ return abrirG(a.id, a.name, a.mimeType); } }; }));
+    }); };
+    q('#g-q').onkeydown = function(e){ if (e.key === 'Enter' && !q('#g-buscar').disabled) q('#g-buscar').click(); };
+    q('#g-word').onclick = function(){ q('#g-arq').click(); };
+    q('#g-arq').onchange = function(){ const a = this.files[0]; this.value = ''; if (a) fazer(async function(){
+      if (!/\.docx$/i.test(a.name)) throw new Error('escolha um arquivo .docx (o .doc antigo precisa ser salvo como .docx no Word).');
+      msg('Lendo “' + a.name + '”…'); const r = await FBImportar.docx(await a.arrayBuffer()); entregar(r.html, a.name, r.avisos);
+    }); };
+    q('#g-cancela').onclick = function(){ f.remove(); };
+    q('#g-q').focus();
+  }
+  $('b-google').onclick = function(){ janelaGoogle('nova'); };
 
   // ---------- peça vinda do Formatador (tools/peticoes › "Abrir no editor de Petições", 28/12/2026) ----------
   // O Formatador entrega a peça já convertida para os estilos deste editor; aqui só abre a "Nova petição" preenchida. Nada é
@@ -918,6 +1033,7 @@ html,body,#v-lista header,.barra{background:var(--rl-bg);} #v-lista header,.barr
       case 'sem-coluna': c.deleteColumn().run(); break;
       case 'sem-tabela': c.deleteTable().run(); break;
       case 'imagem': $('arq-img').click(); break;
+      case 'google': janelaGoogle('aqui'); break;
       case 'quebra': c.inserirQuebra(false).run(); break;
       case 'quebra-reinicia': c.inserirQuebra(true).run(); break;
       case 'comentar': comecarComentario(); break;

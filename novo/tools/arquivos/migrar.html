@@ -64,6 +64,10 @@
 <div id="gate">Carregando…</div>
 <div id="app">
   <div id="avisos"></div>
+  <div class="passo" id="retomar" style="display:none;">
+    <h2>Continuar de onde parou</h2>
+    <div class="linha"><button class="btn" id="b-retomar">Continuar</button><span class="dica" id="d-retomar"></span></div>
+  </div>
   <div class="passo">
     <h2>1. Plano de migração</h2>
     <div class="linha"><input type="file" id="i-plano" accept=".json,application/json"><span class="dica" id="d-plano">Arquivo .json gerado pelo script plano-migracao-drive.py.</span></div>
@@ -71,8 +75,11 @@
   <div class="passo">
     <h2>2. Pasta do Drive</h2>
     <div class="linha">
-      <button class="btn sec" id="b-pasta" disabled>Escolher a pasta "1. FONSECA &amp; BRAGA"</button>
-      <span class="dica" id="d-pasta">No Drive do computador (G:), dentro de "01. FONSECA E BRAGA".</span>
+      <button class="btn sec" id="b-pasta" disabled>Escolher a pasta do Drive</button>
+      <span class="dica" id="d-pasta">No Drive do computador (G:).</span>
+    </div>
+    <div class="linha" id="l-pasta2" style="margin-top:8px;display:none;">
+      <button class="btn sec" id="b-pasta2">Escolher a pasta dos nomes longos</button><span class="dica" id="d-pasta2"></span>
     </div>
     <div class="linha" style="margin-top:8px;"><span class="dica">Se o botão não funcionar neste navegador, escolha a pasta por aqui:</span>
       <input type="file" id="i-pasta" webkitdirectory multiple disabled></div>
@@ -87,6 +94,7 @@
       <button class="btn sec" id="b-pausar" disabled>Pausar</button>
       <button class="btn sec" id="b-relat" disabled>Baixar relatório (.csv)</button>
     </div>
+    <div class="dica" style="margin-top:8px;">Pode deixar esta aba aberta num computador ligado: ela não depende da versão do portal e continua sozinha se o Drive ou a internet cair. Não feche a aba, não saia da conta do portal e não deixe o computador dormir.</div>
     <div id="log"></div>
   </div>
   <div class="passo"><table><thead><tr><th>Pasta no Drive</th><th>Cliente no portal</th><th class="n">Arquivos</th><th class="n">Tamanho</th><th class="n">Já no portal</th><th class="n">Processos</th><th>Situação</th></tr></thead><tbody id="tab"></tbody></table></div>
@@ -196,10 +204,12 @@
   const eu = { uid: '', nome: '' };
   const CLI = {}, CASOS = {}, CASOS_POR_CNJ = {}, CLI_POR_DOC = {}, CLI_POR_NOME = {};
   let PLANO = null, RAIZ_DIR = null, ARQS_INPUT = null;   // RAIZ_DIR: FileSystemDirectoryHandle; ARQS_INPUT: Map caminho -> File
+  let RAIZ2_DIR = null, PLANO_TXT = '';   // RAIZ2_DIR: cópias com nome curto dos arquivos que o Chrome não consegue abrir no Drive (a.z)
   let rodando = false, pausar = false;
   // o Google Drive do computador às vezes some por um instante (reconecta, limpa o cache): aí cada arquivo dá
   // "could not be found". Em vez de queimar milhares de arquivos, a tela tenta de novo e, se continuar, pausa sozinha.
   let lidosSeguidosComErro = 0, pausaPeloDrive = false;
+  let enviosSeguidosComErro = 0, pausaPelaRede = false, querParar = false;   // internet caiu: pausa e volta sozinho
   const LIMITE_ERROS_DRIVE = 25;
   function esperar(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
   const R = { feitos: 0, falhas: 0, pulados: 0, corrigidos: 0, bytes: 0, inicio: 0, bytesSessao: 0, total: 0, totalBytes: 0, linhas: [] };
@@ -220,6 +230,24 @@
     k.docs.forEach(function(d){ const x = d.data(); CASOS[d.id] = x; const n = soDig(x.numero); if (n.length === 20) (CASOS_POR_CNJ[n] = CASOS_POR_CNJ[n] || []).push(d.id); });
   }
   // cliente do portal para o cadastro do Astrea: mesmo código (astc_), senão mesmo CPF/CNPJ, senão mesmo nome (único)
+  // pasta que não é de um cliente cadastrado (p.virt): entra com código próprio e aparece em "Outras pastas"
+  function resolverPasta(p){
+    if (!p.virt) return resolverCliente(p.astrea);
+    if (!/^esc_[a-z0-9]{6,40}$/.test(p.virt.id || '')) return null;
+    CLI[p.virt.id] = CLI[p.virt.id] || { nome: p.virt.nome, virt: p.virt.grupo };
+    return { id: p.virt.id, como: '' };
+  }
+  async function registrarPastas(){
+    const m = {}; PLANO.pastas.forEach(function(p){ if (p.virt && p._cli) m[p.virt.id] = { n: String(p.virt.nome).slice(0, 200), g: p.virt.grupo }; });
+    if (Object.keys(m).length) await comRetentativa(function(){ return db.collection('arquivosIndice').doc('pastas').set({ p: m }, { merge: true }); }, 5);
+  }
+  // contagem que aparece na lista lateral da aba Arquivos
+  async function gravarContagem(p){
+    if (p._n == null) return;
+    const c = {}; c[p._cli.id] = [p._n, p._b];
+    try { await comRetentativa(function(){ return db.collection('arquivosIndice').doc('clientes').set({ c: c }, { merge: true }); }, 3); }
+    catch (e) { log('Não consegui atualizar a contagem de ' + p.pasta + ': ' + e.message, true); }
+  }
   function resolverCliente(a){
     const id = 'astc_' + soDig(a.codigo);
     if (CLI[id]) return { id: id, como: 'código do Astrea' };
@@ -238,10 +266,10 @@
 
   // ---------- leitura da pasta ----------
   const cacheDir = new Map();
-  async function abrirArquivo(caminho){
-    if (ARQS_INPUT) { const f = ARQS_INPUT.get(caminho.normalize('NFC')); if (!f) throw new Error('não encontrado na pasta escolhida'); return f; }
+  async function abrirArquivo(caminho, z){
+    if (ARQS_INPUT && !z) { const f = ARQS_INPUT.get(caminho.normalize('NFC')); if (!f) throw new Error('não encontrado na pasta escolhida'); return f; }
     const partes = caminho.split('/'), nome = partes.pop();
-    let dir = RAIZ_DIR, acum = '';
+    let dir = z ? RAIZ2_DIR : RAIZ_DIR, acum = z ? '2:' : '';
     for (const p of partes) {
       acum += '/' + p;
       let h = cacheDir.get(acum);
@@ -254,16 +282,16 @@
   // nome que o Chrome não aceita (caractere invisível, .hta…): não adianta repetir
   function erroDefinitivo(e){ return e && (e.name === 'TypeError' || /not allowed/i.test(e.message || '')); }
   // lê de novo refazendo o caminho desde a pasta escolhida (o atalho guardado da pasta pode ter ficado velho)
-  async function abrirComRetentativa(caminho){
+  async function abrirComRetentativa(caminho, z){
     let ultimo;
     for (const pausa of [0, 3000, 15000]) {
       if (pausa) {
         await esperar(pausa);
-        const partes = caminho.split('/'); partes.pop(); let acum = '';
+        const partes = caminho.split('/'); partes.pop(); let acum = z ? '2:' : '';
         partes.forEach(function(x){ acum += '/' + x; cacheDir.delete(acum); });
       }
-      try { return await abrirArquivo(caminho); }
-      catch (e) { ultimo = e; if (erroDefinitivo(e) || ARQS_INPUT) break; }
+      try { return await abrirArquivo(caminho, z); }
+      catch (e) { ultimo = e; if (erroDefinitivo(e) || (ARQS_INPUT && !z)) break; }
     }
     throw ultimo;
   }
@@ -274,7 +302,7 @@
     $('tab').innerHTML = PLANO.pastas.map(function(p, i){
       const st = p._st || '';
       const cls = /^Pronto|^Concluída/.test(st) ? 'st-ok' : /erro|não|falh/i.test(st) ? 'st-erro' : st ? 'st-and' : '';
-      return '<tr><td>' + esc(p.pasta) + '</td><td>' + (p._cli ? esc(nomeCli(p._cli.id)) + '<br><span class="dica">' + esc([codCli(CLI[p._cli.id]), 'achado pelo ' + p._cli.como].filter(Boolean).join(' · ')) + '</span>'
+      return '<tr><td>' + esc(p.pasta) + '</td><td>' + (p._cli ? esc(nomeCli(p._cli.id)) + '<br><span class="dica">' + esc([codCli(CLI[p._cli.id]), p._cli.como ? 'achado pelo ' + p._cli.como : 'outras pastas'].filter(Boolean).join(' · ')) + '</span>'
         : '<span class="st-erro">não está no portal</span><br><span class="dica">' + esc(p.astrea.nome) + '</span>') + '</td>' +
         '<td class="n">' + p.arquivos.length + (p.google.length ? '<br><span class="dica">+' + p.google.length + ' do Google</span>' : '') + '</td><td class="n">' + fmtTam(p._bytes) + '</td>' +
         '<td class="n">' + (p._ja == null ? '…' : p._ja) + '</td><td class="n">' + (p._casos || 0) + '</td><td class="' + cls + '">' + esc(st) + '</td></tr>';
@@ -290,20 +318,27 @@
       (vel ? '<span>' + fmtTam(vel) + '/s · faltam ~' + fmtDur(resta) + '</span>' : '');
   }
   function prontoParaComecar(){
-    const ok = PLANO && (RAIZ_DIR || ARQS_INPUT) && !rodando;
+    const ok = PLANO && (RAIZ_DIR || ARQS_INPUT) && (!PLANO.raiz2 || RAIZ2_DIR) && !rodando;
     $('b-ir').disabled = !ok;
   }
 
   $('i-plano').onchange = async function(){
     const f = this.files[0]; if (!f) return;
+    await carregarPlano(await f.text());
+  };
+  async function carregarPlano(txt){
     try {
-      const p = JSON.parse(await f.text());
+      const p = JSON.parse(txt);
       if (!p || p.versao !== 1 || !Array.isArray(p.pastas)) throw new Error('não é um plano de migração');
-      PLANO = p;
+      PLANO = p; PLANO_TXT = txt;
     } catch (e) { $('d-plano').innerHTML = '<span class="st-erro">Arquivo inválido: ' + esc(e.message) + '</span>'; return; }
+    RAIZ_DIR = null; RAIZ2_DIR = null; ARQS_INPUT = null; cacheDir.clear();
+    $('b-pasta').textContent = 'Escolher a pasta "' + PLANO.raiz + '"'; $('d-pasta').textContent = 'No Drive do computador (G:).';
+    $('l-pasta2').style.display = PLANO.raiz2 ? '' : 'none';
+    if (PLANO.raiz2) { $('b-pasta2').textContent = 'Escolher a pasta "' + PLANO.raiz2 + '"'; $('d-pasta2').textContent = 'Fica em Downloads (cópias dos arquivos com nome comprido demais para o navegador abrir no Drive).'; }
     R.total = 0; R.totalBytes = 0;
     PLANO.pastas.forEach(function(p){
-      p._cli = resolverCliente(p.astrea);
+      p._cli = resolverPasta(p);
       p._bytes = p.arquivos.reduce(function(s, a){ return s + a.t; }, 0);
       p._casos = 0;
       const vistos = {};
@@ -313,7 +348,7 @@
     });
     const google = PLANO.pastas.reduce(function(s, p){ return s + p.google.length; }, 0);
     $('d-plano').textContent = PLANO.pastas.length + ' pasta(s), ' + R.total + ' arquivo(s), ' + fmtTam(R.totalBytes) + ' · gerado em ' + new Date(PLANO.gerado).toLocaleString('pt-BR');
-    $('resumo').innerHTML = 'Os documentos e planilhas do Google (' + google + ') ficam para a segunda etapa (precisam ser convertidos para Word/Excel). ' +
+    $('resumo').innerHTML = 'Os documentos e planilhas do Google (' + google + ') continuam no Google e não são copiados. ' +
       'Atalhos, arquivos vazios e temporários ficam de fora.';
     $('b-pasta').disabled = !window.showDirectoryPicker; $('i-pasta').disabled = false;
     pintarTabela(); pintarNumeros(); prontoParaComecar();
@@ -323,8 +358,10 @@
   async function carregarJa(p){
     const s = await db.collection('arquivos').where('clienteId', '==', p._cli.id).get();
     const ja = new Set(), doc = new Map();
+    p._n = 0; p._b = 0;
     s.docs.forEach(function(d){
-      const x = d.data(), o = x.obs || ''; if (o.indexOf(PREFIXO_OBS) !== 0) return;
+      const x = d.data(); if (!x.excluido) { p._n++; p._b += Number(x.tamanho) || 0; }
+      const o = x.obs || ''; if (o.indexOf(PREFIXO_OBS) !== 0) return;
       const c = o.slice(PREFIXO_OBS.length).split(' · alterado em ')[0];
       ja.add(c); doc.set(c, { id: d.id, casoId: x.casoId || '', origem: x.origem, mexido: !!x.alteradoEm, excluido: !!x.excluido });
     });
@@ -351,6 +388,47 @@
     } catch (e) { if (e.name !== 'AbortError') $('d-pasta').innerHTML = '<span class="st-erro">' + esc(e.message) + '</span>'; }
     prontoParaComecar();
   };
+  $('b-pasta2').onclick = async function(){
+    try {
+      const h = await window.showDirectoryPicker({ id: 'drive-fb2', mode: 'read', startIn: 'downloads' });
+      const certo = h.name === PLANO.raiz2;
+      $('d-pasta2').innerHTML = certo ? '<span class="st-ok">Pasta "' + esc(h.name) + '" escolhida.</span>' : '<span class="st-erro">A pasta escolhida é "' + esc(h.name) + '", mas precisa ser "' + esc(PLANO.raiz2) + '".</span>';
+      if (certo) { RAIZ2_DIR = h; cacheDir.clear(); }
+    } catch (e) { if (e.name !== 'AbortError') $('d-pasta2').innerHTML = '<span class="st-erro">' + esc(e.message) + '</span>'; }
+    prontoParaComecar();
+  };
+
+  // ---------- memória: se o computador reiniciar ou a aba fechar, não precisa escolher o plano e as pastas de novo ----------
+  function memoria(modo, fn){
+    return new Promise(function(ok, err){
+      const r = indexedDB.open('fb-trazer-drive', 1);
+      r.onupgradeneeded = function(){ r.result.createObjectStore('m'); };
+      r.onerror = function(){ err(r.error); };
+      r.onsuccess = function(){
+        const t = r.result.transaction('m', modo), q = fn(t.objectStore('m'));
+        t.oncomplete = function(){ r.result.close(); ok(q && q.result); }; t.onerror = t.onabort = function(){ r.result.close(); err(t.error); };
+      };
+    });
+  }
+  function lembrar(){ if (RAIZ_DIR) memoria('readwrite', function(s){ return s.put({ uid: eu.uid, txt: PLANO_TXT, r1: RAIZ_DIR, r2: RAIZ2_DIR, em: Date.now() }, 'atual'); }).catch(function(){}); }
+  function esquecer(){ memoria('readwrite', function(s){ return s.delete('atual'); }).catch(function(){}); }
+  async function oferecerRetomar(){
+    let m = null; try { m = await memoria('readonly', function(s){ return s.get('atual'); }); } catch (e) {}
+    if (!m || m.uid !== eu.uid || !m.r1) return;
+    $('retomar').style.display = '';
+    $('d-retomar').textContent = 'O envio começado em ' + new Date(m.em).toLocaleString('pt-BR') + ' não terminou. Se o navegador perguntar, permita ver as pastas.';
+    $('b-retomar').onclick = async function(){
+      this.disabled = true;
+      try {
+        for (const h of [m.r1, m.r2]) if (h && (await h.queryPermission({ mode: 'read' })) !== 'granted' && (await h.requestPermission({ mode: 'read' })) !== 'granted') throw new Error('sem permissão para ver a pasta "' + h.name + '"');
+        $('retomar').style.display = 'none';
+        const carga = carregarPlano(m.txt);   // zera as pastas; a contagem do que já está no portal segue depois
+        RAIZ_DIR = m.r1; RAIZ2_DIR = m.r2 || null; conferirRaiz(m.r1.name);
+        if (m.r2) $('d-pasta2').innerHTML = '<span class="st-ok">Pasta "' + esc(m.r2.name) + '" escolhida.</span>';
+        await carga; prontoParaComecar(); if (!$('b-ir').disabled) $('b-ir').click();
+      } catch (e) { this.disabled = false; $('d-retomar').textContent = 'Não consegui continuar: ' + e.message + '. Clique de novo ou escolha o plano e as pastas abaixo.'; }
+    };
+  }
   $('i-pasta').onchange = function(){
     const fs = this.files; if (!fs.length) return;
     const raiz = fs[0].webkitRelativePath.split('/')[0];
@@ -378,7 +456,7 @@
       return;
     }
     let file;
-    try { file = await abrirComRetentativa(a.c); lidosSeguidosComErro = 0; }
+    try { file = await abrirComRetentativa(a.c, a.z); lidosSeguidosComErro = 0; }
     catch (e) {
       R.falhas++; linha.situacao = 'erro ao ler no Drive: ' + e.message; log('Não consegui ler ' + orig(a) + ': ' + e.message, true); R.bytes += a.t;
       if (!erroDefinitivo(e) && ++lidosSeguidosComErro >= LIMITE_ERROS_DRIVE && !pausar) {
@@ -401,26 +479,45 @@
           enviadoPor: eu.uid, enviadoPorNome: eu.nome, enviadoEm: firebase.firestore.FieldValue.serverTimestamp(), excluido: false, origem: 'drive'
         });
       }, 4);
-      p._jaSet.add(obsCaminho(orig(a))); p._ja++;
+      p._jaSet.add(obsCaminho(orig(a))); p._ja++; p._n++; p._b += Number(tam) || file.size;
+      enviosSeguidosComErro = 0;
       R.feitos++; linha.situacao = 'enviado'; linha.chave = k;
     } catch (e) {
       R.bytes += a.t - enviado; R.falhas++;
       linha.situacao = 'erro: ' + e.message + (enviado >= file.size ? ' (arquivo guardado, ficha não gravada; chave ' + k + ')' : '');
       log('Erro em ' + orig(a) + ': ' + e.message, true);
+      if (++enviosSeguidosComErro >= 10 && !pausar) { pausar = true; pausaPelaRede = true; log('10 envios seguidos com erro: pausei para não perder a fila.', true); }
     }
   }
-  $('b-ir').onclick = async function(){
+  const ESPERA_VOLTA = 5 * 60000, VOLTAS_ERRO = 3;
+  let espera = null;   // contagem para recomeçar sozinho
+  function agendar(txt, ms){
+    cancelarEspera();
+    log(txt); $('b-pausar').disabled = false;
+    espera = setTimeout(function(){ espera = null; rodar(true); }, ms);
+  }
+  function cancelarEspera(){ if (espera) { clearTimeout(espera); espera = null; } }
+  let voltas = 0, falhasAntes = -1;
+  $('b-ir').onclick = function(){ voltas = 0; falhasAntes = -1; lembrar(); return rodar(false); };
+  let trava = null;
+  async function segurarTela(){ try { if (!trava || trava.released) trava = await navigator.wakeLock.request('screen'); } catch (e) {} }
+  document.addEventListener('visibilitychange', function(){ if (rodando && document.visibilityState === 'visible') segurarTela(); });
+  async function rodar(sozinho){
+    cancelarEspera();
     if (rodando) return;
-    rodando = true; pausar = false; pausaPeloDrive = false; lidosSeguidosComErro = 0; cacheDir.clear(); prontoParaComecar();
+    rodando = true; pausar = false; querParar = false; pausaPeloDrive = false; pausaPelaRede = false; lidosSeguidosComErro = 0; enviosSeguidosComErro = 0; cacheDir.clear(); prontoParaComecar();
     $('b-pausar').disabled = false; $('b-relat').disabled = false;
     R.feitos = 0; R.falhas = 0; R.pulados = 0; R.corrigidos = 0; R.bytes = 0; R.bytesSessao = 0; R.inicio = Date.now(); R.linhas = [];
-    let trava = null; try { trava = await navigator.wakeLock.request('screen'); } catch (e) {}
+    await segurarTela();
     const tick = setInterval(pintarNumeros, 1000);
-    log('Começou.');
+    log(sozinho ? 'Recomeçou sozinho.' : 'Começou.');
+    let semPortal = 0;
+    try { await registrarPastas(); } catch (e) { semPortal++; pausar = true; log('Não consegui falar com o portal: ' + e.message, true); }
     for (const p of PLANO.pastas) {
       if (pausar) break;
       if (!p._cli) { p.arquivos.forEach(function(a){ R.linhas.push({ pasta: p.pasta, caminho: orig(a), tamanho: a.t, situacao: 'fora: cliente não está no portal' }); }); continue; }
-      try { await carregarJa(p); } catch (e) { p._st = 'Erro ao consultar o portal: ' + e.message; pintarTabela(); continue; }
+      try { await carregarJa(p); } catch (e) { semPortal++; p._st = 'Erro ao consultar o portal: ' + e.message; pintarTabela(); continue; }
+      const antes = R.feitos;
       p._st = 'Enviando…'; pintarTabela();
       const fila = p.arquivos.slice(); let ativos = 0, idx = 0;
       await new Promise(function(fim){
@@ -434,18 +531,30 @@
         prox();
       });
       const falhasPasta = R.linhas.filter(function(l){ return l.pasta === p.pasta && /^erro/.test(l.situacao); }).length;
+      if (R.feitos > antes) await gravarContagem(p);
       p._st = pausar ? 'Pausada' : falhasPasta ? 'Concluída com ' + falhasPasta + ' erro(s)' : 'Pronto';
-      p.google.forEach(function(c){ R.linhas.push({ pasta: p.pasta, caminho: c, situacao: 'documento do Google: segunda etapa' }); });
+      p.google.forEach(function(c){ R.linhas.push({ pasta: p.pasta, caminho: c, situacao: 'documento do Google: continua no Google' }); });
       (p.grandes || []).forEach(function(g){ R.linhas.push({ pasta: p.pasta, caminho: g[0], tamanho: g[1], situacao: 'fora: passa de 5 GB' }); });
       pintarTabela(); log(p.pasta + ': ' + p._st + '.');
     }
-    clearInterval(tick); if (trava) trava.release().catch(function(){});
+    clearInterval(tick); if (trava) { trava.release().catch(function(){}); trava = null; }
     rodando = false; $('b-pausar').disabled = true; prontoParaComecar(); pintarNumeros(); pintarTabela();
-    const msg = pausaPeloDrive ? 'Pausado sozinho: o Google Drive deste computador parou de entregar os arquivos. Confira o ícone do Drive (conectado, sem erro, espaço livre no disco) e clique em Começar: o que já foi pula e os que deram erro são tentados de novo.'
+    if (pausaPelaRede) semPortal++;
+    if (querParar) { pausaPeloDrive = false; semPortal = 0; }
+    const msg = pausaPeloDrive ? 'O Google Drive deste computador parou de entregar os arquivos. Tento de novo sozinho em 5 minutos. Se continuar, confira o ícone do Drive (conectado, sem erro, espaço livre no disco).'
+      : semPortal ? 'Sem conexão com o portal. Tento de novo sozinho em 5 minutos.'
       : pausar ? 'Pausado. Clique em Começar para continuar de onde parou.' : 'Terminou: ' + R.feitos + ' enviados, ' + R.pulados + ' já estavam, ' + R.falhas + ' com erro' + (R.corrigidos ? ', ' + R.corrigidos + ' com processo corrigido' : '') + '.';
-    log(msg); $('avisos').innerHTML = '<div class="aviso ' + (R.falhas ? 'erro' : 'ok') + '">' + esc(msg) + (R.falhas ? ' Clique em Começar de novo para tentar só os que deram erro.' : '') + '</div>';
-  };
-  $('b-pausar').onclick = function(){ pausar = true; this.disabled = true; log('Pausando: termina os arquivos em andamento…'); };
+    // com erro: tenta de novo sozinho enquanto a quantidade de erros diminuir (até 3 voltas sem melhora)
+    if (!pausar && !semPortal) { if (falhasAntes >= 0 && R.falhas >= falhasAntes) voltas++; else voltas = 0; falhasAntes = R.falhas; }
+    const denovo = !querParar && (pausaPeloDrive || semPortal || (R.falhas && voltas < VOLTAS_ERRO));
+    log(msg); $('avisos').innerHTML = '<div class="aviso ' + (R.falhas || semPortal || pausaPeloDrive ? 'erro' : 'ok') + '">' + esc(msg) + (denovo && !pausaPeloDrive && !semPortal ? ' Tento os que deram erro de novo em 5 minutos.' : R.falhas && !denovo ? ' Baixe o relatório para ver quais são.' : '') + '</div>';
+    if (denovo) agendar('Recomeço sozinho em 5 minutos.', window.__esperaVolta || ESPERA_VOLTA);
+    else if (!pausar && !R.falhas) esquecer();
+  }
+  $('b-pausar').onclick = function(){
+    this.disabled = true;
+    if (espera) { cancelarEspera(); log('Não vou recomeçar sozinho. Clique em Começar quando quiser.'); return; }
+    pausar = true; querParar = true; log('Pausando: termina os arquivos em andamento…'); };
   $('b-relat').onclick = function(){
     const cab = ['Pasta', 'Caminho no Drive', 'Tamanho (bytes)', 'Cliente no portal', 'Processo/caso', 'Categoria', 'Situação'];
     const q = function(v){ v = String(v == null ? '' : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -454,7 +563,7 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' }));
     a.download = 'migracao-drive-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv'; a.click();
   };
-  window.addEventListener('beforeunload', function(e){ if (rodando) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function(e){ if (rodando || espera) { e.preventDefault(); e.returnValue = ''; } });
 
   auth.onAuthStateChanged(async function(u){
     if (!u) { gate.textContent = 'Faça login no portal (nesta mesma janela do navegador) e recarregue esta página.'; return; }
@@ -464,6 +573,7 @@
       eu.uid = u.uid; eu.nome = String(p.displayName || p.nome || u.displayName || u.email || '').slice(0, 120);
       gate.textContent = 'Carregando clientes e processos…';
       await carregarCadastros();
+      oferecerRetomar();
       gate.style.display = 'none'; $('app').style.display = 'block';
       fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ if (!s.ok) throw 0; })
         .catch(function(){ $('avisos').innerHTML = '<div class="aviso erro">O armazenamento (Cloudflare R2) não respondeu. Confira a internet antes de começar.</div>'; });

@@ -260,7 +260,8 @@
     const bt = $('b-ler'); bt.disabled = true; $('resumo').innerHTML = '';
     try {
       const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
-      const r = await Promise.all([ler('agTeste_clientes'), ler('agTeste_casos')]);
+      const r = await Promise.all([ler('agTeste_clientes'), ler('agTeste_casos'), db.collection('arquivosIndice').doc('pastas').get().catch(function(){ return null; })]);
+      PASTAS = (r[2] && r[2].exists && (r[2].data() || {}).p) || {};
       [CLI, CASOS, CASOS_DO_CLI, TKC, TK].forEach(function(o){ Object.keys(o).forEach(function(k){ delete o[k]; }); });   // reler não acumula
       r[0].forEach(function(d){ CLI[d.id] = d.data(); });
       r[1].forEach(function(d){ const k = d.data(); CASOS[d.id] = k; (k.clientes || []).forEach(function(c){ (CASOS_DO_CLI[c] = CASOS_DO_CLI[c] || []).push(d.id); }); });
@@ -328,7 +329,8 @@
       .filter(function(g){ return g.forca || (CASOS_DO_CLI[g.cli] || []).length; })
       .sort(function(a, b){ return b.forca - a.forca || nomeCli(a.cli).localeCompare(nomeCli(b.cli), 'pt-BR') || a.pasta.localeCompare(b.pasta, 'pt-BR'); });
   }
-  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || id) : id; }
+  let PASTAS = {};   // v477: pastas do Drive sem cliente cadastrado
+  function nomeCli(id){ const c = CLI[id]; return c ? (c.nome || c.razaoSocial || id) : PASTAS[id] ? PASTAS[id].n : id; }
   function visiveis(){
     const q = norm($('f-cli').value.trim()), f = $('f-forca').value;
     return SUG.filter(function(s){

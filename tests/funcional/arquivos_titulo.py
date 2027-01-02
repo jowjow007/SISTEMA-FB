@@ -41,7 +41,7 @@ def main():
         ok('título de baixo saiu', q.evaluate("getComputedStyle(document.querySelector('.topo')).visibility") == 'hidden' and q.evaluate("document.querySelector('.corpo').getBoundingClientRect().top") < 12, q.evaluate("document.querySelector('.corpo').getBoundingClientRect().top"))
         t, bu, l = meio('#gl-cab-tit'), meio('#gl-cab-ext .gl-ext-busca'), meio('#gl-cab-ext [data-a]')
         ok('busca e Links públicos na altura do título', abs(t[0] - bu[0]) < 6 and abs(t[0] - l[0]) < 6, (t, bu, l)); foto('claro')
-        filtro = lambda: q.evaluate("(()=>{const c=document.querySelector('.abas-cli'),r=c.getBoundingClientRect(),b=[...c.children].map(x=>{const k=x.getBoundingClientRect();return [k.height,k.left>=r.left-1&&k.right<=r.right+1,x.scrollWidth<=x.clientWidth+1]});return [r.height,b]})()")
+        filtro = lambda: q.evaluate("(()=>{const c=document.querySelector('.abas-cli'),r=c.getBoundingClientRect(),b=[...c.children].filter(x=>x.offsetParent).map(x=>{const k=x.getBoundingClientRect();return [k.height,k.left>=r.left-1&&k.right<=r.right+1,x.scrollWidth<=x.clientWidth+1]});return [r.height,b]})()")
         v = filtro(); ok('filtro numa linha só, sem cortar', v[0] < 48 and all(x[0] < 40 and x[1] and x[2] for x in v[1]), v)
         for k in ('cond', 'outros', 'todos'):
             q.click(f'.abas-cli [data-aba="{k}"]'); ok('filtro ' + k + ' aceso', q.locator('.abas-cli .ativo').get_attribute('data-aba') == k)

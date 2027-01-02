@@ -281,6 +281,7 @@
 :root,:root[data-theme="light"]{--ink:var(--rl-bg);--side:var(--rl-bg);--panel:var(--rl-bg);--panel-2:var(--rl-hs);--panel-3:var(--rl-hs);--paper:var(--rl-ink);--muted:var(--rl-mut);--line:var(--rl-lin);--line-strong:var(--rl-lin);}
 .busca-geral label{background:var(--rl-bg);box-shadow:var(--rl-inn);border-radius:99px;} .busca-geral input#busca-geral{background:transparent!important;box-shadow:none!important;border:0!important;}
 .lado .item.ativo{background:var(--rl-bg);color:var(--rl-sel);border-radius:99px;box-shadow:var(--rl-inn);} .lado .item{border-radius:99px;}
+#app .lado .abas-cli.quatro{flex-wrap:wrap!important;border-radius:20px!important;} #app .lado .abas-cli.quatro button{flex:1 1 40%!important;}
 #app .lado .abas-cli{gap:2px!important;padding:5px!important;border-radius:99px!important;flex-wrap:nowrap!important;width:auto!important;max-width:none!important;} #app .lado .abas-cli button{flex:1 1 auto!important;min-width:0;min-height:30px;padding:5px 6px!important;font-size:10.5px!important;letter-spacing:-.1px;line-height:1.2;white-space:nowrap;border-color:transparent!important;}
 .filtros .chip{border-color:transparent;box-shadow:var(--rl-us);} .filtros .chip.ativo{background:var(--rl-bg);color:var(--rl-sel);border-color:transparent;box-shadow:var(--rl-inn);}
 }</style>
@@ -318,6 +319,7 @@
         <button role="tab" data-aba="todos" class="ativo">Todos</button>
         <button role="tab" data-aba="cond">Condomínios</button>
         <button role="tab" data-aba="outros">Pessoas e empresas</button>
+        <button role="tab" data-aba="pastas" id="aba-pastas" style="display:none" title="Pastas do Drive que não são de um cliente cadastrado">Outras pastas</button>
       </div>
       <div class="lista-cli" id="lista-cli"><div class="dica">Carregando clientes…</div></div>
       <div class="rodape-adm" id="rodape-adm" style="display:none">
@@ -555,8 +557,14 @@
   function ehCond(nome){ return /^(cond\b|cond\.|condom|residencial|edif)/i.test(norm(nome).trim()); }
   function carregarCadastros(){
     const ler = function(col){ return db.collection(col).get().then(function(s){ return s.docs; }); };
-    return Promise.all([ler('agTeste_clientes'), ler('agTeste_casos'), db.collection('arquivosIndice').doc('clientes').get().catch(function(){ return null; })]).then(function(r){
+    return Promise.all([ler('agTeste_clientes'), ler('agTeste_casos'), db.collection('arquivosIndice').doc('clientes').get().catch(function(){ return null; }),
+      db.collection('arquivosIndice').doc('pastas').get().catch(function(){ return null; })]).then(function(r){
       r[0].forEach(function(d){ CLI[d.id] = d.data(); });
+      // v477: pastas do Drive que não são de um cliente cadastrado (escritório, equipe, clientes antigos)
+      const pp = (r[3] && r[3].exists && (r[3].data() || {}).p) || {};
+      Object.keys(pp).forEach(function(id){ if (!CLI[id]) CLI[id] = { nome: pp[id].n, virt: pp[id].g || 'antigo' }; });
+      $('aba-pastas').style.display = Object.keys(pp).length ? '' : 'none';
+      if (Object.keys(pp).length) $('aba-pastas').parentNode.classList.add('quatro');
       r[1].forEach(function(d){
         const k = d.data(); CASOS[d.id] = k;
         (k.clientes || []).forEach(function(c){ (CASOS_DO_CLI[c] = CASOS_DO_CLI[c] || []).push(d.id); });
@@ -564,7 +572,7 @@
       if (r[2] && r[2].exists) INDICE = (r[2].data() || {}).c || null;
       LISTA_CLI = Object.keys(CLI).filter(idOk).map(function(id){
         const c = CLI[id], nome = nomeCli(id);
-        return { id: id, nome: nome, cod: codCli(c), cond: ehCond(nome), chave: norm(nome + ' ' + (c.seq ? 'Cli-' + c.seq + ' Ctt-' + c.seq : '') + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || '')) };
+        return { id: id, nome: nome, cod: codCli(c), virt: c.virt || '', cond: !c.virt && ehCond(nome), chave: norm(nome + ' ' + (c.seq ? 'Cli-' + c.seq + ' Ctt-' + c.seq : '') + ' ' + (c.cpfCnpj || c.cpf || c.cnpj || '')) };
       }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); });
       Object.keys(CASOS_DO_CLI).forEach(function(c){
         CASOS_DO_CLI[c].sort(function(a, b){ return (Number(CASOS[b].seq) || 0) - (Number(CASOS[a].seq) || 0); });
@@ -582,13 +590,20 @@
     return '<button class="cli' + (estado.vista === 'cliente' && estado.cli === c.id ? ' ativo' : '') + '" data-c="' + esc(c.id) + '" title="' + esc(c.nome) + '"><span>' + esc(c.nome) + '</span>' +
       '<small>' + esc([c.cod, n ? plural(n, 'arquivo', 'arquivos') : ''].filter(Boolean).join(' · ')) + '</small></button>';
   }
+  const GRUPOS = [['escritorio', 'ESCRITÓRIO'], ['equipe', 'EQUIPE'], ['antigo', 'CLIENTES ANTIGOS (SEM CADASTRO)']];
+  // "Todos" mostra só clientes; as outras pastas têm a aba delas e aparecem também quando se digita um nome
+  function naAba(c, buscando){
+    if (estado.abaCli === 'pastas') return !!c.virt;
+    if (estado.abaCli === 'todos') return !c.virt || !!buscando;
+    return !c.virt && (estado.abaCli === 'cond') === c.cond;
+  }
   function pintarLateral(){
     document.querySelectorAll('.lado .item[data-v]').forEach(function(b){ b.classList.toggle('ativo', estado.vista === b.dataset.v); });
     document.querySelectorAll('.abas-cli button').forEach(function(b){ b.classList.toggle('ativo', b.dataset.aba === estado.abaCli); });
     const el = $('lista-cli');
     if (!dadosProntos) { el.innerHTML = '<div class="dica">Carregando clientes…</div>'; ligarLateral(); return; }
     const q = norm(estado.filtroCli.trim()), dig = soDig(q), palavras = q.split(/\s+/).filter(Boolean);
-    let lista = LISTA_CLI.filter(function(c){ return estado.abaCli === 'todos' || (estado.abaCli === 'cond') === c.cond; });
+    let lista = LISTA_CLI.filter(function(c){ return naAba(c, palavras.length); });
     let html = '';
     if (palavras.length) {
       lista = lista.filter(function(c){ return palavras.every(function(w){ return c.chave.indexOf(w) >= 0; }) || (dig.length >= 3 && soDig(c.chave).indexOf(dig) >= 0); });
@@ -596,8 +611,15 @@
       html = lista.length ? lista.slice(0, 150).map(botaoCli).join('') : '<div class="dica">Nenhum cliente com esse nome. O cadastro é o mesmo da Agenda.</div>';
     } else {
       const rec = recentesCli().map(function(id){ return LISTA_CLI.find(function(c){ return c.id === id; }); })
-        .filter(function(c){ return c && (estado.abaCli === 'todos' || (estado.abaCli === 'cond') === c.cond); });
+        .filter(function(c){ return c && naAba(c, true); });
       if (rec.length) html += '<div class="letra">ABERTOS POR ÚLTIMO</div>' + rec.map(botaoCli).join('');
+      if (estado.abaCli === 'pastas') {
+        GRUPOS.forEach(function(g){
+          const l = lista.filter(function(c){ return c.virt === g[0]; });
+          if (l.length) html += '<div class="letra">' + g[1] + '</div>' + l.map(botaoCli).join('');
+        });
+        el.innerHTML = html; ligarLateral(); return;
+      }
       const comArq = INDICE ? lista.filter(function(c){ return nArqsCli(c.id); }) : lista;
       let letra = '';
       comArq.forEach(function(c){
