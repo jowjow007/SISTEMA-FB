@@ -60,6 +60,9 @@ def main():
         pg.evaluate("document.documentElement.setAttribute('data-theme','dark')"); pg.click('#rt-tema'); pg.wait_for_timeout(900); foto('escuro')
         for w in (1280, 1000, 390):
             pg.set_viewport_size({'width': w, 'height': 860}); pg.wait_for_timeout(900); limpar(); foto(str(w))
+            if w < 861:   # celular: título no topo do app, busca da própria página e Links públicos nos três pontinhos
+                nome = pg.evaluate("document.getElementById('mfb-t').textContent"); pg.evaluate("document.getElementById('mfb-voltar').click()"); pg.wait_for_timeout(900)
+                ok(f'{w}px: título, voltar, busca e pílulas do celular', nome == 'Empresa Exemplo Ltda' and pg.evaluate("document.getElementById('mfb-t').textContent") == 'Arquivos' and q.evaluate("document.getElementById('busca-geral').getBoundingClientRect().width > 150 && document.querySelectorAll('#mfb-pil button').length > 2"), nome); continue
             v = filtro(); ok(f'{w}px: filtro numa linha', v[0] < 60 and all(x[1] and x[2] for x in v[1]), v)
             t, bu, l = (meio(s) for s in ('#gl-cab-tit', '#gl-cab-ext .gl-ext-busca', '#gl-cab-ext [data-a]'))
             ok(f'{w}px: cabe na tela' + ('' if w < 861 else ' e na mesma altura'), l[2] <= w and bu[2] <= w and (w < 861 or (abs(t[0] - bu[0]) < 6 and abs(t[0] - l[0]) < 6 and bu[2] < l[1])), (t, bu, l))

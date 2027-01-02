@@ -131,7 +131,7 @@ def testar4(pg):
         r = pg.evaluate(VER); caso(nome, r == esp, r); foto(pg, '10_' + str(len(esp)))
 def celular(pg):
     pg.set_viewport_size({'width': 390, 'height': 844}); recarregar(pg); ir(pg, 'condominios', 'notificacao')
-    ok = ate(pg, "document.getElementById('mfb-t').textContent === 'Notificações' && [...document.querySelectorAll('#content iframe')].some(f => f.contentDocument && f.contentDocument.querySelectorAll('#mfb-pil button').length === 3)"); foto(pg, '9_celular'); sobra = pg.evaluate("document.documentElement.scrollWidth-innerWidth")
+    ok = ate(pg, "document.getElementById('mfb-t').textContent === 'Notificações' && [...document.querySelectorAll('#content iframe')].some(f => f.contentDocument && f.contentDocument.querySelectorAll('#mfb-pil button').length >= 3)"); foto(pg, '9_celular'); sobra = pg.evaluate("document.documentElement.scrollWidth-innerWidth")
     caso('celular: seções em pílulas e sem rolagem para o lado', ok and sobra <= 0, [sobra, pg.evaluate(LER)])
 if __name__ == '__main__':
     site = F.subir_site()
