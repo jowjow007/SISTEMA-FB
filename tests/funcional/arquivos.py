@@ -162,7 +162,7 @@ def main():
             F.entrar(ctx, 'ana@exemplo.test').close()
             pg = ctx.new_page(); pg.on('dialog', F.aceitar)
             pg.set_viewport_size({'width': 1366, 'height': 900})
-            pg.goto(F.BASE + '/tools/arquivos/index.html')
+            pg.goto(F.BASE + '/novo/tools/arquivos/index.html')
             ok(F.esperar(pg, "getComputedStyle(document.getElementById('app')).display === 'flex'", 20000), 'Ana (membro com a aba) entra na aba', pg.inner_text('#gate'))
 
             # busca do topo: cliente e nº do processo
@@ -272,7 +272,7 @@ def main():
             pg.select_option('#f-ordem', 'tamanho')
             ok(F.esperar(pg, "document.querySelector('.arq .rod b').innerText.includes('video audiencia')"), 'ordem por tamanho: o vídeo de 100 MB primeiro')
             pg.check('#f-ano')
-            ok(F.esperar(pg, "document.querySelectorAll('h3.ano').length >= 1 && document.querySelector('h3.ano').innerText.includes('2026')"), 'separar por ano', textos(pg, 'h3.ano'))
+            ok(F.esperar(pg, "document.querySelectorAll('h3.ano').length >= 1 && document.querySelector('h3.ano').innerText.includes(String(new Date().getFullYear()))"), 'separar por ano', textos(pg, 'h3.ano'))
             if FOTOS: pg.screenshot(path=os.path.join(FOTOS, 'arq-2b-filtros.png'))
             pg.uncheck('#f-ano'); pg.select_option('#f-ordem', 'nome')
             menu(pg, '.arq:has-text("video audiencia.mp4")', 'Abrir')
@@ -366,7 +366,7 @@ def main():
 
             # Beto (sem a aba)
             cb = F.novo_contexto(b); F.entrar(cb, 'beto@exemplo.test').close()
-            pb = cb.new_page(); pb.goto(F.BASE + '/tools/arquivos/index.html')
+            pb = cb.new_page(); pb.goto(F.BASE + '/novo/tools/arquivos/index.html')
             ok(F.esperar(pb, "document.getElementById('gate').innerText.includes('não está liberada')", 15000), 'Beto (sem a aba) não entra', pb.inner_text('#gate'))
             res = pb.evaluate("firebase.firestore().collection('arquivos').get().then(s=>'leu '+s.size, e=>e.code)")
             ok(res == 'permission-denied', 'Beto não lê as fichas', res)
@@ -378,7 +378,7 @@ def main():
             ca = F.novo_contexto(b); F.entrar(ca, 'chefe@exemplo.test').close()
             pa = ca.new_page(); pa.on('dialog', F.aceitar)
             pa.set_viewport_size({'width': 1366, 'height': 900})
-            pa.goto(F.BASE + '/tools/arquivos/index.html')
+            pa.goto(F.BASE + '/novo/tools/arquivos/index.html')
             ok(F.esperar(pa, "getComputedStyle(document.getElementById('item-lixeira')).display !== 'none'", 15000), 'admin vê a Lixeira')
             ok(F.esperar(pa, "getComputedStyle(document.getElementById('b-aba')).display !== 'none'", 10000), 'admin vê "Registrar aba no menu" (aba ainda não registrada)')
             pa.click('#b-aba')
@@ -398,7 +398,7 @@ def main():
 
             # admin: Organizar arquivos (ligar pastas do Drive aos processos, separar soltos, contagem)
             po = ca.new_page(); po.on('dialog', F.aceitar)
-            po.goto(F.BASE + '/tools/arquivos/organizar.html')
+            po.goto(F.BASE + '/novo/tools/arquivos/organizar.html')
             ok(F.esperar(po, "getComputedStyle(document.getElementById('app')).display !== 'none'", 15000), 'admin abre Organizar arquivos', po.inner_text('#gate'))
             po.click('#b-ler')
             ok(F.esperar(po, "getComputedStyle(document.getElementById('passo2')).display !== 'none'", 20000), 'lê as fichas', po.inner_text('#resumo'))

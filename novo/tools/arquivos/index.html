@@ -47,6 +47,8 @@
   .busca-geral label:focus-within{outline:2px solid var(--red);}
   .sugest{position:absolute;left:0;right:0;top:48px;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.45);z-index:30;padding:6px;max-height:70vh;overflow:auto;display:none;}
   .sugest.aberta{display:block;}
+  .sugest.solta{position:fixed;top:4px;right:auto;max-width:calc(100vw - 16px);max-height:calc(100vh - 20px);}
+  html.gl-embutido .topo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);visibility:hidden;padding:0;border:0;}
   .sugest h4{margin:6px 10px 4px;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
   .sugest button{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;}
   .sugest button small{color:var(--muted);font-size:.75rem;}
@@ -279,6 +281,7 @@
 :root,:root[data-theme="light"]{--ink:var(--rl-bg);--side:var(--rl-bg);--panel:var(--rl-bg);--panel-2:var(--rl-hs);--panel-3:var(--rl-hs);--paper:var(--rl-ink);--muted:var(--rl-mut);--line:var(--rl-lin);--line-strong:var(--rl-lin);}
 .busca-geral label{background:var(--rl-bg);box-shadow:var(--rl-inn);border-radius:99px;} .busca-geral input#busca-geral{background:transparent!important;box-shadow:none!important;border:0!important;}
 .lado .item.ativo{background:var(--rl-bg);color:var(--rl-sel);border-radius:99px;box-shadow:var(--rl-inn);} .lado .item{border-radius:99px;}
+#app .lado .abas-cli{gap:2px!important;padding:5px!important;border-radius:99px!important;flex-wrap:nowrap!important;width:auto!important;max-width:none!important;} #app .lado .abas-cli button{flex:1 1 auto!important;min-width:0;min-height:30px;padding:5px 6px!important;font-size:10.5px!important;letter-spacing:-.1px;line-height:1.2;white-space:nowrap;border-color:transparent!important;}
 .filtros .chip{border-color:transparent;box-shadow:var(--rl-us);} .filtros .chip.ativo{background:var(--rl-bg);color:var(--rl-sel);border-color:transparent;box-shadow:var(--rl-inn);}
 }</style>
 </head>
@@ -623,6 +626,8 @@
   document.querySelectorAll('.lado .item[data-v]').forEach(function(b){ b.onclick = function(){ abrirVista(b.dataset.v); }; });
 
   // ---------- busca do topo: cliente, processo ou nº CNJ ----------
+  // dentro do portal, a busca aparece na altura do título (assets/glass/ponte.js) e as sugestões abrem no alto desta página
+  if (window.top !== window) { document.documentElement.classList.add('gl-embutido'); $('sugest').classList.add('solta'); document.body.appendChild($('sugest')); }
   let sugestoes = [], focoSug = -1;
   function buscarGeral(){
     const q = norm($('busca-geral').value.trim()), dig = soDig(q), palavras = q.split(/\s+/).filter(Boolean);
@@ -1877,7 +1882,7 @@
       if (PEDIDO) { abrirCliente(PEDIDO.cli, PEDIDO.caso); PEDIDO = null; } else abrirVista('recentes');
       fetch(ARQ_WORKER_URL + '/saude').then(function(r){ return r.json(); }).then(function(s){ TEXTO_LIGADO = !!s.textos; if (!s.ok) throw new Error(); })
         .catch(function(){ toast('O armazenamento (Cloudflare R2) não respondeu: enviar e abrir arquivos pode não funcionar.'); });
-      carregarCadastros().then(function(){ pintarLateral(); pintar(); if (document.activeElement === $('busca-geral')) buscarGeral(); }).catch(function(e){
+      carregarCadastros().then(function(){ pintarLateral(); pintar(); if (document.activeElement === $('busca-geral') || $('busca-geral').value.trim()) buscarGeral(); }).catch(function(e){
         $('lista-cli').innerHTML = '<div class="aviso erro">Não foi possível ler os clientes: ' + esc(e.message) + '</div>';
       });
       carregarLinks().catch(function(){});
