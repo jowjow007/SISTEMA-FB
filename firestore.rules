@@ -193,6 +193,11 @@ service cloud.firestore {
       allow read: if agendaTeste();
       allow write: if isAdmin()
                    || (agendaTeste() && resource != null
+                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['djenAtualizadoEm']))
+                   // 01/01/2027: etiquetas só por quem o administrador marcou (etiquetadores) ou tem perfil de administrador na Agenda
+                   || (agendaTeste() && resource != null
+                       && (request.auth.uid in resource.data.get('etiquetadores', [])
+                           || resource.data.get('membros', {}).get(request.auth.uid, '') == 'admin')
                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['etiquetas', 'djenAtualizadoEm']));
     }
     // Validações Processuais (24/11/2026, tools/validacoes): pedidos de orientação estratégica sobre publicações.

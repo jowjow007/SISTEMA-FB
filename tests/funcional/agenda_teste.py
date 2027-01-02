@@ -37,6 +37,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(headless=True, args=F.ARGS_NAVEGADOR)
     def abrir(quem):
         ctx = F.novo_contexto(b)
+        ctx.route('https://viacep.com.br/**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"logradouro":"Avenida Ficticia","bairro":"Centro","localidade":"Cidade Teste","uf":"MG"}', headers={'Access-Control-Allow-Origin': '*'}))
         ctx.route('https://comunicaapi.pje.jus.br/**', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(DJEN), headers={'Access-Control-Allow-Origin': '*'}))
         pg = F.entrar(ctx, f'{quem}@exemplo.test'); F.esperar(pg, "document.getElementById('app-screen').style.display === 'flex'", 25000)
         t = ctx.new_page(); t.on('dialog', F.aceitar); erros = []; t.on('pageerror', lambda e: erros.append(str(e)))
@@ -55,7 +56,9 @@ with sync_playwright() as p:
     ok('manifestar-se' in a.inner_text('.pb-item >> nth=0') and '<b>' not in a.inner_text('.pb-item >> nth=0'), 'texto limpo (sem HTML)')
     a.locator('.pb-item', has_text='contestação').locator('[data-pub-abrir]').click(); a.wait_for_timeout(400)
     a.click('#pb-cad'); a.wait_for_timeout(300)
-    a.locator('[data-pcli]').first.click(); a.locator('[data-pcon]').nth(1).click(); a.click('#fk-salvar'); a.wait_for_timeout(1200)
+    a.locator('[data-pcli]').first.click(); a.wait_for_timeout(300)
+    a.type('#fc-doc', '52998224725' if a.input_value('#fc-tipo') == 'PF' else '11222333000181'); a.click('#fc-end-add'); a.wait_for_timeout(200); a.type('#en-cep', '38400000'); a.wait_for_timeout(900); a.fill('#en-num', '45'); a.click('#en-ok'); a.wait_for_timeout(200); a.click('#fc-salvar'); a.wait_for_timeout(1500)
+    a.locator('[data-pcon]').nth(1).click(); a.click('#fk-salvar'); a.wait_for_timeout(1200)
     ok(len(F.listar('agTeste_clientes')) == 1 and len(F.listar('agTeste_casos')) == 1, 'cliente e processo gravados a partir da publicação')
     ok((F.ler('agTeste_publicacoes/djen9001') or {}).get('casoId') == F.listar('agTeste_casos')[0][0] and 'Ver atividades pendentes' in a.inner_text('.pb-modal'), 'processo cadastrado já fica vinculado e a tela da publicação volta')
     if a.locator('#k-x').count(): a.click('#k-x'); a.wait_for_timeout(300)

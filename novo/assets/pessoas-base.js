@@ -141,8 +141,16 @@
 
   // ---------------------------------------------------------------- guardar (cria ou completa; nunca apaga nem sobrescreve)
   var CAMPOS = ['nome', 'nomeFantasia', 'nacionalidade', 'estadoCivil', 'profissao', 'rg', 'rgOrgao', 'email', 'fone', 'endereco'];
+  // 01/01/2027: se a lista ainda não chegou, espera a leitura antes de gravar (sem ela, o mesmo CPF/CNPJ entraria duas vezes)
   function guardar(pessoas) {
     if (!B.db || !B.uid) return Promise.resolve({ novos: 0, completados: 0 });
+    if (B.pronta) return guardarJa(pessoas);
+    return B.db.collection(COL).get().then(function (snap) {
+      if (!B.pronta) { B.lista = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); B.pronta = true; }
+      return guardarJa(pessoas);
+    }).catch(function (e) { console.warn('base de pessoas:', e && e.message); return { novos: 0, completados: 0, erro: e && e.message }; });
+  }
+  function guardarJa(pessoas) {
     var vistos = {}, ops = [], novos = 0, completados = 0, criados = [];
     (pessoas || []).forEach(function (p) {
       var doc = soDig(p.doc);

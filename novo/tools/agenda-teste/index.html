@@ -333,14 +333,22 @@
   .btn,.ico-btn{border-radius:999px;}
   /* versão nova, dentro do portal: a casca mostra título e caminho; a sub-página mantém a descrição, o selo e as ações */
   html.gl-embutido .topo h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
-  .selo-teste-emb{display:none;}
-  html.gl-embutido .selo-teste-emb{display:inline-block;margin-left:6px;vertical-align:1px;}
+  /* 01/01/2027: filtros na mesma linha do "+"; margens menores para sobrar mais espaço de leitura */
+  .topo.um{margin-bottom:12px;align-items:flex-start;} .topo.um h1{line-height:38px;} .topo.um .filtros{flex:1;min-width:0;margin:0;} .topo.um .acoes{flex:none;}
+  .topo.um .busca-in{flex:1;min-width:180px;} .tres{width:15px;height:11px;flex:none;border-top:2px solid;border-bottom:2px solid;position:relative;} .tres::after{content:'';position:absolute;left:0;right:0;top:50%;margin-top:-1px;border-top:2px solid;}
+  .je-lista{max-height:46vh;overflow:auto;margin-top:12px;border:1px solid var(--line-strong);border-radius:10px;} .je-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);} .je-item:last-child{border-bottom:0;} .je-item>div{flex:1;min-width:0;}
+  /* botões dos menus de escolha: tamanho normal, à direita; secundários (Cancelar, Voltar…) neutros, só o principal fica vermelho */
+  .menu .pp-acoes button{width:auto!important;justify-content:center!important;text-align:center!important;min-width:92px;padding:8px 16px!important;}
+  .btn.sec.sec.sec.sec.sec.sec.sec{background:var(--gl-sec-fundo,var(--panel-2))!important;color:var(--gl-sec-texto,var(--paper))!important;border:1px solid var(--gl-sec-borda,var(--line-strong))!important;} .btn.sec.sec.sec.sec.sec.sec.sec:hover{background:var(--gl-hover-2,var(--panel-3))!important;}
+  .eq-et{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;color:var(--muted);margin-right:12px;white-space:nowrap;}
+  .subnav{padding-left:10px;padding-right:10px;} .pag{padding:12px 10px 80px;} .grade{gap:12px;grid-template-columns:minmax(0,1fr) clamp(290px,19vw,360px);} .linha{padding-left:12px;padding-right:12px;} .tab-linha,.tab-cab{padding-left:14px;padding-right:14px;}
+  @media (max-width:1000px){.grade{grid-template-columns:1fr;}} @media (max-width:700px){.topo.um{flex-wrap:wrap;} .topo.um h1{flex:1;} .topo.um .filtros{order:3;flex-basis:100%;}}
   html.gl-embutido .topo .subt{margin:0;font-size:.82rem;}
-  html.gl-embutido .subnav{background:var(--gl-solid)!important;margin:0 25px!important;}
-  html.gl-embutido .pag{padding-left:25px;padding-right:25px;margin:0;max-width:none;}
-  @media (max-width:600px){ html.gl-embutido .pag{padding-left:16px;padding-right:16px;} html.gl-embutido .subnav{margin:0 16px!important;} }
+  .desatual{display:flex;align-items:center;gap:10px;padding:9px 16px;margin:0 0 12px;border-radius:12px;background:#FDE9EC;color:#A3152A;font-size:.86rem;line-height:1.35;} .desatual svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;} html:not([data-theme=light]) .desatual{background:#3A161D;color:#FF9AA5;}
+  html.gl-embutido .subnav{background:var(--gl-solid)!important;margin:0 10px!important;}
+  html.gl-embutido .pag{padding:10px 10px 80px;margin:0;max-width:none;}
   /* barra do teste fixa no rodapé: superfície sólida (o texto da página não aparece por baixo) e na mesma linha de 25px */
-  html.gl-embutido .barra-teste{background:var(--gl-solid)!important;border-top:1px solid var(--gl-line-2)!important;padding-left:25px!important;padding-right:25px!important;}
+  html.gl-embutido .barra-teste{background:var(--gl-solid)!important;border-top:1px solid var(--gl-line-2)!important;padding-left:10px!important;padding-right:10px!important;}
   /* barra do teste: operações administrativas são secundárias (contornadas), nada some */
   html.gl-embutido .barra-teste button{background:var(--gl-sec-fundo,transparent)!important;color:var(--gl-sec-texto,var(--ds-tx))!important;border:1px solid var(--gl-sec-borda,var(--line-strong))!important;border-radius:5px!important;box-shadow:none!important;}
   html.gl-embutido .barra-teste button:hover{background:var(--gl-hover-2,var(--ds-hover))!important;}
@@ -434,7 +442,39 @@ function dataBR(s){ if (!s) return ''; var p = s.split('-'); return p[2] + '/' +
 function agora(){ return new Date().toISOString(); }
 function quando(x){ var d = new Date(x); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
 function toast(t){ var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 3000); }
-function fmtDoc(t){ var d = soDig(t); if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4'); if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5'); return t || ''; }
+// CNPJ pode ter letras (formato novo da Receita, desde julho/2026): docLimpo guarda letras e números; CPF só números
+function docLimpo(v){ var d = String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return /[A-Z]/.test(d) && !/^[0-9A-Z]{12}\d{2}$/.test(d) ? soDig(d) : d; }
+function docValido(v){ var d = docLimpo(v); if (/^(.)\1+$/.test(d)) return false;
+  function dv(t, pesos){ var s = 0; pesos.forEach(function(p, i){ s += (t.charCodeAt(i) - 48) * p; }); var r = s % 11; return String(r < 2 ? 0 : 11 - r); }
+  if (/^\d{11}$/.test(d)){ var a = dv(d, [10, 9, 8, 7, 6, 5, 4, 3, 2]); return d[9] === a && d[10] === dv(d, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]); }
+  if (/^[0-9A-Z]{12}\d{2}$/.test(d)){ var b = dv(d, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]); return d[12] === b && d[13] === dv(d, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]); }
+  return false; }
+// nomes parecidos: ignora acento, maiúscula, "de/da/dos" e palavras comuns de empresa e condomínio; aceita uma letra trocada
+var NOME_COMUM = /^(de|da|do|das|dos|e|a|o|ltda|sa|s|me|epp|eireli|cia|condominio|edificio|residencial|ed|cond|empresa|comercio|servicos)$/;
+function palavrasNome(n){ var l = norm(n).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean), u = l.filter(function(p){ return !NOME_COMUM.test(p); }); return u.length ? u : l; }
+function quaseIgual(a, b){ if (a === b) return true; if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1 || /\d/.test(a + b)) return false;
+  var i = 0; while (i < a.length && a[i] === b[i]) i++; var x = a.length - 1, y = b.length - 1; while (x >= i && y >= i && a[x] === b[y]){ x--; y--; } return x - i <= 0 && y - i <= 0; }
+function nomeParecido(a, b){ if (!a.length || !b.length) return false; var c = a.length <= b.length ? a : b, g = c === a ? b : a;
+  if (c.length === 1) return g.length === 1 && quaseIgual(c[0], g[0]);
+  if (!quaseIgual(a[0], b[0])) return false;
+  var livres = g.slice(), iguais = 0; c.forEach(function(p){ for (var i = 0; i < livres.length; i++) if (quaseIgual(p, livres[i])){ livres.splice(i, 1); iguais++; return; } });
+  return iguais === c.length || (iguais >= 2 && iguais / g.length >= .74); }
+function parecidosDe(nome, idProprio){ var n = palavrasNome(nome), cheio = norm(nome);
+  return D.clientes.filter(function(x){ return x.id !== idProprio && nomeParecido(n, palavrasNome(x.nome)); })
+    .sort(function(a, b){ return (norm(b.nome) === cheio) - (norm(a.nome) === cheio) || a.nome.localeCompare(b.nome); }); }
+// aviso com a lista do que já existe; aoUsar(registro) = "é este", aoSeguir() = "é outro, cadastrar"
+function avisoJaExiste(o){
+  var f = modal('<div class="m-topo"><h2>' + esc(o.titulo) + '</h2><div class="m-icos"><button id="je-x" title="Voltar">' + ic('x', 19) + '</button></div></div><p style="line-height:1.55;">' + o.texto + '</p>' +
+    '<div class="je-lista">' + o.lista.slice(0, 30).map(function(x, i){ return '<div class="je-item"><div><div class="nome">' + esc(x.nome) + '</div><div class="mini-txt">' + x.sub + '</div></div><button class="btn sec mini" data-je="' + i + '">' + esc(o.usar) + '</button></div>'; }).join('') +
+    (o.lista.length > 30 ? '<div class="aviso">… e mais ' + (o.lista.length - 30) + '.</div>' : '') + '</div>' +
+    '<div class="form-acoes"><button class="btn sec" id="je-v">Voltar</button>' + (o.aoSeguir ? '<button class="btn" id="je-ok">' + esc(o.seguir) + '</button>' : '') + '</div>', 'neutro');
+  f.style.zIndex = 88; f.classList.add('je');
+  $('#je-x', f).onclick = $('#je-v', f).onclick = function(){ f.remove(); };
+  $$('[data-je]', f).forEach(function(b){ b.onclick = function(){ f.remove(); o.aoUsar(o.lista[+b.getAttribute('data-je')].ref); }; });
+  if (o.aoSeguir) $('#je-ok', f).onclick = function(){ f.remove(); o.aoSeguir(); };
+}
+function linhaCli(c){ return {ref:c, nome:c.nome, sub:[esc(codCli(c)), esc(fmtDoc(c.doc)) || 'sem CPF/CNPJ', perfilCli(c) === 'contato' ? 'contato' : 'cliente', procsDe(c).length + ' processo(s)'].filter(Boolean).join(' · ')}; }
+function fmtDoc(t){ var d = docLimpo(t); if (/[A-Z]/.test(d)) return d.replace(/(.{2})(.{3})(.{3})(.{4})(.{2})/, '$1.$2.$3/$4-$5'); d = soDig(t); if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4'); if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5'); return t || ''; }
 function fmtCnj(t){ var d = soDig(t); return d.length === 20 ? d.replace(/(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})/, '$1-$2.$3.$4.$5.$6') : (t || ''); }
 // ---------- máscaras: só números, o formato vai aparecendo enquanto digita ----------
 function mascData(v){ var d = soDig(v).slice(0, 8); return d.length > 4 ? d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4) : d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; }
@@ -445,8 +485,8 @@ function mascFone(v){ var d = digFone(v); if (!d) return ''; if (d.length <= 2) 
   if (d.length <= 10) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6); return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7); }
 function fmtFone(v){ var d = digFone(v); return d.length >= 10 ? mascFone(d) : (v || ''); }
 function mascCep(v){ var d = soDig(v).slice(0, 8); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; }
-function mascDoc(v, pj){ var d = soDig(v).slice(0, pj ? 14 : 11);
-  if (pj) return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+function mascDoc(v, pj){ var d = pj ? String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 14) : soDig(v).slice(0, 11);
+  if (pj) return [d.slice(0, 2), d.slice(2, 5), d.slice(5, 8)].filter(Boolean).join('.') + (d.length > 8 ? '/' + d.slice(8, 12) : '') + (d.length > 12 ? '-' + d.slice(12) : '');
   return d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); }
 function mascarar(inp, fn){ if (inp) inp.addEventListener('input', function(){ inp.value = fn(inp.value); }); }
 // ---------- link de cada prazo/tarefa/audiência: abre o portal já com a atividade aberta ----------
@@ -558,6 +598,7 @@ var ETIQ_PADRAO = [{id:'e1', nome:'Condomínio - Geral', cor:'#1a2a9c'}, {id:'e2
   {id:'e4', nome:'Urgente', cor:'#c62828'}, {id:'e5', nome:'Trabalhista', cor:'#2e7d32'}, {id:'e6', nome:'Cível', cor:'#7b1fa2'}];
 var D = {clientes:[], casos:[], atividades:[], publicacoes:[], etiquetas:ETIQ_PADRAO.slice()};
 var BASE = {clientes:{}, casos:{}, atividades:{}, publicacoes:{}, etiquetas:JSON.stringify(ETIQ_PADRAO)};   // o que já está no servidor
+var ETIQ_PODE = [];   // quem o administrador autorizou a mexer nas etiquetas
 var DESLIG = [], ALIAS = {};   // quem já saiu do escritório: [{id, nome, ids:[...]}] e id antigo → id do desligado
 var EQUIPE = [], EU = null, MEU_ROLE = '', NOMES = {}, MEMBROS = {}, USUARIOS = [], PRONTO = false;
 // v379: botão "Arquivos" (pasta do cliente/processo na aba Arquivos dos clientes) só para quem tem essa aba
@@ -700,7 +741,7 @@ function ouvirConfig(){
   db.collection('agTeste_config').doc('geral').onSnapshot(function(d){
     var c = d.exists ? d.data() : {};
     DESLIG = Array.isArray(c.desligados) ? c.desligados : []; ALIAS = {}; DESLIG.forEach(function(d){ (d.ids || []).concat(d.id).forEach(function(i){ ALIAS[i] = d; }); });
-    MEMBROS = c.membros || {}; D.djenAtualizadoEm = c.djenAtualizadoEm || '';
+    ETIQ_PODE = Array.isArray(c.etiquetadores) ? c.etiquetadores : []; MEMBROS = c.membros || {}; D.djenAtualizadoEm = c.djenAtualizadoEm || '';
     if (c.etiquetas && c.etiquetas.length){ D.etiquetas = c.etiquetas; BASE.etiquetas = JSON.stringify(c.etiquetas); }
     montarUsuarios(); carregados.config = true; checarPronto(); agendarRender();
   }, function(e){ falhaAcesso(e); });
@@ -894,7 +935,8 @@ function menuEtiquetas(ancora, sel0, aoMudar, permiteCriar, ehFiltro){
   });
   var r = ancora.getBoundingClientRect(); if (m.offsetHeight + r.bottom > innerHeight - 50) m.style.top = Math.max(8, innerHeight - m.offsetHeight - 50) + 'px';
 }
-function podeGerirEt(){ return perfil() !== 'estagiario'; }
+// 01/01/2027: só o administrador e quem ele marcar em "Equipe do teste" cria, muda ou exclui etiquetas (usar as que existem continua livre)
+function podeGerirEt(){ return ehAdmin() || ETIQ_PODE.indexOf(EU) >= 0; }
 // tela "Etiquetas" (como Configurações › Etiquetas do Astrea)
 function renderEtiquetas(){
   var uso = {}; D.atividades.forEach(function(a){ if (!a.concluida) (a.etiquetas || []).forEach(function(t){ uso[t] = (uso[t] || 0) + 1; }); });
@@ -1037,16 +1079,16 @@ function renderAgenda(){
   var tipoParcial = F.tipos.length < TODOS_TIPOS.length;
   var chips = F.tags.map(function(id){ var e = id === '__sem' ? {nome:'Sem etiqueta', cor:'#8a8a8a', corManual:true} : etiqueta(id); return e ? '<span class="tag" style="' + estiloEt(e) + '">' + esc(e.nome) + ' <span class="x" data-tira-tag="' + id + '">✖</span></span>' : ''; }).join('') +
     (F.busca ? '<span class="tag" style="background:#4a4f55">“' + esc(F.busca) + '” <span class="x" id="tira-busca">✖</span></span>' : '');
-  $('#pag').innerHTML =
-    '<div class="topo"><div><h1>Agenda <span class="pill nova selo-teste" style="vertical-align:middle;">TESTE</span></h1><p class="subt">Prazos, tarefas, audiências e compromissos do escritório. <span class="pill nova selo-teste-emb">TESTE</span></p></div><div class="acoes">' +
-      '<button class="ico-btn" id="b-tema" title="' + (temaClaro() ? 'Mudar para o tema escuro' : 'Mudar para o tema claro') + '">' + ic(temaClaro() ? 'lua' : 'sol', 18, 2) + '</button>' +
-      '<button class="ico-btn" id="b-atualizar" title="Atualizar">' + ic('refresh', 18, 2.4) + '</button><button class="ico-btn" id="b-mais" title="Mais opções">' + ic('dots', 18) + '</button>' +
-      '<button class="ico-btn prim" id="b-novo" title="Nova atividade">' + ic('plus', 20, 3) + '</button></div></div>' +
-    '<div class="filtros"><button class="dd" id="f-visao">' + ({lista:'Em lista', dia:'Por dia', semana:'Por semana', mes:'Por mês', kanban:'Kanban'})[F.visao] + ' <i class="car"></i></button>' +
+  var filtros = '<div class="filtros"><button class="dd" id="f-visao">' + ({lista:'Em lista', dia:'Por dia', semana:'Por semana', mes:'Por mês', kanban:'Kanban'})[F.visao] + ' <i class="car"></i></button>' +
       '<button class="dd' + (F.pessoas.length > 1 || (F.atrib.env || F.atrib.criou) ? ' ativo' : '') + '" id="f-resp">' + esc(rotuloPessoas()) + ' <i class="car"></i></button>' +
       '<button class="dd' + (tipoParcial ? ' ativo' : '') + '" id="f-status">' + lista.length.toLocaleString('pt-BR') + ' ' + ROT_STATUS[F.status] + ' <i class="car"></i></button>' +
       '<button class="dd quad' + (F.tags.length ? ' ativo' : '') + '" id="f-tags" title="Etiquetas">' + ic('tag', 18) + '</button>' +
-      '<button class="dd quad' + (F.busca ? ' ativo' : '') + '" id="f-busca" title="Pesquisar">' + ic('busca', 18, 2.6) + '</button></div>' +
+      '<button class="dd quad' + (F.busca ? ' ativo' : '') + '" id="f-busca" title="Pesquisar">' + ic('busca', 18, 2.6) + '</button></div>';
+  $('#pag').innerHTML =
+    '<div class="topo um"><h1>Agenda</h1>' + filtros + '<div class="acoes">' +
+      '<button class="ico-btn" id="b-tema" title="' + (temaClaro() ? 'Mudar para o tema escuro' : 'Mudar para o tema claro') + '">' + ic(temaClaro() ? 'lua' : 'sol', 18, 2) + '</button>' +
+      '<button class="ico-btn" id="b-atualizar" title="Atualizar">' + ic('refresh', 18, 2.4) + '</button><button class="ico-btn" id="b-mais" title="Mais opções">' + ic('dots', 18) + '</button>' +
+      '<button class="ico-btn prim" id="b-novo" title="Nova atividade">' + ic('plus', 20, 3) + '</button></div></div>' + AVISO_MIGRACAO +
     (chips ? '<div class="chips-f">' + chips + '<button id="f-limpar">Limpar filtros</button></div>' : '') +
     (cal ? '<div class="periodo"><button id="cal-ant" title="Anterior">‹</button><button id="cal-hoje" class="cal-hoje">Hoje</button><button id="cal-prox" title="Próximo">›</button><b class="cal-tit">' + tituloVisao(fx) + '</b></div>'
       : '<div class="periodo"><button id="f-periodo">Período <i class="car"></i></button><button id="f-datas">' + dataBR(F.ini) + ' a ' + dataBR(F.fim) + ' <i class="car"></i></button></div>') +
@@ -1064,6 +1106,8 @@ function renderAgenda(){
   $('#b-tema').onclick = function(){ var c = !temaClaro(); if (c) document.documentElement.setAttribute('data-theme', 'light'); else document.documentElement.removeAttribute('data-theme');
     try { localStorage.setItem('fb-agenda-tema', c ? 'claro' : 'escuro'); } catch (e) {} render(); };
 }
+// v468: enquanto a migração do Astrea não termina; para tirar a faixa, deixar vazio ('')
+var AVISO_MIGRACAO = '<div class="desatual" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 22 20.5H2zM12 10v4.5M12 17.5h.01"/></svg><span><b>Dados desatualizados.</b> Até terminar a migração, confira prazos e tarefas no Astrea.</span></div>';
 function temaClaro(){ return document.documentElement.getAttribute('data-theme') === 'light'; }
 function itemCal(a){ return '<div class="cal-it ' + a.tipo + (a.concluida ? ' feita' : '') + '" data-id="' + a.id + '" title="' + esc(TIPOS[a.tipo] + ': ' + a.titulo + ' — ' + usuario(a.responsavel).nome) + '">' +
   (a.hora ? '<b>' + a.hora + '</b> ' : '') + esc(a.titulo) + '</div>'; }
@@ -1654,11 +1698,11 @@ function renderClientes(){
   var lista = D.clientes.filter(function(c){ if (F_CLI.perfil !== 'todos' && perfilCli(c) !== F_CLI.perfil) return false;
       return !b || casa(c.nome + ' ' + codBusca(c) + ' ' + (c.email || '') + ' ' + (c.fone || '') + ' ' + (c.doc || '') + ' ' + (c.profissao || ''), b); })
     .sort(function(a, b){ return a.nome.localeCompare(b.nome); });
-  $('#pag').innerHTML = '<div class="topo"><div><h1>Clientes</h1><p class="subt">Clientes e contatos (pessoa física e jurídica), com os processos e casos de cada um.</p></div><div class="acoes">' +
+  var filtros = '<div class="filtros"><button class="dd" id="c-perfil">' + ({todos:'Clientes e contatos', cliente:'Só clientes', contato:'Só contatos'})[F_CLI.perfil] + ' <i class="car"></i></button>' +
+    '<input class="busca-in" id="c-busca" placeholder="Nome, Cli- ou Ctt-nº, CPF/CNPJ, e-mail, telefone ou profissão" value="' + esc(F_CLI.busca) + '"></div>';
+  $('#pag').innerHTML = '<div class="topo um"><h1>Clientes</h1>' + filtros + '<div class="acoes">' +
     (ehAdmin() ? '<button class="ico-btn" id="c-csv" title="Baixar planilha dos cadastros da lista (abre no Excel)">' + ic('baixar', 19, 2.4) + '</button>' : '') +
     '<button class="ico-btn prim" id="c-novo" title="Novo cadastro"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
-    '<div class="filtros"><button class="dd" id="c-perfil">' + ({todos:'Clientes e contatos', cliente:'Só clientes', contato:'Só contatos'})[F_CLI.perfil] + ' <i class="car"></i></button>' +
-    '<input class="busca-in" id="c-busca" placeholder="Nome, Cli- ou Ctt-nº, CPF/CNPJ, e-mail, telefone ou profissão" value="' + esc(F_CLI.busca) + '"></div>' +
     '<div class="card"><div class="tab-cab cli-g"><span>Cliente</span><span class="esc">CPF / CNPJ</span><span class="esc">Telefone</span><span class="esc">E-mail</span><span>Processos</span></div>' +
     (lista.length ? lista.slice(0, LIM.cli).map(function(c){ return '<div class="tab-linha cli-g" data-cli="' + c.id + '"><div><div class="nome">' + esc(c.nome) + '</div><div class="mini-txt">' + (codCli(c) ? '<span class="cod">' + codCli(c) + '</span> · ' : '') +
         (c.tipo === 'PJ' ? 'Pessoa jurídica' : 'Pessoa física') + (perfilCli(c) === 'contato' ? ' · contato' : '') + '</div></div>' +
@@ -1759,13 +1803,13 @@ function formEndereco(e0, aoSalvar){
 // op: {perfil, nome, aoSalvar(cliente)} quando o cadastro é aberto de dentro de outro (ex.: processo)
 function formCliente(c, op){
   op = op || {};
-  var novo = !c; c = c || {tipo:'PF', perfil:op.perfil || 'cliente', nome:op.nome || '', doc:'', email:'', fone:'', endereco:'', obs:''};
+  var novo = !c; c = c || {tipo:op.tipo || 'PF', perfil:op.perfil || 'cliente', nome:op.nome || '', doc:'', email:'', fone:'', endereco:'', obs:op.obs || ''};
   var ends = (c.enderecos || []).map(function(e){ return Object.assign({}, e); }), bc = c.banco || {};
   var f = modal('<div class="m-topo"><h2>' + (novo ? (op.perfil === 'contato' ? 'Novo contato' : 'Novo cliente') : 'Editar cadastro') + (codCli(c) ? ' <span class="cod" style="font-size:.9rem;">' + codCli(c) + '</span>' : '') + '</h2><div class="m-icos"><button id="fc-x">' + ic('x', 19) + '</button></div></div><div class="form" style="margin-top:16px;">' +
     '<div><label>Perfil</label><select id="fc-perfil"><option value="cliente"' + (perfilCli(c) === 'cliente' ? ' selected' : '') + '>Cliente</option><option value="contato"' + (perfilCli(c) === 'contato' ? ' selected' : '') + '>Contato</option></select></div>' +
     '<div><label>Tipo</label><select id="fc-tipo"><option value="PF"' + (c.tipo === 'PF' ? ' selected' : '') + '>Pessoa física</option><option value="PJ"' + (c.tipo === 'PJ' ? ' selected' : '') + '>Pessoa jurídica</option></select></div>' +
     '<div class="full"><label id="fc-nome-l">Nome <span class="obrig">*</span></label><input id="fc-nome" value="' + esc(c.nome) + '"></div>' +
-    '<div><label id="fc-doc-l">' + (c.tipo === 'PJ' ? 'CNPJ' : 'CPF') + '</label><input id="fc-doc" inputmode="numeric" value="' + esc(mascDoc(c.doc, c.tipo === 'PJ')) + '"></div>' +
+    '<div><label id="fc-doc-l">' + (c.tipo === 'PJ' ? 'CNPJ' : 'CPF') + '</label><input id="fc-doc" autocomplete="off" value="' + esc(mascDoc(c.doc, c.tipo === 'PJ')) + '"></div>' +
     '<div class="so-pf"><label>Data de nascimento</label><input id="fc-nasc" inputmode="numeric" placeholder="DD/MM/AAAA" value="' + esc(dataBR(c.nascimento)) + '"></div>' +
     '<div class="so-pf"><label>Profissão</label><input id="fc-prof" value="' + esc(c.profissao) + '"></div>' +
     '<div class="so-pf"><label>Estado civil</label><select id="fc-ec">' + ESTADOS_CIVIS.map(function(x){ return '<option value="' + x + '"' + (x === (c.estadoCivil || '') ? ' selected' : '') + '>' + (x || '—') + '</option>'; }).join('') + '</select></div>' +
@@ -1777,7 +1821,7 @@ function formCliente(c, op){
     '<div class="so-pj"><label>Inscrição estadual</label><input id="fc-ie" value="' + esc(c.ie) + '"></div><div class="so-pj"><label>Inscrição municipal</label><input id="fc-im" value="' + esc(c.im) + '"></div>' +
     '<div class="so-pj full"><label>Atividade econômica</label><input id="fc-ativ" value="' + esc(c.atividade) + '"></div><div><label>Site</label><input id="fc-site" value="' + esc(c.site) + '"></div>' +
     '<div><label>Telefone / WhatsApp</label><input id="fc-fone" inputmode="numeric" value="' + esc(fmtFone(c.fone)) + '" placeholder="(34) 99999-0000"></div><div><label>E-mail</label><input id="fc-email" type="email" value="' + esc(c.email) + '"></div>' +
-    '<div class="bloco"><h4>Endereços</h4><div id="fc-ends"></div><button class="add-link" id="fc-end-add" type="button">+ Adicionar endereço</button></div>' +
+    '<div class="bloco"><h4>Endereços <span class="obrig" id="fc-end-ob">*</span></h4><div id="fc-ends"></div><button class="add-link" id="fc-end-add" type="button">+ Adicionar endereço</button></div>' +
     '<div class="bloco"><h4>Dados bancários</h4><div class="form"><div><label>Banco</label><input id="fb-banco" value="' + esc(bc.banco) + '" placeholder="Ex.: Banco do Brasil (001)"></div>' +
       '<div><label>Tipo de conta</label><select id="fb-tipo">' + ['', 'Corrente', 'Poupança', 'Pagamento', 'Salário'].map(function(x){ return '<option value="' + x + '"' + (x === (bc.tipoConta || '') ? ' selected' : '') + '>' + (x || '—') + '</option>'; }).join('') + '</select></div>' +
       '<div><label>Agência</label><input id="fb-ag" value="' + esc(bc.agencia) + '"></div><div><label>Conta</label><input id="fb-conta" value="' + esc(bc.conta) + '"></div>' +
@@ -1795,10 +1839,10 @@ function formCliente(c, op){
     $$('[data-end-rm]', f).forEach(function(b){ b.onclick = function(){ ends.splice(+b.getAttribute('data-end-rm'), 1); pintarEnds(); }; });
     $$('[data-end-ed]', f).forEach(function(b){ b.onclick = function(){ var i = +b.getAttribute('data-end-ed'); formEndereco(ends[i], function(r){ ends[i] = r; pintarEnds(); }); }; });
   }
-  function tipoVis(){ var pj = q('#fc-tipo').value === 'PJ'; q('#fc-doc-l').textContent = pj ? 'CNPJ' : 'CPF'; q('#fc-nome-l').innerHTML = (pj ? 'Razão social' : 'Nome') + ' <span class="obrig">*</span>';
+  function tipoVis(){ var pj = q('#fc-tipo').value === 'PJ'; var cli = q('#fc-perfil').value === 'cliente'; q('#fc-doc-l').innerHTML = (pj ? 'CNPJ' : 'CPF') + (cli ? ' <span class="obrig">*</span>' : ''); q('#fc-end-ob').style.display = cli ? '' : 'none'; q('#fc-nome-l').innerHTML = (pj ? 'Razão social' : 'Nome') + ' <span class="obrig">*</span>';
     $$('.so-pf', f).forEach(function(d){ d.style.display = pj ? 'none' : ''; }); $$('.so-pj', f).forEach(function(d){ d.style.display = pj ? '' : 'none'; }); q('#fc-doc').value = mascDoc(q('#fc-doc').value, pj); }
   pintarEnds(); tipoVis();
-  q('#fc-tipo').onchange = tipoVis;
+  q('#fc-tipo').onchange = q('#fc-perfil').onchange = tipoVis;
   mascarar(q('#fc-nasc'), mascData); mascarar(q('#fc-fone'), mascFone);
   q('#fc-doc').addEventListener('input', function(){ this.value = mascDoc(this.value, q('#fc-tipo').value === 'PJ'); });
   q('#fc-end-add').onclick = function(){ formEndereco(null, function(r){ ends.push(r); pintarEnds(); }); };
@@ -1807,11 +1851,19 @@ function formCliente(c, op){
   if (q('#fc-del')) q('#fc-del').onclick = function(){ if (procsDe(c).length) return toast('Este cliente tem processos/casos. Desvincule-os antes de excluir.'); if (!confirm('Excluir o cadastro de ' + c.nome + '?')) return;
     D.clientes = D.clientes.filter(function(x){ return x.id !== c.id; }); salvar(); fechar(); render(); };
   q('#fc-salvar').onclick = function(){
-    var av = q('#fc-aviso'), nome = q('#fc-nome').value.trim(), doc = soDig(q('#fc-doc').value), tipo = q('#fc-tipo').value, pf = tipo === 'PF';
+    var av = q('#fc-aviso'), nome = q('#fc-nome').value.trim(), tipo = q('#fc-tipo').value, pf = tipo === 'PF', doc = pf ? soDig(q('#fc-doc').value) : docLimpo(q('#fc-doc').value), ehCli = q('#fc-perfil').value === 'cliente', bt = this;
+    av.textContent = '';
     if (!nome){ av.textContent = 'Informe o nome.'; return q('#fc-nome').focus(); }
-    if (doc && ((pf && doc.length !== 11) || (!pf && doc.length !== 14))){ av.textContent = pf ? 'O CPF tem 11 números.' : 'O CNPJ tem 14 números.'; return; }
-    var dup = doc && D.clientes.filter(function(x){ return x.id !== c.id && soDig(x.doc) === doc; })[0];
-    if (dup){ av.textContent = 'Já existe um cadastro com este ' + (pf ? 'CPF' : 'CNPJ') + ': ' + dup.nome + (codCli(dup) ? ' (' + codCli(dup) + ')' : '') + '.'; return; }
+    // 01/01/2027: cliente novo (ou contato que vira cliente) precisa de CPF/CNPJ e endereço com CEP. Cadastro antigo incompleto continua editável, mas não perde o que já tem.
+    var exige = ehCli && (novo || perfilCli(c) !== 'cliente'), rotDoc = pf ? 'CPF' : 'CNPJ';
+    if (!doc && (exige || docLimpo(c.doc))){ av.textContent = 'Informe o ' + rotDoc + (exige ? ': é obrigatório para cadastrar cliente.' : '. O cadastro já tinha e não pode ficar sem.'); return q('#fc-doc').focus(); }
+    if (doc && doc.length !== (pf ? 11 : 14)){ av.textContent = pf ? 'O CPF tem 11 números.' : 'O CNPJ tem 14 caracteres.'; return q('#fc-doc').focus(); }
+    if (doc && doc !== docLimpo(c.doc) && !docValido(doc)){ av.textContent = 'Este ' + rotDoc + ' não existe (os dois últimos números não batem). Confira a digitação.'; return q('#fc-doc').focus(); }
+    var dup = doc && D.clientes.filter(function(x){ return x.id !== c.id && docLimpo(x.doc) === doc; });
+    if (dup && dup.length && (novo || doc !== docLimpo(c.doc))){ av.textContent = 'Já existe um cadastro com este ' + rotDoc + ': ' + dup[0].nome + (codCli(dup[0]) ? ' (' + codCli(dup[0]) + ')' : '') + '.';
+      return avisoJaExiste({titulo:rotDoc + ' já cadastrado', texto:'Não pode haver dois cadastros com o mesmo ' + rotDoc + '. Use o que já existe.', lista:dup.map(linhaCli), usar:op.aoSalvar ? 'Usar este' : 'Abrir cadastro', aoUsar:usarExistente}); }
+    function temCep(l){ return (l || []).some(function(e){ return soDig(e.cep).length === 8 && e.logradouro && e.numero; }); }
+    if (!temCep(ends) && (exige || temCep(c.enderecos))){ av.textContent = 'Inclua um endereço com CEP, rua e número' + (exige ? ': é obrigatório para cadastrar cliente.' : '.'); q('#fc-end-add').scrollIntoView({block:'center'}); return; }
     var nascTxt = q('#fc-nasc').value.trim(), nasc = pf && nascTxt ? brIso(nascTxt) : '';
     if (pf && nascTxt && (!nasc || nasc > HOJE)){ av.textContent = 'Data de nascimento inválida (use DD/MM/AAAA).'; return q('#fc-nasc').focus(); }
     var fone = digFone(q('#fc-fone').value); if (fone && fone.length < 10){ av.textContent = 'Telefone com DDD: 10 ou 11 números.'; return q('#fc-fone').focus(); }
@@ -1821,34 +1873,61 @@ function formCliente(c, op){
       naturalidade:pf ? q('#fc-natu').value.trim() : '', cnh:pf ? q('#fc-cnh').value.trim() : '', ctps:pf ? q('#fc-ctps').value.trim() : '', pis:pf ? q('#fc-pis').value.trim() : '',
       ie:pf ? '' : q('#fc-ie').value.trim(), im:pf ? '' : q('#fc-im').value.trim(), atividade:pf ? '' : q('#fc-ativ').value.trim(), site:q('#fc-site').value.trim(),
       banco:{banco:q('#fb-banco').value.trim(), tipoConta:q('#fb-tipo').value, agencia:q('#fb-ag').value.trim(), conta:q('#fb-conta').value.trim(), pix:q('#fb-pix').value.trim()}, obs:q('#fc-obs').value.trim()};
-    if (novo){
-      var bt = this; bt.disabled = true; bt.textContent = 'Gerando o número…';
+    var par = novo || norm(nome) !== norm(c.nome) ? parecidosDe(nome, c.id) : [];
+    if (par.length) return avisoJaExiste({titulo:'Já existe nome parecido', texto:'Você está ' + (novo ? 'cadastrando' : 'mudando o nome para') + ' <b>' + esc(nome) + '</b>. É a mesma pessoa de algum destes cadastros, ou é realmente outra?',
+      lista:par.map(linhaCli), usar:'É esta', aoUsar:usarExistente, seguir:novo ? 'É outra: cadastrar' : 'É outra: salvar', aoSeguir:gravar});
+    gravar();
+    function gravar(){ if (novo){
+      bt.disabled = true; bt.textContent = 'Gerando o número…';
       var n = Object.assign({id:novoId('c'), criadoPor:EU, criadoEm:agora()}, dados);
       numerar('cli', n).then(function(){ D.clientes.push(n); salvar(); fechar();
         if (op.aoSalvar){ op.aoSalvar(n); toast((n.perfil === 'contato' ? 'Contato' : 'Cliente') + ' cadastrado' + (codCli(n) ? ': ' + codCli(n) : '') + '.'); return; }
         render(); abrirCliente(n.id); toast('Cadastrado' + (codCli(n) ? ': ' + codCli(n) : '') + '.'); });
-    } else { Object.assign(c, dados); salvar(); fechar(); if (op.aoSalvar) return op.aoSalvar(c); render(); abrirCliente(c.id); }
+    } else { Object.assign(c, dados); salvar(); fechar(); if (op.aoSalvar) return op.aoSalvar(c); render(); abrirCliente(c.id); } }
   };
+  function usarExistente(x){ fechar(); if (op.aoSalvar) return op.aoSalvar(x); abrirCliente(x.id); }
 }
 
 // ================= PROCESSOS E CASOS =================
-var F_PROC = {tipo:'todos', status:'ativo', resp:'todos', busca:''};
+// status: lista do que aparece (ativo, arquivado); pessoas: [] = todas
+var F_PROC = {tipo:'todos', status:['ativo'], pessoas:[], busca:''};
+function rotProc(){ var st = F_PROC.status.length > 1 ? 'Ativos e arquivados' : F_PROC.status[0] === 'arquivado' ? 'Arquivados' : 'Ativos', p = F_PROC.pessoas;
+  return st + ' · ' + (!p.length ? 'todos os responsáveis' : p.length === 1 ? (canon(p[0]) === EU ? 'minha responsabilidade' : usuario(p[0]).nome) : p.length + ' responsáveis'); }
+function menuProc(anc){
+  function ck(attr, v, nome, on){ return '<label><input type="checkbox" class="ck" ' + attr + '="' + v + '"' + (on ? ' checked' : '') + '> ' + esc(nome) + '</label>'; }
+  function pes(id, nome){ return ck('data-kp', id, nome, !F_PROC.pessoas.length || F_PROC.pessoas.indexOf(id) >= 0); }
+  abrirMenu(anc, '<div class="pp"><div class="pp-col"><h5>Situação</h5>' + ck('data-ks', 'ativo', 'Ativos', F_PROC.status.indexOf('ativo') >= 0) + ck('data-ks', 'arquivado', 'Arquivados', F_PROC.status.indexOf('arquivado') >= 0) + '</div>' +
+    '<div class="pp-col"><h5>Responsáveis <a href="#" id="kp-todas">marcar todos</a> <a href="#" id="kp-eu">só eu</a></h5>' + pes(EU, usuario(EU).nome || 'Eu') + '<hr>' +
+      USUARIOS.filter(function(u){ return u.id !== EU; }).map(function(u){ return pes(u.id, u.nome); }).join('') +
+      (DESLIG.length ? '<hr><h5>Já saíram</h5>' + DESLIG.map(function(d){ return pes(d.id, d.nome); }).join('') : '') + '</div></div>' +
+    '<div class="pp-acoes"><button class="btn sec mini" id="kp-c">Cancelar</button><button class="btn mini" id="kp-ok">Aplicar</button></div>', function(m){
+      m.classList.add('larga');
+      $('#kp-todas', m).onclick = function(e){ e.preventDefault(); $$('[data-kp]', m).forEach(function(c){ c.checked = true; }); };
+      $('#kp-eu', m).onclick = function(e){ e.preventDefault(); $$('[data-kp]', m).forEach(function(c){ c.checked = c.getAttribute('data-kp') === EU; }); };
+      $('#kp-c', m).onclick = fecharMenu;
+      $('#kp-ok', m).onclick = function(){
+        function marc(a){ return $$('[' + a + ']', m).filter(function(c){ return c.checked; }).map(function(c){ return c.getAttribute(a); }); }
+        var st = marc('data-ks'), ps = marc('data-kp');
+        if (!st.length) return toast('Marque Ativos, Arquivados ou os dois.');
+        if (!ps.length) return toast('Marque ao menos um responsável.');
+        F_PROC.status = st; F_PROC.pessoas = ps.length === $$('[data-kp]', m).length ? [] : ps; fecharMenu(); render(); };
+    });
+}
 function renderProcessos(){
-  var b = norm(F_PROC.busca), bd = soDig(F_PROC.busca);
+  var b = norm(F_PROC.busca), bd = soDig(F_PROC.busca), ps = F_PROC.pessoas.map(canon);
   var lista = D.casos.filter(function(k){
     if (F_PROC.tipo !== 'todos' && k.tipo !== F_PROC.tipo) return false;
-    if (F_PROC.status !== 'todos' && k.status !== F_PROC.status) return false;
-    if (F_PROC.resp !== 'todos' && canon(k.responsavel) !== (F_PROC.resp === 'meu' ? EU : canon(F_PROC.resp))) return false;
+    if (F_PROC.status.indexOf(k.status === 'arquivado' ? 'arquivado' : 'ativo') < 0) return false;
+    if (ps.length && ps.indexOf(canon(k.responsavel)) < 0) return false;
     if (b && !casa(textoBuscaCaso(k) + ' ' + (k.area || ''), F_PROC.busca) && !(bd.length >= 4 && soDig(k.numero).indexOf(bd) >= 0)) return false;
     return true; }).sort(function(x, y){ return rotuloCaso(x).localeCompare(rotuloCaso(y)); });
-  $('#pag').innerHTML = '<div class="topo"><div><h1>Processos e casos</h1><p class="subt">Processos judiciais (com número) e casos/consultivos, ligados aos clientes e à agenda.</p></div><div class="acoes">' +
+  var filtros = '<div class="filtros"><button class="dd" id="k-tipo">' + ({todos:'Processos e casos', processo:'Só processos', caso:'Só casos'})[F_PROC.tipo] + ' <i class="car"></i></button>' +
+      '<button class="dd' + (F_PROC.pessoas.length || F_PROC.status.length !== 1 || F_PROC.status[0] !== 'ativo' ? ' ativo' : '') + '" id="k-filtro" title="Escolher situação e responsáveis" aria-haspopup="true"><i class="tres"></i> ' + esc(rotProc()) + '</button>' +
+      '<input class="busca-in" id="k-busca" placeholder="Cliente, parte contrária, título, Prc-/Cas- ou nº do processo" value="' + esc(F_PROC.busca) + '"></div>';
+  $('#pag').innerHTML = '<div class="topo um"><h1>Processos e casos</h1>' + filtros + '<div class="acoes">' +
     (ehAdmin() ? '<button class="ico-btn" id="k-csv" title="Baixar planilha de todos os processos e casos, com os clientes de cada um">' + ic('baixar', 19, 2.4) + '</button>' : '') +
     (MEU_ROLE === 'admin' ? '<button class="btn sec mini" id="k-fix" title="Corrigir quem está como cliente nos processos, por uma lista conferida">Corrigir clientes</button>' : '') +
     '<button class="ico-btn prim" id="k-novo" title="Novo processo ou caso"' + (podeCadastro() ? '' : ' disabled') + '>' + ic('plus', 20, 3) + '</button></div></div>' +
-    '<div class="filtros"><button class="dd" id="k-tipo">' + ({todos:'Processos e casos', processo:'Só processos', caso:'Só casos'})[F_PROC.tipo] + ' <i class="car"></i></button>' +
-      '<button class="dd" id="k-status">' + ({ativo:'Ativos', arquivado:'Arquivados', todos:'Ativos e arquivados'})[F_PROC.status] + ' <i class="car"></i></button>' +
-      '<button class="dd" id="k-resp">' + (F_PROC.resp === 'todos' ? 'Todos os responsáveis' : F_PROC.resp === 'meu' ? 'Minha responsabilidade' : esc(usuario(F_PROC.resp).nome)) + ' <i class="car"></i></button>' +
-      '<input class="busca-in" id="k-busca" placeholder="Cliente, parte contrária, título, Prc-/Cas- ou nº do processo" value="' + esc(F_PROC.busca) + '"></div>' +
     '<div class="card"><div class="tab-cab proc-g"><span>Tipo</span><span>Cliente x parte contrária / assunto</span><span class="esc">Nº / órgão</span><span class="esc">Próxima atividade</span><span></span></div>' +
     (lista.length ? lista.slice(0, LIM.proc).map(function(k){ var prox = (ix().porCaso.get(k.id) || []).filter(function(a){ return !a.concluida && a.data; }).sort(function(x, y){ return x.data.localeCompare(y.data); })[0];
       return '<div class="tab-linha proc-g" data-k="' + k.id + '"><span><span class="pill ' + (k.status === 'arquivado' ? 'arquivado' : k.tipo) + '">' + (k.status === 'arquivado' ? 'ARQUIVADO' : k.tipo.toUpperCase()) + '</span>' + (codCaso(k) ? '<br><span class="cod">' + codCaso(k) + '</span>' : '') + '</span>' +
@@ -1862,8 +1941,7 @@ function renderProcessos(){
   if ($('#k-csv')) $('#k-csv').onclick = baixarCasosCsv;
   if ($('#k-fix')) $('#k-fix').onclick = corrigirClientes;
   $('#k-tipo').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Processos e casos'], ['processo', 'Só processos'], ['caso', 'Só casos']], F_PROC.tipo, function(v){ F_PROC.tipo = v; render(); }); };
-  $('#k-status').onclick = function(e){ e.stopPropagation(); opcoes(this, [['ativo', 'Ativos'], ['arquivado', 'Arquivados'], ['todos', 'Ativos e arquivados']], F_PROC.status, function(v){ F_PROC.status = v; render(); }); };
-  $('#k-resp').onclick = function(e){ e.stopPropagation(); opcoes(this, [['todos', 'Todos os responsáveis'], ['meu', 'Minha responsabilidade'], '-'].concat(USUARIOS.map(function(u){ return [u.id, u.nome]; })).concat(DESLIG.length ? ['-'].concat(DESLIG.map(function(d){ return [d.id, esc(d.nome) + ' <span class="sutil">(já saiu)</span>']; })) : []), F_PROC.resp, function(v){ F_PROC.resp = v; render(); }); };
+  $('#k-filtro').onclick = function(e){ e.stopPropagation(); menuProc(this); };
   var bi = $('#k-busca'); bi.oninput = function(){ F_PROC.busca = bi.value; var pos = bi.selectionStart; renderProcessos(); var n = $('#k-busca'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-k]').forEach(function(r){ r.onclick = function(){ abrirCaso(r.getAttribute('data-k')); }; });
 }
@@ -2118,7 +2196,7 @@ function formCaso(k, pre){
     '<div class="full"><label>Cliente(s) <span class="obrig">*</span></label><div id="fk-cls" class="tags" style="margin-bottom:6px;"></div><div style="display:flex;gap:8px;"><div id="fk-addcli" style="flex:1;"></div><button class="btn sec mini" id="fk-novocli" type="button">+ Cadastrar cliente</button></div></div>' +
     '<div class="full"><label>Assunto / título <span class="obrig">*</span></label><input id="fk-tit" value="' + esc(k.titulo) + '" placeholder="Ex.: Reclamatória trabalhista"></div>' +
     '<div class="full"><label>Parte contrária</label><div style="display:flex;gap:8px;"><input id="fk-contra" value="' + esc(k.contraria) + '" style="flex:1;"><button class="btn sec mini" id="fk-novocon" type="button">+ Cadastrar contato</button></div></div>' +
-    '<div class="so-proc"><label>Nº do processo (CNJ)</label><input id="fk-num" value="' + esc(fmtCnj(k.numero)) + '" placeholder="0000000-00.0000.0.00.0000"></div>' +
+    '<div class="so-proc"><label>Nº do processo (CNJ) <span class="obrig">*</span></label><input id="fk-num" value="' + esc(fmtCnj(k.numero)) + '" placeholder="0000000-00.0000.0.00.0000"></div>' +
     '<div class="so-proc"><label>Data da distribuição</label><input id="fk-dist" inputmode="numeric" placeholder="DD/MM/AAAA" value="' + esc(dataBR(k.distribuicao)) + '"></div>' +
     '<div class="so-proc"><label>Sistema</label><div id="fk-sis"></div></div>' +
     '<div class="so-proc"><label>Tribunal</label><input id="fk-trib" value="' + esc(k.tribunal) + '" placeholder="TJMG, TRT3…"></div><div class="so-proc full"><label>Vara / órgão</label><input id="fk-org" value="' + esc(k.orgao) + '"></div>' +
@@ -2155,9 +2233,9 @@ function formCaso(k, pre){
     $$('[data-pcli]', box).forEach(function(b){ b.onclick = function(){ var x = pre.partes[+b.getAttribute('data-pcli')];
       var c = D.clientes.filter(function(y){ return norm(y.nome) === norm(x.nome); })[0];
       if (c){ if (cls.indexOf(c.id) < 0) cls.push(c.id); pintar(); b.disabled = true; return; }
-      b.disabled = true;
-      var n = {id:novoId('c'), tipo:/ltda|s\.?a\.?\b|eireli|condom|\bme\b|\bepp\b|associa|igreja|banco|empresa|comercio|industria/i.test(norm(x.nome)) ? 'PJ' : 'PF', perfil:'cliente', nome:x.nome, doc:'', email:'', fone:'', endereco:'', obs:'Cadastrado a partir de publicação do DJEN.', criadoPor:EU, criadoEm:agora()};
-      numerar('cli', n).then(function(){ D.clientes.push(n); salvar(); if (cls.indexOf(n.id) < 0) cls.push(n.id); pintar(); toast('Cliente ' + x.nome + ' cadastrado' + (codCli(n) ? ' (' + codCli(n) + ')' : '') + '. Complete CPF/CNPJ e contato depois.'); }); }; });
+      formCliente(null, {perfil:'cliente', nome:x.nome, obs:'Cadastrado a partir de publicação do DJEN.',
+        tipo:/ltda|s\.?a\.?\b|eireli|condom|\bme\b|\bepp\b|associa|igreja|banco|empresa|comercio|industria/i.test(norm(x.nome)) ? 'PJ' : 'PF',
+        aoSalvar:function(n){ if (cls.indexOf(n.id) < 0) cls.push(n.id); pintar(); b.disabled = true; }}); }; });
     $$('[data-pcon]', box).forEach(function(b){ b.onclick = function(){ var x = pre.partes[+b.getAttribute('data-pcon')], ip = q('#fk-contra'); ip.value = ip.value ? ip.value + ', ' + x.nome : x.nome; b.disabled = true; }; });
   }
   q('#fk-novocli').onclick = function(){ formCliente(null, {perfil:'cliente', aoSalvar:function(n){ if (cls.indexOf(n.id) < 0) cls.push(n.id); pintar(); }}); };
@@ -2167,11 +2245,13 @@ function formCaso(k, pre){
     D.atividades.forEach(function(a){ if (a.casoId === k.id) a.casoId = ''; }); D.casos = D.casos.filter(function(x){ return x.id !== k.id; }); salvar(); fechar(); render(); };
   q('#fk-salvar').onclick = function(){
     var tipo = q('#fk-tipo').value, num = soDig(q('#fk-num').value), tit = q('#fk-tit').value.trim(), av = q('#fk-aviso'), proc = tipo === 'processo';
+    av.textContent = '';
     if (!cls.length){ av.textContent = 'Escolha ao menos um cliente.'; return; }
     if (!tit){ av.textContent = 'Informe o assunto.'; return q('#fk-tit').focus(); }
-    if (proc && num && num.length !== 20){ av.textContent = 'O número CNJ tem 20 dígitos (0000000-00.0000.0.00.0000).'; return; }
-    var dup = proc && num && D.casos.filter(function(x){ return x.id !== k.id && soDig(x.numero) === num; })[0];
-    if (dup){ av.textContent = 'Este número já está cadastrado: ' + rotuloCaso(dup) + (codCaso(dup) ? ' (' + codCaso(dup) + ')' : '') + '.'; return; }
+    // 01/01/2027: processo só entra com número; cadastro antigo sem número continua editável, mas não perde o que já tem
+    if (proc && !num && (novo || k.tipo !== 'processo' || soDig(k.numero))){ av.textContent = 'Informe o número do processo. Sem número, cadastre como Caso / consultivo.'; return q('#fk-num').focus(); }
+    if (proc && num && num.length !== 20 && num !== soDig(k.numero)){ av.textContent = 'O número CNJ tem 20 dígitos (0000000-00.0000.0.00.0000).'; return q('#fk-num').focus(); }
+    var dup = proc && num && num !== soDig(novo ? '' : k.numero) ? D.casos.filter(function(x){ return x.id !== k.id && soDig(x.numero) === num; }) : [], bt = this;
     var distTxt = q('#fk-dist').value.trim(), dist = proc && distTxt ? brIso(distTxt) : '';
     if (proc && distTxt && (!dist || dist > HOJE)){ av.textContent = 'Data da distribuição inválida (use DD/MM/AAAA, sem data futura).'; return q('#fk-dist').focus(); }
     var contra = q('#fk-contra').value.trim();
@@ -2185,10 +2265,14 @@ function formCaso(k, pre){
       var pend = alvo.numero && D.publicacoes.filter(function(p){ return p.status === 'nova' && soDig(p.numero) === alvo.numero; }).length;
       toast(novo ? (alvo.tipo === 'processo' ? 'Processo' : 'Caso') + ' cadastrado' + (codCaso(alvo) ? ': ' + codCaso(alvo) : '') + '.' + (pend ? ' Há ' + pend + ' publicação(ões) nova(s) deste número.' : '') : 'Salvo.');
     }
-    if (novo){ var bt = this; bt.disabled = true; bt.textContent = 'Gerando o número…';
+    if (dup.length) return avisoJaExiste({titulo:'Processo já cadastrado', texto:'O número <b>' + esc(fmtCnj(num)) + '</b> já está cadastrado. Quer mesmo cadastrar outro com o mesmo número?',
+      lista:dup.map(function(x){ return {ref:x, nome:rotuloCaso(x), sub:[esc(codCaso(x)), x.status === 'arquivado' ? 'arquivado' : 'ativo', x.responsavel ? esc(usuario(x.responsavel).nome) : ''].filter(Boolean).join(' · ')}; }),
+      usar:'Abrir este', aoUsar:function(x){ fechar(); abrirCaso(x.id, 'dados'); }, seguir:novo ? 'Cadastrar outro' : 'Salvar assim mesmo', aoSeguir:gravar});
+    gravar();
+    function gravar(){ if (novo){ bt.disabled = true; bt.textContent = 'Gerando o número…';
       var alvo = Object.assign({id:novoId('k'), etiquetas:[], criadoPor:EU, criadoEm:agora()}, dados);
       numerar('proc', alvo).then(function(){ D.casos.push(alvo); fim(alvo); });
-    } else { Object.assign(k, dados); fim(k); }
+    } else { Object.assign(k, dados); fim(k); } }
   };
 }
 
@@ -2438,11 +2522,10 @@ function renderPublicacoes(){
   var graf = '<div class="pb-graf" title="Publicações por dia (últimos 7 dias)">' + Object.keys(dias).map(function(k){ var dw = 'dstqqss'[new Date(k + 'T12:00:00').getDay()];
     return '<span><i style="height:' + Math.max(2, Math.round(30 * dias[k] / mx)) + 'px" title="' + dataBR(k) + ': ' + dias[k] + '"></i><small>' + dw + '</small></span>'; }).join('') + '</div>';
   var rotSt = {nova:'Não tratadas', tratada:'Tratadas', descartada:'Descartadas', todas:'Todos os status'}[F_PUB.status] || 'Todos os status';
-  $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1><p class="subt">Intimações do DJEN pela OAB do escritório. Abra cada uma para vincular ao processo e registrar o tratamento.</p></div><div class="acoes">' +
+  $('#pag').innerHTML = '<div class="topo"><div><h1>Publicações</h1>' + (D.djenAtualizadoEm ? '<p class="subt">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/\B(?=(\d{3})+$)/g, '.') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') + '</div><div class="acoes">' +
     '<button class="btn sec" id="pb-conf">Conferir com o Astrea</button><button class="btn sec" id="pb-hist">Histórico do Astrea</button><button class="btn sec" id="pb-buscar">' + ic('baixar', 16) + ' Buscar no DJEN' + '</button></div></div>' +
     '<div class="pb-cont"><div><b>' + c.novaHoje + '</b><span>Não tratadas de hoje</span></div><div><b class="az">' + c.tratHoje + '</b><span>Tratadas hoje</span></div><div><b class="vm">' + c.descHoje + '</b><span>Descartadas hoje</span></div>' +
       '<div><b class="am">' + c.nova + '</b><span>Não tratadas</span></div>' + graf + '</div>' +
-    (D.djenAtualizadoEm ? '<p class="aviso" style="margin:0 0 12px;">DJEN · OAB ' + DJEN_OABS.map(function(o){ return o[0].replace(/\B(?=(\d{3})+$)/g, '.') + '/' + o[1]; }).join(', ') + ' · última busca em ' + quando(D.djenAtualizadoEm) + '</p>' : '') +
     '<div class="filtros"><input class="busca-in" id="pb-busca" placeholder="Digite o processo ou termo pesquisado" value="' + esc(F_PUB.busca) + '">' +
       '<button class="dd" id="pb-uf">' + (uf ? 'Estado: ' + uf : 'Estados') + ' <i class="car"></i></button><button class="dd" id="pb-status">' + rotSt + ' <i class="car"></i></button></div>' +
     '<p class="sutil" style="margin:-8px 0 8px;font-size:.8rem;">Mostrando ' + lista.length + ' publicaç' + (lista.length === 1 ? 'ão' : 'ões') + '</p>' +
@@ -2674,14 +2757,15 @@ $('#t-equipe').onclick = function(){
     if (equipe.indexOf(EU) < 0) equipe.push(EU);
     equipe.sort(function(a, b){ return (NOMES[a] || '').localeCompare(NOMES[b] || ''); });
     var f = modal('<div class="m-topo"><h2>Equipe do teste</h2><div class="m-icos"><button id="eq-x">' + ic('x', 19) + '</button></div></div>' +
-      '<p class="aviso">O perfil define o que cada pessoa pode fazer aqui. Para a pessoa <b>entrar</b> na aba, libere também "Agenda (teste)" em Administração › Usuários › Editar abas.</p>' +
+      '<p class="aviso">O perfil define o que cada pessoa pode fazer aqui. Para a pessoa <b>entrar</b> na aba, libere também "Agenda (teste)" em Administração › Usuários › Editar abas. Marque <b>Etiquetas</b> para quem pode criar, mudar e excluir etiquetas (o administrador sempre pode).</p>' +
       '<div class="mini-lista" style="margin-top:10px;">' + equipe.map(function(u){ var v = u === EU && MEU_ROLE === 'admin' ? 'admin' : (MEMBROS[u] || 'fora');
-        return '<div class="item" style="cursor:default;"><span class="tt" style="flex:1;">' + esc(NOMES[u] || u) + '</span><select data-membro="' + u + '"' + (u === EU && MEU_ROLE === 'admin' ? ' disabled' : '') + '>' +
+        return '<div class="item" style="cursor:default;align-items:center;"><span class="tt" style="flex:1;">' + esc(NOMES[u] || u) + '</span><label class="eq-et" title="Pode criar, mudar e excluir etiquetas"><input type="checkbox" class="ck" data-etiq="' + u + '"' + (v === 'admin' || ETIQ_PODE.indexOf(u) >= 0 ? ' checked' : '') + (v === 'admin' ? ' disabled' : '') + '> Etiquetas</label><select data-membro="' + u + '"' + (u === EU && MEU_ROLE === 'admin' ? ' disabled' : '') + '>' +
           [['fora', 'Fora do teste'], ['admin', 'Administrador'], ['advogado', 'Advogado'], ['assistente', 'Assistente'], ['estagiario', 'Estagiário']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>' +
       '<div class="form-acoes"><button class="btn sec" id="eq-c">Cancelar</button><button class="btn" id="eq-ok">Salvar</button></div>', 'neutro');
     $('#eq-x', f).onclick = $('#eq-c', f).onclick = function(){ f.remove(); };
     $('#eq-ok', f).onclick = function(){ var m = {}; $$('[data-membro]', f).forEach(function(sel){ if (sel.value !== 'fora') m[sel.getAttribute('data-membro')] = sel.value; });
-      db.collection('agTeste_config').doc('geral').set({membros:m, etiquetas:D.etiquetas, djenAtualizadoEm:D.djenAtualizadoEm || '', desligados:DESLIG})
+      db.collection('agTeste_config').doc('geral').set({membros:m, etiquetas:D.etiquetas, djenAtualizadoEm:D.djenAtualizadoEm || '', desligados:DESLIG,
+        etiquetadores:$$('[data-etiq]', f).filter(function(c){ var u = c.getAttribute('data-etiq'); return c.checked && m[u] && m[u] !== 'admin'; }).map(function(c){ return c.getAttribute('data-etiq'); })})
         .then(function(){ f.remove(); toast('Equipe do teste salva.'); }).catch(function(e){ toast('Não foi possível salvar: ' + e.message); }); };
   }).catch(function(e){ toast('Não foi possível ler a equipe: ' + e.message); });
 };

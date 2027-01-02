@@ -104,7 +104,7 @@ with sync_playwright() as p:
     t.click('#subnav button[data-sub="processos"]'); t.wait_for_timeout(300); t.click('#k-novo'); t.wait_for_timeout(300)
     t.click('#fk-novocli'); t.wait_for_timeout(300)
     ok(t.locator('#fc-end-add').count() == 1, 'botão "cadastrar cliente" abre o card completo de cadastro')
-    t.fill('#fc-nome', 'Empresa Exemplo Ltda'); t.select_option('#fc-tipo', 'PJ'); t.click('#fc-salvar'); t.wait_for_timeout(1500)
+    t.fill('#fc-nome', 'Empresa Exemplo Ltda'); t.select_option('#fc-tipo', 'PJ'); t.type('#fc-doc', '11222333000181'); t.click('#fc-end-add'); t.wait_for_timeout(200); t.type('#en-cep', '38400000'); t.wait_for_timeout(900); t.fill('#en-num', '45'); t.click('#en-ok'); t.wait_for_timeout(200); t.click('#fc-salvar'); t.wait_for_timeout(1500)
     ok('EMPRESA EXEMPLO LTDA' in t.inner_text('#fk-cls').upper(), 'cliente novo já entra no processo: ' + t.inner_text('#fk-cls') + ' | ' + str(t.locator('.fundo-modal').count()))
     t.click('#fk-novocon'); t.wait_for_timeout(300); t.fill('#fc-nome', 'Parte Contraria Exemplo'); t.click('#fc-salvar'); t.wait_for_timeout(1500)
     ok(t.input_value('#fk-contra') == 'Parte Contraria Exemplo', 'contato novo vira a parte contrária')
