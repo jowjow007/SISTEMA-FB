@@ -289,6 +289,7 @@
   .end-item:last-child{border-bottom:none;} .end-item .tx{flex:1;}
   .nt-item{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.86rem;}
   .cod{font-family:Consolas,monospace;font-size:.76rem;font-weight:700;color:var(--muted);}
+  .tipo .cod{font:inherit;color:inherit;text-transform:none;white-space:nowrap;margin-left:3px;} #fundo-det .m-topo h2 .cod{margin-left:6px;} .sub .cod,.t .cod{white-space:nowrap;}
   /* relatórios */
   .rel-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px;}
   .rel-tile{border:1px solid var(--line-strong);border-radius:12px;padding:14px 16px;}
@@ -434,7 +435,7 @@ input[type=checkbox].ck:focus-visible{outline:2px solid var(--gl-indicador);outl
 </nav>
 <div class="pag" id="pag"></div>
 
-<div class="barra-teste"><b>AGENDA EM TESTE</b> · dados reais, visíveis só para a equipe do teste · <span class="perm" id="t-perm"></span><button id="t-equipe" style="display:none;">Equipe do teste</button><button id="t-aba" style="display:none;">Registrar aba no menu</button><button id="t-importar" style="display:none;">Importar do Astrea</button><button id="t-ligar" style="display:none;">Tarefas nos prazos</button><button id="t-numerar" style="display:none;">Numerar cadastros</button></div>
+<div class="barra-teste"><b>AGENDA EM TESTE</b> · dados reais, visíveis só para a equipe do teste · <span class="perm" id="t-perm"></span><button id="t-equipe" style="display:none;">Equipe do teste</button><button id="t-aba" style="display:none;">Registrar aba no menu</button><button id="t-importar" style="display:none;">Importar do Astrea</button><button id="t-ligar" style="display:none;">Tarefas nos prazos</button><button id="t-num-at" style="display:none;">Numerar as atividades</button><button id="t-numerar" style="display:none;">Numerar cadastros</button></div>
 
 <script>
 (function(){
@@ -594,6 +595,77 @@ function numerar(serie, obj){
   return reservarNumeros(serie, 1).then(function(n){ obj.seq = n; return obj; }).catch(function(e){
     if (!(e && e.semContador)){ console.error(e); toast('Sem número por enquanto (' + (e && e.message || 'erro') + '). O administrador numera depois.'); } return obj; });
 }
+// ---------- número das atividades (v474): Prz-12, Tar-13, Aud-14, Com-15 ----------
+// Uma numeração só para os quatro tipos (série 'atv'): se a tarefa virar prazo, o número continua o mesmo.
+// Quem cria grava na hora, sem esperar; o número vem logo depois, numa transação que só numera quem ainda não tem.
+// O contador nasce quando o administrador numera o que já existe (botão no rodapé); antes disso nada é numerado.
+var PRE_AT = {prazo:'Prz-', tarefa:'Tar-', audiencia:'Aud-', compromisso:'Com-'}, NUMERANDO = false, SEM_CONT = 0, tNum = null, MAX_AUTO = 60;
+function codAt(a){ return a && a.seq ? (PRE_AT[a.tipo] || 'Atv-') + a.seq : ''; }
+function codAtHtml(a){ var c = codAt(a); return c ? '<span class="cod">' + c + '</span>' : ''; }
+// "Tar-123", "tar 123", "prazo 123" → só ela; "123" → ela e o que mais a busca achar
+function numeroBuscado(q){ var m = /^(?:(tar|prz|aud|com|atv)[a-z]*|(prazo))?[\s.\-–—]*(\d{1,7})$/.exec(norm(q || '').trim()); return m ? {n:+m[3], so:!!(m[1] || m[2])} : null; }
+function porNumero(n){ return D.atividades.filter(function(a){ return a.seq === n; })[0] || null; }
+// as concluídas antigas não ficam carregadas: busca pelo número no servidor
+var NUM_PEDIDO = {};
+function buscarNumero(q, depois){ var b = numeroBuscado(q); if (!b || !PRONTO || porNumero(b.n) || NUM_PEDIDO[b.n]) return; NUM_PEDIDO[b.n] = 1;
+  setTimeout(function(){ db.collection(COLS.atividades).where('seq', '==', b.n).limit(2).get().then(function(s){ if (s.empty){ setTimeout(function(){ delete NUM_PEDIDO[b.n]; }, 15000); return; }
+    var m = mapaDe('atividades'); s.forEach(function(d){ aplicarDoc('atividades', m, d.id, d.data()); }); inval(); depois(); }).catch(function(e){ console.error(e); delete NUM_PEDIDO[b.n]; }); }, 250); }
+function semSeq(){ return D.atividades.filter(function(a){ return !a.seq && !a.duplicadaDe; }); }
+function porSeq(a, n){ a.seq = n; var b = BASE.atividades[a.id]; if (b){ b = JSON.parse(b); b.seq = n; BASE.atividades[a.id] = JSON.stringify(b); } }
+function numerarNovas(){ clearTimeout(tNum); tNum = setTimeout(function(){
+  if (!PRONTO || NUMERANDO || Date.now() < SEM_CONT) return;
+  var l = semSeq().filter(function(a){ return a.criadoPor === EU || MEU_ROLE === 'admin'; }); if (!l.length || l.length > MAX_AUTO) return;
+  NUMERANDO = true; l.sort(function(x, y){ return String(x.criadoEm || '').localeCompare(String(y.criadoEm || '')); });
+  var ref = db.collection('agTeste_contadores').doc('atv'), fez = 0;
+  function um(i){
+    if (i >= l.length) return Promise.resolve(); var a = l[i], ra = db.collection(COLS.atividades).doc(a.id), tent = 0;
+    function tx(){ return db.runTransaction(function(t){ return Promise.all([t.get(ref), t.get(ra)]).then(function(r){
+        if (!r[0].exists) throw {semContador:true}; if (!r[1].exists) return 0; if (r[1].data().seq) return r[1].data().seq;
+        var n = (r[0].data().n || 0) + 1; t.update(ref, {n:n}); t.update(ra, {seq:n}); return n; }); })
+      .catch(function(e){ if (e && !e.semContador && ++tent < 8 && /permission-denied|aborted|failed-precondition|unavailable|deadline/.test(String(e.code || ''))) return new Promise(function(k){ setTimeout(k, 80 + Math.random() * 300 * tent); }).then(tx); throw e; }); }
+    return tx().then(function(n){ var x = atv(a.id); if (n && x && !x.seq){ porSeq(x, n); fez++; } return um(i + 1); });
+  }
+  um(0).catch(function(e){ SEM_CONT = Date.now() + 600000; if (MEU_ROLE === 'admin') botaoNumerarAt(); if (!(e && e.semContador)) console.error(e); }).then(function(){ NUMERANDO = false; if (fez) agendarRender(); });
+}, 700); }
+// bloco grande (só admin): reserva os números de uma vez e grava em partes; quem foi excluído no meio do caminho é pulado
+function numerarBloco(lista, aoAvancar){
+  lista = lista.filter(function(a){ return !a.seq; }).sort(function(x, y){ return String(x.criadoEm || x.data || '').localeCompare(String(y.criadoEm || y.data || '')) || String(x.id).localeCompare(String(y.id)); });
+  if (!lista.length) return Promise.resolve(0);
+  var ref = db.collection('agTeste_contadores').doc('atv'), maior = D.atividades.reduce(function(m, a){ return Math.max(m, a.seq || 0); }, 0);
+  return db.runTransaction(function(t){ return t.get(ref).then(function(d){ var n = Math.max(d.exists ? d.data().n || 0 : 0, maior);
+      if (d.exists) t.update(ref, {n:n + lista.length}); else t.set(ref, {n:n + lista.length}); return n + 1; }); })
+    .then(function(ini){
+      var partes = [], prox = 0, feitos = 0; for (var i = 0; i < lista.length; i += 400) partes.push(i);
+      function um(a, n){ return db.collection(COLS.atividades).doc(a.id).update({seq:n}).then(function(){ porSeq(a, n); }, function(e){ if (e.code !== 'not-found') throw e; }); }
+      function trabalhador(){ if (prox >= partes.length) return Promise.resolve(); var de = partes[prox++], l = lista.slice(de, de + 400), b = db.batch();
+        l.forEach(function(a, k){ b.update(db.collection(COLS.atividades).doc(a.id), {seq:ini + de + k}); });
+        return b.commit().then(function(){ l.forEach(function(a, k){ porSeq(a, ini + de + k); }); }, function(e){ if (e.code !== 'not-found') throw e; return Promise.all(l.map(function(a, k){ return um(a, ini + de + k); })); })
+          .then(function(){ feitos += l.length; if (aoAvancar) aoAvancar(feitos, lista.length); return trabalhador(); }); }
+      return Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]).then(function(){ SEM_CONT = 0; return lista.length; }); });
+}
+function botaoNumerarAt(){ var n = semSeq().length; $('#t-num-at').style.display = n > MAX_AUTO || (n && SEM_CONT > Date.now()) ? '' : 'none'; }
+function telaNumerarAt(){
+  if (MEU_ROLE !== 'admin') return;
+  var f = modal('<div class="m-topo"><h2>Numerar as atividades</h2><div class="m-icos"><button id="na-x">' + ic('x', 19) + '</button></div></div>' +
+    '<p class="aviso">Dá um número a cada prazo (Prz-), tarefa (Tar-), audiência (Aud-) e compromisso (Com-), na ordem em que foram criados. Nada mais muda nelas. Depois disso, as novas recebem o número sozinhas. Os números ficam: não dá para desfazer.</p>' +
+    '<div id="na-pg" style="margin-top:12px;"></div><div class="aviso" id="na-st" style="margin-top:8px;"></div>' +
+    '<div class="form-acoes"><button class="btn sec" id="na-c">Fechar</button><button class="btn" id="na-ok" disabled>Numerar</button></div>', 'neutro');
+  var st = $('#na-st', f), ok = $('#na-ok', f), gravando = false, n = function(x){ return Number(x || 0).toLocaleString('pt-BR'); };
+  $('#na-x', f).onclick = $('#na-c', f).onclick = function(){ if (gravando) return toast('Espere terminar de gravar.'); f.remove(); };
+  var tudo = historico('tudo', function(){ return db.collection(COLS.atividades); }), total = 0, pg = barraProgresso($('#na-pg', f), 'Se continuar parado, feche e abra pelo Chrome ou pelo Edge.');
+  if (!tudo.pronto) contarNoServidor(COLS.atividades).then(function(v){ if (v) total = v; });
+  var tq = setInterval(function(){ if (!f.isConnected || tudo.pronto || tudo.erro) return clearInterval(tq); pg.set(tudo.n, total, 'Lendo as atividades: ' + n(tudo.n) + (total ? ' de ' + n(total) : '')); }, 300);
+  Promise.resolve(tudo.p).then(function(){ clearInterval(tq); pg.fim(); if (tudo.erro) throw tudo.erro;
+    var l = semSeq(); st.innerHTML = l.length ? '<b>' + n(l.length) + ' atividades</b> sem número. Nada foi gravado ainda.' : 'Todas as atividades já têm número.'; ok.disabled = !l.length; ok.textContent = l.length ? 'Numerar ' + n(l.length) : 'Numerar';
+  }).catch(function(e){ st.textContent = 'Não foi possível ler: ' + e.message; });
+  ok.onclick = function(){
+    if (NUMERANDO) return toast('Só um instante e clique de novo.');
+    gravando = NUMERANDO = true; ok.disabled = true; st.textContent = ''; var pg2 = barraProgresso($('#na-pg', f), 'Não feche esta janela.');
+    numerarBloco(semSeq(), function(a, b){ pg2.set(a, b, 'Gravando: ' + n(a) + ' de ' + n(b)); }).then(function(q){ st.innerHTML = '<b>Pronto.</b> ' + n(q) + ' atividades numeradas.'; ok.style.display = 'none'; })
+      .catch(function(e){ console.error(e); ok.disabled = false; st.textContent = e.code === 'permission-denied' ? 'As regras novas do Firestore ainda não foram publicadas. Nada foi gravado.' : 'Parou com erro: ' + e.message + '. O que já foi numerado fica; clique de novo para continuar.'; })
+      .then(function(){ pg2.fim(); gravando = NUMERANDO = false; inval(); render(); });
+  };
+}
 // ---------- campo com busca livre ----------
 // cfg: {valor, rotulo(v) -> texto do campo, buscar(q) -> [{v, rot, sub}], ph, aoEscolher(v, item), livre}
 function montarCombo(box, cfg){
@@ -681,7 +753,7 @@ function salvar(aoAvancar){
     Object.keys(BASE[k]).forEach(function(id){ if (!vistos[id]){ delete BASE[k][id]; ops.push(['del', COLS[k], id]); } });
   });
   var et = JSON.stringify(D.etiquetas); if (et !== BASE.etiquetas){ BASE.etiquetas = et; ops.push(['merge', 'agTeste_config', 'geral', {etiquetas:D.etiquetas}]); }
-  return aoAvancar ? gravarAosPoucos(ops, aoAvancar) : gravar(ops);
+  var feito = aoAvancar ? gravarAosPoucos(ops, aoAvancar) : gravar(ops); feito.then(numerarNovas); return feito;
 }
 // v453: grava em partes pequenas, uma depois da outra, avisando quanto já foi (para a barra de progresso das telas grandes)
 function montarLote(ops){ var b = db.batch();
@@ -1061,7 +1133,8 @@ function render(){
   var nn = D.publicacoes.filter(function(p){ return p.status === 'nova'; }).length; $('#qtd-pub').textContent = nn || ''; $('#qtd-pub').style.display = nn ? '' : 'none';
   if (VER_ET) renderEtiquetas(); else if (SUB === 'clientes') renderClientes(); else if (SUB === 'processos') renderProcessos(); else if (SUB === 'publicacoes') renderPublicacoes(); else if (SUB === 'relatorios') renderRelatorios(); else renderAgenda();
   $('#t-perm').textContent = PERFIL_TXT[perfil()];
-  if (PRONTO && MEU_ROLE === 'admin' && !$('#t-numerar').disabled) botaoNumerar();
+  if (PRONTO && MEU_ROLE === 'admin' && !$('#t-numerar').disabled){ botaoNumerar(); botaoNumerarAt(); }
+  if (PRONTO) numerarNovas();
 }
 function rerender(){ render(); if (aberto && atv(aberto)) desenharDetalhe(); }
 
@@ -1071,7 +1144,7 @@ window.__fbjur = {get D(){ return D; }, get EU(){ return EU; }, get F(){ return 
   get pubFoco(){ return pubFoco; }, set pubFoco(v){ pubFoco = v; }, set abaCaso(v){ abaCaso = v; }, get abaCaso(){ return abaCaso; }, get AVISO(){ return AVISO_MIGRACAO; }, get HOJE(){ return HOJE; }, get ARQ(){ return TEM_ARQUIVOS; }, COLS:COLS, TIPOS:TIPOS,
   db:function(){ return db; }, $:$, $$:$$, esc:esc, norm:norm, soDig:soDig, casa:casa, fmtCnj:fmtCnj, dataBR:dataBR, mais:mais, quando:quando, toast:toast, render:render, historico:historico, usuario:usuario, canon:canon, etiqueta:etiqueta, filhas:filhas, casoDe:casoDe, caso:caso, cliente:cliente,
   nomesClientes:nomesClientes, rotuloCaso:rotuloCaso, textoBuscaCaso:textoBuscaCaso, casoDaPub:casoDaPub, achar:achar, salvar:salvar, tratar:tratar, acaoPub:acaoPub, abrirPub:abrirPub, abrirDetalhe:abrirDetalhe, abrirCaso:abrirCaso, abrirArquivos:abrirArquivos, formCaso:formCaso, formAtividade:formAtividade,
-  buscarDjen:buscarDjen, conferirPubsAstrea:conferirPubsAstrea, abrirHistPubAstrea:abrirHistPubAstrea, textoRico:textoRico, infoAstrea:infoAstrea, tagsHtml:tagsHtml, podeComentar:podeComentar, podeConcluir:podeConcluir, podeCriarTarefa:podeCriarTarefa, podeTratarPub:podeTratarPub, podeCadastro:podeCadastro, podeCriarPrazo:podeCriarPrazo, ehAdmin:ehAdmin, encadeia:encadeia, redesenhar:desenharDetalhe};
+  buscarDjen:buscarDjen, conferirPubsAstrea:conferirPubsAstrea, abrirHistPubAstrea:abrirHistPubAstrea, textoRico:textoRico, infoAstrea:infoAstrea, codAt:codAt, numeroBuscado:numeroBuscado, buscarNumero:buscarNumero, tagsHtml:tagsHtml, podeComentar:podeComentar, podeConcluir:podeConcluir, podeCriarTarefa:podeCriarTarefa, podeTratarPub:podeTratarPub, podeCadastro:podeCadastro, podeCriarPrazo:podeCriarPrazo, ehAdmin:ehAdmin, encadeia:encadeia, redesenhar:desenharDetalhe};
 window.__celMudou = function(){ if (PRONTO){ fecharTudo(); render(); } };
 
 // ================= AGENDA =================
@@ -1102,6 +1175,7 @@ function passaPessoa(a, ps){
   return false;
 }
 function passa(a, semStatus, ini, fim){
+  if (NB){ if (a.seq === NB.n) return true; if (NB.so) return false; }   // número da atividade: vale mesmo fora dos filtros
   if (F.tipos.indexOf(a.tipo) < 0) return false;
   if (!passaPessoa(a, PS)) return false;
   if (!semStatus){ var s = statusDe(a);
@@ -1114,7 +1188,8 @@ function passa(a, semStatus, ini, fim){
   return true;
 }
 function ordemAt(x, y){ var a = x.data + (x.hora || '99'), b = y.data + (y.hora || '99'); return a < b ? -1 : a > b ? 1 : 0; }
-function visiveis(ini, fim){ PS = pessoasSel(); return D.atividades.filter(function(a){ return passa(a, false, ini, fim); }).sort(ordemAt); }
+var NB = null;
+function visiveis(ini, fim){ PS = pessoasSel(); NB = F.busca ? numeroBuscado(F.busca) : null; if (NB) buscarNumero(F.busca, atualizarBusca); return D.atividades.filter(function(a){ return passa(a, false, ini, fim); }).sort(ordemAt); }
 var CAL = {dia:1, semana:1, mes:1};
 var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 var DSEM = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -1138,6 +1213,7 @@ function moverRef(n){ var d = dataObj(F.ref || HOJE);
   F.ref = iso(d); salvarFiltros(); render(); }
 function rotuloPessoas(){ var ps = F.pessoas; if (!ps.length) return 'Todos responsáveis';
   if (ps.length === 1) return ps[0] === '__eu' || ps[0] === EU ? 'Minha responsabilidade' : usuario(ps[0]).nome; return ps.length + ' pessoas'; }
+function atualizarBusca(){ if (SUB !== 'agenda' || VER_ET) return; if (F.visao === 'lista' && $('#principal') && !document.documentElement.classList.contains('fb-cel')) renderLista($('#principal'), visiveis()); else render(); }
 var ROT_STATUS = {abertas:'ativ. a concluir', feitas:'concluídas', canceladas:'canceladas', todas:'atividades', atrasadas:'atrasadas'};
 var selecionadas = [];
 function renderAgenda(){
@@ -1219,7 +1295,7 @@ function renderLista(el, lista){
     h += '<div class="linha tp-' + a.tipo + ' ' + cls + '" data-id="' + a.id + '"><input type="checkbox" class="ck" data-sel="' + a.id + '"' + (selecionadas.indexOf(a.id) >= 0 ? ' checked' : '') + '>' +
       '<div class="dt"><span class="dtx">' + rotuloData(a.data) + '</span>' + (a.hora ? '<span class="hora">' + a.hora + '</span>' : '') + (a.tipo === 'tarefa' ? prioHtml(a.prioridade) : '') + '</div>' +
       '<button class="chk' + (a.concluida ? ' on' : '') + '" data-chk="' + a.id + '" title="' + (a.concluida ? 'Reabrir' : 'Concluir') + '">' + (a.concluida ? ic('chk1', 18, 2.6) : ic('chk2', 18, 1.8)) + '</button>' +
-      '<div><div class="tipo ' + a.tipo + '">' + TIPOS[a.tipo].toUpperCase() + '</div><div class="tit">' + esc(a.titulo) + '</div>' +
+      '<div><div class="tipo ' + a.tipo + '">' + TIPOS[a.tipo].toUpperCase() + (a.seq ? ' ' + codAtHtml(a) : '') + '</div><div class="tit">' + esc(a.titulo) + '</div>' +
       (k ? '<div class="caso">' + esc(rotuloCaso(k)) + '</div>' : '') +
       (pai ? '<div class="pai">↳ do ' + TIPOS[pai.tipo].toLowerCase() + ': ' + esc(pai.titulo) + ' (' + esc(pai.responsavel === EU ? 'Eu' : usuario(pai.responsavel).nome) + ')</div>' : '') +
       (fs.length ? '<div class="pai">' + fs.filter(function(f){ return f.concluida; }).length + ' de ' + fs.length + ' tarefas concluídas</div>' : '') +
@@ -1255,7 +1331,7 @@ function acaoLinha(b, a){
 function renderKanban(el, lista){
   el.innerHTML = '<div class="kanban">' + COLUNAS.map(function(c){ var itens = lista.filter(function(a){ return (a.concluida ? 'Concluído' : a.coluna) === c; });
     return '<div class="kcol" data-col="' + c + '"><h4>' + c + ' (' + itens.length + (itens.length > 200 ? ' · mostrando 200' : '') + ')</h4>' + itens.slice(0, 200).map(function(a){
-      return '<div class="kcard ' + a.tipo + '" draggable="true" data-id="' + a.id + '"><div class="tipo ' + a.tipo + '">' + TIPOS[a.tipo].toUpperCase() + ' · ' + (a.data ? dataBR(a.data) : 'sem data') + '</div><div class="tit">' + esc(a.titulo) + '</div>' +
+      return '<div class="kcard ' + a.tipo + '" draggable="true" data-id="' + a.id + '"><div class="tipo ' + a.tipo + '">' + TIPOS[a.tipo].toUpperCase() + (a.seq ? ' ' + codAtHtml(a) : '') + ' · ' + (a.data ? dataBR(a.data) : 'sem data') + '</div><div class="tit">' + esc(a.titulo) + '</div>' +
         (a.etiquetas.length ? '<div class="tags">' + tagsHtml(a.etiquetas) + '</div>' : '') + '<div style="text-align:right;margin-top:4px;"><span class="av">' + iniciais(a.responsavel) + '</span></div></div>'; }).join('') + '</div>'; }).join('') + '</div>';
   $$('.kcard', el).forEach(function(k){ k.onclick = function(){ abrirDetalhe(k.getAttribute('data-id')); }; k.ondragstart = function(e){ e.dataTransfer.setData('text/plain', k.getAttribute('data-id')); }; });
   $$('.kcol', el).forEach(function(col){ col.ondragover = function(e){ e.preventDefault(); col.classList.add('sobre'); }; col.ondragleave = function(){ col.classList.remove('sobre'); };
@@ -1352,7 +1428,7 @@ function ligarFiltros(){
   $$('[data-tira-tag]').forEach(function(x){ x.onclick = function(){ var id = x.getAttribute('data-tira-tag'); F.tags = F.tags.filter(function(t){ return t !== id; }); salvarFiltros(); render(); }; });
   var tb = $('#tira-busca'); if (tb) tb.onclick = function(){ F.busca = ''; salvarFiltros(); render(); };
   var fl = $('#f-limpar'); if (fl) fl.onclick = function(){ F.tags = []; F.busca = ''; salvarFiltros(); render(); };
-  $('#f-busca').onclick = function(e){ e.stopPropagation(); abrirMenu(this, '<div class="datas"><input type="text" id="m-busca" placeholder="Título, cliente, caso ou nº do processo" value="' + esc(F.busca) + '" style="width:290px;"></div>', function(m){
+  $('#f-busca').onclick = function(e){ e.stopPropagation(); abrirMenu(this, '<div class="datas"><input type="text" id="m-busca" placeholder="Nº (Tar-123), título, cliente ou processo" value="' + esc(F.busca) + '" style="width:290px;"></div>', function(m){
     var i = $('#m-busca', m); i.focus(); i.oninput = function(){ F.busca = i.value; salvarFiltros(); if (F.visao === 'lista') renderLista($('#principal'), visiveis()); else render(); }; }); };
   if (CAL[F.visao]){
     $('#cal-ant').onclick = function(){ moverRef(-1); }; $('#cal-prox').onclick = function(){ moverRef(1); };
@@ -1425,7 +1501,7 @@ function comentariosHtml(a){
 function cartaoTarefa(f){
   var ed = podeEditar(f), co = podeConcluir(f), atras = !f.concluida && f.data && f.data < HOJE;
   return '<div class="sub' + (f.concluida ? ' feito' : '') + '"><div class="sub-topo"><input type="checkbox" class="ck" data-conc="' + f.id + '"' + (f.concluida ? ' checked' : '') + (co ? '' : ' disabled') + ' style="width:17px;height:17px;">' +
-    '<span class="t"><a class="lk" style="color:inherit;" data-abrir-at="' + f.id + '" title="Abrir a tarefa (comentários, checklist, histórico)">' + esc(f.titulo) + '</a></span><span class="m-icos"><button data-et="' + f.id + '" title="Etiquetas"' + (ed ? '' : ' disabled') + '>' + ic('tag', 16) + '</button>' +
+    '<span class="t"><a class="lk" style="color:inherit;" data-abrir-at="' + f.id + '" title="Abrir a tarefa (comentários, checklist, histórico)">' + esc(f.titulo) + '</a> ' + codAtHtml(f) + '</span><span class="m-icos"><button data-et="' + f.id + '" title="Etiquetas"' + (ed ? '' : ' disabled') + '>' + ic('tag', 16) + '</button>' +
     '<button data-zap="' + f.id + '" title="Enviar pelo WhatsApp">' + ic('zap', 17, 1.6) + '</button><button data-chat="' + f.id + '" title="Enviar para o chat do Portal">' + ic('chat', 17, 1.8) + '</button>' +
     '<button data-kebab="' + f.id + '" title="Mais">' + ic('dots', 17) + '</button></span></div>' +
     (f.etiquetas.length ? '<div class="tags" style="margin:8px 0 2px 31px;">' + tagsHtml(f.etiquetas, ed) + '</div>' : '') +
@@ -1442,7 +1518,7 @@ function desenharDetalhe(){
   if (!fundo){ fundo = document.createElement('div'); fundo.className = 'fundo-modal'; fundo.id = 'fundo-det'; document.body.appendChild(fundo); fundo.addEventListener('mousedown', function(e){ if (e.target === fundo) fecharDetalhe(); }); }
   var pai = a.paiId ? atv(a.paiId) : null, fs = filhas(a), ed = podeEditar(a), co = podeConcluir(a), atras = !a.concluida && a.data && a.data < HOJE, k = casoDe(a);
   var pub = a.pubId ? achar('publicacoes', a.pubId) : null;
-  var h = '<div class="modal ' + a.tipo + '"><div class="m-topo"><h2>' + TIPOS[a.tipo] + '</h2><div class="m-icos">' +
+  var h = '<div class="modal ' + a.tipo + '"><div class="m-topo"><h2>' + TIPOS[a.tipo] + (a.seq ? ' <span class="cod" style="font-size:.95rem;">' + codAt(a) + '</span>' : '') + '</h2><div class="m-icos">' +
     (encadeia(a) ? '<button id="d-add" title="Nova tarefa encadeada"' + (podeCriarTarefa(a) ? '' : ' disabled') + '>' + ic('plus', 19, 2.6) + '</button>' : '') +
     '<button data-et="' + a.id + '" title="Etiquetas"' + (ed ? '' : ' disabled') + '>' + ic('tag', 18) + '</button><button data-zap="' + a.id + '" title="Enviar pelo WhatsApp">' + ic('zap', 19, 1.6) + '</button>' +
     '<button data-chat="' + a.id + '" title="Enviar para o chat do Portal">' + ic('chat', 19, 1.8) + '</button><button id="d-editar" title="Editar"' + (ed ? '' : ' disabled') + '>' + ic('lapis', 17) + '</button>' +
@@ -1502,7 +1578,7 @@ function ligarDetalhe(fundo, a){
     opcoes(b, ops, '', function(v){
       if (v === 'link') copiar(linkAtividade(x), 'Link copiado. Quem abrir vai direto para ' + (x.tipo === 'audiencia' ? 'esta audiência.' : x.tipo === 'tarefa' ? 'esta tarefa.' : 'este ' + TIPOS[x.tipo].toLowerCase() + '.'));
       if (v === 'copiar') copiar(textoAtividade(x), 'Texto copiado.');
-      if (v === 'duplicar'){ var c = JSON.parse(JSON.stringify(x)); c.id = novoId(); c.titulo += ' (cópia)'; c.concluida = false; c.concluidaEm = null; c.comentarios = []; c.historico = []; c.criadoPor = EU; c.criadoEm = agora(); c.pubId = null;
+      if (v === 'duplicar'){ var c = JSON.parse(JSON.stringify(x)); c.id = novoId(); c.titulo += ' (cópia)'; c.concluida = false; c.concluidaEm = null; c.comentarios = []; c.historico = []; c.criadoPor = EU; c.criadoEm = agora(); c.pubId = null; delete c.seq;
         registrar(c, 'duplicou de "' + x.titulo + '"'); D.atividades.push(c); salvar(); rerender(); toast('Duplicada.'); }
       if (v === 'excluir'){ var nf = filhas(x).length; if (!confirm('Excluir "' + x.titulo + '"' + (nf ? ' e suas ' + nf + ' tarefas' : '') + '?')) return;
         D.atividades = D.atividades.filter(function(y){ return y.id !== x.id && y.paiId !== x.id; }); salvar(); if (x.id === aberto) fecharDetalhe(); rerender(); }
@@ -2774,6 +2850,7 @@ function iniciarTela(){
 function semNumero(){ return {cli:D.clientes.filter(function(c){ return !c.seq; }), proc:D.casos.filter(function(k){ return !k.seq; })}; }
 function botaoNumerar(){ var s = semNumero(), n = s.cli.length + s.proc.length, b = $('#t-numerar');
   b.style.display = n ? '' : 'none'; b.textContent = 'Numerar cadastros (' + n.toLocaleString('pt-BR') + ' sem número)'; }
+$('#t-num-at').onclick = telaNumerarAt;
 $('#t-numerar').onclick = function(){
   if (MEU_ROLE !== 'admin') return;
   var s = semNumero();
@@ -3130,20 +3207,23 @@ function importarBackup(){
     var ordem = [COLS.clientes, COLS.casos, COLS.atividades, COLS.publicacoes, COL_PUBA, COL_PUBT, COL_AND];
     R.novos.sort(function(a, b){ return ordem.indexOf(a[0]) - ordem.indexOf(b[0]); });
     if (!R.novos.length && !R.atualizar.length){ st.textContent = 'Nada novo nem a completar.'; return; }
-    var bt = this; bt.disabled = true; gravando = true; $$('select', f).forEach(function(s){ s.disabled = true; });
+    var bt = this; bt.disabled = true; gravando = NUMERANDO = true; $$('select', f).forEach(function(s){ s.disabled = true; });
     var t0 = Date.now(), total = R.novos.length + R.atualizar.length;
     function prog(feito){ var seg = (Date.now() - t0) / 1000, resta = feito ? Math.round(seg * (total - feito) / feito) : 0;
       st.textContent = 'Gravando… ' + feito.toLocaleString('pt-BR') + ' de ' + total.toLocaleString('pt-BR') + ' (' + Math.round(100 * feito / total) + '%)' + (resta > 5 ? ' · faltam uns ' + Math.ceil(resta / 60) + ' min' : ''); }
     D.etiquetas = novas;
     Promise.resolve(salvar()).then(function(){ return gravarParalelo(R.atualizar, 'merge', function(i){ prog(i); }); })
       .then(function(){ return gravarParalelo(R.novos, 'set', function(i){ prog(R.atualizar.length + i); }); })
-      .then(function(){ gravando = false; delete HIST.tudo; PUBA = null; LINHA = {};
+      // v474: as atividades novas já saem numeradas (se o escritório já usa os números)
+      .then(function(){ var nv = R.novos.filter(function(d){ return d[0] === COLS.atividades; }).map(function(d){ return Object.assign({id:d[1]}, d[2]); }); if (!nv.length) return;
+        return db.collection('agTeste_contadores').doc('atv').get().then(function(c){ return c.exists ? numerarBloco(nv) : 0; }).catch(function(e){ console.error(e); }); })
+      .then(function(){ gravando = NUMERANDO = false; delete HIST.tudo; PUBA = null; LINHA = {};
         // o histórico carregado na tela não é "ouvido": recebe aqui o que acabou de ser gravado
         ['clientes', 'casos', 'atividades', 'publicacoes'].forEach(function(k){ var m = mapaDe(k);
           R.atualizar.forEach(function(d){ if (d[0] === COLS[k] && m.has(d[1])) aplicarDoc(k, m, d[1], Object.assign({}, semId(m.get(d[1])), d[2])); }); }); inval();
         st.innerHTML = '<b>Pronto.</b> ' + R.novos.length.toLocaleString('pt-BR') + ' registros novos e ' + R.atualizar.length.toLocaleString('pt-BR') + ' completados em ' + Math.max(1, Math.round((Date.now() - t0) / 60000)) + ' min. Pode importar de novo quando quiser: não duplica. Agora use <b>Publicações › Conferir com o Astrea</b> para marcar as que já foram tratadas lá.';
         bt.style.display = 'none'; render(); })
-      .catch(function(e){ gravando = false; console.error(e); bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message + '. O que já foi gravado fica; clique em Importar de novo para continuar (não duplica).'; });
+      .catch(function(e){ gravando = NUMERANDO = false; console.error(e); bt.disabled = false; st.textContent = 'Parou com erro: ' + e.message + '. O que já foi gravado fica; clique em Importar de novo para continuar (não duplica).'; });
   };
 }
 function resumoBackup(P){

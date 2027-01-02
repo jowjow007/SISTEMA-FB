@@ -3,7 +3,7 @@
    Não muda dados nem permissões: cada atalho abre a aba pelo próprio portal e some quando a pessoa não a tem. */
 (function () {
   'use strict';
-  var V = '2', raiz = document.documentElement, MQ = window.matchMedia('(max-width:860px)');
+  var V = '3', raiz = document.documentElement, MQ = window.matchMedia('(max-width:860px)');
   var AVISO_ASTREA = true;   // enquanto a migração do Astrea não termina; para tirar a faixa e os triângulos, trocar por false
   var $ = function (id) { return document.getElementById(id); };
   var ic = function (n) { return window.FBIcone ? window.FBIcone(n) : ''; };

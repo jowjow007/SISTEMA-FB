@@ -31,7 +31,7 @@
 
   // ---------------------------------------------------------------- Agenda
   function linhaAt(a, comData) {
-    var k = J.casoDe(a), t = TIPO[a.tipo] || TIPO.tarefa, sub = [cliK(k), k && (k.orgao || k.vara), E.ag === 'equipe' || E.busca ? J.usuario(a.responsavel).nome.split(' ')[0] : ''].filter(Boolean).join(' · ');
+    var k = J.casoDe(a), t = TIPO[a.tipo] || TIPO.tarefa, sub = [J.codAt(a), cliK(k), k && (k.orgao || k.vara), E.ag === 'equipe' || E.busca ? J.usuario(a.responsavel).nome.split(' ')[0] : ''].filter(Boolean).join(' · ');
     return '<button type="button" class="mfb-li solta mfb-at' + (a.concluida ? ' feita' : '') + '" data-mat="' + esc(a.id) + '"><span class="mfb-ico ' + t[1] + '">' + ic(t[0]) + '</span><span class="tx"><span class="cab"><b>' + esc((comData && a.data ? perto(a.data) + (a.hora ? ' · ' + a.hora : '') : a.hora) || 'Dia todo') + '</b>' + chipAt(a) + '</span><b class="ti">' + esc(a.titulo) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>';
   }
   var ordem = function (x, y) { return (x.data || '9').localeCompare(y.data || '9') || (x.hora || '99').localeCompare(y.hora || '99'); };
@@ -43,14 +43,15 @@
     vale.forEach(function (a) { if (!a.concluida && a.data && minha(a)) tem[a.data] = fatal(a) ? 2 : Math.max(tem[a.data] || 0, a.tipo === 'prazo' ? 2 : 1); });
     for (var i = -14; i < 42; i++) { var d = J.mais(i, seg), w = dt(d).getDay(); if (!w && d !== H && d !== E.dia && !tem[d]) continue; dias += '<button type="button" data-dia="' + d + '"' + (d === seg ? ' data-seg="1"' : '') + ' aria-pressed="' + (d === E.dia) + '" aria-label="' + curta(d) + '"><span>' + SEM[w] + '</span><b>' + dt(d).getDate() + '</b><i' + (tem[d] === 2 ? ' class="on"' : '') + '></i></button>'; }
     var ab = vale.filter(function (a) { return !a.concluida && a.data && minha(a); }), lista, tit, dir = '', q = E.busca.trim(), comData = false;
-    if (q) { lista = vale.filter(function (a) { var k = J.casoDe(a); return J.casa(a.titulo + ' ' + (k ? J.textoBuscaCaso(k) : ''), q) || (J.soDig(q).length >= 4 && k && J.soDig(k.numero).indexOf(J.soDig(q)) >= 0); }).sort(function (x, y) { return x.concluida - y.concluida || ordem(x, y); }); tit = 'Resultados'; dir = '<small>' + lista.length + '</small>'; comData = true; }
+    if (q) { var nb = J.numeroBuscado(q); if (nb) J.buscarNumero(q, J.render);
+      lista = vale.filter(function (a) { if (nb) { if (a.seq === nb.n) return true; if (nb.so) return false; } var k = J.casoDe(a); return J.casa(a.titulo + ' ' + (k ? J.textoBuscaCaso(k) : ''), q) || (J.soDig(q).length >= 4 && k && J.soDig(k.numero).indexOf(J.soDig(q)) >= 0); }).sort(function (x, y) { return (nb ? (y.seq === nb.n) - (x.seq === nb.n) : 0) || x.concluida - y.concluida || ordem(x, y); }); tit = 'Resultados'; dir = '<small>' + lista.length + '</small>'; comData = true; }
     else if (E.ag === 'fatal') { lista = ab.filter(fatal).sort(ordem); tit = 'Prazos fatais em aberto'; dir = '<small>' + lista.length + '</small>'; comData = true; }
     else if (E.ag === 'vencidas') { lista = ab.filter(function (a) { return a.data < H; }).sort(function (x, y) { return ordem(y, x); }); tit = 'Vencidas'; dir = '<small>' + lista.length + '</small>'; comData = true; }
     else { lista = doDia(E.dia).filter(function (a) { return E.ag === 'equipe' || minha(a); }).sort(function (x, y) { return x.concluida - y.concluida || (fatal(y) - fatal(x)) || ordem(x, y); }); var dd = dt(E.dia); tit = E.dia === H ? 'Hoje' : E.dia === J.mais(1) ? 'Amanhã' : ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][dd.getDay()] + ', ' + dd.getDate() + ' de ' + MES[dd.getMonth()]; if (lista.length) dir = '<small>' + lista.filter(function (a) { return a.concluida; }).length + ' de ' + lista.length + ' feitas</small>'; }
     var vazio = !J.PRONTO ? 'Carregando as atividades…' : q ? 'Nada encontrado.' : E.ag === 'vencidas' ? 'Nenhuma atividade vencida.' : E.ag === 'fatal' ? 'Nenhum prazo fatal em aberto.' : 'Nada marcado para este dia.';
     var antes = $('.mfb-dias'), rol = antes ? antes.scrollLeft : null;
     pag(J.AVISO + (q || E.ag === 'fatal' || E.ag === 'vencidas' ? '' : '') + grupo(tit, dir, lista.slice(0, E.lim).map(function (a) { return linhaAt(a, comData); }).join('') || '<p class="mfb-vazio">' + vazio + '</p>') + maisBt(lista.length));
-    $('#mfb-topo-lista').innerHTML = campoBusca('Atividade, cliente ou processo') + '<div class="mfb-dias">' + dias + '</div>';
+    $('#mfb-topo-lista').innerHTML = campoBusca('Nº, atividade, cliente ou processo') + '<div class="mfb-dias">' + dias + '</div>';
     var n = doDia(E.dia).filter(minha).length, pp = document.createElement('div'); $('#mfb-topo-lista').appendChild(pp);
     var muda = function (v) { return function () { E.ag = v; E.lim = 40; J.render(); }; };
     U.pilulas(document, 'mfb-pil', pp, [{ rot: 'Minhas', n: n, on: E.ag === 'minhas', fn: muda('minhas') }, { rot: 'Equipe', on: E.ag === 'equipe', fn: muda('equipe') }, { rot: 'Prazo fatal', on: E.ag === 'fatal', fn: muda('fatal') }, { rot: 'Vencidas', on: E.ag === 'vencidas', fn: muda('vencidas') }, completa('agenda')]);
@@ -68,6 +69,7 @@
     if (a.concluida) chips += chip('ok', 'Feita'); else { if (fatal(a)) chips += chip('prazo', 'Prazo fatal'); else if (etq(a, 'prazo interno')) chips += chip('warn', 'Prazo interno'); else chips += chip((TIPO[a.tipo] || TIPO.tarefa)[1], J.TIPOS[a.tipo]);
       if (a.data) { if (a.data < J.HOJE) chips += chip('prazo', 'Vencida'); else if (a.data === J.HOJE) chips += chip('warn', 'Vence hoje'); else if (a.data === J.mais(1)) chips += chip('warn', 'Vence amanhã'); } }
     var outras = (a.etiquetas || []).filter(function (e) { var t = J.etiqueta(e); return t && !/^prazo (fatal|interno)$/.test(J.norm(t.nome)); });
+    if (a.seq) chips += chip('', J.codAt(a));
     var h = '<div class="mfb-col mfb-det"><section class="mfb-cartao"><div class="mfb-chips">' + chips + '</div><h1>' + esc(a.titulo) + '</h1>'
       + (a.duplicadaDe ? '<p class="mfb-nota">Cópia antiga da planilha do Astrea. <a class="lk" href="#" id="d-dup">Abrir a atividade certa</a></p>' : '')
       + (x.k ? dado('Cliente', esc(cliK(x.k))) + dado(x.k.tipo === 'processo' ? 'Processo' : 'Caso', '<a class="lk" id="d-caso">' + esc(x.k.numero ? J.fmtCnj(x.k.numero) : x.k.titulo) + '</a>') : '')
@@ -77,7 +79,7 @@
       + (x.pub ? dado('Origem', '<a class="lk" id="d-pub">Publicação de ' + J.dataBR(x.pub.disponibilizacao) + '</a>') : '') + dado('Criada por', nome(a.astreaCriadoPor || a.criadoPor)) + J.infoAstrea(a).replace('<div>', '<div class="mfb-nota">')
       + (outras.length ? '<div class="tags">' + J.tagsHtml(outras, x.ed) + '</div>' : '') + '</section>';
     var hT = ''; if (J.encadeia(a) || x.fs.length) hT = grupo('Tarefas', x.fs.length ? '<small>' + x.fs.filter(function (f) { return f.concluida; }).length + ' de ' + x.fs.length + '</small>' : '', x.fs.map(function (f) {
-      return '<div class="mfb-li mfb-filha"><input type="checkbox" class="ck" data-conc="' + esc(f.id) + '"' + (f.concluida ? ' checked' : '') + (J.podeConcluir(f) ? '' : ' disabled') + ' aria-label="Concluir"><a class="tx" data-abrir-at="' + esc(f.id) + '"><b>' + esc(f.titulo) + '</b><small>' + esc(J.usuario(f.responsavel).nome) + ' · ' + (f.data ? perto(f.data) : 'sem data') + (f.comentarios.length ? ' · ' + f.comentarios.length + ' coment.' : '') + '</small></a><span class="st">' + ic('chevron-right') + '</span></div>'; }).join('')
+      return '<div class="mfb-li mfb-filha"><input type="checkbox" class="ck" data-conc="' + esc(f.id) + '"' + (f.concluida ? ' checked' : '') + (J.podeConcluir(f) ? '' : ' disabled') + ' aria-label="Concluir"><a class="tx" data-abrir-at="' + esc(f.id) + '"><b>' + esc(f.titulo) + '</b><small>' + (f.seq ? J.codAt(f) + ' · ' : '') + esc(J.usuario(f.responsavel).nome) + ' · ' + (f.data ? perto(f.data) : 'sem data') + (f.comentarios.length ? ' · ' + f.comentarios.length + ' coment.' : '') + '</small></a><span class="st">' + ic('chevron-right') + '</span></div>'; }).join('')
       + (J.podeCriarTarefa(a) ? '<div id="nt-area"><button type="button" class="mfb-bt" id="nt-abrir">' + ic('plus') + 'Nova tarefa</button></div>' : x.fs.length ? '' : '<p class="mfb-vazio">Nenhuma tarefa.</p>'));
     if (x.fs.length) h += hT;
     var cl = a.checklist || [];
