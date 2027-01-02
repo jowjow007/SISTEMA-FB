@@ -107,6 +107,7 @@
     nav.innerHTML = b('inicio', 'house', 'Início') + b('chat', 'messages-square', 'Chat', 1) + '<button type="button" class="mfb-mais" data-a="novo" id="mfb-b-novo" aria-label="Criar">' + ic('plus') + '</button>' + b('notas', 'notebook-pen', 'Anotações', 1) + b('menu', 'menu', 'Menu');
     app.appendChild(nav);
     var mc = document.createElement('div'); mc.id = 'mfb-menu-cab'; mc.innerHTML = '<h2>Menu</h2><button type="button" data-a="menu" aria-label="Fechar o menu">' + ic('x') + '</button>'; ts.insertBefore(mc, ts.firstChild);
+    var cx = $('company-modal-box'); if (cx) { var dx = document.createElement('button'); dx.type = 'button'; dx.id = 'mfb-dados-x'; dx.setAttribute('aria-label', 'Fechar os dados do escritório'); dx.innerHTML = ic('x'); dx.onclick = fecharDados; cx.insertBefore(dx, cx.firstChild); }
     var v = document.createElement('div'); v.id = 'mfb-veu'; document.body.appendChild(v);
     var av = document.createElement('div'); av.id = 'mfb-avisos'; av.setAttribute('role', 'dialog'); av.setAttribute('aria-label', 'Avisos'); document.body.appendChild(av);
     v.addEventListener('click', function () { av.classList.remove('on'); });   // o "Criar" já fecha com clique fora
@@ -128,9 +129,10 @@
     var teclado = function () { if (window.innerWidth !== largo) { largo = window.innerWidth; alto = 0; } var a = vv ? vv.height * vv.scale : window.innerHeight; alto = Math.max(alto, a, window.innerHeight); document.body.classList.toggle('mfb-teclado', ativo() && a < alto * .76); };
     (vv || window).addEventListener('resize', teclado); window.addEventListener('resize', teclado); teclado();
   }
+  function fecharDados() { var d = $('company-modal-backdrop'); if (d) d.classList.remove('show'); }   // janela do globo (Dados do escritório)
   function fecharMenu() { var p = window.__fbPortal; if (p) p.fecharMenuMobile(); }
   function acao(a, el) {
-    var av = $('mfb-avisos'), menuAberto = $('tabstrip').classList.contains('mobile-open'); av.classList.remove('on');
+    var av = $('mfb-avisos'), menuAberto = $('tabstrip').classList.contains('mobile-open'); av.classList.remove('on'); fecharDados();
     if (window.__ptAgenda && !/busca|avisos|comunicados|mencoes|menu|acao|nome/.test(a)) window.__ptAgenda.fechar();
     if (a === 'voltar') { if (TOPO && TOPO.voltar) TOPO.voltar(); else if (veioDoMenu) $('mbn-menu').click(); else $('mbn-home').click(); }
     else if (a === 'acao') { var x = TOPO && TOPO.acoes[+el.dataset.i]; if (x) x.fn(); }
