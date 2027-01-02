@@ -11,8 +11,8 @@
 <script src="../../firebase-config.js"></script>
 <script src="astrea-backup.js?v=4"></script>
 <script src="sobras-planilha.js?v=2"></script>
-<script src="clientes-processos.js?v=1"></script>
-<script src="revisao-cadastros.js?v=1"></script>
+<script src="clientes-processos.js?v=2"></script>
+<script src="revisao-cadastros.js?v=2"></script>
 <style>
   /* DESENHO NOVO (20/11/2026): cores-base (--panel, --paper, --red, --line...) vêm de ../../assets/ds-teste.css */
   :root{ --azul:var(--ds-info); --roxo:#b597f0; --laranja:var(--ds-warn); --amarelo:#e9c46a; --hover:var(--ds-hover); --hoje:transparent; --atras:transparent; }
@@ -1875,19 +1875,23 @@ function corrigirClientes(){
   function desenhar(){
     $('#cp-res', f).innerHTML = bloco('m', 'Vão mudar', R.mudar, function(x){
         return '<label class="item" style="display:flex;gap:10px;align-items:flex-start;"><input type="checkbox" class="ck" data-cp="' + esc(x.k.id) + '"' + (sel[x.k.id] ? ' checked' : '') + ' style="margin-top:3px;"><span style="line-height:1.55;">' + cab(x.k) +
-          (x.tirar.length ? '<br><span class="vermelho">Sai:</span> ' + nomes(x.tirar) : '') + (x.incluir.length ? '<br><span style="color:#2e7d32;">Entra:</span> ' + nomes(x.incluir) : '') + '<br><span class="sutil">Fica: ' + nomes(x.depois) + '</span></span></label>'; }) +
+          (x.tirar.length ? '<br><span class="vermelho">Sai:</span> ' + nomes(x.tirar) : '') + (x.incluir.length ? '<br><span style="color:#2e7d32;">Entra:</span> ' + nomes(x.incluir) : '') + '<br><span class="sutil">Fica: ' + nomes(x.depois) + '</span>' +
+          ((x.arqs || []).length ? '<br><b>Arquivos que vão junto:</b> ' + n(x.arqs.length) + ', para a pasta de ' + nomes([x.levar]) : '') + '</span></label>'; }) +
       bloco('f', 'Ficam como estão', R.fora, function(x){ return '<div class="item"><span style="line-height:1.55;">' + cab(x.k, x.l) + '<br><span class="sutil">Motivo: ' + esc(x.motivo) + '</span></span></div>'; });
     $$('[data-cp]', f).forEach(function(c){ c.onchange = function(){ sel[c.getAttribute('data-cp')] = c.checked; botao(); }; });
     $$('[data-cp-mais]', f).forEach(function(b){ b.onclick = function(){ var ch = b.getAttribute('data-cp-mais'); ver[ch] = (ver[ch] || 100) + 100; desenhar(); }; });
     botao();
   }
-  // quem sai e tem arquivos guardados dentro do processo: o processo fica de fora, senão a pasta sumiria da ficha dele
+  // quem sai e tem arquivos guardados dentro do processo: o processo fica de fora, senão a pasta sumiria da ficha dele.
+  // v466: se a lista diz para quem levar, os arquivos vão junto (só a ficha muda de cliente; o arquivo guardado não sai do lugar)
   function conferirArquivos(vz){
     var fila = []; R.mudar.forEach(function(x){ x.tirar.forEach(function(c){ fila.push([x, c]); }); });
     var i = 0, feitos = 0, pg = barraProgresso($('#cp-pg', f), 'Só leitura: nada está sendo mudado.');
     function um(){ if (i >= fila.length || vz !== vez || !f.isConnected) return Promise.resolve(); var p = fila[i++];
-      return db.collection('arquivos').where('casoId', '==', p[0].k.id).where('clienteId', '==', p[1]).limit(1).get({source:'server'}).then(function(s){
-        if (!s.empty) p[0].temArq = true; feitos++; pg.set(feitos, fila.length, 'Conferindo os arquivos: ' + n(feitos) + ' de ' + n(fila.length)); return um(); }); }
+      var qa = db.collection('arquivos').where('casoId', '==', p[0].k.id).where('clienteId', '==', p[1]);
+      return (p[0].levar ? qa : qa.limit(1)).get({source:'server'}).then(function(s){
+        if (p[0].levar) s.docs.forEach(function(d){ var a = d.data(); (p[0].arqs = p[0].arqs || []).push({id:d.id, de:p[1], tam:Number(a.tamanho) || 0, exc:!!a.excluido}); });
+        else if (!s.empty) p[0].temArq = true; feitos++; pg.set(feitos, fila.length, 'Conferindo os arquivos: ' + n(feitos) + ' de ' + n(fila.length)); return um(); }); }
     var ps = []; for (var j = 0; j < 12; j++) ps.push(um());
     return Promise.all(ps).then(function(){ pg.fim(); }, function(e){ pg.fim(); throw e; });
   }
@@ -1908,21 +1912,41 @@ function corrigirClientes(){
     return Promise.resolve(gravarAosPoucos(ops, function(a, b){ pg.set(a, b, rot + ': ' + n(a) + ' de ' + n(b)); })).then(function(r){
       gravando = false; pg.fim(); $('#cp-desf', f).disabled = false; $('#cp-arq', f).disabled = false; $('#cp-arq', f).value = ''; R = null; sel = {}; $('#cp-res', f).innerHTML = ''; botao(); return r; });
   }
+  function opArq(id, para){ var c = cliente(para); return ['merge', 'arquivos', id, {clienteId:para, clienteNome:String(c ? c.nome : '').slice(0, 200), alteradoPor:EU, alteradoEm:firebase.firestore.FieldValue.serverTimestamp()}]; }
+  // a contagem de arquivos por cliente (tela Arquivos) acompanha a mudança
+  function contagem(movs){
+    movs = movs.filter(function(m){ return !m.exc; }); if (!movs.length) return Promise.resolve();
+    var ref = db.collection('arquivosIndice').doc('clientes');
+    return db.runTransaction(function(t){ return t.get(ref).then(function(s){ if (!s.exists) return; var c = (s.data() || {}).c || {};
+      movs.forEach(function(m){ var a = c[m.de] || [0, 0], b = c[m.para] || [0, 0]; c[m.de] = [Math.max(0, a[0] - 1), Math.max(0, a[1] - m.tam)]; c[m.para] = [b[0] + 1, b[1] + m.tam]; });
+      var up = {}; movs.forEach(function(m){ up['c.' + m.de] = c[m.de]; up['c.' + m.para] = c[m.para]; }); t.update(ref, up); }); }).catch(function(e){ console.error('contagem de arquivos', e); });
+  }
   ok.onclick = function(){
     if (!R || gravando) return;
     // confere de novo com o que está na tela agora: alguém pode ter mexido durante a conferência
     var ls = R.mudar.filter(function(x){ var k = achar('casos', x.k.id); return sel[x.k.id] && k && JSON.stringify(k.clientes || []) === JSON.stringify(x.antes); }); if (!ls.length) return;
-    if (!confirm('Corrigir os clientes de ' + n(ls.length) + ' processo(s)? Dá para desfazer depois.')) return;
-    var quando = agora();
-    gravarPartes(ls.map(function(x){ var ant = achar('casos', x.k.id).clientesFix;
-      return ['merge', COLS.casos, x.k.id, {clientes:x.depois, clientesFix:{antes:ant && ClientesProcessos.podeVoltar(achar('casos', x.k.id)) ? ant.antes : x.antes, depois:x.depois, em:quando, por:EU}}]; }), 'Corrigindo').then(function(r){
-      st.innerHTML = r ? '<b>Pronto:</b> clientes corrigidos em ' + n(ls.length) + ' processo(s).' : '<b>Parte não foi gravada.</b> Escolha a mesma lista de novo: ela mostra só o que faltou.'; inval(); botaoDesfazer(); });
+    var movs = []; ls.forEach(function(x){ (x.arqs || []).forEach(function(a){ movs.push({de:a.de, para:x.levar, tam:a.tam, exc:a.exc}); }); });
+    if (!confirm('Corrigir os clientes de ' + n(ls.length) + ' processo(s)?' + (movs.length ? ' ' + n(movs.length) + ' arquivo(s) vão junto para a pasta do cliente certo.' : '') + ' Dá para desfazer depois.')) return;
+    var quando = agora(), ops = [];
+    ls.forEach(function(x){ var ant = achar('casos', x.k.id).clientesFix, ar = x.arqs || [], de = {};
+      if (ant && ant.arqs && ClientesProcessos.podeVoltar(achar('casos', x.k.id))) Object.assign(de, ant.arqs);
+      ar.forEach(function(a){ de[a.id] = de[a.id] || a.de; ops.push(opArq(a.id, x.levar)); });   // arquivos antes do processo: se parar no meio, a mesma lista termina
+      ops.push(['merge', COLS.casos, x.k.id, {clientes:x.depois, clientesFix:{antes:ant && ClientesProcessos.podeVoltar(achar('casos', x.k.id)) ? ant.antes : x.antes, depois:x.depois, em:quando, por:EU, arqs:Object.keys(de).length ? de : nada()}}]); });
+    gravarPartes(ops, 'Corrigindo').then(function(r){ return (r ? contagem(movs) : Promise.resolve()).then(function(){ return r; }); }).then(function(r){
+      st.innerHTML = r ? '<b>Pronto:</b> clientes corrigidos em ' + n(ls.length) + ' processo(s)' + (movs.length ? ' e ' + n(movs.length) + ' arquivo(s) levados junto' : '') + '.' : '<b>Parte não foi gravada.</b> Escolha a mesma lista de novo: ela mostra só o que faltou.'; inval(); botaoDesfazer(); });
   };
   $('#cp-desf', f).onclick = function(){
     var t = corrigidos(), ls = t.filter(ClientesProcessos.podeVoltar), out = t.length - ls.length; if (gravando) return;
     if (!ls.length) { st.textContent = 'Nada para desfazer: os clientes destes processos já foram mudados depois da correção.'; return; }
     if (!confirm('Voltar os clientes de ' + n(ls.length) + ' processo(s) como estavam antes da correção?' + (out ? ' Outros ' + n(out) + ' foram mudados depois e ficam como estão.' : ''))) return;
-    gravarPartes(ls.map(function(k){ return ['merge', COLS.casos, k.id, {clientes:k.clientesFix.antes, clientesFix:nada()}]; }), 'Desfazendo').then(function(r){
+    // os arquivos que foram junto voltam para a pasta de onde saíram (só os que continuam onde a correção deixou)
+    var movs = [], ops = [], com = ls.filter(function(k){ return k.clientesFix.arqs; });
+    gravando = true; st.textContent = 'Preparando…';
+    Promise.all(com.map(function(k){ return db.collection('arquivos').where('casoId', '==', k.id).get({source:'server'}).then(function(s){
+      s.docs.forEach(function(d){ var a = d.data(), de = k.clientesFix.arqs[d.id]; if (!de || a.clienteId === de || (k.clientes || []).indexOf(a.clienteId) < 0) return;
+        ops.push(opArq(d.id, de)); movs.push({de:a.clienteId, para:de, tam:Number(a.tamanho) || 0, exc:!!a.excluido}); }); }); })).then(function(){
+      ls.forEach(function(k){ ops.push(['merge', COLS.casos, k.id, {clientes:k.clientesFix.antes, clientesFix:nada()}]); });
+      return gravarPartes(ops, 'Desfazendo'); }, function(e){ gravando = false; console.error(e); return false; }).then(function(r){ return (r ? contagem(movs) : Promise.resolve()).then(function(){ return r; }); }).then(function(r){
       st.innerHTML = r ? '<b>Desfeito:</b> ' + n(ls.length) + ' processo(s) voltaram.' : '<b>Parte não foi gravada.</b> Clique em Desfazer de novo.'; inval(); botaoDesfazer(); });
   };
   botaoDesfazer();

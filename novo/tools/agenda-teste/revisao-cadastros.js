@@ -15,7 +15,7 @@
   'use strict';
   var ROT = {nome:'Nome', doc:'CPF/CNPJ', fone:'Telefone', email:'E-mail', endereco:'Endereço', nascimento:'Nascimento', estadoCivil:'Estado civil',
     nacionalidade:'Nacionalidade', profissao:'Profissão', rg:'RG', ie:'Inscrição estadual', mae:'Nome da mãe', pai:'Nome do pai', naturalidade:'Naturalidade',
-    cnh:'CNH', ctps:'CTPS', pis:'PIS', im:'Inscrição municipal', atividade:'Atividade econômica', site:'Site'};
+    cnh:'CNH', ctps:'CTPS', pis:'PIS', im:'Inscrição municipal', atividade:'Atividade econômica', site:'Site', perfil:'Tipo do cadastro'};
   var SO_PF = {nascimento:1, estadoCivil:1, nacionalidade:1, profissao:1, rg:1, mae:1, pai:1, naturalidade:1, cnh:1, ctps:1, pis:1};
   var SO_PJ = {ie:1, im:1, atividade:1};
 
@@ -27,6 +27,7 @@
     function chave(t){ return norm(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
     function atual(c, campo){
       if (campo === 'endereco') return (c.enderecos || []).length ? fmtEnd(c.enderecos[0]) : tx(c.endereco);
+      if (campo === 'perfil') return c.perfil || (c.astreaTipo === 'Contato' ? 'contato' : 'cliente');
       return tx(c[campo]);
     }
     function igual(campo, a, b){
@@ -64,7 +65,7 @@
     (pac.respostas || []).forEach(function(r){
       var c = (r.cid && (clientes.filter(function(x){ return x.id === r.cid; })[0] || porIdAnt[r.cid])) || porAst[r.astreaId] || unico(porDoc[soDig(r.doc)]);
       if (!c || !ROT[r.campo]) { P.semCadastro++; return; }
-      if (r.decisao !== 'confirmado' || !tx(r.valor)) { P.naoConfirmados++; return; }
+      if (r.decisao !== 'confirmado' || !tx(r.valor) || (r.campo === 'perfil' && ['cliente', 'contato'].indexOf(r.valor) < 0)) { P.naoConfirmados++; return; }
       if (!marca(c, r.campo)) return;
       if (igual(r.campo, atual(c, r.campo), r.valor)) { P.iguais++; return; }
       item('confirmados', c, r.campo, {valor:tx(r.valor), fonte:tx(r.documento), pagina:tx(r.pagina), data:tx(r.dataDoc), origem:'documento', nota:tx(r.nota)});
