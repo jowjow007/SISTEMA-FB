@@ -45,7 +45,7 @@ def main():
         card = lambda n: pg.locator('.dc-card', has_text=n)
         espera = lambda n, t: F.esperar(pg, "(() => { const c = [...document.querySelectorAll('.dc-card')].find(x => x.textContent.includes('%s')); return c && c.innerText.replace(/\\u00a0/g, ' ').includes('%s'); })()" % (n, t), 15000)
         def lancar(botao, uid, saida):
-            pg.click(botao); pg.select_option('#dc-uid', uid); pg.fill('#dc-saida', saida); pg.click('#dc-form [type=submit]')
+            pg.click(botao); pg.select_option('#dc-uid', uid); pg.fill('#dc-saida', saida); pg.click('#dc-form [type=submit]'); pg.click('#dc-canc [data-canc=fechar]')
         def pix(n):
             c = card(n); c.locator('[data-dc="pix"]').click(); c.locator('.dc-qr svg').wait_for(timeout=15000); cod = c.locator('.dc-cod').inner_text(); d = campos(cod)
             return cod, d, campos(d['26'])
@@ -80,9 +80,9 @@ def main():
         pg.fill('#pg-mes', '2026-11'); pg.wait_for_timeout(1500); ok(pg.locator('.pg-card', has_text='Estagiária').count() == 1 and 'R$ 1.600,00' in T(pg.locator('.pg-card', has_text='Estagiária').inner_text()), 'estagiária paga aparece em novembro, sem repetir')
         pg.fill('#pg-mes', '2027-01'); pg.wait_for_timeout(1500); ok(not pg.locator('.pg-card', has_text='Estagiária').count() and not pg.locator('.pg-card', has_text='Associado').count(), 'mês depois da saída não cobra mais ninguém')
         pg.evaluate("window.fbNav.abrir('rescisao')"); card('Estagiária').locator('[data-desfazer]').click(); espera('Estagiária', 'A pagar: R$ 1.600,00'); ok(F.ler(f"pagamentosColaboradores/2026-11_{U['est']}") is None, 'desfazer na ficha usa o mês certo, mesmo com Pagamentos em outro mês')
-        card('Associado').locator('[data-dc="desistir"]').click(); F.esperar(pg, "document.querySelectorAll('.dc-card').length === 1", 15000); ok(F.ler(f"colaboradoresDesligados/{U['assoc']}") is None and F.ler(f"users/{U['assoc']}"), 'excluir rescisão: a pessoa continua ativa')
+        card('Associado').locator('[data-dc="desistir"]').click(); F.esperar(pg, "document.querySelectorAll('.dc-card').length === 1", 15000); pg.wait_for_timeout(1500); ok(F.ler(f"colaboradoresDesligados/{U['assoc']}") is None and F.ler(f"users/{U['assoc']}")['acesso'] == 'ativo', 'excluir rescisão: a pessoa volta a ficar ativa')
         # CLT
-        pg.click('#dc-novo'); pg.select_option('#dc-uid', U['clt']); pg.fill('#dc-saida', '2026-12-25'); pg.fill('#dc-liq', '3.210,45'); pg.click('#dc-form [type=submit]'); espera('Secretária', 'CLT@exemplo.test')
+        pg.click('#dc-novo'); pg.select_option('#dc-uid', U['clt']); pg.fill('#dc-saida', '2026-12-25'); pg.fill('#dc-liq', '3.210,45'); pg.click('#dc-form [type=submit]'); pg.click('#dc-canc [data-canc=fechar]'); espera('Secretária', 'CLT@exemplo.test')
         cod, d, k = pix('Secretária'); ok(k['01'] == 'clt@exemplo.test' and d['54'] == '3210.45', 'CLT: PIX com o líquido do TRCT', cod)
         card('Secretária').locator('.dc-pago').fill('3.000,00'); ok(not card('Secretária').locator('.dc-cod').count(), 'mudar o valor fecha o código antigo')
         pg.click('#dc-novo'); pg.select_option('#dc-uid', 'outro'); pg.fill('#dc-nome', 'Pessoa de Fora'); pg.fill('#dc-saida', '2026-12-20'); pg.fill('#dc-liq', '100,00'); pg.click('#dc-form [type=submit]'); espera('Pessoa de Fora', 'incluir dados do PIX')

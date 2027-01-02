@@ -315,6 +315,8 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
   .dc-pagar{border:1px solid var(--line-strong);border-radius:10px;padding:10px 12px;margin-top:12px;} .dc-pagar .dc-pe:first-child{margin-top:0;} .dc-total{margin:0;font-size:.9rem;} .dc-total>b{font-size:1.1rem;} .dc-total small{display:block;color:var(--muted);font-size:.76rem;margin-top:2px;}
   .dc-pix{display:flex;flex-wrap:wrap;gap:16px;align-items:center;} .dc-pix:not(:empty){margin-top:12px;} .dc-pix>div:last-child{flex:1;min-width:220px;} .dc-qr{width:190px;height:190px;background:#fff;border-radius:10px;overflow:hidden;} .dc-qr svg{display:block;width:100%;height:100%;} .dc-cod{display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--muted);margin-bottom:8px;}
   .hl-form .dc-ler,.dc-lido{grid-column:1/-1;} .dc-lido{margin:0;font-size:.82rem;line-height:1.5;color:#4caf6e;} .dc-lido:empty{display:none;} .dc-lido.ruim{color:#e0963c;}
+  #dc-canc{position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;} .dc-canc-cx{width:min(520px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line-strong);border-radius:16px;padding:20px 22px;} .dc-canc-cx h3{margin:0;font-size:1.1rem;}
+  .dc-canc-l{display:flex;gap:12px;align-items:center;min-height:52px;border-top:1px solid var(--line-strong);cursor:pointer;font-size:.9rem;} .dc-canc-l input{width:20px;height:20px;flex:none;accent-color:#4caf6e;} .dc-canc-l small{display:block;color:var(--muted);font-size:.78rem;} #dc-canc select{background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;color:var(--paper);font:inherit;padding:8px;max-width:100%;}
   .dc-sit.ok{color:#4caf6e;} .dc-sit.alerta{color:#e0963c;} .dc-sit.ruim,.dc-status.ruim{color:#e0614f;} .dc-obs,.dc-falta{font-size:.8rem;color:var(--muted);line-height:1.5;margin:8px 0;}
   .dc-doc{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-strong);padding:8px 0;font-size:.84rem;} .dc-doc>span{flex:1;min-width:0;}
   .dc-envio,.dc-pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.8rem;} .dc-envio{border:1px dashed var(--line-strong);border-radius:10px;padding:10px;} .dc-pe{margin-top:12px;}
@@ -1805,6 +1807,102 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     d.setDate(d.getDate() + 10);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
+  // ---- Saída lançada: portal inativo e lista do que cancelar nos outros sistemas (01/01/2027) ----
+  // Na mesma gravação da rescisão o usuário fica acesso 'bloqueado' (abas intactas, para poder desfazer) e a ficha guarda em "cancelar"
+  // os sistemas que estavam liberados no cadastro: { id: { em, por } }, em vazio = falta cancelar. Saída futura: portal.estado 'agendado',
+  // e o acesso é bloqueado na primeira vez que um administrador abrir Rescisões a partir da data.
+  const DC_SIST = { 'google-drive': ['Google Drive', 'Tirar o acesso às pastas compartilhadas'], 'google-agenda': ['Google Agenda', 'Tirar do compartilhamento das agendas'],
+    'google-workspace': ['Sistema Google', 'Suspender a conta de e-mail do escritório'], digisac: ['Digisac', 'Desativar o usuário e passar as conversas para outra pessoa'],
+    zapsign: ['ZapSign', 'Remover o usuário da conta'], astrea: ['ASTREA', 'Desativar o usuário e passar tarefas e processos para outra pessoa'],
+    token: ['Token', 'Recolher o token ou remover o certificado do computador'], authenticator: ['Authenticator', 'Remover as contas dos tribunais do celular da pessoa'] };
+  let dcCancDe = '', dcInativando = {};
+  function dcUsuario(uid){ return uid ? dcUsuarios.filter(function(u){ return u.uid === uid; })[0] : null; }
+  function dcListaNova(ids){ const m = {}; (ids || []).forEach(function(id){ if (DC_SIST[id]) m[id] = { em: '', por: '' }; }); return m; }
+  // ficha de antes desta lista (ou de quem foi excluído direto em Administração): vale o que está liberado no cadastro
+  function dcCancelar(f){ return f.cancelar || dcListaNova((dcUsuario(f.uid) || dcSaidos.filter(function(s){ return s.uid === f.uid; })[0] || {}).sistemasExternos); }
+  function dcFaltaCancelar(f){ const m = dcCancelar(f); return Object.keys(m).filter(function(k){ return !m[k].em; }); }
+  function dcBloquear(lote, u){
+    lote.update(db.collection('users').doc(u.uid), { acesso: 'bloqueado', inativoRescisao: true, acessoRevogadoPor: meuUid, acessoRevogadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+    return { estado: 'inativo', em: hojeISO() };
+  }
+  // campos da ficha para a saída; u = cadastro ativo (ou nada, para quem não está no portal)
+  function dcSaida(lote, u, saida){
+    if (!u) return {};
+    const d = { cancelar: dcListaNova(u.sistemasExternos) };
+    if (u.acesso === 'ativo' && u.uid !== meuUid) d.portal = saida > hojeISO() ? { estado: 'agendado' } : dcBloquear(lote, u);
+    return d;
+  }
+  function dcReativar(lote, f){   // rescisão excluída: só devolve o acesso que ela mesma tirou
+    const u = dcUsuario(f.uid); if (!u || u.acesso !== 'bloqueado' || !u.inativoRescisao) return;
+    lote.update(db.collection('users').doc(u.uid), { acesso: 'ativo', inativoRescisao: firebase.firestore.FieldValue.delete() });
+  }
+  function dcAgendados(){
+    dcFichas.forEach(function(f){
+      const u = dcUsuario(f.uid);
+      if (!f.portal || f.portal.estado !== 'agendado' || !f.saida || f.saida > hojeISO() || !u || u.acesso !== 'ativo' || u.uid === meuUid || dcInativando[f.id]) return;
+      dcInativando[f.id] = 1; dcInativar(f).catch(function(e){ console.warn('inativar na data:', e.message); });
+    });
+  }
+  function dcFichaBase(f){ return f.nova ? { tipo: 'rescisao', vinculo: f.vinculo, uid: f.uid, nome: f.nome, admissao: f.admissao, saida: f.saida, docs: [], criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: meuNome } : {}; }
+  function dcInativar(f){
+    const lote = db.batch(), portal = dcBloquear(lote, dcUsuario(f.uid));
+    lote.set(db.collection('pagamentosColaboradores').doc(f.id), Object.assign(dcFichaBase(f), { cancelar: dcCancelar(f), portal: portal }), { merge: true });
+    return lote.commit();
+  }
+  // marcar "cancelado" também tira o sistema do cadastro da pessoa (Administração › Usuários); desmarcar devolve
+  function dcMarcarSistema(f, id, feito){
+    const m = Object.assign({}, dcCancelar(f)), lote = db.batch(), u = dcUsuario(f.uid), FV = firebase.firestore.FieldValue;
+    m[id] = feito ? { em: hojeISO(), por: meuNome } : { em: '', por: '' };
+    lote.set(db.collection('pagamentosColaboradores').doc(f.id), Object.assign(dcFichaBase(f), { cancelar: f.cancelar ? { [id]: m[id] } : m }), { merge: true });
+    if (u) ['users', 'perfis'].forEach(function(c){ lote.set(db.collection(c).doc(u.uid), { sistemasExternos: feito ? FV.arrayRemove(id) : FV.arrayUnion(id) }, { merge: true }); });
+    return lote.commit();
+  }
+  function dcPortalHtml(f){
+    const u = dcUsuario(f.uid);
+    if (!f.uid) return '';
+    if (!u) return '<span class="dc-sit ok">Portal: usuário excluído</span>';
+    if (u.acesso !== 'ativo') return '<span class="dc-sit ok">Portal: inativo' + (f.portal && f.portal.em ? ' desde ' + formatDataBR(f.portal.em) : '') + '</span>';
+    if (f.portal && f.portal.estado === 'agendado' && f.saida > hojeISO()) return '<span class="dc-sit alerta">Portal: fica inativo a partir de ' + formatDataBR(f.saida) + '</span>';
+    return '<span class="dc-sit ruim">Portal: ainda ativo</span>';
+  }
+  function dcSistemasSit(f){
+    const t = Object.keys(dcCancelar(f)).length, n = dcFaltaCancelar(f).length;
+    return !t ? '' : n ? '<span class="dc-sit ruim">' + (n === 1 ? 'Falta cancelar 1 sistema' : 'Falta cancelar ' + n + ' sistemas') + '</span>' : '<span class="dc-sit ok">Sistemas cancelados</span>';
+  }
+  function dcAbrirCancelar(id){ dcCancDe = id; dcPintarCancelar(); }
+  function dcFecharCancelar(){ const c = document.querySelector('.dc-card[data-id="' + dcCancDe + '"] [data-dc="sistemas"]'), v = dcEl('dc-canc'); dcCancDe = ''; if (v) v.remove(); if (c) c.focus(); }
+  function dcPintarCancelar(){
+    if (!dcCancDe) return;
+    const f = dcFichas.filter(function(x){ return x.id === dcCancDe; })[0]; if (!f) return;   // a ficha acabou de ser gravada: aparece na próxima leitura
+    let v = dcEl('dc-canc'); const nova = !v;
+    if (nova) { v = document.createElement('div'); v.id = 'dc-canc'; document.body.appendChild(v); }
+    const foco = !nova && v.contains(document.activeElement) ? document.activeElement.dataset.sist || '' : '';
+    const m = dcCancelar(f), ids = Object.keys(DC_SIST).filter(function(k){ return m[k]; }), fora = Object.keys(DC_SIST).filter(function(k){ return !m[k]; }), n = dcFaltaCancelar(f).length;
+    const u = dcUsuario(f.uid), ativo = u && u.acesso === 'ativo' && u.uid !== meuUid;
+    v.innerHTML = '<div class="dc-canc-cx" role="dialog" aria-modal="true" aria-labelledby="dc-canc-t"><h3 id="dc-canc-t">Cancelar os acessos de ' + escapeHtml(f.nome) + '</h3>' +
+      '<div class="dc-sits">' + dcPortalHtml(f) + dcSistemasSit(f) + (ativo ? '<button type="button" class="btn small secondary" data-canc="inativar">Inativar no portal agora</button>' : '') + '</div>' +
+      '<p class="dc-obs">' + (ids.length ? 'Cancele em cada sistema e marque aqui. O portal não cancela sozinho nos outros sistemas.' : 'Nenhum sistema estava marcado como liberado no cadastro desta pessoa. Se ela usava algum, inclua abaixo.') + '</p>' +
+      ids.map(function(k){ return '<label class="dc-canc-l"><input type="checkbox" data-sist="' + k + '"' + (m[k].em ? ' checked' : '') + '><span><b>' + DC_SIST[k][0] + '</b><small>' + (m[k].em ? 'Cancelado em ' + formatDataBR(m[k].em) + ' por ' + escapeHtml(m[k].por || '') : DC_SIST[k][1]) + '</small></span></label>'; }).join('') +
+      '<div class="dc-pe">' + (fora.length ? '<select id="dc-canc-mais" aria-label="Incluir outro sistema que a pessoa usava"><option value="">+ incluir outro sistema…</option>' + fora.map(function(k){ return '<option value="' + k + '">' + DC_SIST[k][0] + '</option>'; }).join('') + '</select>' : '') +
+      '<span class="spacer"></span><button type="button" class="btn primary small" data-canc="fechar">' + (n ? 'Continuar depois' : 'Concluir') + '</button></div><div class="msg-err" role="alert"></div></div>';
+    const erro = function(e){ dcPintarCancelar(); const x = v.querySelector('.msg-err'); x.textContent = 'Não foi possível salvar: ' + e.message; x.style.display = 'block'; };
+    v.onclick = function(e){
+      const b = e.target.closest('[data-canc]');
+      if (e.target === v || (b && b.dataset.canc === 'fechar')) return dcFecharCancelar();
+      if (b) { b.disabled = true; dcInativar(f).catch(erro); }
+    };
+    v.onchange = function(e){
+      const t = e.target, id = t.dataset.sist || t.value; if (!id) return;
+      t.disabled = true; dcMarcarSistema(f, id, t.dataset.sist ? t.checked : false).catch(erro);
+    };
+    v.onkeydown = function(e){
+      if (e.key === 'Escape') { e.preventDefault(); return dcFecharCancelar(); }
+      if (e.key !== 'Tab') return;
+      const l = v.querySelectorAll('button:not(:disabled),input:not(:disabled),select'), a = e.shiftKey ? l[0] : l[l.length - 1];
+      if (document.activeElement === a) { e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+    };
+    const alvo = (foco && v.querySelector('[data-sist="' + foco + '"]')) || v.querySelector('input:not(:checked)') || v.querySelector('[data-canc="fechar"]'); alvo.focus();
+  }
   function initDesligamentos(){
     const el = dcEl('dc-scroll');
     if (!souAdmin) { el.innerHTML = '<p style="color:var(--muted)">Somente o administrador vê as rescisões.</p>'; return; }
@@ -2008,7 +2106,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
          : '<label>' + (tipo === 'estagiario' ? 'Estagiário(a)' : 'Associado(a)') + '<select id="dc-uid"><option value="">Escolha…</option>' + ps.map(function(p){ return '<option value="' + p.uid + '">' + escapeHtml(p.displayName || p.email || '') + '</option>'; }).join('') + '</select></label>') +
       '<label>Ingresso<input type="date" id="dc-adm" value="' + escapeHtml(f ? f.admissao : '') + '"></label><label>Saída<input type="date" id="dc-saida" value="' + escapeHtml(f ? f.saida : '') + '"></label>' +
       '<div class="hl-enviar"><button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="dc-cancelar">Cancelar</button></div>' +
-      '<p class="dc-obs" style="grid-column:1/-1;margin:0;">' + (ps.length || f ? 'O acesso ao portal continua até você excluir o usuário em Administração › Usuários.' : 'Ninguém ativo com esse cargo. O cargo é definido em Colaboradores.') + '</p><div class="msg-err" id="dc-err" style="grid-column:1/-1;"></div></form>';
+      '<p class="dc-obs" style="grid-column:1/-1;margin:0;">' + (ps.length || f ? 'Ao salvar, o acesso ao portal é bloqueado (se a saída for futura, na data) e abre a lista dos sistemas a cancelar.' : 'Ninguém ativo com esse cargo. O cargo é definido em Colaboradores.') + '</p><div class="msg-err" id="dc-err" style="grid-column:1/-1;"></div></form>';
     const sel = dcEl('dc-uid'), pessoa = function(){ return ps.filter(function(x){ return x.uid === sel.value; })[0]; };
     if (sel) sel.addEventListener('change', function(){ const p = pessoa(); dcEl('dc-adm').value = (p && p.dataIngresso) || ''; });
     dcEl('dc-cancelar').addEventListener('click', dcFecharForm);
@@ -2024,7 +2122,12 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       if (u) { ['displayName', 'email', 'cpf', 'oab', 'rg', 'estadoCivil', 'nacionalidade', 'endereco', 'telefone', 'tipoColaborador', 'remuneracao', 'pixTipo', 'pixChave', 'banco', 'agencia', 'conta'].forEach(function(k){ d[k] = u[k] || ''; });
         Object.assign(d, { custos: u.custos || null, rescisaoLancada: true, desligadoEm: agora, desligadoPor: meuUid }); }
       const b = dcEl('dc-form').querySelector('[type=submit]'); b.disabled = true;
-      (u ? ref.set(d) : ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuUid }))).then(dcFecharForm).catch(function(e2){ b.disabled = false; err('Não foi possível salvar: ' + e2.message); });
+      const lote = db.batch(), fid = u ? 'rescisao_' + u.uid : '';
+      if (u) {
+        lote.set(ref, d);
+        lote.set(db.collection('pagamentosColaboradores').doc(fid), Object.assign({ tipo: 'rescisao', vinculo: tipo, uid: u.uid, nome: u.displayName || u.email || '', admissao: adm, saida: saida, docs: [], criadoEm: agora, criadoPor: meuNome }, dcSaida(lote, u, saida)));
+      } else lote.update(ref, Object.assign(d, { alteradoEm: agora, alteradoPor: meuUid }));
+      lote.commit().then(function(){ dcFecharForm(); if (u) dcAbrirCancelar(fid); }).catch(function(e2){ b.disabled = false; err('Não foi possível salvar: ' + e2.message); });
     });
     dcEl('dc-form-box').scrollIntoView({ block: 'nearest' });
   }
@@ -2046,6 +2149,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       '<label>Afastamento (campo 26 do TRCT)<input type="date" id="dc-saida" value="' + escapeHtml(v.saida || '') + '"></label>' +
       '<label>Valor líquido do TRCT (R$)<input id="dc-liq" inputmode="decimal" placeholder="0,00" value="' + (v.liquido ? fmtNum(v.liquido) : '') + '"></label>' +
       '<label class="hl-arq">Observação (opcional)<input id="dc-obs" maxlength="500" value="' + escapeHtml(v.obs || '') + '"></label>' +
+      (dcEdita ? '' : '<p class="dc-obs" style="grid-column:1/-1;margin:0;">Ao salvar, o acesso ao portal é bloqueado (se o afastamento for futuro, na data) e abre a lista dos sistemas a cancelar.</p>') +
       '<div class="hl-enviar"><button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="dc-cancelar">Cancelar</button></div><div class="msg-err" id="dc-err" style="grid-column:1/-1;"></div></form>';
     const sel = dcEl('dc-uid');
     if (sel) sel.addEventListener('change', function(){
@@ -2074,16 +2178,17 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     const b = dcEl('dc-form').querySelector('[type=submit]'), a = !dcEdita && dcEl('dc-trct').files[0]; b.disabled = true;
     const nova = function(docs){ return Object.assign(d, { tipo: 'rescisao', vinculo: 'clt', uid: p ? p.uid : '', cpf: (p && p.cpf) || (dcLido && dcLido.cpf) || '', docs: docs, criadoEm: agora, criadoPor: meuNome }); };
     // ficha e TRCT na mesma gravação: ou entram os dois ou nenhum
-    const grava = dcEdita ? ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuNome })) : !a ? ref.set(nova([]))
+    const lancar = function(lote, docs){ const u = p && dcUsuario(p.uid); lote.set(ref, Object.assign(nova(docs), dcSaida(lote, u, d.saida))); return lote.commit(); }, novaFicha = !dcEdita && !!p;
+    const grava = dcEdita ? ref.update(Object.assign(d, { alteradoEm: agora, alteradoPor: meuNome })) : !a ? Promise.resolve().then(function(){ return lancar(db.batch(), []); })
       : lerArquivoBase64(a).then(function(b64){
           if (!b64) throw new Error('o arquivo está vazio');
-          const lote = db.batch(); lote.set(ref, nova([dcPorNoLote(lote, a, b64, 'trct', ref.id)])); return lote.commit();
+          const lote = db.batch(); return lancar(lote, [dcPorNoLote(lote, a, b64, 'trct', ref.id)]);
         });
-    grava.then(dcFecharForm).catch(function(e){ b.disabled = false; err('Não foi possível salvar: ' + e.message); });
+    grava.then(function(){ dcFecharForm(); if (novaFicha) dcAbrirCancelar(ref.id); }).catch(function(e){ b.disabled = false; err('Não foi possível salvar: ' + e.message); });
   }
   function dcPintar(){
     const el = dcEl('dc-lista'); if (!el || dcPronto !== 3) return;
-    dcMontar();
+    dcMontar(); dcAgendados(); dcPintarCancelar();
     const quadro = el.querySelector('.dc-termo iframe');   // distrato aberto: não recarrega por baixo de quem está preenchendo
     if (quadro && dcTermoDe && dcFichas.some(function(f){ return f.uid === dcTermoDe; })) { dcAdiado = true; return; }
     // não redesenha por cima do que está sendo preenchido nem de um envio em andamento
@@ -2100,7 +2205,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       return '<section class="dc-card" data-id="' + f.id + '">' +
         '<div class="dc-topo"><div><b class="dc-nome">' + escapeHtml(f.nome) + '</b> <span class="dc-vinc">' + escapeHtml(DC_VINC[f.vinculo] || 'Cargo não definido') + '</span><small>' + (clt && f.motivo ? escapeHtml(DC_MOTIVOS[f.motivo] || '') + ' · ' : '') + (f.saida ? (f.admissao ? formatDataBR(f.admissao) + ' a ' : 'saída em ') + formatDataBR(f.saida) : 'sem data de saída') + '</small></div>' +
           (clt && f.liquido ? '<div class="dc-valor"><small>Líquido do TRCT</small><b>' + formatBRL(f.liquido) + '</b></div>' : '') + '</div>' +
-        '<div class="dc-sits">' + sit + '</div>' + (f.obs ? '<p class="dc-obs">' + escapeHtml(f.obs) + '</p>' : '') +
+        '<div class="dc-sits">' + sit + dcPortalHtml(f) + dcSistemasSit(f) + (f.uid ? '<button type="button" class="btn small secondary" data-dc="sistemas">Acessos a cancelar</button>' : '') + '</div>' + (f.obs ? '<p class="dc-obs">' + escapeHtml(f.obs) + '</p>' : '') +
         '<div class="dc-docs">' + (docs.length ? docs.map(function(x){
           return '<div class="dc-doc"><span><b>' + escapeHtml(DC_DOCS[x.tipo] || x.tipo) + '</b><small>' + escapeHtml(x.nome) + ' · guardado em ' + formatDataBR(x.em) + ' por ' + escapeHtml(x.por || '') + '</small></span>' +
             '<button type="button" class="pg-link" data-dc="baixar" data-doc="' + x.id + '">baixar</button><button type="button" class="pg-link" data-dc="tirar" data-doc="' + x.id + '">excluir</button></div>';
@@ -2174,10 +2279,11 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
     if (acao === 'pagamentos') return dcAbrirPagamentos(f);
     if (acao === 'pix') return dcPix(f, card);
     if (acao === 'banco') return abrirEdicaoBanco(dcPessoa(f));
+    if (acao === 'sistemas') return dcAbrirCancelar(f.id);
     if (acao === 'datas') return dcAbrirSaida(f.vinculo, f);
     if (acao === 'desistir') {
-      if (!confirm('Excluir a rescisão de ' + f.nome + '? A pessoa volta ao normal em Pagamentos.')) return;
-      b.disabled = true; const lote = db.batch(); lote.delete(db.collection('colaboradoresDesligados').doc(f.uid)); if (!f.nova) lote.delete(ref);
+      if (!confirm('Excluir a rescisão de ' + f.nome + '? A pessoa volta ao normal em Pagamentos e recupera o acesso ao portal. Os sistemas já cancelados continuam cancelados.')) return;
+      b.disabled = true; const lote = db.batch(); lote.delete(db.collection('colaboradoresDesligados').doc(f.uid)); if (!f.nova) lote.delete(ref); dcReativar(lote, f);
       lote.commit().catch(falhou); return;
     }
     if (acao === 'baixar') return x && dcBaixar(x, b);
@@ -2190,7 +2296,7 @@ html.gl-embutido #panels > .panel{background:transparent!important;border:0!impo
       b.disabled = true; ref.update({ pagoEm: d, valorPago: v, pagoPor: meuNome }).catch(falhou); return;
     }
     if (acao === 'desfazer') { if (confirm('Desfazer o pagamento marcado? Os documentos continuam guardados.')) ref.update({ pagoEm: FV.delete(), valorPago: FV.delete(), pagoPor: FV.delete() }).catch(falhou); return; }
-    if (acao === 'apagar') { if (confirm('Excluir a ficha de ' + f.nome + '?')) ref.delete().catch(falhou); return; }
+    if (acao === 'apagar') { if (confirm('Excluir a ficha de ' + f.nome + '?' + (dcUsuario(f.uid) ? ' A pessoa recupera o acesso ao portal.' : ''))) { const l2 = db.batch(); l2.delete(ref); dcReativar(l2, f); l2.commit().catch(falhou); } return; }
     if (acao === 'tirar' && x) {
       dcTermoDe = '';
       if (!confirm('Excluir "' + x.nome + '"? Ele é prova da rescisão e não dá para desfazer.')) return;
