@@ -207,7 +207,11 @@ with sync_playwright() as p:
     ctxb = contexto(); pb = F.entrar(ctxb, 'beto@exemplo.test'); F.esperar(pb, "document.getElementById('app-screen').style.display === 'flex'", 25000)
     r = F.sdk(pb, "await firebase.firestore().collection('agTeste_mencoes').add({para:'%s', de:'%s', atividadeId:'x', em:firebase.firestore.FieldValue.serverTimestamp(), lida:false});" % (U['cris'], U['beto']))
     ok(r == 'erro:permission-denied', 'quem não tem a Agenda não cria menção: ' + r)
-    ok(not pb.is_visible('#mencoes-btn'), 'sem a aba Agenda, o sino não aparece')
+    # v469: o sino também traz os comunicados, então aparece para toda a equipe; nada da Agenda para quem não tem a aba
+    pb.evaluate("document.querySelectorAll('.modal-backdrop.show').forEach(x=>x.classList.remove('show'));const c=document.getElementById('cel-backdrop');if(c)c.remove()")
+    tem = pb.is_visible('#mencoes-btn'); pb.evaluate("document.getElementById('mencoes-btn') && document.getElementById('mencoes-btn').click()"); pb.wait_for_timeout(800)
+    txt = pb.evaluate("(document.getElementById('mencoes-dropdown')||{}).textContent||''")
+    ok('Chamaram você na Agenda' not in txt and (not tem or 'Comunicados' in txt), 'sem a aba Agenda, o sino não mostra nada da Agenda: ' + txt[:120])
     # ---------- 11) relatórios ----------
     t.click('#d-fechar') if t.query_selector('#d-fechar') else None
     t.click('#subnav button[data-sub="relatorios"]'); t.wait_for_timeout(500)

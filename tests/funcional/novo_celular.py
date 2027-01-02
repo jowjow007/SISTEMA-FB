@@ -138,7 +138,7 @@ def ferramentas(b):
 def computador(b):
     ctx, pg, erros = abrir(b, 'membro@exemplo.test', 'light', False); pg.wait_for_timeout(1500); foto(pg, 'pc-inicio')
     t('computador: sem o app do celular', pg.evaluate("!document.documentElement.classList.contains('fb-cel') && ['mfb-nav','mfb-topo','mfb-menu-cab','mfb-veu','mfb-avisos'].every(i => getComputedStyle(document.getElementById(i)).display === 'none') && !document.querySelector('.mfb-ini') && !!document.querySelector('.pt-kpis')"))
-    t('computador: cores de antes', pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gl-solid').trim()") == '#fbfbfc', pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gl-solid')"))
+    t('computador: cor do relevo (v470)', pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gl-solid').trim()") in ('#e7e5e9',), pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gl-solid')"))
     pg.evaluate("__fbPortal.selectTab('chat')"); pg.wait_for_timeout(2500)
     t('computador: ferramenta sem o relevo', pg.evaluate("(() => { const d = document.querySelector('#content iframe.active').contentDocument; return !d.documentElement.classList.contains('fb-cel') && !d.getElementById('fb-mfb-css') })()"))
     pg.set_viewport_size({'width': 390, 'height': 844}); pg.wait_for_timeout(700)

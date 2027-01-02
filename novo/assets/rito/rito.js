@@ -61,7 +61,7 @@
     var col = av.querySelector('.rt-eu-col');
     if (!col) {
       col = document.createElement('span'); col.className = 'rt-eu-col';
-      col.innerHTML = '<span class="rt-eu-l1"></span><span class="rt-eu-on" id="rt-eu-on"></span><span class="gl-sr" id="rt-eu-resumo"></span>';
+      col.innerHTML = '<span class="rt-eu-l1"></span><span class="rt-eu-qtd" id="rt-eu-qtd"></span><span class="rt-eu-on" id="rt-eu-on"></span><span class="gl-sr" id="rt-eu-resumo"></span>';
       av.insertBefore(col, n);
       var l1 = col.firstChild; l1.appendChild(n);
       var ver = document.createElement('span'); ver.className = 'rt-eu-ver'; l1.appendChild(ver);
@@ -89,6 +89,8 @@
     });
     dst.innerHTML = out;
     var rot = src ? ((src.querySelector('.online-label') || {}).textContent || '').trim() : '';
+    var nOn = src ? src.querySelectorAll('.online-face:not(.mais):not(.ausente)').length : 0, mais = src && src.querySelector('.online-face.mais'), rn = /(\d+)\s*online/i.exec(rot);
+    $('rt-eu-qtd').textContent = src && (nOn || mais) ? (rn ? rn[1] : nOn) + ' online' : '';
     dst.title = rot; $('rt-eu-resumo').textContent = rot ? 'Equipe: ' + rot : '';
     var av = $('gl-topo-perfil'); if (av) av.classList.toggle('rt-eu-com-on', !!out);
   }

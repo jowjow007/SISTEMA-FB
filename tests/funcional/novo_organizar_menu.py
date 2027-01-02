@@ -211,7 +211,7 @@ def main():
             agenda: x(document.getElementById('pt-agenda-btn')), fin: x(at('Financeiro')), men: x(document.getElementById('mencoes-btn')), sis: x(document.getElementById('sistemas-status-btn')),
             eng: x(document.getElementById('user-menu-btn')), perfil: x(document.getElementById('gl-topo-perfil')), baixar: x(at('Baixar o sistema do escritório')) }; })()"""
         pos = pa.evaluate(X)
-        ok_esq = None not in (pos['calc'], pos['busca'], pos['assist'], pos['agenda'], pos['fin']) and pos['calc'] < pos['busca'] < pos['assist'] < pos['agenda'] < pos['fin']
+        ok_esq = None not in (pos['calc'], pos['busca'], pos['agenda'], pos['fin']) and pos['calc'] < pos['busca'] < pos['agenda'] < pos['fin'] and pos['assist'] is None   # v469: o Assistente saiu do topo
         caso('topo na tela segue a ordem salva (Calculadoras antes da Busca, Financeiro depois da Agenda)', ok_esq, pos)
         ok_dir = None not in (pos['men'], pos['sis'], pos['eng'], pos['perfil'], pos['baixar']) and pos['fin'] < pos['sis'] < pos['men'] < pos['eng'] < pos['perfil'] < pos['baixar']
         caso('ícones da direita na ordem salva (Sistemas, Menções, engrenagem, perfil, Baixar)', ok_dir, pos)
@@ -224,7 +224,7 @@ def main():
         caso('lateral: Início sai do alto e fica no fim de Jurídico; Todas as páginas continua em Aprender', fx_tela == {'home': False, 'mapa': False, 'proxy': True, 'ultimo': True, 'qtos': 2}, fx_tela)
         pa.evaluate("window.__fbPortal.selectTab(window.__fbPortal.abas().find(a => (a.url || '').includes('tools/chat/')).id)"); pa.wait_for_timeout(800)
         pa.evaluate("document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]').click()"); pa.wait_for_timeout(1200)
-        est_ini = pa.evaluate("(() => { const h = document.querySelector('#tabstrip .vg-home'), p = document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]'); const outro = document.querySelector('#vg-menu .vg-cat[data-cat=\"juridico\"] .tab-btn'); return { fora: h.classList.contains('fora'), fundo: getComputedStyle(p).backgroundColor, fundoOriginal: getComputedStyle(h).backgroundColor, fundoInativo: outro ? getComputedStyle(outro).backgroundColor : '', ativa: window.__fbPortal.ativa() }; })()")
+        est_ini = pa.evaluate("(() => { const h = document.querySelector('#tabstrip .vg-home'), p = document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]'); const outro = document.querySelector('#vg-menu .vg-cat[data-cat=\"juridico\"] .tab-btn'); return { fora: h.classList.contains('fora'), fundo: getComputedStyle(p).boxShadow, fundoOriginal: getComputedStyle(h).boxShadow, fundoInativo: outro ? getComputedStyle(outro).boxShadow : '', ativa: window.__fbPortal.ativa() }; })()")
         caso('Início no lugar novo abre a tela inicial e fica marcado como o original', not est_ini['fora'] and est_ini['ativa'] == '__home__' and est_ini['fundo'] == est_ini['fundoOriginal'] and est_ini['fundo'] != est_ini['fundoInativo'], est_ini)
         caso('botão Agenda renomeado para Calendário', pa.evaluate("document.querySelector('#pt-agenda-btn > span:last-of-type').textContent") == 'Calendário')
         pa.click('#user-menu-btn'); pa.wait_for_timeout(300)
@@ -254,7 +254,7 @@ def main():
         caso('celular: Calculadoras (atalho do topo) continua no menu', 'none' not in cel and cel != 'sem botão', cel)
         caso('celular: sem atalhos no topo e sem ordem aplicada', pa.evaluate("!Array.from(document.querySelectorAll('#topbar .vg-topo-atalho')).some(b => b.offsetParent !== null) && !document.querySelector('#topbar [data-vg-ord]')"))
         caso('celular: Início no lugar novo também no menu do celular', pa.evaluate("(() => { const p = document.querySelector('.vg-fixo-proxy[data-vg-fixo=\"inicio\"]'); return !!p && getComputedStyle(p).display !== 'none' && getComputedStyle(document.querySelector('#tabstrip .vg-home')).display === 'none'; })()"))
-        caso('celular: megafone continua no topo (a engrenagem não aparece no celular)', pa.evaluate("getComputedStyle(document.getElementById('comunicados-btn')).display !== 'none'"))
+        caso('celular: sino com comunicados e avisos no topo (v469: o megafone foi para dentro dele)', pa.evaluate("getComputedStyle(document.getElementById('mencoes-btn')).display !== 'none'"))
         pa.set_viewport_size({'width': 1440, 'height': 900}); pa.wait_for_timeout(800)
         caso('computador: Calculadoras volta a ficar só no topo', pa.evaluate("(() => { const t = window.__fbPortal.abas().find(a => (a.url || '').includes('tools/calculadoras/')); const b = document.querySelector('#vg-menu .tab-btn[data-tab-id=\"' + t.id + '\"]'); return getComputedStyle(b.closest('.vg-linha') || b).display === 'none'; })()"))
 
