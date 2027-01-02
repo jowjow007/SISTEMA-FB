@@ -15,7 +15,8 @@
     });
     var app = original(c, nome);
     try { app.auth().useEmulator('http://127.0.0.1:9099', { disableWarnings: true }); } catch (e) {}
-    try { app.firestore().useEmulator('127.0.0.1', 8080); } catch (e) { console.warn('emulador firestore:', e.message); }
+    try { // cada iframe num endereço próprio (todos são esta máquina): no HTTP/1.1 o navegador só abre 6 conexões por endereço e a tela parava sem dados
+      app.firestore().useEmulator(window === window.top ? '127.0.0.1' : 't' + Math.random().toString(36).slice(2, 8) + '.localhost', 8080); } catch (e) { console.warn('emulador firestore:', e.message); }
     try { if (app.storage) app.storage().useEmulator('127.0.0.1', 9199); } catch (e) {}
     return app;
   };

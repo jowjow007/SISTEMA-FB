@@ -122,7 +122,7 @@
         id: s.docs[0].id, hoje: s.docs[0].id === id, em: d.atualizadoEm || '',
         itens: regs.map(function (r) {
           var tags = k.tags ? String(r[k.tags] || '').split(',').map(function (t) { return norm(t.trim()); }) : [];
-          return { d: k.data ? dataBR(r[k.data]) : null, fatal: tags.indexOf('prazo fatal') >= 0, minha: !!(k.resp && primeiro && norm(r[k.resp]).indexOf(primeiro) >= 0),
+          return { d: k.data ? dataBR(r[k.data]) : null, fatal: tags.indexOf('prazo fatal') >= 0, interno: tags.indexOf('prazo interno') >= 0, minha: !!(k.resp && primeiro && norm(r[k.resp]).indexOf(primeiro) >= 0),
             tit: k.tit ? String(r[k.tit] || '').trim() : '', hora: k.hora ? String(r[k.hora] || '').trim() : '', resp: k.resp ? String(r[k.resp] || '').trim() : '' };
         })
       };
@@ -258,6 +258,11 @@
     var r = resumoAgenda(), a = D.agenda || {}, e = D.emails || {}, nf = function (v) { return v == null ? '–' : String(v); };
     var temAba = function (re) { return Array.prototype.some.call(document.querySelectorAll('#tabstrip-list .tab-btn span'), function (s) { return re.test(norm(s.textContent)); }); };
     var temAgenda = temAba(/agenda|controle juridico/), h = '';
+    var cel = window.FBCelular && window.FBCelular.ativo();   // no celular o Início é o do app (assets/celular)
+    if (cel) {
+      h = window.FBCelular.inicio({ D: D, hoje: dia(new Date()), agora: agoraMin(), min: horaMin, saudacao: saudacao(), prioridades: function () { return prioridades(r); } });
+      if (p._glHtml !== h) { p._glHtml = h; p.innerHTML = h; }
+    } else {
     var primeiro = String(D.eu.nome || '').trim().split(/\s+/)[0] || '';
     var fatalHoje = r ? r.fatalDia[0] : null, fatal7 = r ? r.fatal7 + r.fatalDia[0] : null;
     // 1) saudação com o resumo do dia (frase só com o que existe; nada inventado)
@@ -331,6 +336,7 @@
     var versao = document.querySelector('#topbar .version-tag');
     h += '<div class="pt-rodape"><span>Fonseca e Braga · Portal do escritório</span><span>' + (versao ? esc(versao.textContent) : '') + '</span></div>';
     if (p._glHtml !== h) { p._glHtml = h; p.innerHTML = h; }
+    }
     // rodapé da lateral: estado real e mini indicadores
     var st = $('vg-situacao'), mi = $('vg-mini');
     if (st) {
@@ -385,6 +391,12 @@
         var perfil = d.exists ? d.data() : {};
         if (perfil.role === 'cliente' || perfil.role === 'conselheiro' || perfil.role === 'sindico') return;   // clientes: tela de sempre
         carregar(db, user, perfil);
+        if (window.FBCelular) {
+          var feitas = function () { if (!document.hidden) window.FBCelular.lerFeitas(D, desenhar); };
+          window.FBCelular.aoTrocar = function () { feitas(); desenhar(); };
+          window.FBCelular.redesenhar = desenhar;
+          setTimeout(feitas, 1500); setInterval(feitas, 300000);
+        }
         if (D.aplicar) D.aplicar();
       }).catch(function (e) { console.warn('visão geral: cadastro indisponível agora', e && e.message); });
     });
