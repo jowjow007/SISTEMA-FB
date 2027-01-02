@@ -98,6 +98,26 @@ with sync_playwright() as p:
     cm = a.evaluate("[...document.querySelectorAll('.cm')].map(function(x){ return x.innerText; }).join('\\n')")
     ok('@Ana Fictícia pode concluir' in cm and '](800001)' not in cm, 'menção do Astrea aparece só com o nome')
     a.goto(F.BASE + '/' + AG + 'index.html'); F.esperar(a, "document.querySelector('#pag h1')", 20000); a.wait_for_timeout(1000)
+    # v473: links do Astrea nos comentários abrem o item dentro do portal
+    LK = 'https://astrea.net.br/#/main/workspace/%5B,%5D/calendar-event/'
+    F.gravar('agTeste_atividades/astb_antiga', dict(X['ast_2'], titulo='Tarefa antiga concluída', astreaId='799001', data='2025-03-01', concluida=True, concluidaEm='2025-03-01T12:00:00Z', comentarios=[]))
+    F.gravar('agTeste_atividades/com_links', dict(X['ast_1'], titulo='Com links', astreaId='799002', comentarios=[{'id': 'm1', 'uid': U['ana'], 'em': '2026-12-09T12:00:00Z',
+        'txt': f'Nova ({LK}700009/TASK), prazo {LK}700001/DEADLINE. antiga {LK}799001/TASK): processo https://astrea.net.br/#/main/folders/detail/600001?isNew=true falta {LK}711111/TASK'}]))
+    a.wait_for_timeout(1200)
+    a.evaluate("window.__fora = []; window.open = function(u){ window.__fora.push(u); return null; }; 0")
+    def clicar(cod):
+        a.evaluate("(function(){ document.querySelectorAll('#fundo-det, #fundo-caso').forEach(function(x){ x.remove(); }); var l = document.createElement('a'); l.href = '?agenda=com_links'; document.body.appendChild(l); l.click(); l.remove(); })()"); a.wait_for_timeout(600)
+        if a.query_selector('#fundo-det [data-aba=comentarios]'): a.click('#fundo-det [data-aba=comentarios]'); a.wait_for_timeout(300)
+        a.click(f'.cm a[href*="/{cod}"]'); a.wait_for_timeout(1200)
+        return a.inner_text('#fundo-det') if a.query_selector('#fundo-det') else ''
+    ok('Tarefa nova' in clicar('700009'), 'link do Astrea: abre a tarefa no portal')
+    ok('Prazo remarcado' in clicar('700001'), 'link do Astrea: abre o prazo no portal')
+    ok('Tarefa antiga concluída' in clicar('799001'), 'link do Astrea: abre a tarefa antiga, buscada no servidor')
+    clicar('600001'); ok(bool(a.query_selector('#fundo-caso')) and 'Caso Fictício' in a.inner_text('#fundo-caso'), 'link do Astrea: abre o processo no portal')
+    a.screenshot(path=os.path.join(os.environ.get('FOTOS', tmp), 'lk-caso.png'))
+    ok(a.evaluate("window.__fora.length") == 0, 'nada foi para o Astrea'); clicar('711111')
+    ok('711111' in ''.join(a.evaluate("window.__fora")), 'o que não existe no portal continua indo para o Astrea')
+    a.goto(F.BASE + '/' + AG + 'index.html'); F.esperar(a, "document.querySelector('#pag h1')", 20000); a.wait_for_timeout(1000)
     novo = [v for v in K.values() if v['titulo'] == 'Caso Novo Fictício']
     ok(len(K) == 2 and K['caso_x']['status'] == 'arquivado' and novo[0]['clientes'] == ['astc_500001'], 'processo encerrado e caso novo ligado ao cliente')
     ler([DIF, TOT]); F.esperar(a, "document.getElementById('bk-ok').style.display !== 'none'", 15000)

@@ -551,7 +551,24 @@ function textoRico(txt, mencoes){
   return h.replace(/\n/g, '<br>');
 }
 document.addEventListener('click', function(e){ var a = e.target.closest && e.target.closest('a[href]'); if (!a) return; var id = idDoLink(a.getAttribute('href'));
-  if (id){ e.preventDefault(); e.stopPropagation(); abrirPorId(id); } }, true);
+  if (id){ e.preventDefault(); e.stopPropagation(); abrirPorId(id); return; }
+  var la = linkAstrea(a.getAttribute('href')); if (la){ e.preventDefault(); e.stopPropagation(); abrirDoAstrea(la); } }, true);
+// v473: links do Astrea colados nos comentários abrem aqui a mesma tarefa, prazo, audiência ou processo (pelo código do Astrea).
+// O texto não muda; o que não existir no portal continua indo para o Astrea.
+function linkAstrea(href){ var m = /^https?:\/\/(?:[\w-]+\.)*astrea\.net\.br\/.*\/(calendar-event|folders\/detail)\/(\d+)/i.exec(String(href || ''));
+  return m ? {tipo:m[1].toLowerCase() === 'calendar-event' ? 'atividade' : 'processo', cod:m[2], url:href} : null; }
+function abrirDoAstrea(l){
+  function tem(o){ return String(o.astreaId || '') === l.cod || (o.astreaIds || []).map(String).indexOf(l.cod) >= 0; }
+  function fora(){ toast('Este item não está no portal. Abrindo no Astrea…'); window.open(l.url, '_blank', 'noopener'); }
+  if (!PRONTO) return toast('Só um instante: terminando de carregar.');
+  if (l.tipo === 'processo'){ var k = D.casos.filter(tem)[0]; if (k){ fecharDetalhe(); abrirCaso(k.id); } else fora(); return; }
+  var ja = D.atividades.filter(tem), x = ja.filter(function(o){ return !o.duplicadaDe; })[0] || ja[0]; if (x) return abrirPorId(x.id);
+  var col = db.collection(COLS.atividades);   // as concluídas antigas não ficam carregadas: procura no servidor
+  Promise.all([col.where('astreaId', '==', l.cod).limit(5).get(), col.where('astreaIds', 'array-contains', l.cod).limit(5).get()]).then(function(r){
+    var ds = r[0].docs.concat(r[1].docs), d = ds.filter(function(o){ return !o.data().duplicadaDe; })[0] || ds[0];
+    if (d) abrirPorId(d.id); else fora();
+  }).catch(function(e){ console.error(e); toast('Não foi possível abrir: ' + e.message); });
+}
 // ---------- números dos cadastros (Cli-225, Prc-12, Cas-13): contador único no servidor ----------
 // Cada número sai de uma transação no Firestore (agTeste_contadores): se duas pessoas salvam ao mesmo tempo, uma delas
 // é repetida automaticamente com o número seguinte, e as regras só aceitam o contador subir de 1 em 1. Processos e casos
