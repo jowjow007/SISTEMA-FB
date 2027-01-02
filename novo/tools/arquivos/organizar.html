@@ -71,6 +71,7 @@
     <b>1. Ler as fichas</b>
     <p style="margin:4px 0 8px">Lê todas as fichas de arquivo (pode levar uns minutos com 100 mil arquivos).</p>
     <button class="btn" id="b-ler">Ler os arquivos</button>
+    <button class="btn sec" id="b-lista">Baixar a lista dos arquivos</button>
     <div class="barra"><i id="barra-ler"></i></div>
     <div id="resumo"></div>
   </div>
@@ -283,6 +284,20 @@
     } catch (e) { $('resumo').innerHTML = '<div class="aviso">Não foi possível ler: ' + esc(e.code === 'permission-denied' ? 'sem permissão (as regras novas foram publicadas?)' : e.message) + '</div>'; bt.disabled = false; return false; }
     bt.disabled = false; return true;
   }
+  // lista de tudo o que está no portal, com o caminho de onde veio no Drive (fica só neste computador): serve para conferir o que falta trazer
+  $('b-lista').onclick = async function(){
+    const bt = this; bt.disabled = true;
+    try {
+      if (!ARQS.length && !(await lerTudo())) return;
+      const dt = function(x){ try { return x && x.toDate ? x.toDate().toISOString().slice(0, 16) : ''; } catch (e) { return ''; } };
+      const cab = ['Nome', 'Tamanho (bytes)', 'Cliente', 'Processo/caso', 'Pasta', 'Categoria', 'Origem', 'Veio de', 'Enviado em', 'Lixeira'];
+      const q = function(v){ v = String(v == null ? '' : v).replace(/[\r\n]+/g, ' '); if (/^[=+@-]/.test(v)) v = "'" + v; return /[;"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      const linhas = ['\ufeff' + cab.join(';')].concat(ARQS.map(function(a){
+        return [a.nome, a.tamanho, a.clienteId ? nomeCli(a.clienteId) : a.clienteNome, a.casoId && CASOS[a.casoId] ? rotuloCaso(a.casoId) : a.casoTitulo, a.pasta, a.categoria, a.origem, /^Do Drive: /.test(a.obs || '') ? a.obs : '', dt(a.enviadoEm), a.excluido ? 'sim' : ''].map(q).join(';'); }));
+      const u = URL.createObjectURL(new Blob([linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' })), l = document.createElement('a');
+      l.href = u; l.download = 'arquivos-do-portal-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 20000);
+    } finally { bt.disabled = false; }
+  };
   function vivos(){ return ARQS.filter(function(a){ return !a.excluido; }); }
   function resumo(){
     const v = vivos();
